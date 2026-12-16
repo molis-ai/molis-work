@@ -1,12 +1,16 @@
+import { realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
+import { onHeldHomeSqliteReleased, resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { workExecutorRoleOf, WORK_EXECUTOR_ROLES, type ActionExecutionContext, type ActionReference, type ActionUserAction, type ActionView, type BoundActionClient, type ExactActionReference,
   type WorkExecutorCalls, type WorkExecutorRole, type WorkExecutorRunControl, type WorkExecutorSession, type WorkExecutorState } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentMcpServerView, AgentMcpToolRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AssistantExecutorOffer } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PROJECT_WORKSPACE_PROVIDER_ID, projectPluginActions } from "@molis-ai/molis-work-contracts/modules/projects";
+import { consentRevision } from "../consent-revision.js";
+import { onPlatformChange } from "../platform-changes.js";
 import { pluginManifestRevision } from "../plugin-manifest-changes.js";
 import { assistantErrors } from "./assistant-errors.js";
 
@@ -173,40 +177,115 @@ interface ExecutorObservation {
 }
 
 interface PartitionObservation {
-  readonly revision: number;
+  readonly pluginRevision: number;
+  readonly consentRev: number;
   readonly providers: ReadonlyMap<string, ExecutorObservation>;
 }
 
-const MAX_OBSERVED_HOMES = 64;
-const observedOffers = new Map<string, Map<string, PartitionObservation>>();
+interface ObservedHome {
+  readonly projects: Map<string, PartitionObservation>;
+  readonly unsubscribe: () => void;
+}
 
-const homeScopeKey = (homeDirectory: string) => (homeDirectory ? resolveHomeDirectory(homeDirectory) : "");
+const MAX_OBSERVED_HOMES = 64;
+const observedOffers = new Map<string, ObservedHome>();
+let offerStateRevision = 0;
+
+function homeScopeKey(homeDirectory: string): string {
+  if (!homeDirectory) return "";
+  const resolved = resolveHomeDirectory(homeDirectory);
+  let current = resolved;
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = (realpathSync.native ?? realpathSync)(current);
+      return tail.length ? join(real, ...tail.reverse()) : real;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException | null)?.code;
+      const parent = dirname(current);
+      if ((code !== "ENOENT" && code !== "ENOTDIR") || parent === current) return resolved;
+      tail.push(basename(current));
+      current = parent;
+    }
+  }
+}
+
 const installIdOf = (provider: ExecutorProvider): string | null => provider.roles.state.provider.plugin_install_id ?? null;
 
-function recordExecutorOffers(scope: ExecutorOfferScope, revision: number, entries: ReadonlyArray<ExecutorObservation & { readonly provider_id: string }>): void {
+function dropObservedHome(home: string): void {
+  const held = observedOffers.get(home);
+  if (!held) return;
+  observedOffers.delete(home);
+  held.unsubscribe();
+}
+
+/**
+ * Invalidate cached `offerExecutors` state observations for a Home (or one project in it) whenever
+ * state-affecting host settings change (model providers, workspace directories, permissions, consents,
+ * or connections/sync) so previously failed executors recover without waiting for a plugin reload (BL-1034).
+ */
+export function invalidateExecutorOffers(homeDirectory?: string, projectId?: string): void {
+  offerStateRevision += 1;
+  if (homeDirectory === undefined) {
+    for (const home of [...observedOffers.keys()]) dropObservedHome(home);
+    return;
+  }
+  const home = homeScopeKey(homeDirectory);
+  if (projectId === undefined) {
+    dropObservedHome(home);
+    return;
+  }
+  const held = observedOffers.get(home);
+  if (!held) return;
+  held.projects.delete(projectId);
+  if (held.projects.size === 0) dropObservedHome(home);
+}
+
+onHeldHomeSqliteReleased(covers => {
+  for (const home of [...observedOffers.keys()]) {
+    if (!home || !covers(home)) continue;
+    offerStateRevision += 1;
+    dropObservedHome(home);
+  }
+});
+
+function recordExecutorOffers(
+  scope: ExecutorOfferScope,
+  pluginRevision: number,
+  consentRev: number,
+  entries: ReadonlyArray<ExecutorObservation & { readonly provider_id: string }>,
+): void {
   const home = homeScopeKey(scope.homeDirectory);
-  let byProject = observedOffers.get(home);
-  if (!byProject) {
+  let held = observedOffers.get(home);
+  if (!held) {
     if (observedOffers.size >= MAX_OBSERVED_HOMES) {
       const oldest = observedOffers.keys().next().value;
-      if (oldest !== undefined) observedOffers.delete(oldest);
+      if (oldest !== undefined) dropObservedHome(oldest);
     }
-    byProject = new Map();
-    observedOffers.set(home, byProject);
+    const unsubscribe = home
+      ? onPlatformChange(home, topic => {
+        if (topic === "connections" || topic === "sync") invalidateExecutorOffers(home);
+      })
+      : () => {};
+    held = { projects: new Map(), unsubscribe };
+    observedOffers.set(home, held);
   }
   const byProvider = new Map<string, ExecutorObservation>();
   for (const entry of entries) {
     byProvider.set(entry.provider_id, { plugin_id: entry.plugin_id, install_id: entry.install_id, problem: entry.problem });
   }
-  byProject.set(scope.projectId, { revision, providers: byProvider });
+  held.projects.set(scope.projectId, { pluginRevision, consentRev, providers: byProvider });
 }
 
 function observedExecutorOffers(scope: ExecutorOfferScope): ReadonlyMap<string, ExecutorObservation> | undefined {
-  const byProject = observedOffers.get(homeScopeKey(scope.homeDirectory));
-  const entry = byProject?.get(scope.projectId);
+  const home = homeScopeKey(scope.homeDirectory);
+  const held = observedOffers.get(home);
+  if (!held) return undefined;
+  const entry = held.projects.get(scope.projectId);
   if (!entry) return undefined;
-  if (entry.revision !== pluginManifestRevision) {
-    byProject?.delete(scope.projectId);
+  if (entry.pluginRevision !== pluginManifestRevision || entry.consentRev !== consentRevision()) {
+    held.projects.delete(scope.projectId);
+    if (held.projects.size === 0) dropObservedHome(home);
     return undefined;
   }
   return entry.providers;
@@ -214,7 +293,9 @@ function observedExecutorOffers(scope: ExecutorOfferScope): ReadonlyMap<string, 
 
 /** What the person can pick from here: each provider that carries a work, with the ways it offers read from its own `state`, or why it cannot be used now. */
 export async function offerExecutors(actions: BoundActionClient, scope?: ExecutorOfferScope): Promise<AssistantExecutorOffer[]> {
-  const revisionBefore = pluginManifestRevision;
+  const pluginRevBefore = pluginManifestRevision;
+  const consentRevBefore = consentRevision();
+  const stateRevBefore = offerStateRevision;
   const providers = executorProviders(await actions.discover());
   const rows = await Promise.all(providers.map(async (provider): Promise<{ provider: ExecutorProvider; offer: AssistantExecutorOffer; stateChecked: boolean }> => {
     const base = { plugin_id: provider.plugin_id, title: provider.title, session_kind: provider.session_kind,
@@ -228,9 +309,9 @@ export async function offerExecutors(actions: BoundActionClient, scope?: Executo
       return { provider, offer: { ...base, modes: [], default_mode: "", problem: error instanceof Error ? error.message : String(error) }, stateChecked: true };
     }
   }));
-  if (scope && pluginManifestRevision === revisionBefore) {
+  if (scope && pluginManifestRevision === pluginRevBefore && consentRevision() === consentRevBefore && offerStateRevision === stateRevBefore) {
     // Only cache live `state()` outcomes; `unavailableReason` is already evaluated live on every `artifactHandoffExecutors` read.
-    recordExecutorOffers(scope, revisionBefore, rows.filter(row => row.stateChecked).map(({ provider, offer }) => ({
+    recordExecutorOffers(scope, pluginRevBefore, consentRevBefore, rows.filter(row => row.stateChecked).map(({ provider, offer }) => ({
       provider_id: provider.provider_id,
       plugin_id: provider.plugin_id,
       install_id: installIdOf(provider),

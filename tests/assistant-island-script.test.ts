@@ -1,52 +1,56 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { pageText } from "./fixtures/page-text.js";
-import { ASSISTANT_ISLAND_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-island.js";
-import { ASSISTANT_PAGE_MESSAGES_PART } from "../apps/workbench/dist/scripts/client/assistant-page-messages.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
+import { runInNewContext } from "node:vm";
+import { isConnectionLoginUrl } from "../apps/workbench/dist/connection-need-card.js";
 import { assistantWorkFixture } from "./fixtures/assistant-browser-contract.js";
-import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED, loginOpens } from "./fixtures/connection-login-urls.js";
+import { LOGIN_URLS_OPENED, LOGIN_URLS_REFUSED } from "./fixtures/connection-login-urls.js";
 
-// The bottom bar's client script is one template string: a single slip (a name declared twice, an unescaped newline)
-// stops the whole Assistant, search and plugin switching with it, and only a browser run would show it otherwise.
-test("the Assistant's bottom-bar script parses as one function", () => {
-  assert.doesNotThrow(() => new Function(`return (${ASSISTANT_ISLAND_FACTORY_SCRIPT});`));
+const noop = () => {};
+const listener = { addEventListener: noop, removeEventListener: noop };
+const t = { text: pageText("en") };
+
+test("the Assistant module exports one factory and tolerates a page without a dock", () => {
+  const realm = { document: { querySelector: () => null } };
+  const entry = assistantModule("island", realm);
+  assert.deepEqual(Object.keys(entry), ["createAssistant"]);
+  assert.equal(entry.createAssistant({ translate: t.text }), null);
 });
 
-// What the person did not write must not reach the Host as something they typed (memory's 「你说过」 rests on it): the Send the bottom bar composes itself
-// carries the page's mark, and so does a plugin's hand-over that goes out on a click. A Send added later without the mark fails here.
-test("every Send the bottom bar writes itself is marked as the page's; only the composer's own Send can carry the person's words", async () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  // The argument of each api("/send", "POST", …) call: up to the parenthesis that closes it, skipping what is inside quotes.
-  const calls = [...script.matchAll(/api\("\/send", "POST", /g)].map(found => {
-    const start = found.index! + found[0].length;
-    let depth = 1, quote = "", index = start;
-    for (; index < script.length && depth > 0; index += 1) {
-      const char = script[index]!;
-      if (quote) { if (char === "\\") index += 1; else if (char === quote) quote = ""; }
-      else if (char === '"' || char === "'") quote = char;
-      else if (char === "(") depth += 1;
-      else if (char === ")") depth -= 1;
-    }
-    return script.slice(start, index - 1).trim();
+test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
+  const sent: Array<{ written_by?: string; text?: string; submission_id?: string }> = [];
+  const work = { ...assistantWorkFixture, session_id: "held" };
+  const session = { works: [work], curId: work.work_id, view: { work, rounds: [] } };
+  const api = async (path: string, method: string, body: typeof sent[number]) => {
+    assert.deepEqual([path, method], ["/send", "POST"]);
+    sent.push(body);
+    return { work, submission_id: body.submission_id };
+  };
+  const doc = new EventTarget();
+  const globals = { t, crypto, document: doc, window: listener };
+  const shared = { api, session, reload: async () => {}, poll: noop, getWork: () => work, host: { route: (path: string) => path } };
+  assistantModule("browser-handback", globals).createBrowserHandback({ ...shared, paintSum: noop });
+  doc.dispatchEvent(new CustomEvent("molis:side-browser-control", { detail: { session_id: "held", action: "handback" } }));
+  const sender = assistantModule("send", globals).createSend({ ...shared, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
+    drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
+    targeting: {}, choices: {}, materials: { pageContext: () => ({}), sendMaterials: () => [], takeMaterials: noop },
+    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: noop }, conversation: { scrollOwner: noop },
   });
-  assert.equal(calls.length, 5, "the bottom bar sends from five places: the browser hand-back, asking a closed question again (D5), doing a round again with other Skills (SKL-11), the one Send (`post`) and a receipt's correction");
-  assert.equal(calls.filter(call => call === "intent.body, intent.route").length, 1, "the composer sends the frozen body and trusted route it captured");
-  // RCPT-326: a correction is what the person typed in the receipt's form, so it is theirs, with the input it corrects.
-  const correction = "{ work_id: work(), text, about, request_id: key }";
-  assert.equal(calls.filter(call => call === correction).length, 1, "a receipt's correction sends the person's words, the input it corrects and the receipt's key");
-  for (const call of calls.filter(call => call !== "intent.body, intent.route" && call !== correction)) assert.match(call, /written_by: "page"/, call.slice(0, 100));
-  // K3: the one Send carries the mark it is given; the composer gives none (the words are the person's), a page's hand-over gives the page's.
-  assert.match(script, /const body = \{[^\n]*\n[^\n]*\.\.\.\(extra\.written_by \? \{ written_by: extra\.written_by \} : \{\}\)/, "the one Send marks what it is told is the page's");
-  assert.ok(script.includes(ASSISTANT_PAGE_MESSAGES_PART), "the island uses the page hand-over under test");
+  await sender.reaskQuestion(work, { run_id: "r" }, { pending_id: "q" });
+  await sender.redoWithSkills(work, { text: "redo" }, []);
+  await sender.post("person", {});
+  await sender.post("page", { written_by: "page" });
+  assert.deepEqual(sent.map(body => body.written_by), ["page", "page", "page", undefined, "page"]);
+  assert.equal(sent[3]!.text, "person");
+});
+
+test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
-  const delegate = new Function("say", `
-    const document = { addEventListener() {} }, window = document;
-    const materialRevision = 0, sending = false, files = [], paintMats = () => {};
-    const aboutObject = async () => {}, ensureExecutors = async () => {};
-    ${ASSISTANT_PAGE_MESSAGES_PART}
-    return delegate;
-  `)((...args: typeof sent[number]) => sent.push(args));
-  assert.doesNotMatch(delegate.toString(), /input\.value =|setWords\(/, "the page's words never go through the person's input");
+  const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
+    composer: { say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+  });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
     await delegate({ message_id, text, materials: [] });
@@ -63,68 +67,77 @@ test("every Send the bottom bar writes itself is marked as the page's; only the 
   assert.notEqual(keys[1], keys[3], "the last character of a long message id still counts");
 });
 
-// A sentence the person reads is one translated text with its own punctuation: gluing a translated word to a Chinese colon
-// ("Viewing：Notes") puts a full-width colon in English. The object the bottom bar says it is looking at is such a sentence.
-test("what the bottom bar is looking at is one translated sentence, with the object's name as a parameter", () => {
-  assert.doesNotMatch(ASSISTANT_ISLAND_FACTORY_SCRIPT, /L\("正在看"\)/, "no word-plus-colon glue for the page's object");
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /readText\("workbench\.assistant-materials\.viewing-title", \{ title: name \}\)/);
-  assert.equal(pageText("zh")("workbench.assistant-materials.viewing-title", { title: "需求说明" }), "正在看：需求说明");
-  assert.equal(pageText("en")("workbench.assistant-materials.viewing-title", { title: "Notes" }), "Viewing: Notes", "English keeps its own colon");
-  // The strip names it with that sentence, never with its prefix cut off by a pattern. (The 「材料」 button's short name is gone with
-  // the button: the strip took its place, context-program §21.2 point 1.)
-  assert.doesNotMatch(ASSISTANT_ISLAND_FACTORY_SCRIPT, /replace\(\/\^正在看/);
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /el\("span", "assistant-strip-label", item\.label\)/);
+test("the viewing label is translated as one sentence for each language", () => {
+  for (const [locale, title, expected] of [["zh", "需求说明", "正在看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
+    const read = pageText(locale);
+    assert.equal(read("workbench.assistant-materials.viewing-title", { title }), expected);
+  }
 });
 
-// Where an object lives is named by the plugin catalog (the host passes the tab workspace's names, which hold the catalog and
-// the plugins installed at run time), not by whatever the plugin switcher's list shows in the page (specs/BACKLOG BL-086).
-test("a plugin's name in the bottom bar comes from the catalog, not from the plugin list in the page", async () => {
-  const body = ASSISTANT_ISLAND_FACTORY_SCRIPT.match(/const surfaceName = \(surf\) => [^\n]*\n/)?.[0] ?? "";
-  assert.match(body, /host\.pluginTitle/);
-  assert.doesNotMatch(body, /plugin-rail-items|querySelector/);
-  const { renderMolisWorkWorkbenchClientScript } = await import("./workbench-renderer-fixture.js");
-  // The served build shortens local bindings; the forwarding relation must remain unchanged.
-  assert.match(renderMolisWorkWorkbenchClientScript(), /pluginTitle:\s*\(?([\w$]+)\)?\s*=>\s*[\w$]+\?\.pluginTitle\(\1\)/);
-  assert.match(renderMolisWorkWorkbenchClientScript(), /pluginTitle:\s*[\w$]+\.pluginTitle/);
+test("surface names come from the plugin catalog", () => {
+  const kit = assistantModule("side-kit", { t }).createSideKit({
+    island: { querySelector: () => null }, host: { pluginTitle: (name: string) => "catalog-" + name }, store: { get: () => null },
+  });
+  assert.equal(kit.surfaceName("notes"), "catalog-notes");
+  assert.equal(kit.surfaceName(null), "");
 });
 
-// K3: the bar's line is the platform composer now, which folds its controls behind 更多 on a narrow box by its own sheet: the island
-// measures nothing and takes no parts off. What it still does is tell the sheets above the bar how tall the bar is (one variable).
-test("the bottom bar measures no line of its own and gives the bar's height to the sheets above it through --dock-h", () => {
-  assert.doesNotMatch(ASSISTANT_ISLAND_FACTORY_SCRIPT, /const fitInput = |dataset\.crowded|dataset\.measuring/, "no line fitting left in the island");
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /new ResizeObserver\(\(\) => \{\s*const height = bar\.offsetHeight;\s*if \(height\) document\.body\.style\.setProperty\("--dock-h", height \+ "px"\); else document\.body\.style\.removeProperty\("--dock-h"\);/, "the bar's measured height is --dock-h");
-  // BL-102: a bar that is not drawn says so, so the side panel's narrow-window rule does not make room for it.
-  assert.match(ASSISTANT_ISLAND_FACTORY_SCRIPT, /bar\.toggleAttribute\("data-dock-hidden", !height\);/, "an undrawn bar is marked for the side panel");
+test("the bar shares its height with sheets and removes it while hidden", () => {
+  const style = new Map<string, string>();
+  const measure = assistantModule("stage", { document: { body: { style: {
+    setProperty: (name: string, value: string) => style.set(name, value), removeProperty: (name: string) => style.delete(name),
+  } } }, getComputedStyle: () => ({ paddingTop: "2px" }) }).measureDock;
+  let hidden = false;
+  const bar = { offsetHeight: 94, toggleAttribute: (name: string, value: boolean) => { assert.equal(name, "data-dock-hidden"); hidden = value; }, getBoundingClientRect: () => ({ top: 12 }) };
+  const island = { style: { setProperty: noop }, getBoundingClientRect: () => ({ top: 17 }) };
+  measure(bar, island);
+  assert.equal(style.get("--dock-h"), "94px");
+  assert.equal(hidden, false);
+  bar.offsetHeight = 0;
+  measure(bar, island);
+  assert.equal(style.has("--dock-h"), false);
+  assert.equal(hidden, true);
 });
 
-// S-plugin-connection-card B1: the Assistant's connection card checks the login address with the card's own function, written into
-// the script from it (on the one loopback spelling); the same addresses are opened and refused as by the shell's card.
-test("S-plugin-connection-card B1 the Assistant's card opens only an https login or one on this computer, never one with a user name in it", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT, start = script.indexOf("const isLoopbackHostname = "), end = script.indexOf("let state = null", start);
-  assert.ok(start > 0 && end > start, "the card writes the check in");
-  assert.equal(/127\\\.0\\\.0\\\.1\|localhost\)\[:\/\]/u.test(script), false, "no second spelling of this computer is left");
-  const check = new Function(`${script.slice(start, end)}; return isConnectionLoginUrl;`)() as (value: string) => boolean;
-  for (const url of LOGIN_URLS_OPENED) assert.equal(check(url), true, url);
-  for (const url of LOGIN_URLS_REFUSED) assert.equal(check(url), false, url);
+test("S-plugin-connection-card B1 only supported login addresses pass the shared check", () => {
+  for (const url of LOGIN_URLS_OPENED) assert.equal(isConnectionLoginUrl(url), true, url);
+  for (const url of LOGIN_URLS_REFUSED) assert.equal(isConnectionLoginUrl(url), false, url);
 });
 
-test("S-plugin-connection-card B1 the Assistant's card checks the login address before it opens the browser or the window it reserved", () => {
-  const { opens, unchecked } = loginOpens(ASSISTANT_ISLAND_FACTORY_SCRIPT);
-  assert.equal(opens, 2, "the card opens the login in the system browser or in the window it reserved");
-  assert.deepEqual(unchecked, [], "each open comes after isConnectionLoginUrl");
+test("S-plugin-connection-card B1 the mounted card checks every address before either browser handoff", async () => {
+  for (const external of [true, false]) {
+    const opened: string[] = [], denied: string[] = [];
+    const open = (url: string) => { opened.push(url); };
+    let url = "", click!: (event: unknown) => Promise<void>;
+    const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
+      molisWorkRequest: async () => ({ authorization_url: url }), molisWorkOpenExternalUrl: external ? open : undefined };
+    const card = assistantModule("connection", globals).createConnection({ thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
+    const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };
+    const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
+      querySelector: (selector: string) => selector === ".connection-need-area__note" ? note : null,
+      addEventListener: (_type: string, handler: typeof click) => { click = handler; } };
+    card.connectionCard(root, { work_id: "w" }, { card_id: "c" });
+    await new Promise<void>(resolve => setImmediate(resolve));
+    for (url of [...LOGIN_URLS_OPENED, ...LOGIN_URLS_REFUSED]) {
+      await click({ isTrusted: true, target: { closest: () => ({ dataset: { framedControl: "connect" } }) } });
+    }
+    assert.deepEqual(opened, LOGIN_URLS_OPENED);
+    assert.deepEqual(denied, LOGIN_URLS_REFUSED.map(() => t.text("workbench.assistant-connection.service-returned-invalid-authorization-address-please-retry")));
+  }
 });
 
 test("D0007 D0337 actual list script rejects late A/B/A responses and preserves current drafts", async () => {
-  const begin = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  let worksRead = ");
-  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  const reload = ", begin);
-  assert.ok(begin > 0 && end > begin);
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
-  const script = new Function("host", "api", `let works=[],curId=null,tabs=[],view=null;
-    const island={isConnected:true}, remember=()=>{},saveTabs=()=>{},openTab=()=>{},paintList=()=>{},paintAim=()=>{},paintSum=()=>{},drawTabs=()=>{};
-    ${ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(begin,end)}
-    return {loadWorks,read:()=>works,edit:(id,text,revision)=>{curId=id;works=works.map(work=>work.work_id===id?{...work,draft:text,draft_revision:revision}:work);}};`);
-  const list = script({ route: () => route }, (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })));
+  const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
+  const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
+    host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
+    session, island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
+  });
+  const list = { loadWorks, read: () => structuredClone(session.works), edit: (id: string, draft: string, draft_revision: number) => {
+    session.curId = id;
+    session.works = session.works.map(work => work.work_id === id ? { ...work, draft, draft_revision } : work);
+  } };
   const a = list.loadWorks(); route = "B"; const b = list.loadWorks(); route = "A"; const again = list.loadWorks();
   assert.deepEqual(pending.map(item => item.route), ["A", "B", "A"]);
   const work = assistantWorkFixture;
@@ -144,19 +157,21 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
 });
 
 test("a work in front takes the new conversation's starting points out of its details, so they never show its state as it was", () => {
-  const begin = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  const emptyList = ");
-  const end = ASSISTANT_ISLAND_FACTORY_SCRIPT.indexOf("  /* ─── The event the conversation is about", begin);
-  assert.ok(begin > 0 && end > begin);
-  type Node = { cls: string; text?: string; kids: Node[]; dataset: Record<string, string> };
-  const list = { dataset: {} as Record<string, string>, kids: [] as Node[], replaceChildren(...kids: Node[]) { this.kids = kids; } };
-  const script = new Function("list", `let curId=null,curEvent=null,works=[],project=null;
-    const island={querySelector:()=>list}, readText=(key)=>key, input={focus(){}}, startersFor=()=>[], useStarter=()=>false, switchTo=()=>{};
-    const stateLabel=(state)=>"state:"+state, markOf=()=>"";
-    const el=(tag,cls,text)=>({cls,text,kids:[],dataset:{},type:"",append(...kids){this.kids.push(...kids);},addEventListener(){}});
-    ${ASSISTANT_ISLAND_FACTORY_SCRIPT.slice(begin, end)}
-    return {paintEmpty,set:(next)=>{({curId=curId,curEvent=curEvent,works=works}=next);}};`);
-  const island = script(list) as { paintEmpty(): void; set(next: { curId?: string | null; curEvent?: string | null; works?: unknown[] }): void };
-  const states = () => list.kids.flatMap(node => node.kids).filter(node => node.cls === "assistant-start-state").map(node => node.text);
+
+  class Node {
+    dataset = {}; children: Node[] = []; className = ""; textContent = "";
+    append(...kids: Node[]) { this.children.push(...kids); }
+    replaceChildren(...kids: Node[]) { this.children = kids; }
+    addEventListener() {}
+  }
+  const list = new Node();
+  const session = { works: [], curId: null, urgentWorks: new Set(), unreadWorks: new Set() };
+  const { paintEmpty } = assistantModule("head", { document: { ...listener, createElement: () => new Node() } }).createHead({
+    session, thread: listener, WAITING: new Set(), island: { querySelector: (selector: string) => selector === "[data-assistant-empty-list]" ? list : null },
+    readText: String, stateLabel: (state: string) => "state:" + state, startersFor: () => [],
+  });
+  const island = { paintEmpty, set: (next: object) => Object.assign(session, next) };
+  const states = () => list.children.flatMap(node => node.children).filter(node => node.className === "assistant-start-state").map(node => node.textContent);
   // A new conversation offers the recent works to go back to, each with its state.
   island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", updated_at: "2026-12-03T01:00:00Z" }] });
   island.paintEmpty();
@@ -164,7 +179,7 @@ test("a work in front takes the new conversation's starting points out of its de
   // That work is opened and finishes: its details no longer carry the list, nor a 「进行中」 for it.
   island.set({ curId: "w1", works: [{ work_id: "w1", title: "Draft the plan", state: "completed", updated_at: "2026-12-03T01:05:00Z" }] });
   island.paintEmpty();
-  assert.deepEqual(list.kids, [], "the starting points are gone while a work is in front");
+  assert.deepEqual(list.children, [], "the starting points are gone while a work is in front");
   // Back to a new conversation, the list is painted afresh with the state as it is now.
   island.set({ curId: null });
   island.paintEmpty();
@@ -181,7 +196,6 @@ test("D0007: served Assistant response fixtures compile against the owning publi
 
 test("D0007 D0009: the served usage client reads empty, running and failed responses and never reuses an older round's model or tokens", async () => {
   const { assistantViewFixtures } = await import("./fixtures/assistant-browser-contract.js");
-  const { ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
   class Node {
     children: Array<Node | string> = []; hidden = false; dataset: Record<string, string> = {};
     querySelector() { return null; }
@@ -189,7 +203,7 @@ test("D0007 D0009: the served usage client reads empty, running and failed respo
     replaceChildren(...values: Array<Node | string>) { this.children = values; }
     text(): string { return this.children.map(value => typeof value === "string" ? value : value.text()).join(" "); }
   }
-  const create = new Function("globalThis", `return (${ASSISTANT_SIDE_USAGE_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } });
+  const create = assistantModule("usage", { t: { text: pageText("zh") } }).createUsagePane;
   for (const [name, view] of Object.entries(assistantViewFixtures)) {
     const box = new Node();
     const client = create({ el: (_tag: string, _class: string, text?: string) => { const node = new Node(); if (text) node.append(text); return node; },
@@ -202,79 +216,81 @@ test("D0007 D0009: the served usage client reads empty, running and failed respo
   }
 });
 
-// E3 (2026-11-11 review): the page's glyph in 「发给」 comes from the island's own rendered platform glyphs, not from the
-// composer's DOM: reaching into `.mw-composer__to svg` made the bottom bar depend on the component's internals.
-test("the page's glyph in 「发给」 is drawn from the assistant's own rendered glyphs, not read out of the composer", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  assert.doesNotMatch(script, /keepGlyph|pageGlyphs|\.mw-composer__to svg/, "no composer DOM is read for a glyph");
-  assert.match(script, /const glyphSprite = island\.querySelector\("\[data-assistant-glyphs\]"\)/);
-  assert.match(script, /const pageGlyph = \(name\) => \{/);
-  assert.match(script, /mark = named \? pageGlyph\(named\.icon\) : null/, "the 「发给」 row's mark comes from the receiver's icon name");
+test("the recipient uses a clone of the named page glyph from its own sprite", () => {
+  const children: unknown[] = [];
+  const holder = { setAttribute: noop, append: (child: unknown) => children.push(child), get childElementCount() { return children.length; } };
+  const { pageGlyph } = assistantModule("recipients", { document: { createElement: () => holder } });
+  const sprite = { content: { querySelector(selector: string) {
+    assert.equal(selector, '[data-glyph="note"]');
+    return { firstElementChild: { cloneNode: (deep: boolean) => ({ deep }) } };
+  } } };
+  assert.equal(pageGlyph(sprite, "invalid name"), null);
+  assert.equal(pageGlyph(sprite, "note"), holder);
+  assert.deepEqual(children, [{ deep: true }]);
 });
 
-// E8 (2026-11-11 review): files the side pane takes are dropped silently when a page in front has the bar. The path is
-// defensive today (the panel is the Assistant's, so that page does not take the bar then), but a silent drop is the wrong
-// failure: say why, so a later path that does reach it cannot lose the person's files without a word.
-test("files the side pane takes say why they were not added while a page has the bar", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  const addFiles = script.match(/function addFiles\(chosen\) \{[\s\S]*?\n  \}/)?.[0] ?? "";
-  assert.ok(addFiles, "addFiles is found");
-  assert.match(addFiles, /if \(boundPage\) \{ host\.showToast\?\.\(/);
-  assert.match(addFiles, /composer\?\.attach\(chosen\)/);
-  assert.doesNotMatch(addFiles, /^\s*if \(!boundPage\) composer\?\.attach\(chosen\);\s*$/m, "the old silent guard is gone");
+test("files from the side pane explain why a page receiver cannot accept them", () => {
+  const notes: string[] = [];
+  const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
+    readText: t.text, compose: listener, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+  });
+  composer.addFiles([new File(["draft"], "draft.txt")]);
+  assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);
 });
 
-// Batch 101-1: Assistant problem action routing and material/group labels must not match Chinese text.
-test("101-1: assistant-island routes problem actions by action_kind and translates material kinds and work groups", () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  assert.doesNotMatch(script, /\/模型\/\.test|shown\.action === "打开设置"/, "no Chinese regex or literal action routing");
-  assert.match(script, /shown\.action_kind === "open_model_settings"/);
-  assert.match(script, /problem\.action_kind === "open_model_settings"/);
-  assert.match(script, /const problemOf = \(next\) =>/);
-  assert.match(script, /workbench\.assistant-island\.material-kind-image/);
-  assert.match(script, /workbench\.assistant-island\.group-waiting/);
+test("101-1 problem actions follow action_kind even when the developer message looks like a setting", () => {
+  const nodes: { href?: string }[] = [];
+  const { problemAction, problemOf } = assistantModule("render", { document: { createElement: () => ({ ...listener }) } });
+  const box = { append: (node: object) => nodes.push(node) };
+  problemAction(box, { action: "打开设置" }, t.text, noop);
+  assert.equal(nodes[0]?.href, undefined);
+  problemAction(box, problemOf({ body: { details: { action_kind: "open_model_settings" } } }), t.text, noop);
+  assert.equal(nodes[1]?.href, "/settings/models");
+  assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
   assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
 });
 
 test("slash catalogs follow the new work selection or saved work and discard replies from the previous partition", async () => {
-  const script = ASSISTANT_ISLAND_FACTORY_SCRIPT;
-  const selection = script.slice(script.indexOf("  const personalSpaceId ="), script.indexOf("  const executorOffer ="));
-  const catalog = script.slice(script.indexOf("  let catalog ="), script.indexOf('  compose.addEventListener("focusin"'));
+
   const pending: Array<{ route: string; resolve(value: unknown): void }> = [];
-  const menu = new Function("api", `let project = null, nextScope = "personal", curEvent = null, work = null;
-    const getWork = () => work, input = { value: "" }, document = {}, json = JSON.stringify;
-    ${selection}
-    ${catalog}
-    return { readCatalog, rows: () => catalogReady() ? rows : null, page: id => project = { id }, select: id => nextScope = id,
-      openWork: id => work = { scope: { kind: "project", project_id: id } } };`)(
-    (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })));
+  const session = { project: null as { id: string } | null };
+  const targeting = { nextScope: "personal" };
+  let work: { scope: { project_id: string } } | null = null;
+  const document = { ...listener, querySelectorAll: () => [], documentElement: { dataset: {} } };
+  const choices = assistantModule("choosers", { document }).createChoosers({ session, targeting, getWork: () => work, island: listener,
+    api: (_path: string, _method: string, _body: unknown, route: string) => new Promise(resolve => pending.push({ route, resolve })) });
+  const menu = assistantModule("catalog", { document }).createCatalog({
+    choices, compose: listener, session, input: { value: "" }, readText: t.text, starters: { startersFor: () => [] },
+  });
   const checkRequests = (partition: string) => {
     const pair = pending.splice(0);
     assert.deepEqual(pair.map(request => request.route), ["capabilities", "methods"].map(name => `/projects/${partition}/api/assistant/${name}`));
     return () => { pair[0]!.resolve({ capabilities: [{ title: partition, enabled: true }] }); pair[1]!.resolve({ methods: [{ name: partition }] }); };
   };
   const home = menu.readCatalog(); checkRequests("personal")(); await home;
-  menu.page("board");
-  assert.equal(menu.rows().methods[0].name, "personal");
-  menu.select("project");
-  assert.equal(menu.rows(), null);
+  session.project = { id: "board" };
+  assert.ok(menu.commands()[0].label.includes("personal"));
+
+  targeting.nextScope = "project";
+  assert.equal(menu.commands().length, 0);
   const board = menu.readCatalog(), finishBoard = checkRequests("board");
-  menu.openWork("saved");
+  work = { scope: { project_id: "saved" } };
   const saved = menu.readCatalog(); checkRequests("saved")(); await saved;
   finishBoard(); await board;
-  assert.deepEqual(menu.rows(), { capabilities: [{ title: "saved", enabled: true }], methods: [{ name: "saved" }] });
+  const commands = menu.commands();
+  assert.equal(commands.length, 2);
+  assert.ok(commands.every((row: { label: string }) => row.label.includes("saved")));
 });
 
 test("the context pane keeps both previews for identically named files and lists a reused file only once", async () => {
-  const { ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
-  const create = new Function("globalThis", "window", `return (${ASSISTANT_SIDE_CONTEXT_FACTORY_SCRIPT});`)({ t: { text: pageText("zh") } }, {});
+  const create = assistantModule("side-context", { t: { text: pageText("zh") }, window: {} }).createSideContext;
   const previews: string[] = [], node = { dataset: {} };
   const file = (material_id: string) => ({ kind: "text", material_id, title: "budget.txt" });
   const rounds = [{ run_id: "r1", materials: [file("a")] }, { run_id: "r2", materials: [file("b"), file("a")] }];
   const el = () => ({ append() {}, addEventListener() {} });
-  const client = create({ el, group: el, tile: el, glyph: el, sideAct: el, kinds: {}, paintBlock() {},
+  const client = create({ readText: pageText("zh"), el, group: el, tile: el, glyph: el, sideAct: el, kinds: {}, paintBlock() {},
     block: () => node, keepFocus: (_: unknown, paint: () => void) => paint(), sidePanelHere: () => true,
     current: () => ({ work: { work_id: "w1" }, rounds }), pending: () => [],
     readBack: (material: { material_id: string }) => { previews.push(material.material_id); } });
@@ -286,8 +302,7 @@ test("the context pane keeps both previews for identically named files and lists
 });
 
 test("the sidebar starts reading a new work or revision immediately and ignores old surroundings", async () => {
-  const { ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT } = await import("../apps/workbench/dist/scripts/client/assistant-side-context.js");
-  const factory = new Function("globalThis", "return (" + ASSISTANT_SIDE_SURROUNDINGS_FACTORY_SCRIPT + ");")({ t: { text: pageText("zh") } });
+  const factory = assistantModule("surroundings", { t: { text: pageText("zh") } }).createSurroundings;
   const env = { dataset: {} }, tools = {}, reads: Array<{ url: string; answer: (title: string) => void }> = [];
   const shown: string[] = [];
   const sidebar = factory({ environmentBlock: () => env, toolsBlock: () => tools, el: () => ({ children: [], append() {} }),
@@ -306,4 +321,64 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   reads[0]!.answer("older");
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual(shown, ["latest"]);
+});
+
+test("the subtask float submits Work and SDK decisions against the original child and binding", async () => {
+  class Trigger {}
+  const focus = new Trigger(), document = new EventTarget();
+  const decisions: unknown[] = [];
+  let opened: { reviews: unknown; focus: unknown; signal: AbortSignal; work_id: string; parent_run_id?: string; child_id?: string };
+  let click: (event: unknown) => void;
+  const actions = { addEventListener(_type: string, fn: typeof click) { click = fn; }, querySelectorAll: () => [] };
+  Object.assign(document, {
+    documentElement: {}, activeElement: focus, querySelector: () => ({ dataset: { loaded: "true" } }),
+    createElement: () => ({ dataset: {}, isConnected: true, querySelectorAll: () => [], querySelector: () => actions }),
+  });
+  document.addEventListener("molis:assistant-subtask-open", event => { opened = (event as CustomEvent).detail; });
+  const globals = { document, HTMLElement: Trigger, t, AbortController, CustomEvent, molisWorkAccountTransition: { page: () => noop } };
+  runInNewContext(pageTextScript("en"), globals);
+  const reviews = assistantModule("review", globals).createReview({ kit: {}, bindReviewCode: noop });
+  const entry = assistantModule("subtask-entry", globals).createSubtaskEntry({
+    host: { route: (path: string) => "/projects/p" + path }, island: { isConnected: true }, reviews, permissions: {},
+    showError: (error: unknown) => { throw error; },
+  });
+  await entry.openSubtask("child-work");
+  assert.equal(opened!.focus, focus);
+  assert.equal(opened!.work_id, "child-work");
+  const lifetime = { visible: true, alive: true, signal: opened!.signal, own: noop };
+  let refreshes = 0;
+  const { assistantSubtaskReviews } = assistantModule("../assistant-subtask-reviews", globals);
+  const panel = assistantSubtaskReviews({
+    mountPluginClient: () => lifetime, work: opened!.reviews, refresh: () => ++refreshes,
+    api: async (path: string, body: unknown) => { decisions.push(structuredClone([path, body])); },
+    sdkPath: (target: string) => "/sdk/" + target,
+    reviews: (host: { route(path: string): string; decide(input: unknown, signal: AbortSignal): Promise<void> }) => {
+      assert.equal(host.route("/read"), "/projects/p/read");
+      return async () => host.decide({ review_id: "sdk-review", decision: "reject", version: "v2" }, lifetime.signal);
+    },
+  });
+  const root = { replaceChildren: noop }, binding = { run: { run_id: "work-run" } };
+  const view = { target: opened!.work_id, binding: JSON.stringify(binding) };
+  const [detail] = panel.rememberWork(view.target, view.binding, {
+    work: { work_id: view.target },
+    reviews: [{ review_id: "work-review", run_id: "work-run", version: "v1", decisions: ["approve"], html: "<div></div>" }],
+  });
+  assert.equal(panel.mount(root, { ...view, binding: "changed" }, detail), undefined);
+  panel.mount(root, view, detail);
+  const press = { isTrusted: true, target: { closest: (selector: string) => selector === "[data-assistant-decision]" ? { dataset: { assistantDecision: "approve" } } : null } };
+  click!(press);
+  click!(press);
+  await new Promise<void>(resolve => setImmediate(resolve));
+  assert.equal(refreshes, 1);
+  await entry.openSubtask("parent", "parent-run", "agent");
+  assert.deepEqual([opened!.work_id, opened!.parent_run_id, opened!.child_id], ["parent", "parent-run", "agent"]);
+  const childRun = { run_id: "agent-run", session_id: "original" };
+  const [sdkDetail] = panel.rememberSdk(opened!.child_id, { project_id: "p" }, { child: { child_run: childRun } }, true);
+  panel.mount(root, { target: "agent", binding: JSON.stringify(childRun) }, sdkDetail).update();
+  assert.deepEqual(decisions, [
+    ["/works/child-work/reviews/work-review", { decision: "approve", version: "v1", subtask: binding }],
+    ["/sdk/agent/reviews/sdk-review", { review_id: "sdk-review", decision: "reject", version: "v2", child_run: childRun }],
+  ]);
+  entry.closeSubtask();
+  assert.equal(opened!.signal.aborted, true);
 });

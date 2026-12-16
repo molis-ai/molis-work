@@ -68,21 +68,17 @@ export function pageNavigation(scope: FrameScope, port: MessagePort, side: boole
   if (owner.querySelector("[data-global-search-dialog]")) shortcuts.push("Mod+K", "Mod+F");
   // ⌘\ / Ctrl+\ collapses or opens the shell's right side wherever the keyboard is.
   if (owner.querySelector("[data-side-tabs]")) shortcuts.push("Mod+Backslash");
-  // Workspace navigation shortcuts forwarded from inside Layer 2 plugin frames (102-1):
-  // Advertise only when THIS document owns a tab workspace (top workbench or embedded side pane),
-  // so standalone side-view frames do not intercept and silently drop them.
+  // Only a document with a tab workspace handles navigation. Standalone side views must leave those shortcuts alone.
   const WORKSPACE_SHORTCUTS = ["Mod+BracketLeft", "Mod+BracketRight", "Alt+ArrowLeft", "Alt+ArrowRight", "Mod+Shift+T", "Mod+Shift+Enter"];
   const ownsWorkspace = Boolean(document.querySelector("[data-tab-workspace], .workspace-history"));
   // BLIND-23: ⌥[ goes back to the work item before (the mainline switcher's), ⌥L puts the focus on the work bar's card, ⌘W closes the
   // current tab, ⌘1…⌘9 show a tab of the strip and ⌘, opens settings. Like the workspace chords, each is offered only by the document
-  // that draws what hears it (an embedded pane page draws no strip, work bar or settings entry), and is answered there.
-  const embedded = document.body.hasAttribute("data-pane-embedded");
+  // that draws the corresponding control.
   const local = [
-    ...(ownsWorkspace ? WORKSPACE_SHORTCUTS : []),
-    ...(ownsWorkspace && !embedded ? ["Mod+W", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => "Mod+Digit" + n)] : []),
+    ...(ownsWorkspace ? [...WORKSPACE_SHORTCUTS, "Mod+W", ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => "Mod+Digit" + n)] : []),
     ...(document.querySelector("[data-corner-mainline]") ? ["Alt+BracketLeft"] : []),
-    ...(document.querySelector("[data-work-bar]") && !embedded ? ["Alt+L"] : []),
-    ...(document.querySelector('[data-directory-open="settings"]') && !embedded ? ["Mod+Comma"] : []),
+    ...(document.querySelector("[data-work-bar]") ? ["Alt+L"] : []),
+    ...(document.querySelector('[data-directory-open="settings"]') ? ["Mod+Comma"] : []),
   ];
   shortcuts.push(...local);
   // The channel keeps focus after the visibility message, including a previously hidden side view.

@@ -21,7 +21,7 @@ export function frameRunFollower(path: string, fetchFrame: typeof fetch, lifetim
             if (view) receive(view);
           },
         });
-      })().catch(() => undefined).finally(() => { if (!controller.signal.aborted) done?.(ended); });
+      })().catch(() => undefined).finally(() => { if (!signal.aborted) done?.(ended); });
       return () => controller.abort();
     },
   };

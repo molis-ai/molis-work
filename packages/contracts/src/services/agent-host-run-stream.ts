@@ -39,7 +39,7 @@ export function agentRunPatch(before: AgentRunView, after: AgentRunView): AgentR
   const fields: Record<string, unknown> = {}, removed: (keyof AgentRunView)[] = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof AgentRunView>) {
     if (LISTS.has(key) || before[key] === after[key]) continue;
-    if (key in after) fields[key] = after[key];
+    if (after[key] !== undefined) fields[key] = after[key];
     else removed.push(key);
   }
   const turns = tail(before.turns, after.turns), activity = tail(before.activity, after.activity);
@@ -52,9 +52,12 @@ export function agentRunPatch(before: AgentRunView, after: AgentRunView): AgentR
 export function applyAgentRunFrame(view: AgentRunView | undefined, frame: AgentRunStreamFrame): AgentRunView | undefined {
   if (frame.type === "view") return frame.view;
   if (frame.type === "end" || !view) return view;
-  const next: Record<string, unknown> = { ...view, ...frame.fields };
-  for (const key of frame.removed ?? []) delete next[key];
-  if (frame.turns) next.turns = [...view.turns.slice(0, frame.turns.from), ...frame.turns.entries];
-  if (frame.activity) next.activity = [...view.activity.slice(0, frame.activity.from), ...frame.activity.entries];
-  return next as unknown as AgentRunView;
+  const next: AgentRunView = {
+    ...view,
+    ...frame.fields,
+    ...(frame.turns ? { turns: [...view.turns.slice(0, frame.turns.from), ...frame.turns.entries] } : {}),
+    ...(frame.activity ? { activity: [...view.activity.slice(0, frame.activity.from), ...frame.activity.entries] } : {}),
+  };
+  for (const key of frame.removed ?? []) Reflect.deleteProperty(next, key);
+  return next;
 }

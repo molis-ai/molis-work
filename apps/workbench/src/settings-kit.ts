@@ -1,3 +1,4 @@
+import { SKILL_SETTINGS_CLIENT_SCRIPT } from "./settings-skills.js";
 import { readFileSync } from "node:fs";
 import { CHARACTER_IMPORT_RUNTIMES } from "@molis-ai/molis-work-contracts/modules/characters";
 import { externalTool } from "@molis-ai/molis-work-contracts/platform/external-tools";
@@ -35,6 +36,6 @@ export function renderKitSettings({ projectId }: { projectId: string | null }): 
  */
 let client: string | null = null;
 export function renderMolisWorkKitClientScript(): string {
-  return client ??= `${ANCHORED_MENU_CLIENT_SCRIPT}\n${readFileSync(new URL("./kit-client.js", import.meta.url), "utf8").trim()}`;
+  return client ??= SKILL_SETTINGS_CLIENT_SCRIPT + `${ANCHORED_MENU_CLIENT_SCRIPT}\n${readFileSync(new URL("./kit-client.js", import.meta.url), "utf8").trim()}`;
 }
 export const KIT_SETTINGS_LOADER_SCRIPT = readFileSync(new URL("../dist/kit-loader.js", import.meta.url), "utf8").trim();

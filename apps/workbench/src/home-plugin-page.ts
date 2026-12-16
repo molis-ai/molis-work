@@ -1,18 +1,17 @@
+import { readFileSync } from "node:fs";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, type TextArgs, type TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
-import { SIDE_PLACE_SCRIPT, sideViewBridgeScript, sideViewPlaceKey } from "./side-view-document.js";
+import { sideViewPlaceKey } from "./side-view-document.js";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import { t as uiText, escapeHtml, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, TIP_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, type DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument } from "./document-shell.js";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { HOME_MODEL_SETTINGS_CLIENT_SCRIPT } from "./scripts/home-model-settings.js";
-import { homeToolKeysScript } from "./home-plugin-navigation.js";
-import { PLACEMENT_FACTORY_SCRIPT } from "./scripts/client/placement.js";
-import { objectLinkAt } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { homePluginKeys, homeToolKeysScript } from "./home-plugin-navigation.js";
 import type { WorkbenchRendererPorts } from "./renderer.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderAppearanceNotice } from "./settings-appearance.js";
@@ -113,30 +112,10 @@ export function renderHomePluginPage(entry: { readonly manifest: Pick<PluginMani
       </div>
     </dialog>${renderAppearanceNotice(appearance)}
     <script type="application/json" data-home-plugin-config>${scriptJson(homeConfig)}</script><script>${UI_REQUEST_CLIENT_SCRIPT}${appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(appearance)}<script src="/assets/molis-work-plugin-frame.js"></script><script>
-    const __homeCfg = JSON.parse(document.querySelector('script[data-home-plugin-config]')?.textContent || '{}');
-    ${`if(window===top) globalThis.molisPlacement = (${PLACEMENT_FACTORY_SCRIPT})({translate:globalThis.t.text,route:path=>__homeCfg.route+path,headers:()=>molisWorkControlHeaders(),projectTitle:__homeCfg.projectTitle,openItem:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id})),openPluginRecord:(plugin,id)=>location.assign((${objectLinkAt.toString()})(__homeCfg.route,{surface:plugin,id}))});`}
-    const homeNote=error=>{const note=document.querySelector('[data-home-status]');molisWorkRequest.show(note,error);note.hidden=false;};
-    const homePlace=${side ? SIDE_PLACE_SCRIPT : "null"};
-    const homeFrameHost={side:__homeCfg.side,mountPluginClient:(${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(),route:path=>__homeCfg.route+path,projectId:()=>__homeCfg.projectId,projectTitle:()=>__homeCfg.projectTitle${side ? `,page:homePlace.current,status:status=>parent.postMessage({type:'molis:side-status',status},location.origin)` : ""}};
-    let homeMounted=null;
-    const mountHome=()=>{const root=document.querySelector('[data-deferred-surface]');homePlace?.ask();homeMounted=root?molisPluginFrames.mount(root,homeFrameHost,__homeCfg.pack):null;homeMounted?.catch(homeNote);};
-    // Turning the plugin on or off (or starting it again) changes what this page shows: its view, or why it is not there. The page the
-    // Host draws now is read and its header and main area take their place here; the old view is closed first (no page reload).
-    const followHome=async()=>{
-      const next=new DOMParser().parseFromString(await molisWorkRequest(location.pathname+location.search,{as:'text',headers:{Accept:'text/html'}}),'text/html');
-      (await homeMounted?.catch(()=>null))?.scope.dispose();homeMounted=null;
-      const main=document.querySelector('main.home-plugin-main'),theirMain=next.querySelector('main.home-plugin-main');
-      const head=document.querySelector('body > header'),theirHead=next.querySelector('body > header');
-      if(head&&!theirHead)head.remove();else if(theirHead){const node=document.importNode(theirHead,true);if(head)head.replaceWith(node);else main?.before(node);}
-      if(main&&theirMain)main.replaceWith(document.importNode(theirMain,true));
-      document.querySelector('[data-home-status]').hidden=true;
-      bindLifecycle();mountHome();
-    };
-    const bindLifecycle=()=>document.querySelector('[data-home-lifecycle]')?.addEventListener('click',async(event)=>{
-      const button=event.currentTarget;button.disabled=true;
-      try{await molisWorkRequest(__homeCfg.lifecycleRoute+button.dataset.homeLifecycle,{body:{},fallback:globalThis.t.text("workbench.home-plugin-page.couldn-t-change-plugin-state")});await followHome();
-      }catch(error){homeNote(error);button.disabled=false;}
-    });
-    mountHome();bindLifecycle();${MICRO_INTERACTION_CLIENT_SCRIPT}${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${HOME_MODEL_SETTINGS_CLIENT_SCRIPT}
-    ${side ? sideViewBridgeScript(route) : ""}${homeToolKeysScript()}${side ? `addEventListener('keydown',event=>{if(event.key==='Escape'&&!event.defaultPrevented&&!document.querySelector('dialog[open],:popover-open'))parent.postMessage({type:'molis:side-close'},location.origin);});` : ""}</script>` });
+    ${HOME_PLUGIN}((${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})());
+    ${MICRO_INTERACTION_CLIENT_SCRIPT}${COPY_FEEDBACK_CLIENT_SCRIPT}${FEEDBACK_CLIENT_SCRIPT}${CRAFT_FINISH_CLIENT_SCRIPT}${REFLOW_CLIENT_SCRIPT}${SCROLL_FOLLOW_CLIENT_SCRIPT}${STATE_RING_CLIENT_SCRIPT}${SELECT_MENU_CLIENT_SCRIPT}${MEDIA_ZOOM_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${OVERFLOW_FADE_CLIENT_SCRIPT}${FIELD_FIT_CLIENT_SCRIPT}${ROVING_FOCUS_CLIENT_SCRIPT}${FLOATING_DETAILS_CLIENT_SCRIPT}${TIP_CLIENT_SCRIPT}${HOME_MODEL_SETTINGS_CLIENT_SCRIPT}
+    ${side ? `${HOME_SIDE}((${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), ${scriptJson(homePluginKeys())});` : homeToolKeysScript()}</script>` });
 }
+
+const HOME_PLUGIN = readFileSync(new URL("./home-plugin.js", import.meta.url), "utf8").trim();
+const HOME_SIDE = readFileSync(new URL("./home-side.js", import.meta.url), "utf8").trim();

@@ -427,7 +427,11 @@ function noteToolResult(state: PrologueStreamState, event: Extract<PrologueEvent
   const skill = state.skill_read_calls.get(event.callId);
   if (skill) {
     state.skill_read_calls.delete(event.callId);
-    if (event.outcome === "returned" && !event.errorCode) rememberSkillReads(state.skill_reads, skill.capability, event.callId, event.text, skill.handles, state.skill_read_pages);
+    if (event.outcome === "returned" && !event.errorCode) {
+      const next = [...state.skill_reads];
+      rememberSkillReads(next, skill.capability, event.callId, event.text, skill.handles, state.skill_read_pages);
+      if (next.length !== state.skill_reads.length) state.skill_reads = next;
+    }
   }
   const materialId = state.material_reads?.finish(event.callId, event.text, event.outcome === "returned" && !event.errorCode);
   const failure = event.outcome === "failed" || event.errorCode ? failureOf(event) : {};
@@ -499,7 +503,7 @@ function rememberOffer(state: PrologueStreamState, text: string): void {
   let offer: AgentRunOffer | undefined;
   try { offer = (JSON.parse(text) as { offer?: AgentRunOffer }).offer; } catch { return; /* not a record the tool wrote */ }
   if (!offer || typeof offer.offer_id !== "string" || state.offers.some(held => held.offer_id === offer!.offer_id)) return;
-  state.offers.push(offer);
+  state.offers = [...state.offers, offer];
 }
 
 function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, at: string | null): boolean {
@@ -565,8 +569,8 @@ function applyTurnChanges(state: PrologueStreamState, event: PrologueEvent, at: 
   if (!Number.isSafeInteger(changed.turn) || !Array.isArray(changed.changes) || !changed.changes.length
     || state.turn_changes.some(entry => entry.turn === changed.turn)) return false;
   closeStreaming(state);
-  state.turn_changes.push({ turn: changed.turn, sequence: state.next_sequence++, at,
-    files: changed.changes.map(file => ({ path: file.path, byte_length: file.byteLength, digest: file.digest, checkpoint_id: file.checkpointId })) });
+  state.turn_changes = [...state.turn_changes, { turn: changed.turn, sequence: state.next_sequence++, at,
+    files: changed.changes.map(file => ({ path: file.path, byte_length: file.byteLength, digest: file.digest, checkpoint_id: file.checkpointId })) }];
   return true;
 }
 
@@ -862,29 +866,41 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
  */
 export function withRunFacts(state: PrologueStreamState, ended: boolean, view: AgentRunView): AgentRunView {
   const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry,
-    model_switch: _switch, offers: _offers, skill_reads: _reads, tool_previews: _drafts, command_preview: _output, ...rest } = view;
-  const requested = ended ? undefined : state.model_requested;
+    model_switch: prevSwitch, offers: _offers, skill_reads: _reads, tool_previews: _drafts, command_preview: _output, ...rest } = view;
+  const now = state.model_now || undefined;
+  const nowProvider = state.model_now_provider || undefined;
+  const requested = ended ? undefined : state.model_requested || undefined;
+  const requestedProvider = requested ? state.model_requested_provider || undefined : undefined;
+  const modelSwitch = now || requested
+    ? prevSwitch
+      && prevSwitch.now === now
+      && prevSwitch.now_provider_id === nowProvider
+      && prevSwitch.requested === requested
+      && prevSwitch.requested_provider_id === requestedProvider
+      ? prevSwitch
+      : {
+        ...(now ? { now } : {}),
+        ...(nowProvider ? { now_provider_id: nowProvider } : {}),
+        ...(requested ? { requested } : {}),
+        ...(requestedProvider ? { requested_provider_id: requestedProvider } : {}),
+      }
+    : undefined;
   return {
     ...rest,
     ...(!ended && state.tool_previews?.length ? { tool_previews: state.tool_previews } : {}),
     ...(!ended && state.command_preview ? { command_preview: state.command_preview } : {}),
     ...(state.error_code ? { error_code: state.error_code } : {}),
-    // Entries are never changed in place (see `replaceActivity`), so a view shares them; only the lists themselves are copied.
+    // Entries and fact collections are replaced rather than changed in place (see `replaceActivity`), so published views share them safely.
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
       ? { submitted_result: state.submission.input } : {}),
     ...(state.memory_recalled ? { memory_recalled: state.memory_recalled } : {}),
-    ...(state.todo?.length ? { todo: [...state.todo] } : {}),
-    ...(state.turn_changes.length ? { turn_changes: [...state.turn_changes] } : {}),
-    ...(state.offers.length ? { offers: [...state.offers] } : {}),
-    ...(state.skill_reads.length ? { skill_reads: [...state.skill_reads] } : {}),
+    ...(state.todo?.length ? { todo: state.todo } : {}),
+    ...(state.turn_changes.length ? { turn_changes: state.turn_changes } : {}),
+    ...(state.offers.length ? { offers: state.offers } : {}),
+    ...(state.skill_reads.length ? { skill_reads: state.skill_reads } : {}),
     ...(state.sleeping_until !== undefined && !ended ? { sleeping_until: state.sleeping_until } : {}),
-    ...(state.retry_wait && !ended ? { retry_wait: { ...state.retry_wait } } : {}),
-    ...(state.model_now || requested ? { model_switch: {
-      ...(state.model_now ? { now: state.model_now } : {}),
-      ...(state.model_now_provider ? { now_provider_id: state.model_now_provider } : {}),
-      ...(requested ? { requested } : {}),
-      ...(requested && state.model_requested_provider ? { requested_provider_id: state.model_requested_provider } : {}),
-    } } : {}),
+    ...(state.retry_wait && !ended ? { retry_wait: state.retry_wait } : {}),
+    ...(modelSwitch ? { model_switch: modelSwitch } : {}),
   };
 }
 

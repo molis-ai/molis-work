@@ -30,10 +30,34 @@ Use this only when another surface needs to show a plugin-owned object.
 - Escape dynamic text and attributes with `escapeHtml` when composing HTML. Pass ordinary unescaped text to helpers that escape labels themselves. Supply only trusted markup to HTML slots. Keep state in the owning plugin and communicate through the host bridge.
 - Refresh in place. Preserve focus, selection, scroll, composition and drafts (avoid losing post-submit typing or prompting resend once a write is confirmed). Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
 - Keep required confirmation for irreversible or external effects. For a destructive action use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })`. Cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })`. Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`.
+- Follow live Agent round progress for your plugin's own sessions via `host.runs.follow` instead of polling `agent.run.wait` (see [Following an Agent round](../../docs/platform/PLUGIN-DEVELOPMENT.md#following-an-agent-round)).
+
+## Objects and host controls in your page
+
+To show an object from another surface in the current project, give it a connected element with room to display the view. Use the target's surface identifier and object ID. The host mounts the target directly, with its own access and lifetime. There is no nested workbench. Your page never receives the target's DOM, address or credentials.
+
+```js
+function showObject(host, place, { surface, itemId, title }, showError) {
+  const view = host.view.embed(place, { surface, itemId, title })
+  let active = true
+  const close = host.scope.own(() => {
+    active = false
+    view.dispose()
+  })
+  view.ready.catch(error => {
+    if (active && place.isConnected) showError(error)
+  })
+  return close
+}
+```
+
+Call the returned `close()` before replacing the target or removing the slot. This also keeps a late failure from replacing the next view. If the current target cannot open, show the error in that slot and keep the surrounding page usable.
+
+For a host control, keep using `host.packageInstall(place, { bundle }, { signal })`, `host.connectionNeed(place, target, { signal })`, `host.view.surfaceSlot(place, { slot_id, subjects })` for a declared slot, or `host.reviews.show(place, query, { signal })`. Leave the element empty. The host tracks its position, draws the controls and handles confirmation. No measurement loop or synthetic click is needed. Abort the request or dispose the slot when finished. A cancellation or an unknown outcome must never trigger an automatic resubmission.
 
 ## Side view lifecycle
 
-After [declaring the side view](elements.md#side-views), let the host display it. For example, a button in your main view can call `host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/checklist" })`. Keep a regular tool's selection when the person changes the main view. Do not read internal workbench parameters from `host.search` or access the outer page, including `parent`, `top` and `frameElement`.
+After [declaring the side view](elements.md#side-views), let the host display it. For example, a button in your main view can call `host.messages.send({ type: "molis:side-open", tab: "plugin", view: host.pluginId + "/checklist" })`. Keep a regular tool's selection when the person changes the main view. Work within `host.root` and leave the outer document to the host.
 
 The host tells the scope when the view is shown, hidden or disposed. A hidden view can stay mounted. Use `host.scope.own(unsubscribe)` for a listener needed until disposal. Put visible work in `whenVisible`. Hiding aborts its signal and runs the cleanup returned by the callback. Showing starts it again. Disposal also cancels the mount and releases its resources.
 
@@ -50,7 +74,9 @@ For a write that changes the list, set `invalidates: ["view:checklist"]` on its 
 
 ### Position and selection
 
-Read `host.placeKey` even when `host.mount` is null. It is the main tab ID or `side:<plugin_uuid>/<view_id>` for a side view and survives reload in that position. Treat it as opaque. For example, store a per-view filter under `"pending:" + host.placeKey` in plugin local storage. Use the current place when restoring a selection or separating two drafts of the same object, keeping the draft's project and object scope. The key grants no permission, identifies no object and can outlive a mounted instance. Keep per-object state such as a handled flag keyed to the object.
+Read the current `host.placeKey` even when `host.mount` is null. Treat it as opaque. Two copies of an object have separate places. Moving the same tab to the right and back keeps its place, as does reloading that tab. Use a key such as `"pending:" + host.placeKey` for a filter. Keep project and object scope for drafts, adding the place when copies can differ. Store a handled flag by object ID. The place grants no access.
+
+`host.search` is optional and carries public navigation parameters only. The workbench no longer supplies internal pane parameters. Listen for `molis-work:select-item` on `host.root` and read the supplied `detail.itemId`, `detail.view` and `detail.intent` when present. For a declared `record_kinds` handler, use `host.onOpenRecord((request, signal) => …)` and return true only after showing the requested record. After a read, check the signal, current place and latest request before changing the view. A late restore must leave a newer choice intact.
 
 ### Following the focused object
 

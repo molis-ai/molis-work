@@ -1026,7 +1026,8 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   assert.deepEqual(onboardingTakers('code_root').map(taker => [taker.plugin_id, taker.take.capability_id, taker.take.action.audiences]), [['4195638c-0ef3-4d89-9f95-e97baad5e8c8', 'coding.onboarding.take', ['user']]]);
   // BCD-16: onboarding's Host code, page script and words name no plugin that takes a folder.
   const sourcesOf = (dir: string, match: RegExp) => readdirSync(dir).filter(name => match.test(name)).map(name => [name, readFileSync(join(dir, name), 'utf8')] as const);
-  const scanned = [...sourcesOf('apps/local-host/src', /onboarding.*\.ts$/), ...sourcesOf('apps/workbench/src/scripts', /^context-onboarding.*\.ts$/)];
+  const scanned = [...sourcesOf('apps/local-host/src', /onboarding.*\.ts$/), ...sourcesOf('apps/workbench/src/scripts', /^context-onboarding.*\.ts$/),
+    ...sourcesOf('apps/workbench/src/browser/onboarding', /\.ts$/)];
   assert.ok(scanned.length >= 10, 'the scan still has files to check');
   for (const [name, text] of scanned) assert.doesNotMatch(text, /\bcoding\b/i, name + ' names a plugin');
   for (const locale of ['zh', 'en']) {

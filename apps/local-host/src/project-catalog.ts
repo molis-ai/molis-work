@@ -19,6 +19,7 @@ import { ManagedProjectDeletion } from "./managed-project-deletion.js";
 import { advanceReadCheckGeneration } from "@molis-ai/molis-work-plugin-runtime";
 import { projectDeletedHooksFor } from "./project-deleted-hooks.js";
 import { notifySessionsDirectoriesChanged } from "./sessions-live.js";
+import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { exists } from "./file-reads.js";
 import { type CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
 export type { CreateMolisWorkProjectInput } from "./project-catalog-contract.js";
@@ -187,7 +188,7 @@ export class MolisWorkProjectCatalog {
     };
     this.commit = createCatalogCommit(db, () => this.assertCurrentSchema());
     bindDatabaseSpace(db, ensureStorageSpace(homeDirectory));
-    this.models = new ModelProviderStore({ db, secrets: createModelSecretPort(homeDirectory) });
+    this.models = new ModelProviderStore({ db, secrets: createModelSecretPort(homeDirectory), onChanged: () => invalidateExecutorOffers(homeDirectory) });
     this.homeDirectory = homeDirectory;
     this.projectsDirectory = path.join(homeDirectory, "projects");
     this.databasePath = path.join(this.projectsDirectory, "catalog.db");
@@ -506,7 +507,7 @@ export class MolisWorkProjectCatalog {
   }
 }
 
-const notifyAfter = <T>(home: string, value: T): T => (notifySessionsDirectoriesChanged(home), value);
+const notifyAfter = <T>(home: string, value: T): T => (notifySessionsDirectoriesChanged(home), invalidateExecutorOffers(home), value);
 const notifyAfterAsync = async <T>(home: string, pending: Promise<T>): Promise<T> => notifyAfter(home, await pending);
 
 const contextBindingValidation = createRuntimeProjectBindingValidation({

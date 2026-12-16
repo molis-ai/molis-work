@@ -124,10 +124,6 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench .tab-workspace:is(.is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
   body.immersive-workbench .tab-workspace.is-resizing .tab-pane-body { pointer-events: none; }
   body.immersive-workbench .tab-workspace-panes[data-split-drop-preview]::after { content: ""; position: fixed; left: var(--split-preview-left); top: var(--split-preview-top); width: var(--split-preview-width); height: var(--split-preview-height); box-sizing: border-box; pointer-events: none; z-index: 2147483646; border: 2px solid var(--blue); border-radius: 8px; background: color-mix(in srgb, var(--blue) 14%, transparent); animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
-  body.immersive-workbench[data-pane-embedded] .immersive-workspace { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; height: 100%; }
-  body.immersive-workbench[data-pane-embedded] .immersive-workspace > :is(.plugin-stack, .plugin-rail, .tree-pane, .tree-resizer, .immersive-titlebar, .workspace-chrome, .mobile-tabs, .immersive-sidebar-scrim),
-  body.immersive-workbench[data-pane-embedded] .tab-pane > .tab-strip { display: none !important; }
-  body.immersive-workbench[data-pane-embedded] .immersive-plugin-stage { grid-column: 1 !important; grid-row: 1 / -1 !important; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; display: block !important; }
   @media (max-width: 760px) {
     html body.immersive-workbench .plugin-rail-tile > .plugin-rail-ops > .rail-beside { display: none; }
   }
@@ -213,11 +209,11 @@ export const TAB_WORKSPACE_STYLES = `
   .workspace-tab-menu-colors button[aria-current]::before { box-shadow:inset 0 0 0 2px var(--ink); }
   /* The start page (specs/work-line §6.5, user 2026-11-15): what the tab strip's ＋ menu said, on the tiles. */
   /* A plugin already open says where (PFG-24): at the tile's end, beside the name; the tile's buttons take its place's room, not its place. */
-  html body.immersive-workbench:not([data-pane-embedded]) .workbench-header .plugin-picker-popover .plugin-rail-item:has(> .plugin-rail-where) { grid-template-columns: 16px minmax(0, 1fr) auto; }
-  html body.immersive-workbench:not([data-pane-embedded]) .workbench-header .plugin-picker-popover .plugin-rail-items .plugin-rail-item[data-rail-zone] > span.plugin-rail-where { grid-column: 3; grid-row: 1 / -1; align-self: center; overflow: visible; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--muted); }
+  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-item:has(> .plugin-rail-where) { grid-template-columns: 16px minmax(0, 1fr) auto; }
+  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-items .plugin-rail-item[data-rail-zone] > span.plugin-rail-where { grid-column: 3; grid-row: 1 / -1; align-self: center; overflow: visible; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--muted); }
   /* What was just closed, last: rows of the same grid, the first with the key that reopens it. */
-  html body.immersive-workbench:not([data-pane-embedded]) .workbench-header .plugin-picker-popover .plugin-rail-recent .plugin-rail-item[data-rail-zone] { grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-rows: auto; }
-  html body.immersive-workbench:not([data-pane-embedded]) .workbench-header .plugin-picker-popover .plugin-rail-recent kbd { grid-column: 3; color: var(--muted); font: inherit; font-size: 12px; }
+  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-recent .plugin-rail-item[data-rail-zone] { grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-rows: auto; }
+  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-recent kbd { grid-column: 3; color: var(--muted); font: inherit; font-size: 12px; }
   @media(max-width:760px),(pointer:coarse) {
     .workspace-layout-menu .mw-menu__item, .workspace-tab-menu input { min-height:44px; }
     .workspace-tab-menu-colors { --swatch: 44px; }

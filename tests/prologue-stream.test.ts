@@ -708,3 +708,51 @@ test("a recovery after the round was published leaves the published usage as it 
   assert.equal(state.usage.unavailable_reason, "interrupted");
   assert.notEqual(state.usage, published);
 });
+
+test("fact collections shared with a frozen published view are replaced on write rather than mutated in place", () => {
+  const state = emptyPrologueStreamState();
+  const ref = (skill_id: string) => ({ source: { kind: "plugin" as const, plugin_id: "242f7cad-0dfb-433e-9cec-78141a7051e4" }, install_id: "install", skill_id });
+  const read = { provider_id: SKILLS_PROVIDER_ID, capability_id: skillCatalogActions.readBodies.capability_id };
+  const offer = (offer_id: string) => JSON.stringify({
+    offer: { offer_id, title: offer_id, action: { capability_id: "notes.create", provider_id: "p", version: 1 }, input: {}, digest: `d-${offer_id}` },
+  });
+  apply(state,
+    { type: "todo-changed", items: [{ id: "1", text: "First", state: "pending" }] },
+    { type: "turn-changes", turn: 1, changes: [{ path: "a.ts", byteLength: 5, digest: "d1", checkpointId: "cp1" }] },
+    { type: "tool-call", call: { id: "o1", name: "molis-suggest-scope" } },
+    { type: "tool-result", callId: "o1", name: "molis-suggest-scope", outcome: "returned", text: offer("offer-1") },
+    { type: "tool-call", call: { id: "s1", name: "read-capability", input: { ...read, input: { refs: ["s1"] } } } },
+    { type: "tool-result", callId: "s1", name: "read-capability", outcome: "returned",
+      text: JSON.stringify({ results: [{ ref: ref("first"), ok: true, name: "First", body: "…" }] }) },
+    { type: "retry-waiting", model: "m", attempt: 1, waitMs: 1000, retryAtMs: Date.parse("2026-10-23T10:00:30Z"), reason: "rate-limited", why: "429" });
+  const frozenTodo = Object.freeze(state.todo!);
+  const frozenChanges = Object.freeze(state.turn_changes);
+  const frozenOffers = Object.freeze(state.offers);
+  const frozenReads = Object.freeze(state.skill_reads);
+  const frozenRetry = Object.freeze(state.retry_wait!);
+
+  apply(state,
+    { type: "todo-changed", items: [{ id: "1", text: "First", state: "done" }] },
+    { type: "turn-changes", turn: 2, changes: [{ path: "b.ts", byteLength: 8, digest: "d2", checkpointId: "cp2" }] },
+    { type: "tool-call", call: { id: "o2", name: "molis-suggest-scope" } },
+    { type: "tool-result", callId: "o2", name: "molis-suggest-scope", outcome: "returned", text: offer("offer-2") },
+    { type: "tool-call", call: { id: "s2", name: "read-capability", input: { ...read, input: { refs: ["s2"] } } } },
+    { type: "tool-result", callId: "s2", name: "read-capability", outcome: "returned",
+      text: JSON.stringify({ results: [{ ref: ref("second"), ok: true, name: "Second", body: "…" }] }) },
+    { type: "retry-waiting", model: "m", attempt: 2, waitMs: 2000, retryAtMs: Date.parse("2026-10-23T10:01:30Z"), reason: "unavailable", why: "503" });
+
+  assert.notEqual(state.todo, frozenTodo);
+  assert.notEqual(state.turn_changes, frozenChanges);
+  assert.notEqual(state.offers, frozenOffers);
+  assert.notEqual(state.skill_reads, frozenReads);
+  assert.notEqual(state.retry_wait, frozenRetry);
+  assert.equal(frozenTodo[0]?.state, "pending");
+  assert.equal(frozenChanges.length, 1);
+  assert.equal(frozenOffers.length, 1);
+  assert.equal(frozenReads.length, 1);
+  assert.equal(frozenRetry.attempt, 1);
+  assert.equal(state.turn_changes.length, 2);
+  assert.equal(state.offers.length, 2);
+  assert.equal(state.skill_reads.length, 2);
+  assert.equal(state.retry_wait?.attempt, 2);
+});

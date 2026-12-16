@@ -9,7 +9,7 @@
 | 主链 | 全仓唯一合法路径 | 重点排查的违规旁路 |
 | --- | --- | --- |
 | **1. 权限链** | `UnifiedPermissionService`（`horizontal/permissions`：`check` / `holdsService` / `recordGrant` / `onRevoked` / `revocationSignal`） | 见下节「全量权限 100% 过 UPS 专项深审」七大破窗点 |
-| **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、非懒加载隐藏 iframe 或 `KEPT_PANE_FRAMES` 回收上限（`D17` 已废除）、`srcdoc` 访问 `window.top.document` |
+| **2. 插件链** | `PartitionPluginHost` + 按 `local_access` 分档 `ExtensionHost`（至多 4 进程，`A9`）+ 分区独立 WAL 库 + 懒加载 `srcdoc` iframe | 内置插件同进程特权、共用 `molis-work.db` 遗留表、未打开就预挂全部页面、按固定数量强制回收隐藏框（`D17`）、插件越界访问外层文档 |
 | **3. 模型链** | Local Host -> `horizontal/agent-host`（全仓唯一 `@prologue/sdk` 依赖方）-> `@prologue/sdk` | 业务模块或插件直连厂商 HTTP API、绕过 `agent-host` 私调 SDK、多进程争抢同一 Home 模型运行时 |
 | **4. 动作链** | `ActionService`（`[provider_id, capability_id, project_id]`）+ 唯一回环网关 `/api/internal/action-service` | 调用方从 JSON 请求体自报 `actor`/`user` 身份（必须由宿主注入 `ActionCallContext` + `isDirectHuman()`，且网关入口拒绝自称 `agent:` 的外部客户端）、漏标 `EffectClass`、绕过动作服务直接调处理器（输入检查与权限核对随之一起跳过，处理器里“schema 已保证”的前提也不再成立） |
 | **5. 刷新链** | 插件写后发精准作用域 `invalidate(target)` -> 外壳唯一 leader-elected 复用 `/api/events` SSE -> `host.onRefresh` + `(plugin_uuid, partition_id, revision)` 切片缓存 | 外壳散落 `setInterval` 轮询、盲目全局广播刷新、非语言切换调 `location.reload()` / `refreshShell`（`D10` 已删）、臆测 TTL 缓存过期 |
@@ -133,6 +133,11 @@
 
 - **换了模型就按换后的目标核对**：一次调用可能由备用模型回答。写入前的核对、密钥与材料去向都要按实际回答的目标判断；备用目标的密钥只送给它自己的服务，材料只发往本人确认过的服务。只按发起时的默认模型核对，算作结果可能被错误提交。
 
+### 跨框消息与原处确认
+
+- 消息由哪个窗口或端口发出，结果还能交给谁？同源转发核对实际来源窗口与允许的消息，隔离框核对当前挂载的端口和目标授权。让请求跨越换位、换目标再切回、关闭或撤权，查旧结果能否改动另一份视图或重复执行。允许同一活动标签移位后继续处理仍属于它的请求。
+- 对照[原处卡片的保护范围](../../../docs/platform/UI-PLATFORM.md#原处卡片与定位)，确认可信决定区由宿主绘制。对需要稳定点按的控件，核对按下到提交之间的位置、完整可见性、裁切与遮挡，键盘焦点也要稳定。核实脚本点击、过早操作、取消、过期或撤权未产生业务写入，真实确认只执行一次。已提交但回执丢失时先核对结果。只读预览无需加确认，正常随动也不应重发动作。
+
 ## 5. `C-01..C-12` 硬安全底线专项核对
 
 对照 `docs/system/SECURITY-INVARIANTS.md` 逐条核对拒绝分支、拒绝后零副作用及对应拒绝测试：
@@ -143,6 +148,6 @@
 - **`C-03`（路径解析、安装根目录护栏与关联仓库凭据禁读 `D5`）**：全部文件访问经 `realpath` + `O_NOFOLLOW` 校验边界，归档解压与草稿构建跳过软链并防压缩炸弹（`L5-01..L5-03`）；插件沙箱默认拒绝**整个安装数据根目录**（含同级他账号空间与根凭据），仅精确只读放行当前空间的 `plugin-packages/` 与随包代码根目录（代码根在同进程内只读共享，严禁存放数据或密钥）；关联项目目录内的真实 `.env`、私钥（含 `.pem`/`.key`/`id_*`）、`~/.ssh`、`.netrc`、`.git-credentials` 对 AI、工作流、插件与外部 MCP 一律由 UPS `check` 与沙箱以 `C-03` 拒绝，**本人亲手在界面打开照常放行（`D5`）**；剪贴板拖入敏感文件照收但标为敏感，对 AI 与插件不可读（`D12`）。
 - **`C-04`（SSRF、逐跳重查与联网插件宿主转发口，决定 94）**：区分本人直接粘贴 URL 与插件/AI 发起抓取的授权范围；HTTP 重定向（上限 5 跳 `L5-16`）**每一跳**均须重新解析 DNS 并阻断回环、局域网与云元数据地址，确保违规主机零请求发出；获授 `local:network` 的插件进程在 macOS（Seatbelt 仅放行转发口端口）与 Linux（`bwrap --unshare-net` + Unix 套接字只读挂载，且对 `local:files` 档遮蔽套接字总目录）均不得直连网络，必须经每 worker 独立凭证的宿主转发口按核验后的确切 IP 连接（防 DNS 重绑定），撤权即断隧道并等转发口确认吊销。
 - **`C-05`（CSP / `srcdoc` / SVG 清洗与全语种防注入）**：插件 UI 严格隔离在无同源特权的 `srcdoc` iframe；自定义 `ui.icon` 包内 SVG、`Spatial Transfer` 跨框快照（仅收纯文本、白名单图标名与受限尺寸光栅 `ImageBitmap`）严禁夹带脚本、外链或原始 HTML/SVG 注入；记忆防注入与 `C-07` 禁区词表等保留安全规则必须覆盖全部产品支持语种（含繁简中文、英文、日文）。
-- **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。
+- **`C-06`（受限子进程执行）**：桌面壳、MCP、VCS 与本地工具调用一律 `shell: false` 并净化敏感环境变量；Coding 本地工具经受控命令审查链执行。沙箱命令全盘可读可执行但硬拦凭据禁区（含云 CLI / GPG / Vault / Terraform / Git / Cargo 凭据），写入严格限定于工作区、自身临时目录与声明的包缓存，且凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写（决定 99 ⑧，详见 [SECURITY-INVARIANTS.md](../../../docs/system/SECURITY-INVARIANTS.md#进程环境净化分级与凭据文件边界c-03--c-06)）。
 - **`C-07`（桌面操控禁区与急停）**：详见第六分册 GUI 专项。
 - **`C-10`（扩展进程分档隔离）**：核查按 `local_access` 分档的 `ExtensionHost`（至多 4 进程）及 Linux 下 `bwrap` 沙箱不可用（`sandbox=null`）时是否严格 **fail-closed** 并在挂载层遮蔽敏感路径（`1b A1/A2`）。

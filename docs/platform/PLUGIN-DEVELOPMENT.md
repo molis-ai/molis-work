@@ -149,9 +149,19 @@ host.openItem(host.pluginId, article.id, article.title)
 
 ### 右栏视图
 
+把已经打开的对象移到右栏再移回，沿用原来的主视图和标签。需要单独打开、收起的工具才声明右栏视图。两条路径见[右栏视图](../system/CALL-CHAINS.md#右栏视图)和[对象移位与嵌入](../system/CALL-CHAINS.md#对象移位与嵌入)。
+
 在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。工作台负责页签、排序和打开位置。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
 
 用 [`host.scope` 和 `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle) 管理显示期间的读取，按 `host.placeKey` 区分位置上的偏好和草稿。处理过的行直接加 `data-dimmed` 即可。照[便笺样例](../../examples/plugin-sample/README.md#试用两个右栏视图)外装后，检查切换对象、刷新恢复、停用、重新启用和卸载。[宿主生命周期](UI-PLATFORM.md#原生客户端生命周期)说明了隐藏与销毁的区别。
+
+### 在页面中显示另一个对象
+
+在主视图里留出有宽高的元素，调用 `host.view.embed(element, { surface, itemId })`。目标须属于当前项目的另一个 `surface`。如果上层已经打开了同一对 `surface` 和 `itemId`，宿主会拒绝这次嵌入，避免循环。并排的两个位置可以显示同一对象。插件应在原位置显示 `ready` 返回的错误，换目标或关闭时调用 `dispose()`。见[随包接入示例](../../skills/molis-plugin-dev/ui.md#objects-and-host-controls-in-your-page)和[工作流步骤](../../plugins/native/workflows/src/browser/run.ts)。
+
+要让自己的视图能接住打开请求，从 `host.root` 上的 `molis-work:select-item` 读取对象和视图。声明了 `record_kinds` 的视图可用 `host.onOpenRecord` 回答记录是否已显示。`host.search` 只提供公开导航参数，按 `host.placeKey` 恢复所在位置的偏好，见[位置键与结构化选择](../../skills/molis-plugin-dev/ui.md#position-and-selection)。同一对象双开时，试着在一边切换选择，检查另一边的筛选和草稿保持原样。
+
+安装单、连接卡、已声明的插件位和评审槽继续使用[宿主控件](UI-PLATFORM.md#原处卡片与定位)。插件只需预留位置。
 
 ## 成果类型声明
 
@@ -556,7 +566,7 @@ Pages 与 Coding 是完整样例；需求与验收见 `specs/archive/system-assi
 | `tools` | 可选。使用的业务工具列表，缺省为空，不能获得额外权限。 |
 | `connector_categories` | 可选。方法所需的连接类别列表，缺省无要求。 |
 
-资源路径、字节数和摘要由打包器核对实际文件生成，`body` 由目录确定。不要另写一个文件头解析器。宿主读 Manifest，预览与表单共用 SDK 去文件头，原始方法正文完整保留。超过单次模型预算的材料分段取用。包体、单文件字节数与 UTF-8 检查照常执行。62-0 负责窗口 B 上游解析、内联和调用事件，接入时沿用这些键及行为。
+资源路径、字节数和摘要由打包器核对实际文件生成，`body` 由目录确定。不要另写一个文件头解析器。宿主读 Manifest，预览与表单共用 SDK 去文件头，原始方法正文完整保留。超过单次模型预算的材料分段取用。包体、单文件字节数与 UTF-8 检查照常执行。
 
 `skills.catalog.list` 默认给界面读当前语言的名称、用法和参数提示。`view: "model"` 取声明原文，保持同一安装、场景、开关和权限。插件在 `ui.locales` 提供 `<prefix>.skill.<skill_id>.name` 以及 `description`、`when-to-use`、`when-not-to-use`、`argument-hint`。请勿按语言打包方法正文。
 

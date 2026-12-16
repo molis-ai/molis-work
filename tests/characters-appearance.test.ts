@@ -5,9 +5,8 @@ import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { renderPaletteTokens, renderPluginTintBindings } from "../packages/design-system/dist/palette.js";
-import { railEntries, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
-import { groupedGlobalSettingsSections } from "../apps/workbench/src/settings-sections.ts";
-import { renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
+import { railEntries, pluginMarketCards, renderPluginRail } from "@molis-ai/molis-work-app-workbench";
+import { groupedGlobalSettingsSections } from "../apps/workbench/dist/settings-sections.js";
 import { chinesePagePacks, pageTextForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
 const packs = chinesePagePacks("goals", "pages", "plugin-builder", "inbox");

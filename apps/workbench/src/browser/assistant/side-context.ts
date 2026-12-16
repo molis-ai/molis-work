@@ -1,0 +1,89 @@
+import type { AssistantMaterial, AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
+import { createMaterialTitle } from "./attachments.js";
+import type { createSideKit } from "./side-kit.js";
+import type { el as element } from "./stage.js";
+import type { ReadText, Round, View } from "./types.js";
+
+const MATERIAL_KIND = {
+  image: "workbench.assistant-island.material-kind-image", file: "workbench.assistant-island.material-kind-file", method: "workbench.assistant-island.material-kind-method",
+  capability: "workbench.assistant-island.material-kind-capability", text: "workbench.assistant-island.material-kind-text", selection: "workbench.assistant-island.material-kind-selection", object: "workbench.assistant-island.material-kind-object",
+};
+export const materialKindLabel = (kind: AssistantMaterial["kind"]) => MATERIAL_KIND[kind] ? globalThis.t.text(MATERIAL_KIND[kind]) : "";
+
+type Preview = Pick<AssistantMaterial, "kind" | "title"> & Partial<AssistantMaterial>;
+type Kit = Pick<ReturnType<typeof createSideKit>, "tile" | "glyph" | "group" | "sideAct" | "paintBlock" | "keepFocus" | "openObject" | "objectState" | "objectTitle" | "objectDetail" | "objectGlyph" | "surfaceName">;
+export const createSideContext = ({ readText, el, tile, glyph, group, sideAct, paintBlock, keepFocus, current, pending, sidePanelHere,
+  readBack, openObject, objectState, objectTitle, objectDetail, objectGlyph, surfaceName, pickFile, addFiles, expired, block }: Kit & {
+  readText: ReadText; el: typeof element; current(): View | null; pending(): Preview[]; sidePanelHere(): boolean;
+  readBack(material: Preview, title: string): (() => void) | null; pickFile(): void; addFiles(files: File[]): void;
+  expired: string; block(): HTMLElement;
+}) => {
+  const GLYPH = { image: "image", file: "file", method: "zap", capability: "zap", text: "note", selection: "text", object: "file" };
+  const objectTile = (object: AssistantWorkObject, round?: number) => {
+    const state = objectState(object), open = openObject(object);
+    const box = el("div", "assistant-tile" + (open ? " is-openable" : "") + (state ? " is-attention" : ""));
+    box.append(tile(objectGlyph(object), state ? "attention" : ""));
+    if (open) { const name = el("button", "assistant-item-title", object.title); name.type = "button"; name.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-context.open-named", { title: object.title })); name.addEventListener("click", () => { void open(); }); box.append(name); }
+    else box.append(el("span", "assistant-item-title", objectTitle(object)));
+    box.append(el("span", "assistant-item-sub" + (state ? " is-attention" : ""), [state || surfaceName(object.open && object.open.surface) || globalThis.t.text("workbench.assistant-side-context.quote"),
+      round ? globalThis.t.text("workbench.assistant-side-context.turn-n", { n: round }) : ""].filter(Boolean).join(" · ")));
+    box.title = objectDetail(object);
+    return box;
+  };
+  const materialTitle = createMaterialTitle(readText);
+  const materialTile = ({ material, round }: { material: Preview; round?: number }) => {
+    const box = el("div", "assistant-tile"), name = materialTitle(material);
+    const readable = readBack(material, name);
+    const title = el(readable ? "button" : "span", "assistant-item-title", name);
+    if (readable) { (title as HTMLButtonElement).type = "button"; title.setAttribute("aria-label", globalThis.t.text("workbench.assistant-side-context.preview-named", { name })); box.classList.add("is-openable"); title.addEventListener("click", readable); }
+    box.append(tile(GLYPH[material.kind] || "file", ""), title, el("span", "assistant-item-sub", [materialKindLabel(material.kind) || globalThis.t.text("workbench.assistant-side-context.material"),
+      round ? globalThis.t.text("workbench.assistant-side-context.turn-n", { n: round }) : "", material.expired ? globalThis.t.text("workbench.assistant-side-context.no-longer-valid") : ""].filter(Boolean).join(" · ")));
+    if (material.expired) box.title = expired;
+    return box;
+  };
+  const tiles = (items: HTMLElement[]) => { const box = el("div", "assistant-tiles"); items.forEach((one) => box.append(one)); return box; };
+  const paint = () => {
+    const view = current(), work = view ? view.work : null, rounds = work ? view!.rounds : [];
+    const latest = rounds.length ? rounds[rounds.length - 1] : null, since = latest ? Date.parse(latest.started_at) : Infinity;
+    const objects = work && view!.objects ? view!.objects.filter((o) => o.relation === "material") : [];
+    // Each material once, at the latest round that used it.
+    const used = new Map<string, { material: Preview; round: number; now: boolean }>();
+    // A round's selection is what it saw of the page, the same as what was handed over; its page object is a material object.
+    const seen = (round: Round): Preview[] => [...(round.materials || []).filter((material) => !material.object),
+      ...(round.context && round.context.selection ? [{ kind: "selection" as const, title: round.context.selection.text.replace(/\s+/g, " ").slice(0, 28) }] : [])];
+    rounds.forEach((round, index) => seen(round).forEach((material) => {
+      const key = material.material_id ? "material:" + material.material_id : "selection:" + round.run_id;
+      used.delete(key);
+      used.set(key, { material, round: index + 1, now: round === latest });
+    }));
+    const at = new Map<string, number>();
+    rounds.forEach((r, i) => (r.materials || []).forEach((m) => m.object && at.set(m.object.kind + ":" + m.object.id, i + 1)));
+    const roundOf = (o: AssistantWorkObject) => at.get(o.subject.kind + ":" + o.subject.id), usedNow = (o: AssistantWorkObject) => roundOf(o) ? roundOf(o) === rounds.length : Date.parse(o.recorded_at) >= since;
+    const waiting = pending();
+    const now = [...objects.filter(usedNow).map((o) => objectTile(o)), ...[...used.values()].filter((one) => one.now).map((one) => materialTile({ material: one.material }))];
+    const before = [...objects.filter((o) => !usedNow(o)).map((o) => objectTile(o, roundOf(o))), ...[...used.values()].filter((one) => !one.now).map(materialTile)];
+    const node = block();
+    const signature = JSON.stringify([typeof document !== "undefined" ? document.documentElement?.lang : "", work && work.work_id, sidePanelHere(), waiting.map((one) => one.kind + ":" + one.title),
+      objects.map((o) => [o.subject.id, o.state, o.title, o.current_revision, o.recorded_at, roundOf(o)]), Array.from(used, ([key, { material, round }]) => [key, material.title, material.expired, round]), latest && latest.run_id]);
+    if (!node || node.dataset.signature === signature) return;
+    node.dataset.signature = signature;
+    keepFocus(node, () => {
+      const zone = el("div", "assistant-drop");
+      zone.append(el("p", "assistant-drop-label", globalThis.t.text("workbench.assistant-side-context.send")));
+      const hint = el("div", "assistant-drop-hint");
+      hint.append(glyph("upload"), el("span", "", globalThis.t.text("workbench.assistant-side-context.drop-files-here-bring-capability")), sideAct(globalThis.t.text("workbench.assistant-side-context.add-files"), globalThis.t.text("workbench.assistant-side-context.carried-next-message"), async () => { pickFile(); }, false, "secondary"));
+      zone.append(hint);
+      if (waiting.length) zone.append(tiles(waiting.map((one) => materialTile({ material: one }))));
+      zone.addEventListener("dragover", (event) => { if ([...(event.dataTransfer?.types || [])].includes("Files")) event.preventDefault(); });
+      window.molisDropZone?.(zone, (on) => { if (on) zone.dataset.dropping = "true"; else delete zone.dataset.dropping; }, undefined, globalThis.t.text("workbench.assistant-side-context.kind-content-can-t-be-dropped-here"));
+      zone.addEventListener("drop", (event) => { const dropped = [...(event.dataTransfer?.files || [])]; if (!dropped.length) return; event.preventDefault(); void addFiles(dropped); });
+      const content = el("div", "assistant-group-list");
+      content.append(zone);
+      if (now.length) content.append(group(globalThis.t.text("workbench.assistant-side-context.used-turn"), tiles(now)));
+      if (before.length) content.append(group(globalThis.t.text("workbench.assistant-side-context.used-before"), tiles(before)));
+      const changed = objects.filter((o) => o.state !== "current").length;
+      paintBlock(node, globalThis.t.text("workbench.assistant-dock.context"), "paperclip", content, changed ? changed + " " + globalThis.t.text("workbench.assistant-side-context.changed") : waiting.length ? waiting.length + " " + globalThis.t.text("workbench.assistant-side-context.send-2") : now.length + before.length ? String(now.length + before.length) : "", changed > 0);
+    });
+  };
+  return { paint, materialKindLabel };
+};

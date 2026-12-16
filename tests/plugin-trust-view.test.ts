@@ -5,7 +5,7 @@ import test from "node:test";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PLUGIN_RETAINED_KINDS } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
-import { PERMISSION_WORDS, permissionTarget, permissionWords, workbenchClientSource } from "@molis-ai/molis-work-app-workbench";
+import { PERMISSION_WORDS, permissionTarget, permissionWords, settingsClientAsset } from "@molis-ai/molis-work-app-workbench";
 import { packageInstallHtml, type PackageInstallSheet } from "../apps/workbench/dist/package-install-card.js";
 import { PLUGIN_RETAINED_ICONS, PLUGIN_RETAINED_WORDS } from "../apps/workbench/dist/settings-plugins.js";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -317,7 +317,8 @@ test("permissionWords maps common platform permissions to dedicated plain-langua
 // D-16 (12 assets): disabling, uninstalling while keeping data, revoking consent and the pending default source ask nothing first;
 // uninstalling with its data deleted keeps its confirmation (C-08).
 test("D-16 plugin settings: no confirm on disable, keep-data uninstall or consent revoke; the delete-data uninstall keeps its C-08 confirm", () => {
-  const pluginScript = workbenchClientSource();
+  const pluginScript = settingsClientAsset("/assets/molis-work-settings-plugins.js");
+  assert.ok(pluginScript);
   assert.doesNotMatch(pluginScript, /switch-plugin-off/);
   assert.doesNotMatch(pluginScript, /plugin-uninstalled-its-data-kept-installing-same-plugin/);
   assert.doesNotMatch(pluginScript, /kind-agreement-plugin-subject-revoking-takes-effect-once/);

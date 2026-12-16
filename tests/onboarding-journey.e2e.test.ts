@@ -164,7 +164,12 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
     document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),
     document.querySelector('.welcome-options').getAttribute('aria-label')
   ]`), ["true", "Language"]);
-  await evaluate("molisWorkOnboardingModelHost.render()");
+  // Repaint the same step through the real titlebar, including the return to the original theme.
+  const theme = await evaluate("document.documentElement.dataset.resolvedTheme");
+  await click("#cx-theme");
+  assert.notEqual(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
+  await click("#cx-theme");
+  assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
   assert.deepEqual(await evaluate(`[
     document.querySelector('.ob-greeting strong').matches(':lang(en)'),
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
@@ -212,7 +217,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await waitFor("document.querySelectorAll('.ob-right .mw-file-group .mw-file-row').length === 4");
   assert.match(await evaluate<string>("document.querySelector('.ob-right .ob-stage-head span').textContent"), /^4 份/);
   assert.equal(await evaluate("document.querySelector('[data-open=folder] .ob-source__act.is-added').textContent"), "已添加 4");
-  assert.ok(await evaluate("!!document.querySelector('.arrival-bar [data-action=blank]')"), "the step can still be skipped");
+  assert.equal(await evaluate("document.querySelector('.arrival-bar .mw-btn--secondary[data-action=blank]').textContent"), "跳过", "the step can still be skipped");
   await assertLayoutClean(evaluate, "sources, folder added");
   await click("[data-open=browser]");
   await evaluate("document.getElementById('cx-browser-text').focus()");
@@ -699,6 +704,28 @@ test("in English every screen of the journey lays out cleanly too: longer words,
   }
 });
 
+test("104-1b: a cut draft answer keeps the choices and puts one platform notice before literal and shared notes", { timeout: 60_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { seed, batch, go, evaluate, waitFor } = journey;
+  const drafts = await batch();
+  const snapshot: OnboardingDraftBatch = {
+    ...drafts.batch, truncated: true, notes: [{ literal: "材料 <A>" }, { key: "common.control.retry" }],
+  };
+  const id = seed(item => {
+    item.sources = [{ kind: "browser", selected: true, references: [reference(1)] }];
+    item.phase = "review";
+    item.summary = { title: "新版方案", body: SUMMARY, truncated: false, references: [reference(1)] };
+    item.drafts = { plugin_id: drafts.plugin_id, surface: drafts.surface, status: "ready", key: "cut", total: 1,
+      batches: [{ batch_id: snapshot.batch_id, snapshot }], error: null, timing: { ms: 0, calls: 0 } };
+  });
+  await go(`/onboarding?mode=new-project&journey=${id}`);
+  await waitFor(`${obView("review")} && document.querySelectorAll('[data-draft]').length === 3`);
+  assert.deepEqual(await evaluate(`[...document.querySelectorAll('[data-cx-truncated]')].map(node => [
+    node.textContent, node.nextElementSibling.textContent, node.nextElementSibling.nextElementSibling.textContent
+  ])`), [[await evaluate('globalThis.t.text("common.model.answer-truncated")'), "材料 <A>", await evaluate('globalThis.t.text("common.control.retry")')]]);
+});
+
 test("the new project is previewed in the sentence the chooser will use for it, and a blank start carries one line about the personal space, not a paragraph", { timeout: 60_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
@@ -740,6 +767,141 @@ test("a new project begun from the chooser starts at the sources, a blank start 
   await navigate(() => click("#cx-exit"));
   assert.equal(await evaluate("location.pathname"), "/");
   await waitFor("document.querySelector('.chooser')");
+});
+
+test("files and a whole folder chosen before reload reach the Host with their original paths and contents", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { view, go, setFiles, waitFor, evaluate, click, navigate, command, sessionId, homeDirectory } = journey;
+  const dir = await mkdtemp(join(tmpdir(), "molis-onboarding-file-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const text = "# 项目笔记\n\n这是刷新后继续带入的文件。";
+  const path = join(dir, "笔记.md");
+  await writeFile(path, text);
+  const folder = join(dir, "资料");
+  const parts = ["甲", "乙"];
+  for (const part of parts) {
+    await mkdir(join(folder, part), { recursive: true });
+    await writeFile(join(folder, part, "笔记.md"), text + part);
+  }
+  await view(1440);
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
+  await setFiles("#cx-upload-files", [path]);
+  const listedFile = "document.querySelector('.ob-right [data-group=files] .mw-file-row')?.textContent.includes('笔记.md')";
+  await waitFor(listedFile);
+  await setFiles("#cx-upload-directory", [folder]);
+  const listed = listedFile + " && document.querySelectorAll('.ob-right [data-group=directory] .mw-file-row').length === 2";
+  await waitFor(listed);
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor(listed);
+  await click("[data-action=prepare]");
+  await waitFor(obView("model"));
+  await click("[data-action=start]");
+  await waitFor(obView("materials"), 20_000);
+  const { sources } = withContextJourneys(homeDirectory, store => store.get(id));
+  const digest = (body: string) => createHash("sha256").update(body).digest("hex");
+  assert.equal(sources.find(s => s.kind === "files")?.references?.[0]?.original.sha256, digest(text));
+  const refs = sources.find(s => s.kind === "directory")?.references ?? [];
+  assert.deepEqual(new Map(refs.map(ref => [ref.path, ref.original.sha256])), new Map(parts.map(part => [`资料/${part}/笔记.md`, digest(text + part)])));
+});
+
+test("a folder with only a saved listing asks for the originals again", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { seed, go, waitFor, evaluate, click } = journey;
+  const id = seed(item => {
+    item.sources = [{ kind: "directory", selected: true, metadata: { files: fileMeta(1), skipped: 0, truncated: false } }];
+  });
+  await go(`/onboarding?mode=new-project&journey=${id}`);
+  await waitFor(obView("sources"));
+  assert.match(await evaluate<string>("document.querySelector('.cx-error').textContent"), /重新选择/);
+  await click("[data-action=prepare]");
+  await waitFor(obView("preview"));
+  assert.match(await evaluate<string>("document.querySelector('.mw-file-group').textContent"), /重新选择/);
+  await click("[data-add=directory]");
+  await waitFor("document.querySelector('#cx-upload-directory')");
+});
+
+test("a dropped folder resumes both sides of a paused scan after reload", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { go, waitFor, evaluate, click, navigate, command, sessionId, homeDirectory } = journey;
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
+  // Stop on the first visible batch. Only the two notes straddling the checkpoint should be uploaded.
+  await evaluate(`(() => {
+    const stop = new MutationObserver(() => {
+      const button = document.querySelector('[data-action=stop-scan]');
+      if (button) { stop.disconnect(); button.click(); }
+    });
+    stop.observe(document.body, { childList: true, subtree: true });
+    const file = (path, body) => ({ isFile: true, fullPath: '/资料/' + path,
+      file: resolve => resolve(new File([body], path.split('/').at(-1))) });
+    const batch = [file('甲/笔记.md', 'first note'),
+      ...Array.from({ length: 2499 }, (_, i) => file('node_modules/' + i + '.md', 'ignored')),
+      file('乙/笔记.md', 'second note')];
+    const folder = { isDirectory: true, createReader: () => ({ readEntries: resolve => resolve(batch.splice(0)) }) };
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'],
+      items: [{ kind: 'file', webkitGetAsEntry: () => folder, getAsFile: () => null }] } });
+    document.querySelector('.ob-sources').dispatchEvent(drop);
+  })()`);
+  await waitFor("document.querySelector('[data-action=continue-scan]')");
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor("document.querySelector('.ob-right [data-group=directory] .mw-file-row')");
+  await click("[data-action=prepare]");
+  await waitFor(obView("model"));
+  await click("[data-action=model-back]");
+  await waitFor("document.querySelector('[data-continue-upload=directory]')");
+  await click("[data-continue-upload=directory]");
+  await waitFor("document.querySelectorAll('[data-file=directory]').length === 2 && !document.querySelector('[data-continue-upload]')");
+  await click("[data-action=model]");
+  await waitFor(obView("model"));
+  await click("[data-action=start]");
+  await waitFor(obView("materials"), 20_000);
+  const source = withContextJourneys(homeDirectory, store => store.get(id)).sources.find(s => s.kind === "directory");
+  assert.deepEqual(source?.references?.map(ref => [ref.path, ref.original.sha256]), [
+    ["资料/甲/笔记.md", createHash("sha256").update("first note").digest("hex")],
+    ["资料/乙/笔记.md", createHash("sha256").update("second note").digest("hex")],
+  ]);
+});
+
+test("a new project keeps its session choice through reload and continues it after a blank start", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { view, go, waitFor, evaluate, click, navigate, command, sessionId, press, homeDirectory } = journey;
+  await view(1440);
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
+  const selected = "document.querySelector('[data-sessions-pick]')?.getAttribute('aria-pressed') === 'true'";
+  await click("[data-open=sessions]");
+  await click("[data-sessions-pick]");
+  await waitFor(selected);
+  assert.ok(withContextJourneys(homeDirectory, store => store.get(id)).sources.some(s => s.kind === "sessions" && s.selected));
+
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor(obView("sources"));
+  await click("[data-open=sessions]");
+  await waitFor(selected);
+  assert.equal(await evaluate("document.querySelector('.arrival-bar .mw-btn--secondary[data-action=blank]').textContent"), "跳过");
+  await click("[data-action=blank]");
+  await waitFor("!!document.getElementById('cx-blank-name')");
+  await evaluate("document.getElementById('cx-blank-name').focus()");
+  await command("Input.insertText", { text: "会话接续" }, sessionId);
+  await navigate(() => press("Enter"));
+  await waitFor(obView("sources"));
+  const created = withContextJourneys(homeDirectory, store => store.get(id));
+  assert.equal(created.phase, "complete");
+  assert.equal(created.adoption?.blank, true);
+  assert.equal(created.adoption?.title, "会话接续");
+  const next = new URL(await evaluate<string>("location.href"));
+  assert.equal(next.searchParams.get("project"), created.project_id);
+  assert.equal(next.searchParams.get("sessions"), "1");
+  assert.ok(await evaluate("!!document.querySelector('.ob-source[data-src=sessions].is-open')"));
 });
 
 test("the update page says what is new, offers one way on, and goes on to the chooser", { timeout: 60_000 }, async t => {

@@ -1,4 +1,4 @@
-import { WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead, assistantTextHtml, createAssistantCodeGrow } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { WEB_LOCALES, type WebLocale, appearanceHead, type WorkbenchAppearance, renderInlinePageText, renderLanguageHead, assistantTextHtml } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
 import { readFileSync } from "node:fs";
@@ -114,7 +114,6 @@ export function renderMolisWorkConditionsSpecimen(options: ConditionFrameOptions
   ${renderInlinePageText([catalogInlinePageText(options.lang)])}${renderLanguageHead(ports.htmlLang())}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}</script>
   ${rows ? "" : `<script type="application/json" id="mw-cond-data">${data}</script>
-  <script>globalThis.molisBoardCodeGrow = ${createAssistantCodeGrow.toString()};</script>
   <script>${CONDITIONS_FRAME_SCRIPT}</script>`}
 </body>
 </html>`;

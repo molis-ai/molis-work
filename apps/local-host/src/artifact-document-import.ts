@@ -40,19 +40,20 @@ function documentReaderProblem(
   registry: Awaited<ReturnType<typeof homeIntegrationRegistry>>,
   integrationId: string,
   partitionId: string,
+  locale?: string | null,
 ): DocumentImportProblem | null {
   try {
     const provider = registry.accountRead("documents", integrationId, partitionId);
     provider.current();
     if (!provider.scope.requestService) {
-      return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable") };
+      return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable", locale) };
     }
     return null;
   } catch (error) {
     if (error instanceof ActionError && error.code === "plugin.grant_denied") {
-      return { code: "plugin.grant_denied", text_key: "common.error.forbidden", reason: readErrorWord("common.error.forbidden") };
+      return { code: "plugin.grant_denied", text_key: "common.error.forbidden", reason: readErrorWord("common.error.forbidden", locale) };
     }
-    return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable") };
+    return { code: "artifacts.document.driver_unavailable", text_key: "common.error.unavailable", reason: readErrorWord("common.error.unavailable", locale) };
   }
 }
 
@@ -60,29 +61,29 @@ function documentReaderProblem(
  * List only providers that can answer in the importing partition, together with whether an actual readable
  * implementation and `connections:use` grant are present now (BL-1003). A registry failure fails the call.
  */
-export async function documentImports(home: string, partitionId: string) {
+export async function documentImports(home: string, partitionId: string, locale?: string | null) {
   const registry = await homeIntegrationRegistry(home);
   return Object.fromEntries(registry.listIntegrations("document_import", partitionId).map(entry => [entry.declaration.document_source!,
     {
       id: entry.declaration.integration_id,
       service: entry.declaration.service_id,
       methods: entry.declaration.connection_methods as readonly string[],
-      problem: documentReaderProblem(registry, entry.declaration.integration_id, partitionId),
+      problem: documentReaderProblem(registry, entry.declaration.integration_id, partitionId, locale),
     }]));
 }
 
 /** The sources a person can pick, with the name each was declared with: its own, or its service's. */
-export async function documentImportOffers(home: string, partitionId: string): Promise<ArtifactDocumentSourceOffer[]> {
+export async function documentImportOffers(home: string, partitionId: string, locale?: string | null): Promise<ArtifactDocumentSourceOffer[]> {
   const registry = await homeIntegrationRegistry(home), services = registry.connectionServices();
   return registry.listIntegrations("document_import", partitionId).flatMap(({ declaration }) => {
     const service = services.find(item => item.declaration.service_id === declaration.service_id);
     if (!service) return [];
-    const problem = documentReaderProblem(registry, declaration.integration_id, partitionId);
+    const problem = documentReaderProblem(registry, declaration.integration_id, partitionId, locale);
     return [{
       source: declaration.document_source!,
       service_id: declaration.service_id,
       ...catalogLabel(service, declaration.title),
-      ...(problem ? { problem: { code: problem.code, reason: problem.reason } } : {}),
+      ...(problem ? { problem: { code: problem.code, text_key: problem.text_key, reason: problem.reason } } : {}),
     }];
   });
 }

@@ -1,3 +1,4 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { grantPartitionFixture } from "./fixtures/partition-plugin-fixture-b.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -32,10 +33,11 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 import { browserAddress, loadFailureProblem, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
 import { pluginSideTab, renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
-import { SIDE_FILES_FACTORY_SCRIPT } from "../apps/workbench/dist/side-panel-files.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+
+const SIDE_FILES_FACTORY_SCRIPT = browserExport("side-tools/files/entry", "mountFiles");
 
 /*
  * The side panel as a platform capability (specs/archive/side-panel §3.3, D11, D13): the file source protocol, the `side`
@@ -838,6 +840,42 @@ test("M10: side browser problems store structured code/details without hardcoded
     await host.close();
   } finally {
     await rm(home, { recursive: true, force: true });
+  }
+
+  // Decision 97 / M10: navigateTo target-gone refusal uses English diagnostic message + dictionary text_key.
+  const fakeHome = await mkdtemp(join(tmpdir(), "side-browser-m10-nav-"));
+  try {
+    const host = new BrowserHost({ homeDirectory: fakeHome, locate: () => null });
+    const page = host.page("proj-m10-nav");
+    const fakeCdp = {
+      closed: false,
+      on: () => () => undefined,
+      async send(method: string, _params?: Record<string, unknown>, _sessionId?: string, _timeoutMs?: number, beforeSend?: () => void) {
+        if (method === "Target.createTarget") return { targetId: "target-1" };
+        if (method === "Target.attachToTarget") return { sessionId: "session-1" };
+        if (method === "Page.navigate") {
+          page.targetGone("target-1", false);
+          beforeSend?.();
+          return {};
+        }
+        return {};
+      },
+    };
+    (host as unknown as { browser(): Promise<unknown> }).browser = async () => ({ cdp: fakeCdp });
+    await page.ensure();
+    await assert.rejects(
+      page.navigate("https://example.com/"),
+      (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, "browser.load_failed");
+        assert.equal(error.text_key, "common.error.unavailable");
+        assert.doesNotMatch(error.message, /[\u4e00-\u9fff]/u);
+        return true;
+      },
+    );
+    await host.close();
+  } finally {
+    await rm(fakeHome, { recursive: true, force: true });
   }
 
   const renderProblemInLocale = async (locale: "zh" | "en" | "ja", statePayload: Record<string, unknown>) => {

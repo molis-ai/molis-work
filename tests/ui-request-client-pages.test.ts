@@ -1,3 +1,5 @@
+import { runInNewContext } from "node:vm";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import nodeTest from "node:test";
@@ -16,7 +18,7 @@ installHostUiText();
 // budget nothing) carry the one request helper instead of their own copy of the headers function. Each page is rendered
 // by its own renderer, the way the Host serves it.
 
-const test = (name: string, run: () => void) => nodeTest(name, () => runWithLocale("zh", run));
+const test = (name: string, run: () => void | Promise<void>) => nodeTest(name, () => runWithLocale("zh", run));
 const TOKEN = "page-control-token-0123456789abcdef";
 const renderer = createLocalHostWorkbenchRenderer(desktopWorkbenchRendererPorts);
 
@@ -69,7 +71,12 @@ test("the update page and the first-run and new-project journey carry the reques
 test("the project chooser carries the request helper, and its assistant bar reaches the headers through it", () => {
   const html = renderer.renderMolisWorkProjectIndex([{ project_id: "local-1", display_name: "工作台", data_class: "user" as const }], TOKEN, { now: "2026-10-01T10:00:00", last_project_id: null, opened: {} });
   assertCarriesHelper("chooser", html);
-  assert.match(html, /headers: \(\) => molisWorkControlHeaders\(\)/, "the bar still asks for its headers by name, which the helper provides");
+  const headers = { marker: "from the request helper" };
+  const { chooserAssistantHost } = browserModule("arrival/chooser", {
+    t: { text: readText }, molisWorkControlHeaders: () => headers,
+  });
+  const host = chooserAssistantHost({ receipts() {} }, (path: string) => path);
+  assert.equal(host.headers(), headers);
 });
 
 test("a plugin's side panel document carries the request helper", () => {
@@ -81,12 +88,34 @@ test("a plugin's side panel document carries the request helper", () => {
 // R14 (batch 108): ⌘⇧I in the personal space opens Issues' side tab; while the personal space has not enabled Issues (it starts with
 // Schedule only, decision 66), the tab asks the person first and enables it there in one step through the membership route. Anywhere
 // else a side view of a plugin that is not enabled is not served.
-test("R14 batch 108 a chord-summoned plugin the personal space has not enabled offers to enable it there in one step, and is served nowhere else", () => {
+test("R14 batch 108 a chord-summoned plugin the personal space has not enabled offers to enable it there in one step, and is served nowhere else", async () => {
   const offer = renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "personal", routePrefix: "/projects/personal", enabled: [builtinPluginUuid("schedule")], directory: [], controlToken: TOKEN });
   assert.ok(offer, "the personal space serves the offer");
   assert.match(offer!, new RegExp(String.raw`data-side-enable="${builtinPluginUuid("issues")}"`));
   assert.match(offer!, /data-side-enable-confirm/, "the person confirms before anything is enabled");
-  assert.match(offer!, /'\/api\/settings\/projects\/' \+ encodeURIComponent\("personal"\) \+ '\/plugins'/, "it adds the plugin to the personal space");
+  const entry = [...offer.matchAll(/<script>([\s\S]*?)<\/script>/gu)]
+    .map(match => match[1]!).find(source => source.includes("[data-side-enable-confirm]"));
+  assert.ok(entry);
+  const calls: unknown[] = [];
+  let confirm!: () => Promise<void>;
+  let returned = "";
+  const button = { addEventListener(type: string, fn: typeof confirm) { if (type === "click") confirm = fn; } };
+  runInNewContext(entry, {
+    window: {}, addEventListener() {}, t: { text: readText },
+    document: { querySelector: (selector: string) => selector === "[data-side-enable-confirm]" ? button : {} },
+    location: { pathname: "/side", search: "?capture", replace(path: string) { returned = path; } },
+    async molisWorkRequest(path: string, options?: { method: string; body: unknown }) {
+      calls.push([path, options?.method, options?.body]);
+      return { projects: [{ project_id: "personal", revision: "r1" }] };
+    },
+  });
+  assert.deepEqual(calls, [], "no write before confirmation");
+  await confirm();
+  assert.deepEqual(structuredClone(calls), [
+    ["/api/settings/project-plugins", undefined, undefined],
+    ["/api/settings/projects/personal/plugins", "POST", { plugin_id: builtinPluginUuid("issues"), expected_revision: "r1" }],
+  ]);
+  assert.equal(returned, "/side?capture");
   assertCarriesHelper("side enable", offer!);
   assert.equal(renderer.renderSideViewDocument({ projectPluginId: builtinPluginUuid("issues"), viewId: "capture", projectId: "p1", routePrefix: "/projects/p1", enabled: [builtinPluginUuid("schedule")], controlToken: TOKEN }), null,
     "a project that has not enabled it is not offered it here");

@@ -12,10 +12,7 @@ import { naturalFold, renderSteps } from "@molis-ai/molis-work-design-system";
  */
 type Say = (text: string, values?: Record<string, string | number>) => string;
 
-export function connectorMarkFallback(id: string, kind?: string) {
-  const symbol = kind === "mcp" ? "network" : kind === "models" ? "sparkles" : undefined;
-  return symbol ? { symbol } as const : { letters: id.slice(0, 2).toUpperCase() };
-}
+export { connectorMarkFallback } from "./browser/settings/plugins/connector-mark.js";
 
 /** What one service does for one use: works now with a connected account, works once connected, or not at all. */
 export type ConnectionUseCell = "ready" | "connect" | "none";

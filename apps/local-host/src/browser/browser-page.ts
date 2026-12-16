@@ -457,7 +457,9 @@ export class BrowserPage {
     let transportProblem: BrowserPageProblem | null = null;
     const result = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
       requireSynchronous(assertCurrent?.());
-      if (this.top !== top || this.connection !== connection) throw browserErrors.load_failed("原页面已不可用");
+      if (this.top !== top || this.connection !== connection) {
+        throw browserErrors.load_failed("Original page is no longer available.", undefined, { key: "common.error.unavailable" });
+      }
       requireSynchronous(onDispatch?.());
       navigation = ++this.navigation; sent = true;
       this.problem = null; this.resumeUrl = ""; this.loading = true; this.url = url; this.emit();

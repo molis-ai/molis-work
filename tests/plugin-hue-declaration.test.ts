@@ -4,9 +4,7 @@ import { BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixture
 // declare, the colour a view's `hue`, one of the design system's colour names. Every plugin is drawn the same way, whoever wrote it.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
-import vm from "node:vm";
-import { buildSync } from "esbuild";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { UI_VIEW_HUES, type UiViewDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import * as designSystem from "@molis-ai/molis-work-design-system";
 import {
@@ -89,14 +87,11 @@ test("RAC-705 the tint rule names no plugin, and no row of a directory or a tab 
 
 // SH1303-03: the empty hues map also covers a page with no plugin-directory script.
 test("RAC-706 the tab strip takes a plugin's colour from the page's directory, the workbench's own surfaces from the Host, the rest from a spare list", () => {
-  const { outputFiles } = buildSync({ entryPoints: [fileURLToPath(new URL("../apps/workbench/src/scripts/client/plugin-tab-groups.ts", import.meta.url))],
-    bundle: true, write: false, format: "iife", globalName: "TabGroups", platform: "browser", target: "es2022" });
-  const factory = vm.runInNewContext(`${outputFiles[0]!.text};TabGroups.PLUGIN_TAB_GROUPS_FACTORY`, {}) as string;
   const element = () => ({ className: "", setAttribute() {}, append() {}, style: { setProperty() {} } });
   const window = { addEventListener() {} };
   const document = { createElement: element, body: element(), addEventListener() {} };
-  const groups = (hues?: Record<string, string>) => vm.runInNewContext(`(${factory})`, { window, document })({
-    getState: () => ({}), ops: {}, apply() {}, persist() {}, L: (text: string) => text, rows: [], embedded: true, notify() {}, editable: () => false, appendTab() {}, hues,
+  const groups = (hues?: Record<string, string>) => browserModule("shell/plugin-tab-groups", { window, document }).createPluginGroups({
+    getState: () => ({}), ops: {}, apply() {}, persist() {}, rows: () => null, editable: () => false, appendTab() {}, hues,
   }) as { hueOf(plugin: string): string };
   const given = groups({ [builtinPluginUuid("pages")]: "cyan", ext: "pink" });
   assert.equal(given.hueOf(builtinPluginUuid("pages")), "cyan");

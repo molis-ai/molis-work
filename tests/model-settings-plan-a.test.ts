@@ -7,7 +7,7 @@ import path from "node:path";
 import test from "node:test";
 
 import { providerHealth, type ModelProviderHealth, type ModelProviderRecord } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { renderModelSettingsDocument, workbenchClientSource, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
+import { renderModelSettingsDocument, settingsClientAsset, type ModelSettingsModel, type ModelSettingsPrimitives } from "@molis-ai/molis-work-app-workbench";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { startModelStandIn } from "./fixtures/model-stand-in.js";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -164,7 +164,8 @@ test("D-16 model settings: direct save, explicit save and check, one-step remove
   assert.doesNotMatch(modelHtml, /data-model-delete-confirm|data-model-save-only/, "no 2-step provider remove dialog or legacy save-only button");
   assert.match(modelHtml, /data-model-save=""[^>]*>[\s\S]*?保存/);
   assert.match(modelHtml, /data-model-save-check=""[^>]*>[\s\S]*?保存并检查/);
-  const modelScript = workbenchClientSource();
+  const modelScript = settingsClientAsset("/assets/molis-work-settings-models.js");
+  assert.ok(modelScript);
   assert.match(modelScript, /data-model-save-check/);
   assert.match(modelScript, /modelUndoRemove/);
 });

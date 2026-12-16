@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { mkdir, writeFile } from "node:fs/promises";
 import test from "node:test";
+import { SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -166,4 +167,94 @@ test("ASC-62 the first key: refused under its field, rate limited with when it c
   await click("[data-model-discard]");
   await waitFor("!document.querySelector('[data-model-key-error]')");
   await open(`?new=1&template=deepseek`, "en"); await size(390); await shot("6-draft-390-light-en");
+});
+
+test("备用模型只在确认后保存接收地址，设置重读后能看到原选择并关闭", { timeout: 90_000 }, async t => {
+  const service = await startModelStandIn(good, "MOLIS_OK");
+  t.after(() => service.close());
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { web, navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
+  await web.post("/api/settings/models/stand-in", {
+    display_name: "Stand-in", base_url: service.baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off",
+    models: [{ model_id: "primary", enabled: true }, { model_id: "backup", enabled: true }], api_key: good, check_connection: true,
+  });
+  const saved = async () => {
+    const reply = await web.get<{ values: { key: string; value: unknown }[] }>("/api/assistant/preferences");
+    return reply.values.find(item => item.key === "model.fallback_selection")?.value;
+  };
+  await navigate(() => command("Page.navigate", { url: origin + "/settings/models" }, sessionId));
+  const select = "document.querySelector('[data-model-fallback-choice]')";
+  const enabled = select + "?.disabled === false";
+  await waitFor(enabled);
+  const refresh = async () => {
+    await evaluate(`window.previousChoice = ${select}`);
+    await click("[data-model-refresh]");
+    await waitFor("!previousChoice.isConnected && " + enabled);
+  };
+  await evaluate(`(() => {
+    const request = window.fetch;
+    window.fallbackWrites = 0;
+    window.fetch = (url, init) => {
+      if (init?.method === 'POST' && new URL(url, location.href).pathname === '/api/assistant/preferences'
+        && JSON.parse(init.body).key === 'model.fallback_selection') fallbackWrites++;
+      return request(url, init);
+    };
+  })()`);
+  await refresh();
+  await refresh();
+  const choose = (index: number) => evaluate(`(() => {
+    const pick = ${select};
+    pick.selectedIndex = ${index};
+    for (const type of ['input', 'change']) pick.dispatchEvent(new Event(type, { bubbles: true }));
+  })()`);
+  await choose(1);
+  await waitFor("document.querySelector('[data-model-fallback-confirm]').open");
+  const receiver = new URL(service.baseUrl).origin;
+  assert.equal(await evaluate("document.querySelector('[data-model-fallback-receiver]').textContent"), "Stand-in · " + receiver);
+  assert.deepEqual(await saved(), {});
+  await click('[data-model-fallback-confirm] [value="cancel"]');
+  await waitFor(select + ".selectedIndex === 0");
+  assert.deepEqual(await saved(), {});
+  assert.equal(await evaluate("fallbackWrites"), 0);
+  await choose(1);
+  await click('[data-model-fallback-confirm] [value="confirm"]');
+  await waitFor("!document.querySelector('[data-model-fallback-confirm]').open && " + enabled);
+  await waitFor(`(async () => (await (await fetch('/api/assistant/preferences')).json()).values
+    .some(item => item.key === 'model.fallback_selection' && item.value.model_id === 'backup'))()`);
+  assert.deepEqual(await saved(), { provider_id: "stand-in", model_id: "backup", confirmed_origin: receiver });
+  assert.equal(await evaluate("fallbackWrites"), 1, "one confirmation issues one write after repeated partial refreshes");
+  await refresh();
+  assert.equal(await evaluate(select + ".selectedIndex"), 1);
+  assert.equal(await evaluate(`(async () => { const before = ${select}; await molisWorkRereadSettings(before); return !before.isConnected; })()`), true);
+  await waitFor(enabled + " && " + select + ".selectedIndex === 1");
+  await choose(0);
+  await waitFor(enabled);
+  assert.deepEqual(await saved(), {});
+});
+
+test("Home 插件页打开模型设置，经过账号连接和关闭再打开都保留输入", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { navigate, command, sessionId, origin, evaluate, waitFor, click } = browser;
+  await navigate(() => command("Page.navigate", { url: origin + "/plugins/" + SHELF_PLUGIN_ID }, sessionId));
+  await waitFor("document.querySelector('[data-home-model-settings]')");
+  const open = (href: string) => evaluate(`document.dispatchEvent(new CustomEvent('molis-work:open-settings-path', {
+    detail: { href: ${JSON.stringify(href)} }, cancelable: true
+  }))`);
+  const models = "/settings/models?new=1&template=deepseek";
+  const field = "document.querySelector('[data-home-model-content] [data-model-api-key]')";
+  assert.equal(await open(models), false);
+  await waitFor(field + "?.checkVisibility()");
+  await evaluate(`(() => { const input = ${field}; input.value = 'draft-input'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  assert.equal(await open("/settings/connections?connector=model-api"), false);
+  await waitFor("document.querySelector('[data-home-model-content] [data-connector-auth=model-api]')?.checkVisibility()");
+  await click("[data-home-model-back]");
+  const restored = field + "?.value === 'draft-input' && document.querySelector('[data-home-model-status]').hidden";
+  await waitFor(restored);
+  await click("[data-home-model-close]");
+  await waitFor("!document.querySelector('[data-home-model-settings]').open");
+  assert.equal(await open(models), false);
+  await waitFor(restored);
+  assert.equal(await evaluate(field + ".checkVisibility()"), true);
 });

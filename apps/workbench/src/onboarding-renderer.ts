@@ -71,8 +71,7 @@ export function createWorkbenchOnboardingRenderer(primitives: OnboardingRenderPr
     return shell.document({
       title: uiText.text("workbench.onboarding-renderer.molis-work-has-been-updated"), screen: "update", controlToken: options.controlToken ?? "",
       bodyAttrs: ` data-onboarding-mode="update"`, titlebar: { tools: false }, stage, bar,
-      scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${ONBOARDING_DISMISS_CLIENT_SCRIPT}
-(() => { const mark = document.querySelector('.arrival-titlebar [data-wordmark]'); window.molisArrival?.settleWordmark(mark); })();`,
+      scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${ONBOARDING_DISMISS_CLIENT_SCRIPT}`,
     });
   }
 

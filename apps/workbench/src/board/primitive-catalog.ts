@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { studio } from "./board-skin.js";
 import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
@@ -114,88 +115,9 @@ function renderBarSection(say: CatalogSay, lang: WebLocale): string {
   </section>`;
 }
 
-const BAR_SPECIMEN_SCRIPT = `
-(() => {
-  const stage = document.querySelector("[data-catalog-bar]");
-  if (!stage) return;
-  const toggle = stage.querySelector("[data-plugin-picker-toggle]");
-  const popover = stage.querySelector("[data-plugin-picker-popover]");
-  // The composer is its first screen only (nothing is sent from the board): typing just wakes the send button.
-  const input = stage.querySelector("[data-assistant-composer] .mw-composer__input");
-  const send = stage.querySelector("[data-assistant-composer] [data-composer-send]");
-  const setPicker = (open) => { if (!toggle || !popover) return; popover.hidden = !open; toggle.setAttribute("aria-expanded", String(open)); };
-  toggle?.addEventListener("click", () => setPicker(popover.hidden));
-  input?.addEventListener("input", () => { if (send) send.disabled = !input.value.trim(); });
-  stage.addEventListener("click", (event) => {
-    // The switcher's buttons answer here the way the workbench's do (the specimen holds no project, so nothing is kept).
-    const toggle = event.target.closest("[data-plugin-toggle]");
-    if (toggle && !toggle.disabled) {
-      const tile = toggle.closest(".plugin-rail-tile"); const adding = toggle.dataset.state === "available";
-      tile.classList.toggle("is-available", !adding);
-      toggle.dataset.state = adding ? "added" : "available";
-      toggle.classList.toggle("mw-btn--primary", !adding); toggle.classList.toggle("mw-btn--secondary", adding);
-      return;
-    }
-  });
-  document.addEventListener("click", (event) => {
-    if (!stage.contains(event.target)) { setPicker(false); stage.querySelectorAll("details[open]").forEach((node) => node.removeAttribute("open")); }
-  });
-  document.addEventListener("keydown", (event) => {
-    if (event.key !== "Escape") return;
-    if (popover && !popover.hidden) { setPicker(false); toggle?.focus(); }
-    stage.querySelectorAll("details[open]").forEach((node) => { node.removeAttribute("open"); node.querySelector("summary")?.focus(); });
-  });
-})();`;
-
-/** The board's specimens move: the copy buttons copy (one is refused), the live number counts through its range, the arrival
- * wordmark types again on demand and the caption cycles its words. */
-const SPECIMEN_SCRIPT = `
-(() => {
-  const escapeHtml = ${escapeHtml};
-  document.addEventListener("click", (event) => {
-    const copy = event.target.closest("[data-catalog-copy]");
-    if (copy) window.molisCopy?.(copy, () => copy.dataset.catalogCopy === "ok" ? "Molis Work" : Promise.reject(new Error("refused")));
-  });
-  const elapsed = document.querySelector("[data-catalog-elapsed]");
-  let seconds = 0;
-  const paintElapsed = () => { if (elapsed) elapsed.textContent = seconds < 60 ? globalThis.t.text("workbench.catalog-board.core.elapsed-sec", { seconds }) : globalThis.t.text("workbench.catalog-board.core.elapsed-min-sec", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }); };
-  if (elapsed) setInterval(() => { seconds = (seconds + 7) % 3600; paintElapsed(); }, 400);
-  // A log that keeps growing: it follows while at the end; scrolled up, the lines wait behind the button.
-  const log = document.querySelector("[data-catalog-follow]"), latest = document.querySelector("[data-catalog-latest]");
-  const follow = log && window.molisFollow?.(log, { onChange: (state) => { if (state === "following") latest.hidden = true; } });
-  let line = 0;
-  if (follow) setInterval(() => { const row = document.createElement("div"); row.textContent = globalThis.t.text("workbench.catalog-board.core.follow-line", { line: ++line }); log.append(row); if (follow.state === "following") follow.pin(); else latest.hidden = false; }, 700);
-  latest?.addEventListener("click", () => follow?.toLatest());
-  // Newly written text, the way a reply comes in: short pieces at a model's pace, the same reveal in both, only the blur differs.
-  const sampleLines = () => [globalThis.t.text("workbench.catalog-board.core.stream-line-1"), globalThis.t.text("workbench.catalog-board.core.stream-line-2"), globalThis.t.text("workbench.catalog-board.core.stream-line-3")];
-  const streams = [...document.querySelectorAll("[data-catalog-stream]")], replay = document.querySelector("[data-catalog-stream-replay]");
-  let timer = 0;
-  const play = () => {
-    clearInterval(timer); streams.forEach((box) => box.replaceChildren());
-    // Pieces are cut by code point, as a model's stream is: an emoji sequence may still arrive in two pieces.
-    const parts = sampleLines().map((part) => [...part]), total = parts.flat().length; let at = 0;
-    const html = (upto) => parts.map((part, i) => part.slice(0, Math.max(0, upto - parts.slice(0, i).flat().length)).join("")).filter(Boolean).map((part) => "<p>" + escapeHtml(part) + "</p>").join("");
-    timer = setInterval(() => { at = Math.min(total, at + 3 + Math.floor(Math.random() * 4)); streams.forEach((box) => window.molisStreamText?.(box, html(at), { reveal: at < total })); if (at >= total) clearInterval(timer); }, 60);
-  };
-  replay?.addEventListener("click", play);
-  document.querySelector("[data-catalog-stream-slow]")?.addEventListener("change", (event) => streams.forEach((box) => box.toggleAttribute("data-slow", event.target.checked)));
-  if (streams.length) play();
-  // The media zoom: the button says what it does next, as a preview's own control would.
-  const media = document.querySelector("[data-catalog-media]"), button = document.querySelector("[data-catalog-media-zoom]");
-  const paintZoom = (state) => { if (button) button.textContent = globalThis.t.text(state === "fit" ? "workbench.primitive-catalog.actual-size" : "workbench.primitive-catalog.fit-window"); };
-  const zoom = media && window.molisMediaZoom?.(media, media.querySelector("img"), { onChange: paintZoom });
-  button?.addEventListener("click", () => { if (zoom) zoom.state() === "fit" ? zoom.actual() : zoom.fit(); });
-})();
-(() => {
-  const arrival = window.molisArrival;
-  if (!arrival) return;
-  const wordmark = document.querySelector("[data-arrival-wordmark]");
-  arrival.settleWordmark(wordmark);
-  document.querySelectorAll("[data-caption]").forEach((button) => arrival.mountCaption(button));
-  document.addEventListener("click", (event) => {
-    if (event.target.closest('[data-arrival-demo="wordmark"]')) arrival.typeWordmark(wordmark, { pace: "ritual", delay: 200 });
-  });
-})();`;
+const BAR_SPECIMEN_SCRIPT = readFileSync(new URL("./board-bar-client.js", import.meta.url), "utf8").trim();
+const SPECIMEN_SCRIPT = readFileSync(new URL("./board-specimen-client.js", import.meta.url), "utf8").trim();
+const SKIN_SCRIPT = readFileSync(new URL("./board-skin-client.js", import.meta.url), "utf8").trim();
 
 /** The board's address for a chapter's page, and for a section on it, in a language (`/__ui/catalog?chapter=<id>&lang=<tag>#<section>`). */
 function catalogPageHref(lang: WebLocale, chapter?: CatalogChapterId | "all", section?: string): string {
@@ -282,7 +204,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${REVIEW_DECK_SECTION_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${NAVIGATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
 </head>
 <body class="mw-catalog-page settings-page" data-studio="${studio.scope}" data-ui-skin="${studio.scope}">
-  <script>try { if (sessionStorage.getItem("mw-board-skin") === "workbench") delete document.body.dataset.uiSkin; } catch {}</script>
+  <script>${SKIN_SCRIPT}</script>
   ${renderIconSprite()}
   <header class="mw-catalog-top">
     <button type="button" data-catalog-browse aria-label="${word("workbench.catalog-board.studio.open")}">${icon("sidebar")}</button>

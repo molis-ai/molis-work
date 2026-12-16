@@ -23,7 +23,7 @@ export interface ConnectionNeedView {
 /**
  * A login address the card may open: https, or plain http on this computer (the one spelling of "this computer",
  * `platform/loopback`), never with a user name or password in it (`http://localhost:@evil.example/` is evil.example).
- * The Assistant's card has the same function, written into its script from this one (scripts/client/assistant-connection.ts).
+ * The Assistant's card has the same function, written into its script from this one (browser/assistant/connection.ts).
  */
 export function isConnectionLoginUrl(value: string): boolean {
   const url = URL.canParse(value) ? new URL(value) : null;

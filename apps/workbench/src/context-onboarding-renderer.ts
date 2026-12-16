@@ -2,7 +2,6 @@ import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ARRIVAL_MOTION_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { CONTEXT_ONBOARDING_CLIENT } from "./scripts/context-onboarding.js";
-import { ONBOARDING_MODEL_SLIDE_CLIENT } from "./scripts/onboarding-model-slide.js";
 import { ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT } from "./scripts/onboarding-recovery-primitives.js";
 import { createArrivalShell } from "./arrival/shell.js";
 import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives } from "./onboarding-renderer.js";
@@ -24,6 +23,6 @@ export function renderContextOnboarding(options: MolisWorkOnboardingRenderOption
     bodyAttrs: ` data-onboarding-mode="${options.mode}"`,
     titlebar: { theme: true }, stage, bar: shell.bar({ kind: "onboard", start: exit }),
     after: `<template id="cx-caption">${shell.caption()}</template><template id="cx-wordmark">${shell.wordmark()}</template><dialog id="cx-dialog" class="cx-dialog" aria-labelledby="cx-dialog-title"></dialog>`,
-    scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}${ONBOARDING_MODEL_SLIDE_CLIENT}`,
+    scripts: `${UI_REQUEST_CLIENT_SCRIPT}${VISUAL_FOUNDATION_CLIENT_SCRIPT}${ARRIVAL_MOTION_CLIENT_SCRIPT}${DROP_ZONE_CLIENT_SCRIPT}${ONBOARDING_RECOVERY_PRIMITIVES_SCRIPT}${CONTEXT_ONBOARDING_CLIENT}`,
   });
 }

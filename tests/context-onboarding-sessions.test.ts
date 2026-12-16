@@ -1,5 +1,4 @@
 import { platformPromptBody } from "./fixtures/prompt-body.js";
-import { CONTEXT_ONBOARDING_SESSIONS_PART } from "../apps/workbench/dist/scripts/context-onboarding-sessions.js";
 import { onboardingProposal } from "./fixtures/onboarding-model.js";
 // Batch 35 item 1 (SRB-09, specs/sessions-rebuild/spec.md; contract design §7.4 and §12 row 16): onboarding brings existing work in AI
 // tools into a project. The round reads the sessions filed to an existing project as that project's AI, so the project's AI read permit
@@ -527,22 +526,6 @@ test("B35-R2 the real Sessions owner fences a late model reply and a cached retr
   await api(`${prefix}/${id}/start`, {});
   assert.equal((await waitContextJourney(env.home, id)).phase, "failed");
   assert.equal(model.requests.length, calls, "the retry cannot send cached raw history while permission is off");
-});
-
-test("the onboarding permit button sends only the person's choice and rereads the project scope", async () => {
-  const requests: Array<{ path: string; body?: unknown }> = [];
-  const api = async (path: string, body?: unknown) => {
-    requests.push({ path, body });
-    return { project_ai_reads: [{ current: true, revision: 9, allowed: false }] };
-  };
-  const act = new Function("api", "location", "journey", "render", "source", "keepFailure",
-    "let busy, error;" + CONTEXT_ONBOARDING_SESSIONS_PART + "return async () => { await refreshSessions(); return sessionsAct({ dataset: { action: 'sessions-permit' } }); };"
-  )(api, { search: "" }, { project_id: "here", existing: true }, () => {}, () => null, String);
-  assert.equal(await act(), true);
-  const scope = "/projects/here/api/sessions/scope?counts=1";
-  assert.deepEqual(requests, [
-    { path: scope, body: undefined }, { path: "/projects/here/api/sessions/project-ai-read", body: { allowed: true } }, { path: scope, body: undefined },
-  ]);
 });
 
 test("M3: read all filed sessions through short pages, retaining the full user message and stopping on revocation", async () => {

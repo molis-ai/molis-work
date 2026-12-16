@@ -9,7 +9,7 @@ import { icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui
 
 export const DATASET_UI_CONTRIBUTION_ID = "io.molis.work.native.dataset.ui.v1";
 
-export type DatasetUiSurface = "directory" | "workbench";
+export type DatasetUiSurface = "workbench";
 
 export interface DatasetUiPrimitives {
   escape(value: unknown): string;
@@ -25,7 +25,6 @@ export const datasetUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Dataset",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -35,8 +34,6 @@ export const datasetUiContribution: UiContribution<DatasetUiModel> = {
   descriptor: datasetUiDescriptor,
   render(request: UiRenderRequest<DatasetUiModel>): string {
     switch (request.surface as DatasetUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
         return renderDatasetWorkbench(request.model);
       default:

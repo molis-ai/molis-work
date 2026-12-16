@@ -1,9 +1,10 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageFields } from "./pagination.js";
-import { callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -64,6 +65,7 @@ export const datasetActions = {
     "发布数据表", "Pin the current table without its rollback snapshots. Reuse the latest unwithdrawn version if its content matches. Return artifact.version_uuid and the display ordinal.", "local_write", object(identity),
     object({ dataset: record, artifact: ARTIFACT_REFERENCE_SCHEMA, ordinal: version, recovered: { type: "boolean" } }), [...write, "artifact:write"]),
   searchEntries: datasetSearchActions.entries,
+  directoryList: defineDirectoryListAction("dataset.directory.list", read),
   subject: datasetSearchActions.subject,
   files: datasetSearchActions.files,
   fileContent: datasetSearchActions.fileContent,
@@ -159,6 +161,9 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindArtifactCompare(datasetActions.artifactCompare, DATASET_ARTIFACT_TYPE_ID,
       id => objectOrMissing(() => read(store => fixedDatasetContent(store.get(id)))),
       (content, current) => sameArtifactFields(content, current, ["title", "description", "columns", "rows"]), undefined, kept),
+    bindDirectoryListHandler(datasetActions.directoryList, () => read(store => [{
+      rows: store.list().map(dataset => ({ id: dataset.id, title: datasetDisplayTitle(dataset) })),
+    }])),
     ...createDatasetSearchHandlers(read),
     bindActionHandler(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(datasetActions.placementPut, (input, caller) => {

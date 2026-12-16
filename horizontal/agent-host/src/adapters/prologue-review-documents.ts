@@ -2,7 +2,7 @@ import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
-import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
 import { mcpConnectionId } from "./prologue-mcp.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
@@ -69,10 +69,10 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw new Error("原能力审查授权不可读取");
     return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
   }
-  if (subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) {
+  if (subject.name.startsWith(ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw new Error("Action arguments are unavailable");
     const { attempt } = await attemptOf(deps, pending);
-    const selected = attempt?.action_tool_scope && attempt.frozen.action_tools?.find(ref => agentActionToolName(ref, attempt.action_tool_scope!) === subject.name);
+    const selected = attempt && actionToolRefs(attempt.frozen.action_tools ?? []).get(subject.name);
     if (!selected) throw new Error("Action is outside this run's frozen tools");
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
@@ -222,7 +222,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const effect = pending.effectRef && runtime.effects.get(pending.effectRef), subject = effect?.proposal.subject;
       const surfaceReview = surfaceReviews.get(pending);
       if (subject?.what === "surface" && !surfaceReview) throw new Error("原界面审查内容未核对");
-      const changesAction = subject?.what === "tool" && (isGatewayChange(subject.name) || subject.name.startsWith("molis-action-"));
+      const changesAction = subject?.what === "tool" && (isGatewayChange(subject.name) || subject.name.startsWith(ACTION_TOOL_PREFIX));
       const action = effect && changesAction
         ? state.actionReviews.get(pending.origin!.session!)?.forEffect(effect) : undefined;
       const nativeMcp = subject?.what === "tool" && subject.name.startsWith("mcp:");
@@ -273,8 +273,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (!index || !attempt || !effect) throw new Error("原审查的固定归属不可读");
       state.reviewEffects.set(`prologue:${pending.ref.id}`, effect.ref);
       const subject = effect.proposal.subject;
-      const action = subject.what === "tool" && attempt.action_tool_scope
-        ? attempt.frozen.action_tools?.find(ref => agentActionToolName(ref, attempt.action_tool_scope!) === subject.name) : undefined;
+      const action = subject.what === "tool" ? actionToolRefs(attempt.frozen.action_tools ?? []).get(subject.name) : undefined;
       const mcp = subject.what === "tool" ? attempt.frozen.mcp_tools.find(ref => `mcp:${mcpConnectionId(ref)}/${ref.tool}` === subject.name) : undefined;
       return prologueReviewReference(index.owner, `prologue:${pending.ref.id}`, effect, {
         run: { session_id: pending.origin!.session, run_id: pending.origin!.run },

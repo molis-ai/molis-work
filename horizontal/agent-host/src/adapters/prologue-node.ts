@@ -328,7 +328,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       checks.remember(started.run.ref.id, { session_id: input.session_id, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } } : {}), ...(input.root_path ? { root_path: input.root_path } : {}),
         ...(client ? { actions: { client } } : {}), tools: index.read(input.session_id).then(saved => {
           const attempt = saved?.attempts.find(item => item.run_id === started.run.ref.id);
-          return attempt?.action_tool_scope ? actionToolRefs(attempt.frozen.action_tools ?? [], attempt.action_tool_scope) : new Map();
+          return actionToolRefs(attempt?.frozen.action_tools ?? []);
         }) }, started.run);
       return started;
     }) },

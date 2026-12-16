@@ -327,7 +327,6 @@ function remember(map: WeakMap<PrologueStreamState, Set<string>>, state: Prologu
 
 /** The desk a round was given, when the desktop is attached: the round's start returns it and its attempt keeps it. */
 export interface RoundDesk {
-  readonly action_tool_scope?: string;
   readonly skill_read_pages?: SkillReadPages;
   readonly desktop_target?: string;
   readonly desktop_targets?: readonly string[];
@@ -341,7 +340,7 @@ export function runStreamState(promptIncludesCache: boolean, desk: RoundDesk, fr
   const state = emptyPrologueStreamState();
   state.prompt_includes_cache = promptIncludesCache;
   if (desk.skill_read_pages) state.skill_read_pages = desk.skill_read_pages;
-  if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen, desk.action_tool_scope);
+  if (frozen?.text_materials.length) state.material_reads = roundMaterialReads(frozen);
   if (desk.desktop_target) remember(desktopSurfaces, state, desk.desktop_target);
   for (const id of desk.desktop_targets ?? []) remember(desktopSurfaces, state, id);
   return state;

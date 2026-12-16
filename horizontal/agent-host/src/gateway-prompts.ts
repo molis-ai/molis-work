@@ -36,7 +36,7 @@ export const SUGGEST_FIELDS = {
 
 /**
  * The name of a round's own suggest tool, one per pack: it records, runs nothing, and is let through without a review
- * (prologue-execution-rules.ts), so it must never share the `molis-action-` prefix every action asks under.
+ * (prologue-execution-rules.ts), so it must never share the `act__` prefix every action asks under.
  */
 export const SUGGEST_TOOL_PREFIX = "molis-suggest-";
 export const FIXED_SUGGEST = {

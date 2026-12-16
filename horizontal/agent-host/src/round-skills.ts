@@ -2,8 +2,9 @@ import { ActionError, type ActionSkillRound } from "@molis-ai/molis-work-contrac
 import type { AgentManifest, AgentSkillDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRoundSkill, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent } from "@molis-ai/molis-work-contracts/services/skills";
-import { namedSkillsRefused, skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
+import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
+import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { agentErrors } from "./errors.js";
 
 /**
@@ -63,9 +64,9 @@ export interface RoundSkillsInput {
 export async function freezeRoundSkills(input: RoundSkillsInput): Promise<ResolvedSkill[]> {
   const { selected } = input;
   const keys = selected.map(skillSelectionKey);
-  if (new Set(keys).size !== keys.length) throw agentErrors.capability_unavailable("技能选择重复");
+  if (new Set(keys).size !== keys.length) throw agentErrors.capability_unavailable("Duplicate skill selection", { key: "workbench.agent-host.error.skills-duplicate" });
   if (!selected.length) return [];
-  if (input.unsupported) throw agentErrors.capability_unavailable("当前运行时不能使用技能");
+  if (input.unsupported) throw agentErrors.capability_unavailable("Runtime does not support skills", { key: "workbench.agent-host.error.skills-unsupported" });
   const named = new Set((input.catalog?.named ?? []).map(skillSelectionKey));
   const own = selected.filter(ref => sameSource(ref, input.source) && input.manifest.skills?.some(skill => skill.skill_id === ref.skill_id));
   const shared = selected.filter(ref => !own.includes(ref));
@@ -80,30 +81,49 @@ function ownSkill(ref: SkillSelection, input: RoundSkillsInput, named: boolean):
   const declared = input.manifest.skills!.find(skill => skill.skill_id === ref.skill_id)!;
   const definition = input.own.find(skill => skill.skill_id === ref.skill_id);
   const body = definition?.body;
-  if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("这个技能现在不可用，请重新选择");
+  if (!body?.trim() || !definition) throw agentErrors.capability_unavailable("Selected skill is unavailable", { key: "workbench.agent-host.error.skill-missing" });
   if (JSON.stringify(definition.tools) !== JSON.stringify(declared.tools)) {
-    throw agentErrors.capability_unavailable("技能工具与声明不一致");
+    throw agentErrors.capability_unavailable("Skill tools differ from the declaration", { key: "common.error.invalid" });
   }
   if (declared.tools.some(tool => !input.hostTools.includes(tool))) {
-    throw agentErrors.role_execution_exceeded(`技能“${declared.name}”需要当前执行方式未开放的工具，请更换方式或取消选择`);
+    throw agentErrors.role_execution_exceeded("Selected skill requires tools outside this execution mode", { key: "workbench.agent-host.error.skill-tools", args: { name: declared.name } });
   }
   return { ref: structuredClone(ref), origin: "own", name: declared.name, tools: [...declared.tools], named, body };
 }
 
+const skillRefusals = {
+  plugin_disabled: "workbench.agent-host.error.skill-plugin-disabled",
+  resource_invalid: "workbench.agent-host.error.skill-files",
+  requires_unmet: "workbench.agent-host.error.skill-requirements",
+  connection_missing: "workbench.agent-host.error.skill-connection",
+  native_only: "workbench.agent-host.error.skill-desktop",
+  not_applicable: "workbench.agent-host.error.skill-inapplicable",
+  not_current: "workbench.agent-host.error.skill-changed",
+  off: "workbench.agent-host.error.skill-off",
+  not_named: "workbench.agent-host.error.skill-not-selected",
+  over_limit: "workbench.agent-host.error.skill-limit",
+} as const satisfies Record<SkillReadRefusal, string>;
+
 async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkillsInput, named: ReadonlySet<string>): Promise<ResolvedSkill[]> {
   const catalog = input.catalog;
-  if (!catalog) throw agentErrors.capability_unavailable("这一轮不能读技能目录，只能用插件自己的技能");
+  if (!catalog) throw agentErrors.capability_unavailable("Only local plugin skills are available without a catalog", { key: "workbench.agent-host.error.own-skills-only" });
   const [entries, bodies] = await readCatalog(() => Promise.all([catalog.list(input.consumer, refs), catalog.readBodies(input.consumer, refs)]));
   const entryOf = new Map(entries.map(entry => [skillSelectionKey(entry.ref), entry]));
   const bodyOf = new Map(bodies.map(result => [skillSelectionKey(result.ref), result]));
   // SKL-16: every Skill that cannot be read is said at once, with its own reason; the round does not start on the rest. A list without
   // a reference the body read accepted means the catalog changed between the two reads.
-  const refused = refs.flatMap(ref => {
+  const refused = refs.flatMap((ref, index) => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
     if (result?.ok && entry) return [];
-    return [{ name: entry?.name ?? ref.skill_id, reason: result && !result.ok ? result.reason : "not_current" as const, ...(result && !result.ok && result.detail ? { detail: result.detail } : {}) }];
+    const name = entry?.name ?? uiText.text("workbench.agent-host.error.skill-position", { position: index + 1 });
+    if (result && !result.ok && result.reason === "connection_missing" && result.detail) {
+      return [uiText.text("workbench.agent-host.error.skill-service", { name, service: result.detail })];
+    }
+    return [uiText.text(skillRefusals[result && !result.ok ? result.reason : "not_current"], { name })];
   });
-  if (refused.length) throw agentErrors.capability_unavailable(namedSkillsRefused(refused));
+  if (refused.length) throw agentErrors.capability_unavailable("Selected skills could not be loaded", {
+    key: "workbench.agent-host.error.skills-refused", args: { skills: format.list.text(refused) },
+  });
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
     return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body,
@@ -112,12 +132,12 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
   });
 }
 
-/** A refused catalog read refuses the round in its own words; a cancelled call stays cancelled. */
+/** A cancelled catalog read cancels the round. Other failures leave the selected skills in place. */
 async function readCatalog<T>(read: () => Promise<T>): Promise<T> {
   try { return await read(); }
   catch (error) {
     if (error instanceof ActionError && error.code === "actions.cancelled") throw error;
-    throw agentErrors.capability_unavailable(`读不了技能目录：${error instanceof Error ? error.message : String(error)}`);
+    throw agentErrors.capability_unavailable("Failed to read the skill catalog", { key: "workbench.agent-host.error.catalog-unreadable" });
   }
 }
 

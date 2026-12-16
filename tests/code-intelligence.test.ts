@@ -60,7 +60,8 @@ test("A4-1 语言服务器：帧体超过上限就拒绝，不无界等待", { t
       rootPath: home.root, timeoutMs: 3_000 });
     await assert.rejects(intelligence.symbolIndex({ args: { path: "src/a.ts", symbol: "greet" } } as never), error => {
       assert.ok(error instanceof Error && error.cause instanceof Error);
-      assert.match(error.cause.message, /frame body of 999999999 bytes/u);
+      assert.ok(error.cause.cause instanceof Error);
+      assert.match(error.cause.cause.message, /frame body of 999999999 bytes/u);
       assert.doesNotMatch(error.message, /999999999/);
       return true;
     });

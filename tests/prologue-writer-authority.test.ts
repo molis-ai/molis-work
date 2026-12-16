@@ -211,16 +211,16 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
     // A child works only in a worktree the Host made of the output (plan A): a directory that is not one, even a linked one, is refused.
-    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), /不是宿主建的独立工作树/u);
-    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), /不是宿主建的独立工作树/u);
+    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
     await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent],
-      worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), /不是宿主建的独立工作树/u, "the worktree's own id, not just its path");
+      worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" }, "the worktree's own id, not just its path");
     const worktrees = async () => [{ worktree_id: "writer-a", canonical_path: childPath }, { worktree_id: "parent", canonical_path: parent }, { worktree_id: "outer", canonical_path: root }, { worktree_id: "sibling", canonical_path: sibling }];
     if (decision === "approve") {
       const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees };
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), /独立的已授权目录/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), /指向主工作区/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), /重复/u);
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.subtask-folder-required" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
       await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
     }
     assert.equal(calls, 0);

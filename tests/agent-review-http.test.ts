@@ -264,7 +264,7 @@ test("105-1: a tier-answered record offers 「改回谨慎」 while the tier is 
   assert.equal(answer.status, 200);
   assert.equal((await answer.json() as { tier: string }).tier, "cautious", "the card only ever turns the tier off, whatever it is sent");
   assert.equal(tierOn(), false);
-  assert.throws(() => rule.assertCurrent(), /不再按高效工作区自动执行/, "the turn the tier answered no longer holds (C-09)");
+  assert.throws(() => rule.assertCurrent(), { code: "agent.review_not_permitted", text_key: "workbench.agent-review.error.automatic-off" }, "the turn the tier answered no longer holds (C-09)");
   assert.equal(await offered(), false, "a cautious space's records offer nothing to switch back");
 });
 

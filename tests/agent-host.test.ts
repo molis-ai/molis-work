@@ -288,7 +288,9 @@ test("a Runtime reports what it really supports, and roles it cannot carry say s
   const degraded = host.availableRoles("fixture-read-only", manifest);
   assert.deepEqual(degraded[0], { role_id: "reader", available: true });
   assert.equal(degraded[1]?.available, false);
-  assert.match(degraded[1]?.reason ?? "", /不支持 text-edit、command/u);
+  assert.equal(degraded[1].code, "agent.capability_unavailable");
+  assert.equal(degraded[1].text_key, "workbench.agent-host.error.role-unsupported");
+  assert.match(degraded[1].reason, /text-edit, command/u);
 });
 
 test("BL-371 letters between sessions are reported from what the adapter wired, never wider than its own descriptor", () => {
@@ -312,7 +314,8 @@ test("a role the Plugin never declared cannot start", async () => {
       // I6-01: the common owner error preserves the role refusal and its current HTTP status.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "agent.role_not_declared");
-      assert.equal(error.message, "插件没有声明角色 smuggled");
+      assert.equal(error.text_key, "common.error.invalid");
+      assert.match(error.message, /smuggled/u);
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
       assert.equal(Object.hasOwn(error, "details"), false);
@@ -408,7 +411,7 @@ test("an effect runs only after a recorded approval, and that approval is single
       // I6-01: refusing an unapproved effect does not become an accepted receipt.
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "agent.review_not_approved");
-      assert.equal(error.message, "这条操作没有可用的批准；未经批准不得执行");
+      assert.equal(error.text_key, "workbench.agent-review.error.approval-required");
       assert.equal(error.kind, "invalid");
       assert.equal(actionHttpStatus(error), 400);
       return true;
@@ -701,7 +704,8 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
   ]) await assert.rejects(operation, (error: unknown) => (error as {code?:string}).code === "agent.session_unknown");
   // A directory's batch read answers session by session, and a session of another project is never read into it.
   assert.deepEqual(await registry.invoke(otherContext, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]),
-    [{ session_id: "session-1", error: "当前项目找不到这条会话" }]);
+    [{ session_id: "session-1", code: "agent.session_unknown", text_key: "workbench.agent-host.error.session-missing", error: "agent.session_unknown" }],
+    "without a locale, the directory exposes only the code and the key");
   const [owned] = await registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", ["session-1"]]) as Array<AgentSessionStatus | { session_id: string; error: string }>;
   assert.ok(owned && !("error" in owned) && owned.session_id === "session-1" && owned.recovery === false, JSON.stringify(owned));
   await assert.rejects(() => registry.invoke(context, agentHostCapabilities.readSessionStatuses, ["prologue", [""]]), { code: "agent.session_unknown" });
@@ -774,12 +778,12 @@ test("review replay preserves consumed approval and refuses changed content unde
   queue.settle(request.review_id, { ok: true });
   queue.request(structuredClone(request));
   assert.equal(queue.receipt(request.review_id)?.effect_settled, true);
-  assert.throws(() => queue.settle(request.review_id, { ok: false, error: "late wrong result" }), /不能用另一结果覆盖/);
-  assert.throws(() => queue.consumeApproval(request.review_id), /没有可用的批准/);
+  assert.throws(() => queue.settle(request.review_id, { ok: false, error: "late wrong result" }), { code: "agent.review_already_decided", text_key: "workbench.agent-review.error.result-final" });
+  assert.throws(() => queue.consumeApproval(request.review_id), { code: "agent.review_not_approved", text_key: "workbench.agent-review.error.approval-required" });
   const changed = structuredClone(request);
   changed.project_id = "another-board";
   changed.reference = { ...changed.reference, owner: { ...changed.reference.owner, project_id: changed.project_id } };
-  assert.throws(() => queue.request(changed), /不能替换/);
+  assert.throws(() => queue.request(changed), { code: "agent.review_already_decided", text_key: "workbench.agent-review.error.content-changed" });
   assert.equal(queue.get(request.review_id)?.project_id, request.project_id);
 });
 
@@ -804,12 +808,12 @@ test("selected own Skills freeze only declared bodies and reject undeclared, dup
   assert.equal(received?.role?.skills?.[0]?.body, "Use actual source evidence.");
   // A Skill this plugin does not declare is no own Skill; with no catalog bound, nothing else can resolve it.
   await assert.rejects(host.start("prologue", {...request,skills:[{...own,skill_id:"other-method"}]},granted),{ code: "agent.capability_unavailable" });
-  await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),/重复/);
+  await assert.rejects(host.start("prologue", {...request,skills:[...request.skills,...request.skills]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-duplicate" });
   const wider = {...definition,tools:["run-command"]};
-  await assert.rejects(host.start("prologue",request,{...granted,manifest:{...granted.manifest,skills:[wider]},skills:[wider]}),/未开放的工具/);
+  await assert.rejects(host.start("prologue",request,{...granted,manifest:{...granted.manifest,skills:[wider]},skills:[wider]}),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.skill-tools", text_args: { name: "Read" } });
   assert.equal(starts,1,"invalid methods never reach a runtime");
   adapter.start = start;
-  await assert.rejects(host.start("prologue",request,granted),/已取消/);
+  await assert.rejects(host.start("prologue",request,granted),{ code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
 });
 
 test("MCP selections require declared authority, canonical provenance and exact runtime freezing", async () => {
@@ -825,13 +829,13 @@ test("MCP selections require declared authority, canonical provenance and exact 
   adapter.start=async request=>{starts++;assert.equal(request.mcp_tools?.[0]?.server_label,'Canonical service');const run=await original(request);run.frozen.mcp_tools=structuredClone(request.mcp_tools!);return run;};
   host.register(adapter);
   const request={...startRequest('builder'),mcp_tools:[{...selected,server_label:'forged label'}]};
-  await assert.rejects(host.start('prologue',request,authority),/未接通 MCP/);
-  await assert.rejects(host.start('prologue',{...request,role_id:'reader'},granted),/执行/);
-  await assert.rejects(host.start('prologue',{...request,mcp_tools:[...request.mcp_tools,...request.mcp_tools]},granted),/重复/);
+  await assert.rejects(host.start('prologue',request,authority),{ code: "agent.capability_unavailable", text_key: "common.error.invalid" });
+  await assert.rejects(host.start('prologue',{...request,role_id:'reader'},granted),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.tools-mode" });
+  await assert.rejects(host.start('prologue',{...request,mcp_tools:[...request.mcp_tools,...request.mcp_tools]},granted),{ code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.tools-selection", text_args: { limit: 100 } });
   assert.equal(starts,0);
   const run=await host.start('prologue',request,granted);assert.equal(run.frozen.mcp_tools[0]?.configuration_version,3);
   adapter.start=original;
-  await assert.rejects(host.start('prologue',request,granted),/已取消/);assert.equal(cancels,1);
+  await assert.rejects(host.start('prologue',request,granted),{ code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });assert.equal(cancels,1);
 });
 
 test("Host resolves compaction separately from role prompts and rejects a missing body or a false frozen policy", async () => {
@@ -853,8 +857,8 @@ test("Host resolves compaction separately from role prompts and rejects a missin
   assert.deepEqual(run.frozen.compaction, { prompt_id: "select", hash: resolvedPrompt("select", "Select originals").hash, above_tokens: 12000 });
   assert.equal(observed?.role?.compaction?.prompt.body, "Select originals");
   assert.deepEqual(observed?.role?.prompts.map(p => p.body), ["Read only"]);
-  await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.filter(p => p.prompt_id !== "select") }), /缺少对应的正文/);
-  lie = true; await assert.rejects(host.start("compact", request, granted), /已取消/);
+  await assert.rejects(host.start("compact", request, { ...granted, prompts: granted.prompts.filter(p => p.prompt_id !== "select") }), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
+  lie = true; await assert.rejects(host.start("compact", request, granted), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
 });
 
 test("P1-05 ai-01: AgentReviewQueue, AgentHost and createPrologueNodeAdapter refuse construction without UnifiedPermissionService", async () => {

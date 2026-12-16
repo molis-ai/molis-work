@@ -707,7 +707,9 @@ test("business roles are declared narrowly and the Host keeps directories, MCP a
     const authority = { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: ["/tmp"], actions: async () => ({ discover: async () => [], invoke: async () => null }) };
     for (const extra of [{ directory: { canonical_path: "/tmp", realpath_verified: true } }, { mcp_tools: [{ server: "s", tool: "t", version: "1", configuration_version: 1 }] },
       { action_gateway: true, action_tools: [{ capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }] }]) {
-      await assert.rejects(f.host.start("prologue", { ...base, ...extra } as never, authority as never), /业务|能力网关|directory|目录|MCP/);
+      await assert.rejects(f.host.start("prologue", { ...base, ...extra } as never, authority as never), "action_gateway" in extra
+        ? { code: "agent.capability_unavailable", text_key: "common.error.invalid" }
+        : { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
     }
   } finally { await f.close(); }
 });

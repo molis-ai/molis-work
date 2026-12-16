@@ -1,3 +1,5 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { declaredPrompts, agentPrompt, declarationsOf, resolvedPrompt } from "./fixtures/agent-prompts.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -84,7 +86,7 @@ test("Character none-tools and inherit-tools stay distinct; adapter expansion is
   assert.deepEqual((await none.host.start("probe", none.request, none.authority)).frozen.host_tools, []);
   const inherit = fixture(); inherit.character.host_tools = null;
   assert.deepEqual((await inherit.host.start("probe", inherit.request, inherit.authority)).frozen.host_tools, ["read-file", "search"]);
-  const liar = fixture(); liar.widen(); await assert.rejects(liar.host.start("probe", liar.request, liar.authority), /不一致/); assert.equal(liar.cancelled(), 1);
+  const liar = fixture(); liar.widen(); await assert.rejects(liar.host.start("probe", liar.request, liar.authority), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" }); assert.equal(liar.cancelled(), 1);
 });
 
 test("Character declaration cannot name undeclared roles or imply latest-version selection", () => {
@@ -100,7 +102,7 @@ test("a selected method cannot restore a tool removed by the Character", async (
   f.authority.manifest.skills = [method]; f.authority.skills = [{ ...method, body: "Search the repository." }];
   const source = { source: { kind: "plugin" as const, plugin_id: "caller" }, install_id: "i" };
   f.authority.skill_source = source; f.request.skills = [{ ...source, skill_id: method.skill_id }];
-  await assert.rejects(f.host.start("probe", f.request, f.authority), /未开放的工具/);
+  await assert.rejects(f.host.start("probe", f.request, f.authority), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.skill-tools", text_args: { name: "Search method" } });
   assert.equal(f.captured.length, 0);
 });
 
@@ -118,13 +120,16 @@ test("imported Character rules and text Skill attachments reach the adapter as f
   assert.equal(result.frozen.character!.import_snapshot!.skills[0]!.files[1]!.content, "ATTACHMENT_CONTENT");
 });
 
-test("incompatible imported skills and other project scopes fail before a Run starts", async () => {
+test("incompatible imported skills and other project scopes fail before a Run starts", async t => {
+  t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en")] }));
   for (const issue of ["native", "project"]) {
     const f = fixture();
     f.character.import_snapshot = { runtime_id: "codex", config_root: "/tmp/config", project_root: issue === "project" ? "/tmp/ws-other" : "/tmp/ws", captured_at: "2026-09-23T00:00:00Z", rules: [],
       skills: [{ id: "s", name: "special", description: "", path: "/tmp/config/s", compatibility: issue === "native" ? "native-only" : "portable",
         files: [{ path: "SKILL.md", encoding: "utf8", content: "skill" }] }] };
-    await assert.rejects(f.host.start("probe", f.request, f.authority), /内置 AI|项目范围/);
+    await assert.rejects(f.host.start("probe", f.request, f.authority), issue === "native"
+      ? { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-incompatible", text_args: { skills: "special" } }
+      : { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-project" });
     assert.equal(f.captured.length, 0);
   }
 });
@@ -171,7 +176,7 @@ test("Character only narrows explicit action selection; omitted, null and empty 
     assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.action_tools ?? [], []);
     assert.equal(calls, 0, "selecting a Character never selects or authorizes actions");
     f.request.action_tools = [actionRef];
-    if (scope?.length === 0) await assert.rejects(f.host.start("probe", f.request, f.authority), /Character/);
+    if (scope?.length === 0) await assert.rejects(f.host.start("probe", f.request, f.authority), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.character-scope" });
     else assert.deepEqual((await f.host.start("probe", f.request, f.authority)).frozen.action_tools, [actionRef]);
   }
 });
@@ -181,6 +186,8 @@ test("Host rejects wrong source, missing grant, non-Agent audience, duplicate se
   for (const [modify, expected] of [
     [(view: MutableActionView) => { view.provider = { ...view.provider, provider_id: "replacement" }; }, { code: "agent.capability_unavailable" }],
     [(view: MutableActionView) => { view.availability = { available: false, code: "actions.revoked", reason: "revoked" }; }, { code: "agent.capability_unavailable" }],
+    [(view: MutableActionView) => { view.availability = { available: false, code: "actions.model_required", reason: "Text model unavailable", text_key: "common.error.model-required" }; },
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" }],
     [(view: MutableActionView) => { view.action = { ...view.action, audiences: ["user"] }; }, { code: "agent.capability_unavailable" }],
     [(view: MutableActionView) => { view.operation = "command"; }, { code: "agent.role_execution_exceeded" }],
   ] as const) {
@@ -206,8 +213,8 @@ test("ROLE-07 ROLE-08: the role guard is carried to dispatch; turning the role o
   await f.captured[0]!.role!.actions!.client.invoke(actionRef, {});
   await dispatchGuard();
   f.authority.readCharacter = () => { throw new Error("Character removed"); };
-  await assert.rejects(f.captured[0]!.role!.actions!.client.invoke(actionRef, {}), /角色已移出或删除/);
-  assert.throws(() => dispatchGuard!(), /角色已移出或删除/);
+  await assert.rejects(f.captured[0]!.role!.actions!.client.invoke(actionRef, {}), { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
+  assert.throws(() => dispatchGuard!(), { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
   assert.deepEqual(result.frozen, history);
 });
 
@@ -250,7 +257,7 @@ test("SAI-08 SAI-10 ROLE-08: child continuation checks the original parent's fro
   assert.deepEqual(reads, [{ ref: f.character.ref, actor: f.request.actor_id }]);
 
   current = { ...current, project_id: "another-project" };
-  assert.throws(() => execution.assertSubagent!(child), /原角色已不可用/);
+  assert.throws(() => execution.assertSubagent!(child), { code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.role-unavailable" });
   f.authority.readCharacter = () => { throw new Error("The original project member was removed"); };
   await assert.rejects(async () => execution.beforeStart!(), /original project member was removed/);
 });

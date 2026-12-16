@@ -62,7 +62,7 @@ function validState(value: unknown, subject?: AgentDelegationSubject): value is 
 
 /** Missing is different from corrupt: never turn a damaged permission record into an unset work. */
 export function readDelegationState(value: unknown, subject?: AgentDelegationSubject): StoredDelegationState {
-  if (!validState(value, subject)) throw agentErrors.delegation_unreadable("工作授权记录不可读，不能当作未选择权限");
+  if (!validState(value, subject)) throw agentErrors.delegation_unreadable("Stored delegation is unreadable", { key: "workbench.agent-host.error.grant-unreadable" });
   return structuredClone(value);
 }
 

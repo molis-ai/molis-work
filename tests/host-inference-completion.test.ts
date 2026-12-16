@@ -1,6 +1,7 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runWithLocale, hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
 import { agentErrors } from "../horizontal/agent-host/dist/errors.js";
@@ -246,9 +247,10 @@ test("a refused credential and a failed model call leave the web exit with their
 });
 
 test("a Home execution service held by another process is reported as such, not as a model failure", async () => {
+  installHostUiText();
   const complete = hostCompleteText({ env: env(), resolveInference: async () => { throw Object.assign(new Error("busy"), { code: "agent.storage_busy" }); } })!;
-  await assert.rejects(complete("material"), (error: { code?: string; message?: string }) =>
-    error.code === "actions.service_unavailable" && /另一个 Molis Work 进程/.test(error.message ?? "") && !/模型返回|超时/.test(error.message ?? ""));
+  await runWithLocale("zh", () => assert.rejects(complete("material"), (error: { code?: string; message?: string }) =>
+    error.code === "actions.service_unavailable" && error.message?.includes(uiText.text("workbench.agent-host.error.service-busy")) === true && !/模型返回|超时/.test(error.message)));
 });
 
 // Decision 70 / D-34: once the model has answered, the deadline no longer drops the answer; a cancellation still does (C-09).

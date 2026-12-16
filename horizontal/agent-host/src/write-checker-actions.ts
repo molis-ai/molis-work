@@ -4,7 +4,6 @@ import { ActionError, type ActionDefinition } from "@molis-ai/molis-work-contrac
 import type { HostCapabilityInvocation, HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ProjectWorkspaceRef } from "@molis-ai/molis-work-contracts/modules/projects";
 import { agentWriteCheckerActions, type AgentWriteChecker, type SavedAgentWriteChecker, type AgentWriteCheckerStore } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 type Call = { invocation: HostCapabilityInvocation };
 /** The registration helper, for actions only: each of these is in the action directory, never a typed-only capability. */
@@ -34,15 +33,14 @@ const PROTECTED = [".git", "node_modules", ".prologue"];
 /** What the actions' schema cannot say about one checker, and the defaults the stored list carries (§6.0p.2, §6.0p.3). */
 function checkedChecker(checker: AgentWriteChecker): SavedAgentWriteChecker {
   const name = checker.display_name;
-  const invalid = (why: string) => agentErrors.write_checker_invalid(why);
   // A bare name found on the Host's PATH (S-38), run without a shell: anything else would be kept and never run.
   if (NOT_A_NAME.test(checker.executable) || [".", ".."].includes(checker.executable)) {
-    throw invalid(uiText.text("workbench.write-checkers-refusal.program-name", { name }));
+    throw agentErrors.write_checker_invalid("Checker executable is not a bare program name", { key: "workbench.write-checkers-refusal.program-name", args: { name } });
   }
-  if (NEVER_RUN.includes(checker.executable)) throw invalid(uiText.text("workbench.write-checkers-refusal.never-run", { name, program: checker.executable }));
+  if (NEVER_RUN.includes(checker.executable)) throw agentErrors.write_checker_invalid("Checker executable is prohibited", { key: "workbench.write-checkers-refusal.never-run", args: { name, program: checker.executable } });
   // One file per check (§6.0p.9): a command without the file would check the whole project and call that a diagnosis.
-  if (checker.args.filter(arg => arg === FILE).length !== 1) throw invalid(uiText.text("workbench.write-checkers-refusal.one-file", { name, file: FILE }));
-  if (checker.args.some(arg => arg !== FILE && arg.includes(FILE))) throw invalid(uiText.text("workbench.write-checkers-refusal.file-alone", { name, file: FILE }));
+  if (checker.args.filter(arg => arg === FILE).length !== 1) throw agentErrors.write_checker_invalid("Checker requires exactly one file argument", { key: "workbench.write-checkers-refusal.one-file", args: { name, file: FILE } });
+  if (checker.args.some(arg => arg !== FILE && arg.includes(FILE))) throw agentErrors.write_checker_invalid("Checker file placeholder must be a separate argument", { key: "workbench.write-checkers-refusal.file-alone", args: { name, file: FILE } });
   // The SDK trims the directory, then refuses one that starts with a drive and a separator (`C:/`, `C:\`), exactly that:
   // kept with spaces around it, it would run somewhere other than it says; on a drive, not at all. Both are checked on the
   // normalized value, the one that is kept, since normalizing can bring either to an end (`./ /etc`, `./C:/x`).
@@ -50,9 +48,9 @@ function checkedChecker(checker: AgentWriteChecker): SavedAgentWriteChecker {
   // is one and `C:` is not, and before the rest, so `src /` is caught as spaces at an end and a bare `/` stays absolute.
   const normalized = posix.normalize(checker.cwd ?? ".");
   const cwd = normalized.length > 1 && normalized.endsWith("/") ? normalized.slice(0, -1) : normalized;
-  if (cwd !== cwd.trim() || /^[A-Za-z]:[\\/]/.test(normalized)) throw invalid(uiText.text("workbench.write-checkers-refusal.relative-folder", { name }));
-  if (posix.isAbsolute(cwd) || cwd === ".." || cwd.startsWith("../") || cwd.includes("\\")) throw invalid(uiText.text("workbench.write-checkers-refusal.relative-folder", { name }));
-  if (cwd.split("/").some(segment => PROTECTED.includes(segment))) throw invalid(uiText.text("workbench.write-checkers-refusal.protected-folder", { name }));
+  if (cwd !== cwd.trim() || /^[A-Za-z]:[\\/]/.test(normalized)) throw agentErrors.write_checker_invalid("Checker directory must be relative to the workspace", { key: "workbench.write-checkers-refusal.relative-folder", args: { name } });
+  if (posix.isAbsolute(cwd) || cwd === ".." || cwd.startsWith("../") || cwd.includes("\\")) throw agentErrors.write_checker_invalid("Checker directory must be relative to the workspace", { key: "workbench.write-checkers-refusal.relative-folder", args: { name } });
+  if (cwd.split("/").some(segment => PROTECTED.includes(segment))) throw agentErrors.write_checker_invalid("Checker directory is protected", { key: "workbench.write-checkers-refusal.protected-folder", args: { name } });
   return { ...checker, args: [...checker.args], applies_to: [...checker.applies_to], cwd };
 }
 
@@ -63,7 +61,7 @@ function checkedChecker(checker: AgentWriteChecker): SavedAgentWriteChecker {
  * a plugin. Saving is not where checks are made safe: the executor checks the authorization again when it runs one.
  */
 export function registerWriteCheckerActions<C extends Call>(register: Register<C>, ports: WriteCheckerPorts<C>): Array<() => void> {
-  const person = (call: C) => { if (ports.pluginFor(call)) throw new ActionError("actions.forbidden", uiText.text("workbench.write-checkers-refusal.person-only")); };
+  const person = (call: C) => { if (ports.pluginFor(call)) throw new ActionError("actions.forbidden", "Only a person may manage write checkers", { text_key: "workbench.write-checkers-refusal.person-only" }); };
   return [
     register(agentWriteCheckerActions.list, async (call) => {
       person(call);
@@ -74,11 +72,11 @@ export function registerWriteCheckerActions<C extends Call>(register: Register<C
     register(agentWriteCheckerActions.save, async (call, input) => {
       person(call);
       const ids = input.checkers.map(checker => checker.checker_id);
-      if (new Set(ids).size !== ids.length) throw agentErrors.write_checker_invalid(uiText.text("workbench.write-checkers-refusal.duplicate-id"));
+      if (new Set(ids).size !== ids.length) throw agentErrors.write_checker_invalid("Duplicate checker id", { key: "workbench.write-checkers-refusal.duplicate-id" });
       const checkers = input.checkers.map(checkedChecker);
       const { workspaces, store } = await ports.writeCheckers(call);
       if (!workspaces.some(workspace => workspace.workspace_id === input.workspace_id && workspace.realpath_verified)) {
-        throw agentErrors.directory_unauthorized(uiText.text("workbench.write-checkers-refusal.folder-not-authorized"));
+        throw agentErrors.directory_unauthorized("Checker workspace is not authorized", { key: "workbench.write-checkers-refusal.folder-not-authorized" });
       }
       // A call cancelled or revoked by now saves nothing.
       await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent();

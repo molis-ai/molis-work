@@ -283,8 +283,8 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
-    await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),/固定材料/);
-    await assert.rejects(host.start('prologue',{...request(),role_id:'reader'},authority),/未开放计划/);
+    await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),{ code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });
+    await assert.rejects(host.start('prologue',{...request(),role_id:'reader'},authority),{ code: "agent.role_execution_exceeded", text_key: "workbench.agent-host.error.plan-tools" });
     assert.equal(calls,0);
     const first=await host.start('prologue',request(),authority);const done=await finish(first.ref);
     assert.equal(done.phase,'completed',JSON.stringify(done));assert.equal(turn,10);

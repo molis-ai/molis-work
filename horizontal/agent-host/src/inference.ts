@@ -1,5 +1,6 @@
 import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
 import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, modelFailureRecovery, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { asActionError, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -257,7 +258,7 @@ export function isDispatchRefusal(error: unknown): error is Error { return error
  */
 export function inferenceServiceUnavailableReason(error: unknown): string | undefined {
   const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : "";
-  if (code === "agent.storage_busy") return "这台电脑上另一个 Molis Work 进程正在使用 AI 执行服务，请在那个窗口操作，或关闭它后重试";
-  if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return "AI 执行服务尚未就绪或已停止，请稍后重试";
+  if (code === "agent.storage_busy") return tryUiText("workbench.agent-host.error.service-busy") ?? code;
+  if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return tryUiText("workbench.agent-host.error.service-unavailable") ?? code;
   return undefined;
 }

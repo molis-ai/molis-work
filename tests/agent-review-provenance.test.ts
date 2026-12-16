@@ -1,3 +1,5 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { appendFile, mkdtemp, readFile, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
@@ -53,7 +55,13 @@ test("APR-07/12: absent source recovery retries only its original history and co
     return { request: r, decision: { status: "approved", decided_by: "original-person", decided_at: "2026-11-12T00:00:00Z", note: "original decision",
       source: { kind: "person", actor_id: "forged-old-field" } } };
   });
-  await f.queue.refresh(owner.project_id); assert.ok(f.queue.receipt(r.review_id)?.decision_save_error);
+  await f.queue.refresh(owner.project_id);
+  const notices = ["en", "ja"].map(locale => withPagePacks(locale, [shippedPagePack("workbench", locale)], () => {
+    const notice = f.queue.receipt(r.review_id)?.decision_save_error;
+    assert.equal(notice, uiText.text("workbench.agent-review.error.decision-unreadable"));
+    return notice;
+  }));
+  assert.notEqual(notices[0], notices[1], "the same receipt is read in each reader's language");
   fail = false;
   const first = f.queue.refresh(owner.project_id); await entered.promise;
   f.queue.restoreUnreadableDecision(r, async () => { assert.fail("repeat recovery registration must not replace the original claim"); });
@@ -188,7 +196,7 @@ test("a stale selection returns only that row and does not strand the other owne
   for (const review of [a, b, c]) f.admit(review);
   const results = await f.queue.respondMany(submission(choice(a), { ...choice(b), version: "previous" }, choice(c)));
   assert.deepEqual(results.map(item => "receipt" in item ? item.receipt.effect_settled : item.code), [true, "agent.review_version_changed", true]);
-  assert.deepEqual(results[1], { review_id: "B", code: "agent.review_version_changed", reason: { owner: "workbench", key: "common.error.conflict" } });
+  assert.deepEqual(results[1], { review_id: "B", code: "agent.review_version_changed", reason: { owner: "workbench", key: "workbench.agent-review.error.proposal-changed" } });
   assert.deepEqual(f.transactions, [[reviewDecisionKey(a.reference), reviewDecisionKey(c.reference)]]);
   assert.equal(f.answers(), 2); assert.equal(f.queue.receipt("B")?.status, "pending");
 });

@@ -284,7 +284,7 @@ test("approval must be durably recorded before SDK answer; a storage failure nev
     else {
       const restored = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
       restored.restoreDecision(request, receipt);
-      assert.throws(() => restored.consumeApproval(request.review_id), /没有可用的批准/);
+      assert.throws(() => restored.consumeApproval(request.review_id), { code: "agent.review_not_approved", text_key: "workbench.agent-review.error.approval-required" });
       await assert.rejects(restored.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" }), { code: "agent.review_already_decided" });
       restored.settle(request.review_id, { ok: true });
       assert.equal(restored.receipt(request.review_id)?.effect_settled, true);

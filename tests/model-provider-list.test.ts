@@ -6,10 +6,27 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fetchModelList, listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // ASC-56: the settings page asks a model service for its models (spec assistant-service-connections §13.2, PF-A04).
+
+test("list connection failures follow the cause code even when the diagnostic says the same thing", async t => {
+  let code: string | undefined;
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("ECONNREFUSED", { cause: Object.assign(new Error("ECONNREFUSED"), { code }) });
+  });
+  for (const [cause, reason, text_key] of [
+    ["ENOTFOUND", "dns", "workbench.model-provider-setup.host-address-could-not-be-found-check-base"],
+    ["ECONNREFUSED", "refused", "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base"],
+    [undefined, "unreachable", "workbench.model-provider-setup.could-not-connect-address-check-base-url-network"],
+  ] as const) {
+    code = cause;
+    await assert.rejects(fetchModelList({ url: new URL("https://example.com"), headers: {} }, new AbortController().signal),
+      { code: "agent.model_list.unreachable", text_key, details: { reason } });
+  }
+});
 
 const listen = async (server: Server) => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -56,7 +73,17 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     [405, "agent.model_list.unsupported"], [429, "agent.model_list.rate_limited"], [500, "agent.model_list.provider_failed"], [302, "agent.model_list.provider_failed"]];
   for (const [status, code] of answers) {
     await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "secret-key-value" },
-      { send: async () => ({ status, body: "" }) }), (error: { code?: string; message: string }) => error.code === code && !error.message.includes("secret-key-value"));
+      { send: async () => ({ status, body: "" }) }), (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, code);
+        assert.doesNotMatch(error.message, /secret-key-value/);
+        if (status === 401 || status === 403) {
+          assert.equal(error.text_key, "workbench.model-provider-list.service-rejected-api-key-status-check-key-correct");
+          assert.deepEqual(error.text_args, { status });
+          assert.deepEqual(error.details, { status });
+        }
+        return true;
+      });
   }
 });
 
@@ -94,7 +121,7 @@ test("ASC-56 服务分页时取完每一页，不设条数上限；没说还有�
   // A cursor that points back at a page already asked for is a broken answer, not a reason to ask forever.
   await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
     send: async () => ({ status: 200, body: JSON.stringify({ data: [{ id: "loop" }], has_more: true, last_id: "loop" }) }),
-  }), (error: { code?: string; details?: { reason?: string } }) => error.code === "agent.model_list.response_invalid" && error.details?.reason === "paging");
+  }), { code: "agent.model_list.response_invalid", text_key: "workbench.model-provider-list.error.paging", details: { reason: "paging" } });
   // A later page refused by the service is refused like the first.
   let call = 0;
   await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {

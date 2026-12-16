@@ -1,5 +1,6 @@
 import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
+import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -62,13 +63,9 @@ function returnedChoice(review_id: string, error: unknown): AgentReviewBatchResu
   const code = error instanceof ActionError ? error.code : "actions.execution_failed";
   const decision = error instanceof ActionError ? error.details?.review_decision as AgentReviewDecisions["approve"] | undefined : undefined;
   if (decision?.available === false) return { review_id, code, reason: decision.reason };
-  const key = code === "agent.review_version_changed" ? "common.error.conflict"
-    : code === "agent.review_already_decided" ? "workbench.agent-review.cannot-decide"
-    : code === "agent.review_decision_pending" ? "workbench.agent-review.decision-saving"
-    : code === "agent.pending_not_open" ? "workbench.agent-review.no-waiter"
-    : code === "agent.capability_unavailable" ? "workbench.agent-review.no-owner"
-    : code === "agent.review_not_permitted" ? "workbench.agent-review.authority-ended" : "common.error.unavailable";
-  return { review_id, code, reason: { owner: "workbench", key } };
+  const key = error instanceof ActionError && error.text_key ? error.text_key : "common.error.unavailable";
+  const args = error instanceof ActionError && error.text_args ? textArgs(error.text_args) : undefined;
+  return { review_id, code, reason: { owner: "workbench", key, ...(args && { args }) } };
 }
 
 /**
@@ -138,7 +135,7 @@ const pluginOperation = (request: AgentReviewRequest): string | null => pluginOp
  */
 export function assertPluginReviewHeld(authority: ReviewAuthority, kind: string): void {
   if (authority.kind !== kind || !authority.holds()) {
-    throw agentErrors.review_not_permitted(`插件 ${authority.plugin_id} 没有声明、没有获得或已不再持有 review:${kind}，这项操作不能发起，也不会执行`);
+    throw agentErrors.review_not_permitted(`Plugin ${authority.plugin_id} does not hold review:${kind}`, { key: "workbench.agent-review.error.permission-missing" });
   }
 }
 
@@ -148,7 +145,7 @@ function assertOwned(request: AgentReviewRequest): void {
   const manual = operation?.operation_id && (operation.kind === "checkpoint-rewind" && operation.session_id && request.kind === "rewind"
     || isPluginOperationReview(request));
   if ((request.run === null) !== Boolean(operation) || operation && !manual) {
-    throw agentErrors.review_unknown("审查必须属于实际轮次或明确的宿主操作");
+    throw agentErrors.review_unknown("Review requires a run or an explicit host operation", { key: "common.error.invalid" });
   }
 }
 
@@ -182,9 +179,25 @@ const subjectCheckCaller = (request: AgentReviewRequest): PermissionCaller => ({
   call_id: request.review_id,
 });
 
+// The queue keeps its own notices as facts. Operator notes and reports supplied by an execution owner are their original text.
+interface ReviewNotice { readonly code: string; readonly text_key: string }
+const noticeFields = ["note", "decision_save_error", "delivery_error", "remember_error", "effect_error"] as const;
+type StoredReceipt = { [K in keyof AgentReviewReceipt]: K extends typeof noticeFields[number] ? AgentReviewReceipt[K] | ReviewNotice : AgentReviewReceipt[K] };
+const failedEffect = { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } as const;
+
+/** The public receipt has string fields. Read them in the language of this request, including on a later refresh. */
+function receiptView(receipt: StoredReceipt): AgentReviewReceipt {
+  const view = structuredClone(receipt);
+  for (const field of noticeFields) {
+    const notice = view[field];
+    if (notice && typeof notice !== "string") view[field] = tryUiText(notice.text_key) ?? notice.code;
+  }
+  return view as AgentReviewReceipt;
+}
+
 interface ReviewRow {
   request: AgentReviewRequest;
-  receipt: AgentReviewReceipt;
+  receipt: StoredReceipt;
   decision?: NonNullable<AgentReviewRow["decision"]>;
 }
 type HistoricalDecision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">;
@@ -204,9 +217,9 @@ interface RecoveryHandler {
 }
 
 function deciderRow(row: ReviewRow | undefined, hasDecider: boolean): ReviewRow {
-  if (!row) throw agentErrors.review_unknown("找不到这条待审操作");
-  if (hasDecider) throw agentErrors.review_already_decided("审查已有执行所有者，不能替换");
-  if (row.receipt.status !== "pending") throw agentErrors.review_already_decided("这条待审操作已经有结论了");
+  if (!row) throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
+  if (hasDecider) throw agentErrors.review_already_decided("Review already has an execution owner", { key: "common.error.invalid" });
+  if (row.receipt.status !== "pending") throw agentErrors.review_already_decided("Review already decided", { key: "workbench.agent-review.cannot-decide" });
   return row;
 }
 
@@ -250,7 +263,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   #closed = false;
 
   constructor(options: { now?: () => Date; decisions?: ReviewDecisionStore; permissions: UnifiedPermissionService }) {
-    if (!options?.permissions) throw agentErrors.review_not_permitted("审查队列需要 UnifiedPermissionService，不能回退到私有内存副本");
+    if (!options?.permissions) throw agentErrors.review_not_permitted("Review queue requires the permission service", { key: "common.error.forbidden" });
     this.#now = options.now ?? (() => new Date());
     this.#decisionStore = options.decisions;
     this.#permissions = options.permissions;
@@ -287,10 +300,10 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   /** Records a permanent ordinary desktop-app allow in UnifiedPermissionService (Decision 70); refuses C-07 denied apps. */
   async rememberDesktopApp(request: AgentReviewRequest, app: { id: string; label: string }, actor: string, at: string): Promise<void> {
-    if (!request.run) throw agentErrors.review_not_permitted("桌面应用许可需要原执行轮次");
+    if (!request.run) throw agentErrors.review_not_permitted("Desktop approval has no originating run", { key: "common.error.forbidden" });
     const scope: PermissionScope = { kind: "home" }, subject: PermissionSubject = { kind: "desktop_app", bundleId: app.id };
     const current = this.#permissions.check({ scope, subject, capability: capability.operateSurface, effect: "external_send", caller: subjectCheckCaller(request) });
-    if (current.verdict === "deny") throw agentErrors.review_not_permitted("该应用已被禁止，不能设为长期允许");
+    if (current.verdict === "deny") throw agentErrors.review_not_permitted("Blocked application cannot be allowed permanently", { key: "workbench.agent-review.error.app-blocked" });
     await this.#permissions.recordGrant(personPermissionCaller(actor, null, request.review_id), {
       scope, subjectKey: subjectKeyOf(subject), capability: capability.operateSurface,
       origin: "explicit_grant", source: "approval_card", subjectLabel: { literal: app.label },
@@ -377,9 +390,9 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** Binds a live run's stop hook to a lasting UPS grant so C-09 revocation stops the run immediately. */
   holdForRun(source: PolicySource, request: AgentReviewRequest, permission: ReviewPermission | undefined, stop: () => Promise<void>) {
     const run = request.run;
-    if (!run) throw agentErrors.review_not_permitted("沿用许可与原轮次不一致");
+    if (!run) throw agentErrors.review_not_permitted("Reused permission belongs to another run", { key: "common.error.forbidden" });
     const check = this.#checkRequestForPolicy(source, request, permission);
-    if (!check) throw agentErrors.review_not_permitted("沿用许可与原轮次不一致");
+    if (!check) throw agentErrors.review_not_permitted("Reused permission belongs to another run", { key: "common.error.forbidden" });
     this.#assertRuleCurrent(source, check);
     const scopeKey = permissionScopeKey(check.scope), subjectKey = subjectKeyOf(check.subject);
     let hold = this.#runHolds.get(source.id);
@@ -393,7 +406,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const currentHold = hold;
     return {
       assertCurrent: () => {
-        if (currentHold.stopped) throw agentErrors.review_not_permitted("沿用的原许可已撤销");
+        if (currentHold.stopped) throw agentErrors.review_not_permitted("Reused permission was revoked", { key: "workbench.agent-host.error.grant-revoked" });
         this.#assertRuleCurrent(source, check);
       },
       release: () => {
@@ -428,20 +441,20 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
    */
   #assertRuleCurrent(source: PolicySource, check: PermissionCheckRequest): void {
     if (source.owner === "agent.folder-write") {
-      if (!this.#folderWritable(check)) throw agentErrors.review_not_permitted("文件夹已设为只读，这次写入不再自动进行");
+      if (!this.#folderWritable(check)) throw agentErrors.review_not_permitted("Read-only folder no longer allows automatic writes", { key: "workbench.agent-review.error.folder-read-only" });
       return;
     }
     if (source.owner !== "agent.workspace-tier") return this.#assertGrantCurrent(check, source.id);
     const decision = this.#permissions.check(check);
     if (decision.verdict !== "allow" || !(decision.via === "persistent_grant" || decision.via === "tier_default" && decision.grantId === source.id)) {
-      throw agentErrors.review_not_permitted("项目已不再按高效工作区自动执行命令");
+      throw agentErrors.review_not_permitted("Project no longer allows automatic command execution", { key: "workbench.agent-review.error.automatic-off" });
     }
   }
 
   #assertGrantCurrent(check: PermissionCheckRequest, grantId: string): void {
     const decision = this.#permissions.check(check);
     if (decision.verdict !== "allow" || decision.via !== "persistent_grant" || decision.grantId !== grantId) {
-      throw agentErrors.review_not_permitted("沿用的原许可已撤销");
+      throw agentErrors.review_not_permitted("Reused permission was revoked", { key: "workbench.agent-host.error.grant-revoked" });
     }
   }
 
@@ -457,7 +470,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** Only the final Host shutdown closes a shared queue, after execution owners finish settling. */
   close(): void {
     this.#closed = true;
-    for (const row of this.#rows.values()) this.cancel(row.request.review_id, "宿主已关闭，原等待已结束");
+    for (const row of this.#rows.values()) this.cancel(row.request.review_id, { code: "actions.host_closed", text_key: "workbench.agent-review.error.wait-closed" });
     this.#offRevoked?.();
     this.#offRevoked = undefined;
     this.#runHolds.clear();
@@ -506,7 +519,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       const historical = await claim.restoreMissing?.();
       if (this.#claims.get(request.review_id) !== claim) return;
       if (historical) {
-        if (!isDeepStrictEqual(historical.request.reference, request.reference)) throw agentErrors.review_version_changed("历史决定与原请求不一致");
+        if (!isDeepStrictEqual(historical.request.reference, request.reference)) throw agentErrors.review_version_changed("Historical decision does not match the request", { key: "workbench.agent-review.error.decision-mismatch" });
         this.#projectHistoricalDecision(historical.request, historical.decision);
       }
       this.#claims.delete(request.review_id); delete this.#rows.get(request.review_id)!.receipt.decision_save_error;
@@ -520,13 +533,13 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   async inspectRecovery(reviewId: string, observe: RecoveryObserver): Promise<AgentReviewRecoveryView> {
     const request = this.get(reviewId), handler = this.#recoverers.get(reviewId);
-    if (!request || !handler) throw agentErrors.capability_unavailable("此操作的核对入口尚不可用");
+    if (!request || !handler) throw agentErrors.capability_unavailable("No reconciliation handler for this operation", { key: "workbench.agent-review.reconcile-unavailable" });
     return handler.inspect(() => observe(request));
   }
 
   async recover(input: AgentReviewRecoveryInput, observe: RecoveryObserver, control: ReviewDecisionControl): Promise<AgentReviewRecoveryView> {
     const request = this.get(input.review_id), handler = this.#recoverers.get(input.review_id);
-    if (!request || !handler) throw agentErrors.capability_unavailable("此操作的核对入口尚不可用");
+    if (!request || !handler) throw agentErrors.capability_unavailable("No reconciliation handler for this operation", { key: "workbench.agent-review.reconcile-unavailable" });
     return handler.resolve(input, () => observe(request), control);
   }
 
@@ -547,7 +560,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   #projectHistoricalDecision(request: AgentReviewRequest, decision: HistoricalDecision | null): void {
-    if (decision && !["approved", "rejected", "cancelled"].includes(decision.status)) throw new Error("无效的历史审查决定");
+    if (decision && !["approved", "rejected", "cancelled"].includes(decision.status)) throw new Error("Invalid historical review decision");
     const row = this.#rows.get(request.review_id)!;
     row.request = clonePresentedReview(request);
     if (!decision) return;
@@ -565,7 +578,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     this.#projectDecision(saved.record);
     const row = this.#rows.get(saved.request.review_id)!;
     row.request = clonePresentedReview(saved.request);
-    if (!row.receipt.effect_settled && !row.receipt.effect_error) row.receipt.delivery_error = "决定已保存，原执行方正在核对送达与执行结果；不会自动重试";
+    if (!row.receipt.effect_settled && !row.receipt.effect_error) row.receipt.delivery_error = { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.checking-delivery" };
     this.#claims.delete(saved.request.review_id);
     if (saved.record.decision === "approve") this.#consumed.add(saved.request.review_id);
   }
@@ -574,7 +587,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   restoreUnreadableDecision(request: AgentReviewRequest, restoreMissing?: DecisionClaim["restoreMissing"]): void {
     if (this.#rows.has(request.review_id)) return;
     this.#admit(request);
-    this.#rows.get(request.review_id)!.receipt.decision_save_error = "原决定暂不可读取，请刷新核对；不会重新批准或执行";
+    this.#rows.get(request.review_id)!.receipt.decision_save_error = { code: "agent.review_unreadable", text_key: "workbench.agent-review.error.decision-unreadable" };
     this.#claims.set(request.review_id, { unknown: true, cancelled: true, responding: false, restoreMissing });
   }
 
@@ -585,23 +598,23 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   request(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
     const kind = pluginOperation(request);
     if (kind && (!authority || authority.plugin_id !== request.plugin_id || authority.kind !== kind || !authority.holds())) {
-      throw agentErrors.review_not_permitted(`插件 ${request.plugin_id} 没有声明或没有获得 review:${kind}，不能发起这项需要人审查的操作`);
+      throw agentErrors.review_not_permitted(`Plugin ${request.plugin_id} does not hold review:${kind}`, { key: "workbench.agent-review.error.permission-missing" });
     }
     return this.#admit(request, kind ? authority : undefined, cancelPendingEffect);
   }
 
   #admit(request: AgentReviewRequest, authority?: ReviewAuthority, cancelPendingEffect?: () => void): AgentReviewRequest {
-    if (this.#closed) throw agentErrors.capability_unavailable("审查队列已关闭");
+    if (this.#closed) throw agentErrors.capability_unavailable("Review queue is closed", { key: "common.error.invalid" });
     assertOwned(request);
     if (request.reference?.id !== request.review_id || request.reference.owner.kind !== "agent-review"
       || request.reference.owner.project_id !== request.project_id || request.reference.owner.plugin_id !== request.plugin_id
       || !request.reference.owner.install_id || !request.reference.version
-      || authority && request.reference.owner.install_id !== authority.install_id) throw agentErrors.review_unknown("审查缺少原执行归属或固定版本");
+      || authority && request.reference.owner.install_id !== authority.install_id) throw agentErrors.review_unknown("Review lacks its original owner or pinned version", { key: "common.error.invalid" });
     const stored = clonePresentedReview(request);
     const existing = this.#rows.get(request.review_id);
     if (existing) {
       if (!isDeepStrictEqual(existing.request, stored)) {
-        throw agentErrors.review_already_decided("审查引用已绑定另一份内容，不能替换用户看到的操作");
+        throw agentErrors.review_already_decided("Review reference already identifies a different proposal", { key: "workbench.agent-review.error.content-changed" });
       }
       return structuredClone(existing.request);
     }
@@ -647,7 +660,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   async respondMany({ items, actor_id, submission_id }: AgentReviewBatchInput, boundary?: DecisionBoundary): Promise<AgentReviewBatchResult[]> {
     if (!submission_id || !items.length || new Set(items.map(item => item.review_id)).size !== items.length) {
-      throw agentErrors.answer_invalid("A submission needs a key and distinct review ids");
+      throw agentErrors.answer_invalid("A submission needs a key and distinct review ids", { key: "common.error.invalid" });
     }
     const inputs = items.map(({ review_id, version, decision, note, lifespan, remember }) =>
       ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}) }));
@@ -677,7 +690,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   async #respondBatch(inputs: readonly AgentReviewDecisionInput[], source: ReviewDecisionSource, boundary?: DecisionBoundary, submissionId?: string) {
     const store = this.#decisionStore;
-    if (!store) throw agentErrors.capability_unavailable("决定存储尚未就绪，不能批准或拒绝");
+    if (!store) throw agentErrors.capability_unavailable("Decision store is not ready", { key: "workbench.agent-review.error.store-unavailable" });
     const entries: ReviewDecisionEntry[] = [];
     let remaining = inputs.length, release!: () => void;
     const ready = new Promise<void>(resolve => { release = resolve; });
@@ -691,7 +704,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         if (--remaining === 0) release();
       };
       return this.#respondOne(input, source, store, async entry => {
-        if (!waiting) throw agentErrors.review_already_decided("This decision has already been submitted");
+        if (!waiting) throw agentErrors.review_already_decided("Review already decided", { key: "workbench.agent-review.cannot-decide" });
         const index = entries.push(entry) - 1;
         arrive();
         return (await saved)[index]!;
@@ -702,51 +715,52 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   async #respondOne(input: AgentReviewDecisionInput, source: ReviewDecisionSource, store: ReviewDecisionStore,
     save: (entry: ReviewDecisionEntry) => Promise<ReviewDecisionSave>, boundary?: DecisionBoundary) {
     const row = this.#pending(input.review_id), request = row.request;
-    if (input.version !== request.reference.version) throw agentErrors.review_version_changed("审查版本已变化，请查看当前提案后再决定");
-    if (this.#claims.has(input.review_id)) throw agentErrors.review_decision_pending("原决定正在保存或等待核对，不能再次决定");
+    if (input.version !== request.reference.version) throw agentErrors.review_version_changed("Review proposal version changed", { key: "workbench.agent-review.error.proposal-changed" });
+    if (this.#claims.has(input.review_id)) throw agentErrors.review_decision_pending("Review decision is being saved or checked", { key: "workbench.agent-review.decision-saving" });
     const handler = this.#deciders.get(input.review_id);
-    if (!handler) throw agentErrors.capability_unavailable("执行方未接通或已中断，不能只在页面记录一次假批准");
+    if (!handler) throw agentErrors.capability_unavailable("Review has no active decision handler", { key: "workbench.agent-review.no-owner" });
     const decision = (await this.decisions(input.review_id))[input.decision];
     if (!decision.available) {
       const refuse = agentErrors[decision.code.slice("agent.".length) as keyof typeof agentErrors];
-      throw refuse("原操作目前不能接受这项决定，请刷新后按当前状态处理", undefined, { review_decision: decision });
+      const key = "key" in decision.reason ? decision.reason.key : "workbench.agent-review.cannot-decide";
+      throw refuse("Review cannot accept this decision", { key }, { review_decision: decision });
     }
     if (input.lifespan === "once" && input.remember) {
-      throw agentErrors.review_not_permitted("单次批准与长期允许不能同时选择");
+      throw agentErrors.review_not_permitted("One-time approval cannot be remembered", { key: "workbench.agent-review.error.duration-conflict" });
     }
     // What a lasting allow would cover is the owner's reading of the original proposal, never the card's.
     const permission = handler.permission;
     const keptCommand = input.remember === "permanent" && request.kind === "command" ? permission : undefined;
     if (input.remember === "permanent") {
-      if (source.kind !== "person") throw agentErrors.review_not_permitted("只有本人的明确决定可以新增记住规则");
+      if (source.kind !== "person") throw agentErrors.review_not_permitted("Only a person's explicit approval may create a standing rule", { key: "workbench.agent-review.error.person-only" });
       if (input.decision !== "approve") {
-        throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
+        throw agentErrors.capability_unavailable("Standing approval requires a bounded command or an eligible application", { key: "workbench.agent-review.error.remember-unsupported" });
       }
       if (request.kind === "command") {
-        if (!keptCommand?.lasting) throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令可以设为长期允许");
+        if (!keptCommand?.lasting) throw agentErrors.capability_unavailable("Command outside the execution boundary cannot be remembered", { key: "workbench.agent-review.error.remember-command" });
       } else if (request.kind === "tool-operation") {
-        if (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface) throw agentErrors.review_not_permitted("这张审查卡没有提供长期应用许可");
+        if (permission?.subject.kind !== "desktop_app" || permission.capability !== capability.operateSurface) throw agentErrors.review_not_permitted("This review does not offer standing application approval", { key: "workbench.agent-review.error.remember-app" });
       } else {
-        throw agentErrors.capability_unavailable("只有在宿主执行边界内的命令或普通桌面应用可以设为长期允许");
+        throw agentErrors.capability_unavailable("Standing approval requires a bounded command or an eligible application", { key: "workbench.agent-review.error.remember-unsupported" });
       }
     }
     await boundary?.beforeEffect?.();
     const answerable = await handler.available?.();
     this.#pending(input.review_id);
-    if (this.#claims.has(input.review_id)) throw agentErrors.review_decision_pending("另一项决定已经开始保存");
+    if (this.#claims.has(input.review_id)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
     const claim = { unknown: false, cancelled: false, responding: true }; this.#claims.set(input.review_id, claim);
     let committed = false;
     const assertCurrent = () => {
       requireSynchronous(boundary?.assertCurrent?.(request));
-      if (!claim.responding) throw agentErrors.pending_not_open("原决定提交已结束");
-      if (claim.cancelled) throw agentErrors.pending_not_open("原操作在决定保存期间被取消，决定不会送达");
-      if (this.#closed) throw agentErrors.pending_not_open("审查队列已关闭，决定不会送达");
+      if (!claim.responding) throw agentErrors.pending_not_open("Decision submission already ended", { key: "workbench.agent-review.cannot-decide" });
+      if (claim.cancelled) throw agentErrors.pending_not_open("Operation cancelled while saving the decision", { key: "workbench.agent-review.error.cancelled-during-save" });
+      if (this.#closed) throw agentErrors.pending_not_open("Review queue closed before delivery", { key: "workbench.agent-review.error.closed-during-save" });
       if (input.decision === "approve") requireSynchronous(handler.assertApprovalCurrent?.());
-      if (input.decision === "approve" && pluginOperation(request) && !this.#authorities.get(input.review_id)?.holds()) throw agentErrors.review_not_permitted("原安装的执行授权已结束");
+      if (input.decision === "approve" && pluginOperation(request) && !this.#authorities.get(input.review_id)?.holds()) throw agentErrors.review_not_permitted("The original installation lost execution authority", { key: "workbench.agent-review.authority-ended" });
     };
     const control = { beforeEffect: async () => { await boundary?.beforeEffect?.(); if (input.decision === "approve") await handler.beforeApprovalEffect?.(); }, assertCurrent };
     const commit: ReviewDecisionCommit = Object.assign(async (assertOwnerCurrent?: () => void) => {
-      if (committed) throw agentErrors.review_already_decided("本次决定已经保存");
+      if (committed) throw agentErrors.review_already_decided("Decision already saved", { key: "workbench.agent-review.cannot-decide" });
       if (input.decision === "approve" && input.lifespan === "once" && source.kind === "person") {
         const target = permission ?? reviewKindPermission(request);
         const recorded = await this.#permissions.recordGrant(personPermissionCaller(input.actor_id, request.project_id, request.review_id), {
@@ -757,12 +771,12 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
           scope: target.scope, subject: target.subject, capability: target.capability,
           effect: target.effect, caller: subjectCheckCaller(request), once_grant_id: recorded.grantId,
         });
-        if (checked.verdict !== "allow") throw agentErrors.review_not_permitted("当前权限策略不允许执行该操作");
+        if (checked.verdict !== "allow") throw agentErrors.review_not_permitted("Permission policy denied execution", { key: "workbench.agent-review.error.policy-denied" });
       }
       const assertAnswerable = () => {
         assertCurrent();
         requireSynchronous(assertOwnerCurrent?.());
-        if (answerable && !answerable()) throw agentErrors.pending_not_open("原执行等待已经结束");
+        if (answerable && !answerable()) throw agentErrors.pending_not_open("Original execution wait ended", { key: "workbench.agent-review.no-waiter" });
       };
       const saveControl = {
         beforeEffect: async () => {
@@ -771,28 +785,34 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
         },
         assertCurrent: () => {
           assertAnswerable();
-          if (this.#pending(input.review_id).request.reference.version !== input.version) throw agentErrors.review_version_changed("Review proposal changed before commit");
-          if (this.#claims.get(input.review_id) !== claim || this.#deciders.get(input.review_id) !== handler) throw agentErrors.pending_not_open("原执行等待已经结束");
+          if (this.#pending(input.review_id).request.reference.version !== input.version) throw agentErrors.review_version_changed("Review proposal changed before commit", { key: "workbench.agent-review.error.proposal-changed" });
+          if (this.#claims.get(input.review_id) !== claim || this.#deciders.get(input.review_id) !== handler) throw agentErrors.pending_not_open("Original execution wait ended", { key: "workbench.agent-review.no-waiter" });
         },
       };
       const saved = await save({ request, control: saveControl, record: { reference: request.reference, decision: input.decision,
         actor_id: input.actor_id, decided_at: this.#now().toISOString(), note: input.note ?? null, source } });
       if (saved.state === "not-saved") throw saved.error;
       if (saved.state === "unknown") {
-        claim.unknown = true; row.receipt.decision_save_error = "决定保存待核对，不能再次批准或拒绝";
-        throw agentErrors.review_decision_pending(row.receipt.decision_save_error);
+        claim.unknown = true;
+        const text_key = "workbench.agent-review.decision-saving";
+        const error = agentErrors.review_decision_pending("Cannot confirm whether the decision was saved", { key: text_key });
+        row.receipt.decision_save_error = { code: error.code, text_key };
+        throw error;
       }
       if (saved.state === "conflict") {
         if (!isDeepStrictEqual(saved.record.reference, request.reference)) {
-          claim.unknown = true; row.receipt.decision_save_error = "原操作的已存决定属于另一份提案，需核对原记录";
-          throw agentErrors.review_version_changed(row.receipt.decision_save_error);
+          claim.unknown = true;
+          const text_key = "workbench.agent-review.error.decision-mismatch";
+          const error = agentErrors.review_version_changed("Stored decision belongs to another proposal", { key: text_key });
+          row.receipt.decision_save_error = { code: error.code, text_key };
+          throw error;
         }
-        this.restoreRecordedDecision(saved); throw agentErrors.review_already_decided("原操作已有保存的决定，不会重复送达");
+        this.restoreRecordedDecision(saved); throw agentErrors.review_already_decided("Stored decision cannot be delivered twice", { key: "workbench.agent-review.error.already-saved" });
       }
       committed = true;
       this.#projectDecision(saved.record);
       try { assertAnswerable(); }
-      catch (error) { this.deliveryFailed(input.review_id, "决定已保存，送达情况待核对"); throw error; }
+      catch (error) { this.deliveryFailed(input.review_id, { code: "actions.delivery_unknown", text_key: "workbench.agent-review.error.delivery-unknown" }); throw error; }
       return this.receipt(input.review_id)!;
     }, { source, assertCurrent, effect: <T>(write: () => Promise<T>, assertOwnerCurrent?: () => void) => store.withControl({ ...control,
       assertCurrent: () => { assertCurrent(); requireSynchronous(assertOwnerCurrent?.()); },
@@ -804,7 +824,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
       }
       if (keptCommand && committed && !receipt.delivery_error && !receipt.effect_error) {
         try { assertCurrent(); await this.#rememberCommand(keptCommand, request, input.actor_id, row.receipt.decided_at!); }
-        catch { this.rememberFailed(input.review_id, "原操作已决定，后续授权范围已变化，请重新设置"); }
+        catch { this.rememberFailed(input.review_id, { code: "agent.delegation_changed", text_key: "workbench.agent-review.error.remember-changed" }); }
       }
       return { receipt: this.receipt(input.review_id)! };
     } catch (error) {
@@ -815,15 +835,15 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     } finally { claim.responding = false; if (!claim.unknown && this.#claims.get(input.review_id) === claim) this.#claims.delete(input.review_id); }
   }
 
-  deliveryFailed(reviewId: string, message: string): AgentReviewReceipt {
+  deliveryFailed(reviewId: string, message: string | ReviewNotice): AgentReviewReceipt {
     const row = this.#rows.get(reviewId);
-    if (!row) throw agentErrors.review_unknown("找不到这条待审操作");
+    if (!row) throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
     if (row.receipt.status === "approved") this.#consumed.add(reviewId);
     if (!row.receipt.effect_settled && row.receipt.effect_error === null) row.receipt.delivery_error = message;
-    return structuredClone(row.receipt);
+    return receiptView(row.receipt);
   }
 
-  rememberFailed(reviewId: string, message: string): void {
+  rememberFailed(reviewId: string, message: string | ReviewNotice): void {
     const row = this.#rows.get(reviewId);
     if (row) row.receipt.remember_error = message;
   }
@@ -835,7 +855,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** One stale pending must not withdraw unrelated operations in the same run. */
-  cancel(reviewId: string, reason: string | null): void {
+  cancel(reviewId: string, reason: string | ReviewNotice | null): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.status !== "pending") return;
     const claim = this.#claims.get(reviewId); if (claim) claim.cancelled = true;
@@ -874,15 +894,15 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** Used only after the original work owner checked the local person and the review's exact scope. */
   delegationChoice(reviewId: string, version: string): { choice: AgentDelegationActionChoice; assertPending(): void } | undefined {
     const row = this.#pending(reviewId), handler = this.#deciders.get(reviewId);
-    if (row.request.reference.version !== version) throw agentErrors.review_version_changed("原操作已变化，请重新查看");
+    if (row.request.reference.version !== version) throw agentErrors.review_version_changed("Review proposal version changed", { key: "workbench.agent-review.error.proposal-changed" });
     if (!handler?.delegationChoice) return undefined;
-    if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("另一项决定已经开始保存");
+    if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
     requireSynchronous(handler.assertApprovalCurrent?.());
     const choice = handler.delegationChoice();
     return choice && { choice: structuredClone(choice), assertPending: () => {
-      if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("另一项决定已经开始保存");
+      if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
       if (this.#pending(reviewId) !== row || this.#deciders.get(reviewId) !== handler || handler.delegationChoice?.() !== choice) {
-        throw agentErrors.pending_not_open("原待批已结束，请重新查看权限范围");
+        throw agentErrors.pending_not_open("Original approval request expired", { key: "workbench.agent-review.error.permission-stale" });
       }
     } };
   }
@@ -894,15 +914,15 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   /** A person can use the original pending operation as the candidate for a later round. */
   exactPermission(reviewId: string, version: string) {
     const row = this.#pending(reviewId), handler = this.#deciders.get(reviewId);
-    if (row.request.reference.version !== version) throw agentErrors.review_version_changed("原操作已变化，请重新查看");
-    if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("另一项决定已经开始保存");
+    if (row.request.reference.version !== version) throw agentErrors.review_version_changed("Review proposal version changed", { key: "workbench.agent-review.error.proposal-changed" });
+    if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
     const held = handler?.exactPermission?.();
     if (!held) return undefined;
     return { title: held.title, scope: structuredClone(held.scope), subject: structuredClone(held.work.permission.subject),
       beforeEffect: held.control.beforeEffect, assertCurrent: held.control.assertCurrent, assertPending: () => {
-      if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("另一项决定已经开始保存");
+      if (this.#claims.has(reviewId)) throw agentErrors.review_decision_pending("Another decision is being saved", { key: "workbench.agent-review.decision-saving" });
       if (this.#pending(reviewId) !== row || this.#deciders.get(reviewId) !== handler || handler?.exactPermission?.() !== held) {
-        throw agentErrors.pending_not_open("原待批已结束，请重新查看权限范围");
+        throw agentErrors.pending_not_open("Original approval request expired", { key: "workbench.agent-review.error.permission-stale" });
       }
     } };
   }
@@ -911,7 +931,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   #projectDecision(record: ReviewDecisionRecord): void {
     const row = this.#rows.get(record.reference.id);
-    if (!row || !isDeepStrictEqual(row.request.reference, record.reference)) throw agentErrors.review_version_changed("已保存的决定属于另一份提案，不能用于本次执行");
+    if (!row || !isDeepStrictEqual(row.request.reference, record.reference)) throw agentErrors.review_version_changed("Stored decision belongs to another proposal", { key: "workbench.agent-review.error.decision-mismatch" });
     projectDecisionReceipt(row, record);
     this.#release(record.reference.id, record.decision === "approve");
   }
@@ -919,7 +939,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   receipt(reviewId: string): AgentReviewReceipt | null {
     const row = this.#rows.get(reviewId);
     if (!row) return null;
-    return structuredClone(row.receipt);
+    return receiptView(row.receipt);
   }
 
   // Queue requests are immutable snapshots. Keep only the result of producing the diff, scoped to this exact request.
@@ -998,7 +1018,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   #notifySettlement(row: ReviewRow): void {
     for (const listener of this.#settlements) {
-      try { listener(structuredClone(row.request), structuredClone(row.receipt), this.#authorities.get(row.request.review_id)); }
+      try { listener(structuredClone(row.request), receiptView(row.receipt), this.#authorities.get(row.request.review_id)); }
       catch { /* A projection failure cannot turn a committed Effect into an execution failure. */ }
     }
   }
@@ -1010,10 +1030,10 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   consumeApproval(reviewId: string): AgentReviewRequest {
     const row = this.#rows.get(reviewId);
     if (!row) {
-      throw agentErrors.review_unknown("找不到这条待审操作");
+      throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
     }
     if (row.receipt.status !== "approved" || this.#consumed.has(reviewId)) {
-      throw agentErrors.review_not_approved("这条操作没有可用的批准；未经批准不得执行");
+      throw agentErrors.review_not_approved("No unconsumed approval for this operation", { key: "workbench.agent-review.error.approval-required" });
     }
     this.#consumed.add(reviewId);
     return structuredClone(row.request);
@@ -1033,17 +1053,17 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   #settle(reviewId: string, outcome: { ok: boolean; error?: string }, notify: boolean): AgentReviewReceipt {
     const row = this.#rows.get(reviewId);
     if (!row) {
-      throw agentErrors.review_unknown("找不到这条待审操作");
+      throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
     }
     if (!this.#consumed.has(reviewId)) {
-      throw agentErrors.review_not_approved("没有消费过批准的操作不能记录执行结果");
+      throw agentErrors.review_not_approved("Cannot settle an operation before consuming approval", { key: "common.error.invalid" });
     }
-    const effectError = outcome.ok ? null : outcome.error ?? "执行失败";
+    const effectError = outcome.ok ? null : outcome.error ?? failedEffect;
     if (row.receipt.effect_settled || row.receipt.effect_error !== null) {
       if (row.receipt.effect_settled !== outcome.ok || row.receipt.effect_error !== effectError) {
-        throw agentErrors.review_already_decided("实际执行回执已经落定，不能用另一结果覆盖");
+        throw agentErrors.review_already_decided("Recorded outcome cannot be replaced", { key: "workbench.agent-review.error.result-final" });
       }
-      return structuredClone(row.receipt);
+      return receiptView(row.receipt);
     }
     delete row.receipt.delivery_error;
     delete row.receipt.effect_uncertain;
@@ -1054,7 +1074,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     };
     try { if (notify) this.#notifySettlement(row); }
     finally { this.#release(reviewId); }
-    return structuredClone(row.receipt);
+    return receiptView(row.receipt);
   }
 
   uncertain(reviewId: string, reason: string, options?: { restored?: boolean }): void {
@@ -1076,7 +1096,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** Withdraw everything still pending for one run, e.g. when the user stops it. */
-  cancelPending(runId: string, reason = "已取消"): number {
+  cancelPending(runId: string, reason: string | ReviewNotice = { code: "actions.cancelled", text_key: "common.workspaces.cancelled" }): number {
     let cancelled = 0;
     for (const row of this.#rows.values()) {
       if (row.request.run?.run_id !== runId || row.receipt.status !== "pending") continue;
@@ -1088,8 +1108,8 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   #pending(reviewId: string): ReviewRow {
     const row = this.#rows.get(reviewId);
-    if (!row) throw agentErrors.review_unknown("找不到这条待审操作");
-    if (row.receipt.status !== "pending") throw agentErrors.review_already_decided("这条待审操作已经有结论了");
+    if (!row) throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
+    if (row.receipt.status !== "pending") throw agentErrors.review_already_decided("Review already decided", { key: "workbench.agent-review.cannot-decide" });
     return row;
   }
 

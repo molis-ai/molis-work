@@ -110,7 +110,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
     const request = (execution_plan: unknown) => ({ ...owner, session, directory, role_id: "builder", task: "按计划执行。", execution_plan, text_materials: [material] }) as never;
     // A step may only wait on steps before it: no forward edges, no unknown or repeated ids, so the graph has no cycles.
     for (const depends_on of [["step-2"], ["step-9"], ["step-1", "step-1"], "step-1"]) {
-      await assert.rejects(host.start("prologue", request({ ...plan, steps: [plan.steps[0], { ...plan.steps[1], depends_on }, plan.steps[2]] }), authority), /步骤格式无效/, JSON.stringify(depends_on));
+      await assert.rejects(host.start("prologue", request({ ...plan, steps: [plan.steps[0], { ...plan.steps[1], depends_on }, plan.steps[2]] }), authority), { code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" }, JSON.stringify(depends_on));
     }
     assert.equal(calls, 0);
     const started = await host.start("prologue", request(plan), authority); ref = started.ref;
@@ -154,7 +154,7 @@ test("large confirmed plans retain every step, the pinned criteria and the compl
     const execution_plan = { source: ref, title: content.title, steps: executionSteps(content) };
     const plan = freezeExecutionPlan({ execution_plan, text_materials: [material] } as never)!;
     assert.deepEqual(plan, execution_plan);
-    assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version_uuid: "29f2823d-e95d-5f83-8eda-7206d10de314" }] } as never), /固定材料不一致/);
+    assert.throws(() => freezeExecutionPlan({ execution_plan, text_materials: [{ ...material, source_version_uuid: "29f2823d-e95d-5f83-8eda-7206d10de314" }] } as never), { code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });
     const runtime = sdk();
     const board = await runtime.boards.open({ key: "long-plan" });
     const boardHost = createConfirmedPlanBoards(runtime, { open: async () => board.ref } as never, async () => undefined,

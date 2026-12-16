@@ -78,19 +78,20 @@ export function createRender({
   thread.addEventListener("click", async event => {
     const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>("[data-check-step]");
     const work = session.curId;
-    if (!button || !work || button.disabled) return;
+    if (!button || !work || button.ariaDisabled === "true") return;
     const run = button.closest<HTMLElement>("[data-round]")?.dataset.round;
     const result = button.nextElementSibling as HTMLElement;
-    button.disabled = true;
+    const { signal } = session;
+    button.ariaDisabled = "true";
     try {
-      const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work) + "/recovery");
-      if (session.curId !== work || !button.isConnected) return;
+      const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work) + "/recovery", "GET", undefined, undefined, signal);
+      if (signal.aborted || session.curId !== work || !button.isConnected) return;
       const own = report.rounds.filter(round => round.run_id === run);
       result.replaceChildren(own.length ? recoveryList(own) : readText("workbench.assistant-process.no-receipt"));
     } catch (error) {
-      if (session.curId === work && button.isConnected) molisWorkRequest.show(result, error, readText("workbench.assistant-process.cannot-check"));
-    } finally { button.disabled = false; }
-  });
+      if (!signal.aborted && session.curId === work && button.isConnected) molisWorkRequest.show(result, error, readText("workbench.assistant-process.cannot-check"));
+    } finally { button.ariaDisabled = null; }
+  }, { signal: session.signal });
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
   const conversationSurface = (work: AssistantWork | null, rounds: Round[], put: Put) => {

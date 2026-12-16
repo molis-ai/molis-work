@@ -1,8 +1,8 @@
 import { pendingMessages } from "./pending.js";
 import type { RecordElement } from "./step-row.js";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type {
-  AssistantWork, AssistantWorkObject, AssistantActivity, AssistantMaterial,
+import {
+  assistantChildActivity, type AssistantWork, type AssistantWorkObject, type AssistantActivity, type AssistantMaterial,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
@@ -295,7 +295,8 @@ export function createConversation({
       if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
     }
     const stepsShown = Boolean(round.steps && round.steps.length);
-    round.activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
+    const activity = assistantChildActivity(round, session.view?.sdk_subtasks?.children ?? []);
+    activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
     entries.sort((a, b) => a.order - b.order);
     // Which Agent ran this round, when the work changed hands.
     if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
@@ -315,7 +316,8 @@ export function createConversation({
       }
     }
     if (!round.turns.some((turn) => turn.kind === "user")) {
-      const own = keyed(node, "data-entry", "task", () => pending.take(round.submission_id) ?? el("div", "assistant-msg assistant-msg--user"));
+      const own = keyed(node, "data-entry", "task", () => round.written_by === "host" ? el("div", "assistant-msg assistant-msg--host")
+        : pending.take(round.submission_id) ?? el("div", "assistant-msg assistant-msg--user"));
       setText(own, round.text);
       put(own);
       if (carried) { put(carried); carried = null; }
@@ -379,7 +381,13 @@ export function createConversation({
           if (more instanceof HTMLElement && more.dataset.entry === "fold:" + entry.key) put(more);
         }
         if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
-      } else if (!process) process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
+      } else if (!process) {
+        process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
+        // The pending card is the whole interaction. Keep the original step
+        // for the receipt, and keep a group with any other activity visible.
+        process.box.hidden = run.length === 1 && entry.item.verb === "ask" && entry.item.state === "started"
+          && round.phase === "awaiting-input" && !!round.awaiting_input.length && !round.skills_html;
+      }
     }
     kit.proc.sweep(node);
     if (carried) put(carried);

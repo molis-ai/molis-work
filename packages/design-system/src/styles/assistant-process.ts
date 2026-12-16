@@ -24,7 +24,9 @@ ${A} .assistant-step-time{font-variant-numeric:tabular-nums}
 ${A} .assistant-activity-fold:not(:where([data-mw-step] *))>summary:is(:hover,:focus-visible){background:var(--nav-hover)}
 ${A} .assistant-activity-fold[data-step-focus]>summary:not(:focus-visible){outline:none}
 ${A} .assistant-activity-detail>[data-check-step]{justify-self:start}
-${A} .assistant-activity>span:last-child{white-space:pre-line}
+${A} .assistant-steps[data-answered][open]>.assistant-steps-summary{align-items:flex-start}
+${A} .assistant-steps[data-answered][open] .assistant-step-slot{height:auto}
+${A} .assistant-steps[data-answered][open] .assistant-step-slot>span,${A} .assistant-activity>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere}
 ${A} .assistant-activity-detail{display:grid;gap:2px;margin:2px 0 4px 19px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 ${A} .assistant-activity-detail>p{margin:0}
 ${A} .assistant-activity-label{margin-right:6px;color:var(--ink-soft)}

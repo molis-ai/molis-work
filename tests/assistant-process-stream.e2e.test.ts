@@ -106,3 +106,46 @@ test("CUI-01: a completed change invalidates its surfaces once per distinct atte
   await waitFor("receipts.length > 1 && document.querySelectorAll('[data-assistant-thread] [data-mw-step]').length === 2");
   assert.deepEqual(await evaluate("receipts"), ["draft.save", "draft.save"]);
 });
+
+test("CUI-10: a long target cannot hide a single missing receipt or drop its focused check when another step starts", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t); if (!browser) return;
+  const { evaluate, waitFor, click } = browser;
+  await browser.setViewport(320, 840);
+  const header = "[data-assistant-thread] .assistant-steps[data-state] > summary";
+  await evaluate(`(() => {
+    const round = sample.rounds.at(-1);
+    const target = "需要核对的本周原始材料".repeat(12) + ".txt";
+    window.operation = { call_id: "save", sequence: 3, verb: "change", target, state: "unknown" };
+    sample.work.state = "running";
+    Object.assign(round, { phase: "running", activity: [operation] });
+    snapshot();
+  })()`);
+  await waitFor(`document.querySelector('${header}')?.textContent.includes('结果未确认')`);
+  await evaluate(`window.groupHead = document.querySelector('${header}')`);
+  const visible = (kind: string) => evaluate(`(() => {
+    const status = groupHead.querySelector(${JSON.stringify(".assistant-step-" + kind)});
+    const bounds = status?.getBoundingClientRect();
+    return Boolean(status?.innerText && bounds.width && bounds.left >= 0 && bounds.right <= innerWidth && status.scrollWidth <= status.clientWidth);
+  })()`);
+  assert.equal(await visible("unknown"), true);
+  await click(header);
+  await waitFor("document.querySelector('[data-check-step]')?.checkVisibility({contentVisibilityAuto: true})");
+  await evaluate(`(() => {
+    window.receipt = document.querySelector('[data-check-step]');
+    receipt.focus(); receipt.click();
+    roundFrame([{type: 'activity-upsert', tail: {from: 1, entries: [{call_id: "compare", sequence: 4, verb: "read", target: "基期", state: "started"}]}}]);
+  })()`);
+  await waitFor("groupHead.querySelector('.assistant-step-count').innerText.includes('2')");
+  assert.equal(await evaluate("document.activeElement === receipt && receipt.isConnected"), true);
+  await waitFor("receipt.nextElementSibling?.textContent.includes('回执')");
+  assert.equal(await visible("unknown"), true);
+  await evaluate(`roundFrame([{type: "activity-upsert", tail: {from: 0, entries: [
+    {...operation, state: "failed", verb: "read", failure: {kind: "forbidden"}}
+  ]}}])`);
+  await waitFor("groupHead.parentElement.dataset.state === 'failed'");
+  assert.equal(await visible("failed"), true);
+  assert.equal(await evaluate("document.activeElement === groupHead"), true, "after the check control retires, focus returns to the process");
+  assert.equal(await evaluate("groupHead.parentElement.innerText.includes('没有读取权限')"), true);
+  assert.equal(await evaluate("groupHead.parentElement.lastElementChild.innerText.includes(operation.target)"), true);
+  assert.equal(browser.model!.requests.length, 1, "reading the receipt never retries the original action");
+});

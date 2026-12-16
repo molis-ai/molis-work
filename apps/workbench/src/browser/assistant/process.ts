@@ -65,15 +65,23 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
   const completed = (_: string, __: string, key: string) => globalThis.t.text(key);
   const verb = (item: AssistantActivity, read: (bare: string, started: string, completed: string) => string = bare) => read(...(VERBS[item.verb] ?? OTHER));
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
-  const activityLine = (item: AssistantActivity) => {
+  // The object may ellipsize in a narrow summary. Its outcome must remain visible.
+  const activityParts = (item: AssistantActivity): [string, string] => {
     const what = item.target ? (item.verb === "ask" ? globalThis.t.text("workbench.assistant-process.target-named", { target: item.target }) : " " + item.target) : "";
-    if (item.verb === "child" && item.state === "failed") return globalThis.t.text(item.error_code === "CANCELLED"
-      ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed") + what;
-    if (item.verb === "child" && item.state === "unknown") return globalThis.t.text("workbench.assistant-process.child.unknown") + what;
-    if (item.state === "started") return verb(item, started) + what;
-    if (item.state === "completed") return verb(item, completed) + what + (item.verb === "ask" && item.answer ? " · " + globalThis.t.text("workbench.assistant-process.answer-named", { answer: item.answer }) : "");
-    return capital(verb(item)) + what + " — " + globalThis.t.text(item.state === "failed" ? REASONS[item.reason!] ? REASONS[item.reason!] : ERROR_REASONS[item.error_code!] ? ERROR_REASONS[item.error_code!] : "workbench.assistant-process.not-finished" : "workbench.assistant-process.result-unconfirmed");
+    if (item.verb === "child" && item.state === "failed") return [globalThis.t.text(item.error_code === "CANCELLED"
+      ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed") + what, ""];
+    if (item.verb === "child" && item.state === "unknown") return [globalThis.t.text("workbench.assistant-process.child.unknown") + what, ""];
+    if (item.state === "started") return [verb(item, started) + what, ""];
+    if (item.state === "completed") {
+      const answer = item.verb === "ask" && item.answer ? " · " + globalThis.t.text("workbench.assistant-process.answer-named", { answer: item.answer }) : "";
+      return [verb(item, completed) + what + answer, ""];
+    }
+    const reason = item.state === "failed"
+      ? REASONS[item.reason!] ?? ERROR_REASONS[item.error_code!] ?? "workbench.assistant-process.not-finished"
+      : "workbench.assistant-process.result-unconfirmed";
+    return [capital(verb(item)) + what, " — " + globalThis.t.text(reason)];
   };
+  const activityLine = (item: AssistantActivity) => activityParts(item).join("");
   const phrase = (item: AssistantActivity) => { const word = verb(item); return word.charAt(0).toLowerCase() + word.slice(1) + (item.provider ? " " + item.provider : ""); };
   const summary = (run: AssistantActivity[]) => {
     const live = [...run].reverse().find((item: AssistantActivity) => item.state === "started");
@@ -130,10 +138,12 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
     }
     // The step's own code says the project's AI read permit is off; its text is never searched for it.
     const aiPermitBlocked = item.state === "failed" && item.error_code === "sessions.project_ai_read_off" && !round.dismissedProjectAiRead;
-    const said = raw(item), signature = JSON.stringify([item.state, shown, said, aiPermitBlocked, report]);
+    const target = single && item.state === "failed" ? item.target : undefined;
+    const said = raw(item), signature = JSON.stringify([item.state, target, shown, said, aiPermitBlocked, report]);
     if ((single || tag === "DETAILS") && node.dataset.facts !== signature) {
       node.dataset.facts = signature;
       const rows: HTMLElement[] = shown.map(([label, value, original]) => { const row = el("p"), content = el("span", "", value); if (original) content.translate = false; row.append(el("span", "assistant-activity-label", label), content); return row; });
+      if (target) rows.unshift(el("p", "assistant-activity", target));
       for (const text of report) rows.push(el("div", "assistant-msg assistant-msg--note", text));
       if (aiPermitBlocked) {
         if (!node.dataset.aiPermitOpened) { node.dataset.aiPermitOpened = "1"; (node as HTMLDetailsElement).open = true; }
@@ -191,17 +201,28 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
     const ringState = phase === "awaiting-review" ? "approval" : phase === "awaiting-input" ? "answer"
       : live || active ? "running" : state === "failed" || phase === "failed" ? "failed" : unknown.length ? "verify" : "round-ended";
     if (head.ring.dataset.mwState !== ringState) head.ring.dataset.mwState = ringState;
-    const words = single ? activityLine(run[0]) : summary(run);
-    setText(head.phrase, words); head.phrase.title = words;
+    const [words, outcome] = single ? activityParts(run[0]) : [summary(run), ""];
+    setText(head.phrase, words);
+    const answered = single && !!run[0].answer;
+    box.toggleAttribute("data-answered", answered);
+    // The full answer opens in place. Do not copy it into a hover tooltip.
+    const title = answered ? "" : words + outcome;
+    if (head.phrase.title !== title) head.phrase.title = title;
     setText(head.count, single ? "" : globalThis.t.text("workbench.assistant-process.count", { n: run.length }));
-    setText(head.failed, single || !failed.length ? "" : globalThis.t.text(failed.every(item => item.verb === "read" || item.verb === "file-read")
+    setText(head.failed, !failed.length ? "" : single ? outcome : globalThis.t.text(failed.every(item => item.verb === "read" || item.verb === "file-read")
       ? "workbench.assistant-process.failed-reads" : "workbench.assistant-process.failed-count", { n: failed.length }));
-    setText(head.unknown, single || !unknown.length ? "" : globalThis.t.text("workbench.assistant-process.check-count", { n: unknown.length }));
+    setText(head.unknown, !unknown.length ? "" : single ? outcome : globalThis.t.text("workbench.assistant-process.check-count", { n: unknown.length }));
     const body = box.lastElementChild!;
-    if (single) {
+    const focused = body.contains(document.activeElement) && document.activeElement;
+    const used = new Map(run.flatMap(item => item.skill?.name && item.skill.status === "succeeded" ? [[JSON.stringify([item.skill.id, item.skill.revision]), item.skill.name] as const] : []));
+    const showSkills = skillLine || used.size && !single;
+    if (!showSkills) for (const child of [...body.children]) if (child.getAttribute("data-entry") === "skills") child.remove();
+    // Keep a pending verification and its result on the same keyed row as new steps arrive.
+    if (single && !unknown.length) {
       line(round, run[0], 0, reports, box);
-      box.dataset.plain = body.childElementCount ? "false" : "true";
-      (box.firstElementChild as HTMLElement).tabIndex = body.childElementCount ? 0 : -1;
+      const expandable = answered || body.childElementCount > 0;
+      box.dataset.plain = expandable ? "false" : "true";
+      (box.firstElementChild as HTMLElement).tabIndex = expandable ? 0 : -1;
     } else {
       delete box.dataset.facts;
       box.dataset.plain = "false";
@@ -211,17 +232,20 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
       const mine = new Set<Element>(lines.map(one => { keep(one, inBody); return one; }));
       for (const child of [...body.children]) if (!mine.has(child) && child.getAttribute("data-entry") !== "skills") child.remove();
     }
-    const used = new Map(run.flatMap(item => item.skill?.name && item.skill.status === "succeeded" ? [[JSON.stringify([item.skill.id, item.skill.revision]), item.skill.name] as const] : []));
-    if (skillLine || used.size && !single) {
+    if (showSkills) {
       const skills = keyed(body as HTMLElement, "data-entry", "skills", () => el("div", "assistant-round-skills"));
       if (skillLine) {
         if (skills.dataset.html !== skillLine) { skills.dataset.html = skillLine; skills.innerHTML = skillLine; }
-      } else setText(skills, globalThis.t.text("workbench.assistant-process.used", { skills: globalThis.listArg([...used.values()]) }));
+      } else {
+        delete skills.dataset.html;
+        setText(skills, globalThis.t.text("workbench.assistant-process.used", { skills: globalThis.listArg([...used.values()]) }));
+      }
       box.dataset.plain = "false";
       (box.firstElementChild as HTMLElement).tabIndex = 0;
     }
     if (box.open) body.removeAttribute("hidden");
     keep(box, put); placed.add(box);
+    if (focused && !focused.isConnected) (box.firstElementChild as HTMLElement).focus({ preventScroll: true });
     return { box, time: head.time };
   };
   const sweep = (round: ProcessNode) => {

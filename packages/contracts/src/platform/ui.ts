@@ -482,6 +482,8 @@ export interface UiSideContext {
 
 export interface UiSurfaceDescriptor {
   readonly surface_id: string;
+  /** The main stage this directory accompanies. Defaults to the primary workbench. */
+  readonly stage_surface?: string;
   readonly target_slot_id: string;
   readonly format: string;
 }

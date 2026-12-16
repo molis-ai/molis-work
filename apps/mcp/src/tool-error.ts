@@ -1,4 +1,4 @@
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorBody, actionErrorKind, responseWords } from "@molis-ai/molis-work-plugin-sdk";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
@@ -7,7 +7,7 @@ export function mcpRefusalWords(error: unknown): string {
   // A refusal forwarded from the Host already carries the words its exit chose, with the refusing owner's dictionary this process lacks.
   const given = responseWords(error);
   if (given) return given;
-  if (error instanceof ActionError && error.text_key && (error.text_key.startsWith("workbench.") || isSharedRefusalTextKey(error.text_key))) {
+  if (error instanceof ActionError && error.text_key && isPlatformTextKey(error.text_key)) {
     const words = tryUiText(error.text_key, error.text_args);
     if (words) return words;
   }

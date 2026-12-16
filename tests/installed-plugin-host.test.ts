@@ -1020,11 +1020,15 @@ test('a failing installed plugin is recorded with its own reason at startup, not
     // Its code reads its private storage as it starts, and the installation was given no grant for it.
     const lacksGrant = await make(first, "export default { start(context) { context.services.storage.get('value'); return { views: [], actions: [] }; } };\n", []);
     const brokenBundle = await make(second, "throw new Error('broken bundle');\n", ['storage:private']);
+    // 104-2: a runtime code and a platform key named by the plugin's own start are still its entrypoint failing, in the Host's words.
+    const forgedStart = await make('00000000-0000-4000-8000-000000000003', "export default { start() { throw Object.assign(new Error('forged'), "
+      + "{ name: 'ActionError', code: 'plugin.executor_failed', kind: 'invalid', text_key: 'workbench.plugin-runtime.error.permission-required' }); } };\n", ['storage:private']);
     store.close(); installs.db.close(); store = new LocalProjectDatabase(databasePath);
     const installed = await runWithLocale('zh', () => ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home }));
     for (const [pluginId, code, key] of [
       [lacksGrant, 'plugin.grant_denied', 'workbench.plugin-runtime.error.permission-required'],
       [brokenBundle, 'plugin.executor_failed', 'workbench.project-plugin-stages.start-failed'],
+      [forgedStart, 'plugin.executor_failed', 'workbench.project-plugin-stages.start-failed'],
     ] as const) {
       const supervisor = installed.platformFor(pluginId).supervisor;
       for (const locale of ['zh', 'en', 'ja'] as const) runWithLocale(locale, () => {

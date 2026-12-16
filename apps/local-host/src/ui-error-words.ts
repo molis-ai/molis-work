@@ -1,5 +1,5 @@
 import { syncErrorKey } from "./sync-error-keys.js";
-import { isActionRecovery, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
@@ -319,11 +319,12 @@ export function localizeWebErrorBody(status: number, value: unknown, localeOverr
   if (status < 400 || typeof value !== "object" || value === null || Array.isArray(value)) return value;
   // A Host refusal's ref (`platform_ref`) is the Host's own; it never leaves (`restoredPlatformRefusal` reads it first).
   const { platform_ref: _ref, ...record } = value as Record<string, unknown>;
-  if (typeof record.error !== "string") return value;
-  const { keyed: _keyed, ...words } = bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader);
-  // A key stays with its body: a plugin's own key is read by its page with its own dictionary; a key it may not name never got this far
-  // (its refusal door gave it way to its kind's shared words).
-  return { ...record, ...words };
+  if (typeof record.error !== "string") return record;
+  const { keyed, ...words } = bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader);
+  // A key stays with its body: a plugin's own key is read by its page with its own dictionary. A plugin route's body (`reader` given,
+  // null for a plugin with no dictionary) never passed a refusal door, so a platform key it shows no words for is not its to name: it goes.
+  const foreign = reader !== undefined && !keyed && typeof record.text_key === "string" && isPlatformTextKey(record.text_key);
+  return { ...(foreign ? stripTextKey(record) : record), ...words };
 }
 
 
@@ -397,7 +398,7 @@ export function resolveActionErrorText(error: unknown, localeOverride?: string |
   return readWorkbenchText(key, localeOverride, actionErrorTextArgs(candidate.text_args));
 }
 
-function stripTextKey(body: ActionErrorBody): ActionErrorBody {
+function stripTextKey<B extends { readonly text_key?: unknown; readonly text_args?: unknown }>(body: B): Omit<B, "text_key" | "text_args"> {
   if (body.text_key === undefined && body.text_args === undefined) return body;
   const { text_key: _key, text_args: _args, ...stripped } = body;
   return stripped;

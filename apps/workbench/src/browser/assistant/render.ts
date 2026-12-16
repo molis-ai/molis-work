@@ -1,3 +1,4 @@
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWork, AssistantRecovery } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createConversation } from "./conversation.js";
 import type { createHead } from "./head.js";
@@ -13,12 +14,19 @@ export const problemOf = (error: unknown) => {
   const next = error as Problem;
   if (!next || typeof next !== "object") return next;
   const data = next.body?.details, recovery = next.recovery ?? next.body?.recovery;
-  return data?.action || recovery === "open_model_settings" ? { ...next, name: next.name, message: next.message, action: next.action ?? data?.action, recovery } : next;
+  return data?.action || linkedRecovery(recovery) ? { ...next, name: next.name, message: next.message, action: next.action ?? data?.action, recovery } : next;
 };
 
+/** A failure whose fix is elsewhere (`ACTION_RECOVERY_SETTINGS`): the model settings, or the service connections. */
+const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
+
 export function problemAction(box: HTMLElement, shown: Pick<Problem, "action" | "recovery">, readText: ReadText, setPanel: (open: boolean) => void) {
-  if (shown.recovery === "open_model_settings" || shown.action) {
-    if (shown.recovery === "open_model_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-model-settings")); link.href = "/settings/models"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
+  if (linkedRecovery(shown.recovery) || shown.action) {
+    if (linkedRecovery(shown.recovery)) {
+      const words = shown.recovery === "reconnect" ? readText("common.recovery.reconnect") : readText("common.recovery.open-model-settings");
+      const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", words); link.href = ACTION_RECOVERY_SETTINGS[shown.recovery];
+      link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link);
+    }
     else if (shown.action) box.append(el("p", "assistant-muted", shown.action));
   }
 }

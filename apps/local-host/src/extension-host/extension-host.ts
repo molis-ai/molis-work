@@ -13,10 +13,10 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, isPlatformTextKey, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, platformRefusal, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, isPluginRaised, platformRefusal, pluginRaised, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
@@ -43,15 +43,19 @@ export const EXTENSION_HOST_SILENCE_MS = 30_000;
 const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
 
 // A Host refusal a plugin was handed and throws on unchanged is the Host's own again: the platform's, or the owner whose door attributed it.
-const sentRefusals = new Map<string, WeakRef<ActionError>>();
-const forgetSent = new FinalizationRegistry<string>(ref => sentRefusals.delete(ref));
+// Held, not weakly referenced: once sent nothing else on the Host keeps it, and a collection before the plugin answers would lose its words.
+// The oldest give way past the bound; a ref that is gone reads as the kind's shared sentence, never as anything the plugin chose.
+const SENT_REFUSALS_KEPT = 4096;
+const sentRefusals = new Map<string, ActionError>();
 platformErrorsAs(error => {
-  if (!(error instanceof ActionError)) return undefined;
+  // What arrived from a plugin's own code is not the Host's to vouch for, unless a door attributed it to its owner.
+  if (!(error instanceof ActionError) || isPluginRaised(error) && !refusingActivation(error)) return undefined;
   const ref = randomBytes(16).toString("base64url");
-  sentRefusals.set(ref, new WeakRef(error)); forgetSent.register(error, ref);
+  sentRefusals.set(ref, error);
+  if (sentRefusals.size > SENT_REFUSALS_KEPT) sentRefusals.delete(sentRefusals.keys().next().value!);
   return ref;
 }, (ref, sent) => {
-  const original = sentRefusals.get(ref)?.deref();
+  const original = sentRefusals.get(ref);
   if (!original || original.code !== sent.code || (original.text_key ?? undefined) !== (sent.text_key || undefined)) return undefined;
   return refusingActivation(original) ? original : platformRefusal(original);
 });
@@ -59,20 +63,25 @@ platformErrorsAs(error => {
 /** A route body a plugin answered with that names a Host refusal it was handed (`platform_ref`): that refusal, as the Host raised it. */
 export function restoredPlatformRefusal(body: unknown): ActionError | undefined {
   if (!isRecord(body) || typeof body.platform_ref !== "string") return undefined;
-  const original = sentRefusals.get(body.platform_ref)?.deref();
-  return original && original.code === body.code ? original : undefined;
+  const original = sentRefusals.get(body.platform_ref);
+  return original && original.code === body.code && (original.text_key ?? undefined) === (typeof body.text_key === "string" && body.text_key || undefined)
+    ? original : undefined;
 }
 
-// A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
+// A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too. No door
+// has seen it yet, so the platform's own words are not its to name: such a key gives way to its kind's sentence here, and the error stays
+// the plugin's (`pluginRaised`) wherever the Host passes it on.
 receiveErrorsAs(sent => {
-  const textArgs = readTextArgs(sent.text_args);
-  return new ActionError(sent.code!, sent.message, {
+  const kept = typeof sent.text_key === "string" && sent.text_key && (!isPlatformTextKey(sent.text_key) || isSharedRefusalTextKey(sent.text_key))
+    ? sent.text_key : undefined;
+  const textArgs = kept ? readTextArgs(sent.text_args) : undefined;
+  return pluginRaised(new ActionError(sent.code!, sent.message, {
     ...(isActionErrorKind(sent.kind) ? { kind: sent.kind } : {}),
     ...(isRecord(sent.details) ? { details: sent.details } : {}),
-    text_key: sent.text_key || ACTION_ERROR_TEXT_KEYS[actionErrorKind(sent)],
+    text_key: kept || ACTION_ERROR_TEXT_KEYS[actionErrorKind(sent)],
     ...(textArgs ? { text_args: textArgs } : {}),
     ...(isActionRecovery(sent.recovery) ? { recovery: sent.recovery } : {}),
-  });
+  }));
 });
 
 sendDatabaseBridges();

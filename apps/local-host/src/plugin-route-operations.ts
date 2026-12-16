@@ -257,9 +257,9 @@ export async function answerPluginRoute(target: RoutedInstallation, pluginId: st
   // A Host refusal the plugin handed back as it was given reads as the Host raised it.
   } else {
     const restored = result.status >= 400 ? restoredPlatformRefusal(result.body) : undefined;
-    const body = restored ? localizeActionErrorResponse(restored).body : localizeWebErrorBody(result.status, result.body, undefined, words());
+    const answer = restored ? localizeActionErrorResponse(restored) : { status: result.status, body: localizeWebErrorBody(result.status, result.body, undefined, words()) };
     const hostWords = !restored && controls.platformWords && result.status >= 400 ? resolveActionErrorText(result.body) : null;
-    writeLocalJson(response, result.status, withPluginInteraction(hostWords !== null ? { ...(body as object), error: hostWords } : body));
+    writeLocalJson(response, answer.status, withPluginInteraction(hostWords !== null ? { ...(answer.body as object), error: hostWords } : answer.body));
   }
   return true;
 }

@@ -1,4 +1,4 @@
-import { ACTION_ERROR_TEXT_KEYS, ActionError, isSharedRefusalTextKey, platformErrorKind, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey, isSharedRefusalTextKey, platformErrorKind, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { EffectiveSetting } from "@molis-ai/molis-work-contracts/platform/settings";
 import { blueprintsErrors, type BlueprintAdoptionApplyInput, type BlueprintAdoptionApplyResult, type BlueprintAdoptionReadResult,
   type BlueprintAdoptionUndoInput, type BlueprintAdoptionUndoResult, type BlueprintApplyStep, type BlueprintOwnerReceipt,
@@ -64,7 +64,7 @@ function stepErrorOf(error: ActionError, plan: SettingPlan, owners: readonly Dis
   // Decision 97: only the setting's discovered binding identifies its dictionary. Its title can be literal.
   const owner = isSharedRefusalTextKey(key) ? "workbench"
     : owners.find(item => item.entry.key === plan.key && sameBinding(item.binding, plan.binding))?.text_owner;
-  if (!owner || (owner !== "workbench" && (key.startsWith("workbench.") || key.startsWith("common.")))) return diagnostic;
+  if (!owner || (owner !== "workbench" && isPlatformTextKey(key))) return diagnostic;
   return {
     ...diagnostic, text_key: key,
     ...(owner !== "workbench" ? { text_owner: owner } : {}),

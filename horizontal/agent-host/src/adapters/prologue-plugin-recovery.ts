@@ -1,3 +1,4 @@
+import { isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { savedRefusal } from "./prologue-refusals.js";
 import type { Effect, Runtime } from "@prologue/sdk";
@@ -38,7 +39,7 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
       const failure = savedRefusal(error);
       const key = failure.text_key;
       if (key) {
-        const owner = key.startsWith("common.") || key.startsWith("workbench.") ? "workbench" : request.plugin_id;
+        const owner = isPlatformTextKey(key) ? "workbench" : request.plugin_id;
         message = { owner, key, ...(failure.text_args ? { args: textArgs(failure.text_args) } : {}) };
       } else message = { owner: "workbench", key: "workbench.agent-review.recovery-unreadable" };
     }

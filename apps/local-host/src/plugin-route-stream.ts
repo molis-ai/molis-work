@@ -5,6 +5,7 @@ import { recordedCallIdField } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { localizeActionErrorResponse, localizeWebErrorBody, readErrorWord } from "./ui-error-words.js";
+import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
 import { markMutationResponseFailed } from "./web-http.js";
 
 /**
@@ -111,5 +112,8 @@ function errorLine(error: unknown): PluginRouteStreamLine {
 
 /** The same fields a JSON route's refusal carries, as one line. Its `call_id` is the Host's recorded number, never one the plugin's body names. */
 function refusalLine(result: Pick<PluginRouteResponse, "status" | "body">, reader?: PluginTextReader | null): PluginRouteStreamLine {
+  // A Host refusal the plugin handed back as it was given reads as the Host raised it, as on a JSON route.
+  const restored = restoredPlatformRefusal(result.body);
+  if (restored) return errorLine(restored);
   return formatStreamErrorLine(result.status, localizeWebErrorBody(result.status, result.body, undefined, reader));
 }

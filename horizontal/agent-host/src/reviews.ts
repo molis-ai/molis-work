@@ -2,7 +2,7 @@ import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { ACTION_ERROR_TEXT_KEYS, ActionError, LOCAL_PERSON_ACTOR_ID, isSharedRefusalTextKey, platformErrorKind, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, LOCAL_PERSON_ACTOR_ID, isPlatformTextKey, platformErrorKind, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, permissionScopeKey, subjectKeyOf,
   type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
@@ -196,7 +196,7 @@ interface ReviewNotice {
  * inside that plugin's live activation, never by its id) as the words it read where it arrived, else the shared sentence for its kind.
  */
 function noticeWords(notice: Pick<ActionError, "code" | "kind" | "text_key" | "text_args"> & { readonly words?: string }, args = notice.text_args): string {
-  const platformKey = notice.text_key && (notice.text_key.startsWith("workbench.") || isSharedRefusalTextKey(notice.text_key));
+  const platformKey = notice.text_key && isPlatformTextKey(notice.text_key);
   return (platformKey ? tryUiText(notice.text_key!, args) : notice.words)
     ?? tryUiText(ACTION_ERROR_TEXT_KEYS[notice.kind ?? platformErrorKind(notice.code) ?? "internal"]) ?? notice.code;
 }

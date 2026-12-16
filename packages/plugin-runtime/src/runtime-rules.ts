@@ -4,6 +4,7 @@ import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platf
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginDeployment, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACTION_ERROR_CODE, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginRaised } from "./plugin-refusal-door.js";
 
 export const runtimeFailureCodes = {
   "plugin.manifest_invalid": true,
@@ -25,7 +26,8 @@ export const runtimeFailureCodes = {
 
 /** Only a structured contract failure can describe the entrypoint error to the person. */
 export function startRefusal(error: unknown): ActionError {
-  return error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code)
+  // A runtime code is the Host's to raise: the same code from the plugin's own code is still the plugin's entrypoint failing.
+  return error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code) && !isPluginRaised(error)
     ? error : pluginErrors.executor_failed("Plugin entrypoint failed to start and was recorded as crashed", { key: "workbench.project-plugin-stages.start-failed" }, safeVersionDetails(error));
 }
 

@@ -110,7 +110,11 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
     const open = (url: string) => { opened.push(url); };
     let url = "", click!: (event: unknown) => Promise<void>;
     const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
-      molisWorkRequest: async () => ({ authorization_url: url }), molisWorkOpenExternalUrl: external ? open : undefined };
+      // The shared failure view (`createUiFailureView`): a page's own `Error` shows its words, anything else the fallback.
+      molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: (node: { textContent: string }, failure: unknown, fallback: string) => {
+        const own = failure as { name?: unknown; message?: unknown } | null;
+        node.textContent = own?.name === "Error" && typeof own.message === "string" && own.message ? own.message : fallback; } }),
+      molisWorkOpenExternalUrl: external ? open : undefined };
     const card = assistantModule("connection", globals).createConnection({ thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
     const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };
     const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
@@ -246,8 +250,10 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   assert.equal(nodes[0]?.href, undefined);
   problemAction(box, problemOf({ body: { recovery: "open_model_settings" } }), t.text, noop);
   assert.equal(nodes[1]?.href, "/settings/models");
+  problemAction(box, problemOf({ body: { recovery: "reconnect" } }), t.text, noop);
+  assert.equal(nodes[2]?.href, "/settings/connectors", "a lost connection offers its own fix");
   assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
-  assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");
+  assert.equal(pageText("en")("common.recovery.open-model-settings"), "Open model settings");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
 });

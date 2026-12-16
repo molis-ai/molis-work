@@ -815,6 +815,16 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 
+/**
+ * Whether a key is the platform's own words: the workbench's (`workbench.*`), the shared vocabulary (`common.*`, which no plugin's
+ * `text_prefix` may take) or a shared refusal. Such a key reads in the person's language without asking which plugin refused; a plugin may
+ * name only the shared refusals among them (`pluginMayNameTextKey`).
+ */
+export function isPlatformTextKey(key: string): boolean {
+  const trimmed = key.trim();
+  return isSharedRefusalTextKey(trimmed) || trimmed.startsWith("workbench.") || trimmed.startsWith("common.");
+}
+
 /** Pass the text prefix of the plugin reporting the refusal. Without a known owner, only shared refusal keys qualify. */
 export function pluginMayNameTextKey(key: string, textPrefix?: string): boolean {
   return isSharedRefusalTextKey(key) || (Boolean(textPrefix) && key.trim().startsWith(`${textPrefix}.`));

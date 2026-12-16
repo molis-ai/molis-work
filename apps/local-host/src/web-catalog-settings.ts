@@ -1,7 +1,7 @@
 import { resolveActionProviderId, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { hasStoredPackage } from "./installed-release.js";
 import { assertStageInstallation, installedStageIdentity, installedStagePath } from "./installed-stage-identity.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectPluginJudge } from "./project-action-availability.js";
 import { readCatalogAccess } from "./team-catalog-access.js";
 import { refusedOwner } from "./web-owner-unavailable.js";
@@ -334,7 +334,7 @@ function renderDynamicPluginSettingsHtml(
   const resolve = manifestWordResolver(plugin.localePacks, locale);
   const resolveEntryText = (ref: TextRef, fallback: string): string => {
     if ("literal" in ref) return ref.literal;
-    if (ref.key.startsWith("common.") || ref.key.startsWith("workbench.")) {
+    if (isPlatformTextKey(ref.key)) {
       return readWorkbenchText(ref.key, locale, ref.args);
     }
     return resolve

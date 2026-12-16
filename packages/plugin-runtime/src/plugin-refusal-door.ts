@@ -12,6 +12,20 @@ export interface PluginRefusalDoor {
 
 const vouched = new WeakSet<object>();
 const refusedBy = new WeakMap<object, object>();
+const fromPluginCode = new WeakSet<object>();
+
+/**
+ * A failure that arrived from a plugin's own code in another process (the extension host rebuilds it here), before any door saw it. It
+ * never becomes the platform's: the Host does not vouch for it, and only a door, or a shared key, gives it words.
+ */
+export function pluginRaised<E extends object>(error: E): E {
+  fromPluginCode.add(error);
+  return error;
+}
+
+export function isPluginRaised(failure: unknown): boolean {
+  return !!failure && typeof failure === "object" && fromPluginCode.has(failure);
+}
 
 /**
  * The activation whose action refused, recorded here even when its key is absent or stripped. Only the Host's own

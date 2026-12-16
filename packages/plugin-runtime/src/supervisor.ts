@@ -1,6 +1,7 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginRaised } from "./plugin-refusal-door.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { currentPluginInstance } from "./supervisor-instance.js";
 import type {
@@ -118,9 +119,10 @@ function safeCode(error: unknown): string {
 type StoredState = Omit<PluginSupervisorState, "message">;
 type Failure = { code: string; text_key: string; text_args?: PluginSupervisorState["text_args"] };
 
+/** A plugin's own start or load failure (`isPluginRaised`) keeps only a shared key: its other words have no reader once it stopped. */
 function failureOf(error: unknown): Failure {
   const code = safeCode(error);
-  return error instanceof ActionError && error.text_key
+  return error instanceof ActionError && error.text_key && (!isPluginRaised(error) || isSharedRefusalTextKey(error.text_key))
     ? { code, text_key: error.text_key, ...(error.text_args && { text_args: { ...error.text_args } }) }
     : { code, text_key: "workbench.project-plugin-stages.start-failed" };
 }

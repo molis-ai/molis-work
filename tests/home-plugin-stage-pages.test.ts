@@ -102,8 +102,8 @@ test("RAC-2621.4 a page key nothing registers has no page, framed or not, even a
     assert.equal(response.status, 200);
     assert.match(response.headers.get("content-type") || "", /^text\/html/i);
     const builtin = await response.text();
-    assert.ok(builtin.includes(plugin));
-    assert.ok(builtin.includes("data-work-brief-body"));
+    assert.ok(builtin.includes(`data-work-surface="${plugin}"`), "the workbench offers the brief in its own stage");
+    assert.ok(!builtin.includes("data-work-brief-body"), "only the authorized frame draws the brief");
     assert.ok(!builtin.includes('"mode":"code"') && !builtin.includes("?frame=workbench"), "the answer is not an installed package's page");
   } finally { await served.close(); await host.close(); }
 });

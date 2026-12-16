@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createServer } from "node:http";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAgentReviewSurface, type AgentReviewRow } from "@molis-ai/molis-work-app-workbench";
 import { AGENT_REVIEW_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/agent-review.js";
@@ -73,6 +74,15 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
   const context = await browser.context();
   t.after(() => context.close());
   const page = await context.page();
+  // Use a page origin like the workbench for sessionStorage and the request client's one-time keys.
+  const site = createServer((_request, response) => response.end("<!doctype html><body></body>"));
+  t.after(() => { site.closeAllConnections(); site.close(); });
+  await new Promise<void>(resolve => site.listen(0, "127.0.0.1", resolve));
+  const address = site.address();
+  assert.ok(address && typeof address === "object");
+  await page.command("Page.enable");
+  await page.command("Page.navigate",{url:`http://127.0.0.1:${address.port}/`});
+  await page.wait("location.hostname === '127.0.0.1' && document.readyState === 'complete'");
   const rows = [
     proposal("install", "run-a", command({ grants: { paths: [], network: true } }), "2026-12-15T01:00:02Z"),
     proposal("answered", "run-a", row().request.document, "2026-12-15T00:59:00Z", { receipt: receipt({ review_id: "answered", status: "rejected" }) }),
@@ -87,15 +97,24 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
     before: string; after: string; count: number; cards: [string,boolean][]; title: string; summary: boolean;
     marks: string[]; single: [string,boolean][]; extra: boolean; later: boolean; answered: string; standalone: boolean;
   }>(`(async () => {
-    const posts = [];
+    const posts = [], lookups = [], decisions = []; let submission;
     let html = ${JSON.stringify(html)};
     globalThis.t = {text:(key,args) => args?.text ?? key};
-    globalThis.molisWorkRequest = async (_, options) => {
-      if (options.body) { posts.push(options.body); return {results:[]}; }
+    globalThis.molisWorkRequest = async (path, options) => {
+      if (options.body) {
+        posts.push(options.body);
+        submission = options.key;
+        throw Object.assign(new Error("Lost response"), {code:"ui_host.outcome_unknown"});
+      }
+      const query = new URL(path,"https://test.invalid").searchParams;
+      if (query.has("submission_key")) {
+        lookups.push([!!submission && query.get("submission_key") === submission, query.getAll("review_id")]);
+        return {results:posts[0].items.map(({review_id,version})=>({review_id,version,receipt:{review_id,status:"rejected"}}))};
+      }
       return {html,reviews:[1,2,3,4,5,6]};
     };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
-    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:()=>lifetime,route:p=>p});
+    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:()=>lifetime,route:p=>p,onDecision:({receipt})=>decisions.push(receipt?.review_id)});
     const root = document.createElement("div");
     document.body.appendChild(root);
     const draw = async next => {html = next ?? html + " "; await show(root,[],"s-1",undefined,undefined,{lifetime});};
@@ -104,7 +123,7 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
     const deck = id => decks().find(item => item.dataset.agentReviewDeck === id);
     const focused = () => document.activeElement.closest('[data-agent-review-deck]')?.dataset.agentReviewDeck;
     const active = () => deck("run-a").querySelector('[data-deck-card]:not([hidden])');
-    Object.assign(window,{posts,draw,deck,active,focused});
+    Object.assign(window,{posts,lookups,decisions,draw,deck,active,focused});
     decks()[1].querySelector('[data-deck-fold]').focus();
     const before = focused();
     await draw();
@@ -131,16 +150,7 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
   assert.equal(state.extra,false);
   assert.ok(state.later && state.standalone);
   assert.equal(state.answered,"rejected");
-  const press = async (selector: string) => {
-    const {x,y} = await page.evaluate<{x:number;y:number}>(`(() => {
-      const button = deck("run-a").querySelector(${JSON.stringify(selector)});
-      button.scrollIntoView({block:"center"});
-      const b = button.getBoundingClientRect();
-      if(!b.width || button.disabled) throw new Error("inactive control");
-      return {x:b.x+b.width/2,y:b.y+b.height/2};
-    })()`);
-    for (const type of ["mousePressed","mouseReleased"]) await page.command("Input.dispatchMouseEvent",{type,x,y,button:"left",clickCount:1});
-  };
+  const press = (selector: string) => page.click(`[data-agent-review-deck="run-a"] ${selector}`);
   await page.evaluate("active().focus()");
   await page.command("Input.dispatchKeyEvent",{type:"keyDown",key:"2",code:"Digit2"});
   await page.command("Input.dispatchKeyEvent",{type:"keyUp",key:"2",code:"Digit2"});
@@ -162,6 +172,8 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
   assert.equal(await page.evaluate("posts.length"),0);
   assert.ok((await page.evaluate<string>("deck('run-a').querySelector('[data-deck-summary]').textContent")).includes(note.trim()));
   await press("[data-deck-submit]");
+  assert.deepEqual(await page.evaluate("lookups"), [[true,["test","edit"]]]);
+  assert.deepEqual(await page.evaluate("decisions"), ["test","edit"]);
   assert.deepEqual(await page.evaluate("posts"),[{items:[
     {review_id:"test",version:"shown-version",decision:"reject",note:note.trim()},
     {review_id:"edit",version:"shown-version",decision:"reject"}

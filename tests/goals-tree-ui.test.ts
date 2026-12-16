@@ -28,7 +28,8 @@ test("Goals opens its registered stage from the plugin panel and supplies the sh
   const entry = panel.match(new RegExp(`<button [^>]*data-plugin-id="${id}"[^>]*>`))?.[0];
   assert.ok(entry);
   assert.ok(entry.includes(`data-work-surface-open="${id}"`));
-  assert.doesNotMatch(entry, /data-directory-open/);
+  assert.match(entry, /title="Goals"/);
+  assert.doesNotMatch(entry, /is-current|aria-current|data-directory-open/);
   assert.deepEqual(goalsManifest.actions?.filter(entry => isDirectoryListSource(entry.action)).map(entry => entry.capability_id), ["goals.directory.list"]);
 });
 

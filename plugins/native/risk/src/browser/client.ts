@@ -396,7 +396,13 @@ export function mountRisk(host: RiskHost): void {
   const page = riskPage(host, draw);
   if (!page) return;
   const { scope, root, body } = page;
-  page.recheck = () => onAct(page, page.state.view === "record" ? "reload-record" : "reload", "", body);
+  // An open risk is read again as it is, its edit left open; anything else (a risk that may have been recorded) is looked for in the
+  // overview, where it would be. The draft of a new risk stays until the person records it.
+  page.recheck = async () => {
+    if (page.state.view === "record" && page.state.record) { await reread(page); return; }
+    page.state.view = "overview";
+    await loadOverview(page);
+  };
   scope.listen(body, "click", event => {
     const target = event.target as Element;
     const button = target.closest<HTMLElement>("[data-rk-act]");

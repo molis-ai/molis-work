@@ -11,7 +11,7 @@ import { person, ref } from "./home-sandbox.js";
 import { installProducers } from "./installed-producers.js";
 
 /** A signed project package asks for A. B belongs to a different subject. Only A's first version is linked to A. */
-export async function installStageContext(host: MolisWorkLocalHost, reference: LocalHostProjectReference, kind: "report" | "image") {
+export async function installStageContext(host: MolisWorkLocalHost, reference: LocalHostProjectReference, kind: "report" | "image", imageTitle = "Report A") {
   const { project_id } = reference, client = host.actionClient(reference), caller = person(project_id);
   const { outputFiles } = await build({ platform: "browser", format: "esm", bundle: true, minify: true, write: false,
     stdin: { resolveDir: process.cwd(), contents: `
@@ -47,7 +47,8 @@ export async function installStageContext(host: MolisWorkLocalHost, reference: L
     };
     if (kind === "image") {
       const image = (id: string, version: number) => {
-        const title = "Report " + id + (version === 1 ? "" : " updated"), filename = id + ".png";
+        const title = id === "A" && version === 1 ? imageTitle : "Report " + id + (version === 1 ? "" : " updated");
+        const filename = id + ".png";
         const original_file = { filename, mime: "image/png", data_base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==" };
         return artifacts.commands.registerVersion({ project_id, actor_id: caller.actor_id, artifact_id: id, version,
           artifact_type_id: DOCUMENT_ARTIFACT_TYPE, schema_version: 1, producer: ARTIFACT_PRODUCER, title,

@@ -1,4 +1,4 @@
-import type { UiStageArtifact, UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
+import { UI_ITEM_TITLE_LIMIT, type UiStageArtifact, type UiStageArtifactContext } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml } from "./html.js";
 import { icon } from "./icon.js";
 import { format, t as uiText } from "./text.js";
@@ -41,13 +41,16 @@ function documentPreview(version: Version) {
 
 function renderOutput({ version_uuid, selected }: UiStageArtifact): string {
   const path = "/artifacts/versions/" + encodeURIComponent(version_uuid);
-  const link = `href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${escapeHtml(path)}"${selected ? ` data-workbench-item-title="${escapeHtml(selected.title)}"` : ""}`;
+  const target = `href="#" data-workbench-item-plugin="artifacts" data-workbench-item-id="${escapeHtml(path)}"`;
   if (!selected) return `<article class="artifact-embed artifact-missing" role="status">
-    <h3><a ${link}>${uiText("common.artifact.artifact-version-not-found")}</a></h3>
+    <h3><a ${target}>${uiText("common.artifact.artifact-version-not-found")}</a></h3>
     <p>${uiText("common.artifact.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
   const version = escapeHtml(selected.version);
+  const badge = `v${version} · ${uiText("common.artifact.deliverable")}`;
+  const title = escapeHtml(selected.title);
+  const link = `${target} data-workbench-item-title="${selected.title.length <= UI_ITEM_TITLE_LIMIT ? title : badge}"`;
   return `<article class="artifact-detail artifact-embed" data-artifact-id="${escapeHtml(selected.artifact_id)}" data-artifact-version="${version}">
-    <header><h3 translate="no"><a ${link}>${escapeHtml(selected.title)}</a></h3><span>v${version} · ${uiText("common.artifact.deliverable")}</span></header>
+    <header><h3 translate="no"><a ${link}>${title}</a></h3><span>${badge}</span></header>
     <p class="artifact-notice">${escapeHtml(selected.notice)}</p>
     ${selected.unavailable_reason ? `<p translate="no">${escapeHtml(selected.unavailable_reason)}</p>` : ""}
     ${documentPreview(selected)}

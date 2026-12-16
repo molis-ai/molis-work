@@ -58,12 +58,14 @@ for (const width of [1440, 390]) {
   });
 }
 
-test("an installed stage opens the linked artifact version in the workbench without offering the original file in its frame", { timeout: 90_000 }, async t => {
+const longTitle = "Report A " + "原文".repeat(550);
+for (const [entry, report] of [["title", "Report A"], ["long title", longTitle], ["version link", longTitle]] as const)
+test(`an installed stage opens the linked artifact version by its ${entry} without offering the original file in its frame`, { timeout: 90_000 }, async t => {
   const b = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["goals", "pages"] });
   if (!b) return;
   const { localHost, projectId, databasePath, navigate, command, sessionId, origin, evaluate, waitFor } = b;
   assert.ok(localHost && projectId);
-  const selected = await installStageContext(localHost, molisWorkHostProjectReference({ projectId, databasePath }), "image");
+  const selected = await installStageContext(localHost, molisWorkHostProjectReference({ projectId, databasePath }), "image", report);
   const stage = await pluginFrameBrowser(t, b, PACKAGE_PLUGIN_ID);
   const prefix = "/projects/" + projectId;
   await b.setViewport(1440, 900);
@@ -75,14 +77,14 @@ test("an installed stage opens the linked artifact version in the workbench with
     card.dataset.artifactId, card.dataset.artifactVersion, card.querySelector('h3')?.textContent,
     card.querySelector('.artifact-document-body')?.textContent,
     [...card.querySelectorAll('a[data-workbench-item-plugin=artifacts]')].map(link => link.dataset.workbenchItemId)
-  ])`), [["A", "1", "Report A", "Report A v1", [path, path]]]);
+  ])`), [["A", "1", report, report + " v1", [path, path]]]);
   assert.equal(await stage.evaluate(`document.querySelectorAll('[download], .artifact-embed img, [data-artifact-file-url], a[href$="/file"]').length`), 0);
-  await stage.click(title);
+  await stage.click(entry === "version link" ? ".artifact-embed > a[data-workbench-item-plugin=artifacts]" : title);
   const detail = "document.querySelector('[data-artifact-detail] [data-artifact-id]')";
   await waitFor(`document.body.dataset.desktopSurface === 'artifacts' && ${detail}?.checkVisibility() && ${detail}.querySelector('h1')`, 15_000);
   assert.deepEqual(await evaluate(`(() => {
     const card = ${detail};
     return [card.dataset.artifactId, card.dataset.artifactVersion, card.querySelector('h1').textContent,
       JSON.parse(card.querySelector('.artifact-reference-label input').value).version_uuid];
-  })()`), ["A", "1", "Report A", selected]);
+  })()`), ["A", "1", report, selected]);
 });

@@ -24,9 +24,11 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await evaluate("document.querySelector('[data-layout-split=right]').click()");
     await waitFor("document.querySelectorAll('.tab-pane').length >= 2", 10_000);
     await pause(250);
+    // Merge into the original document, not the new empty Home pane. The next cycle must start on Todo too.
+    await browser.click("[data-tab-pane]:first-of-type [data-tab-id][aria-current] .tab-item-trigger");
     await browser.click("[data-layout-open]");
     await browser.click("[data-layout-action=merge]");
-    await waitFor("document.querySelectorAll('.tab-pane').length < 2", 10_000);
+    await waitFor("document.querySelectorAll('.tab-pane').length === 1 && document.querySelector('[data-titlebar-tabs] [data-tab-id][aria-current]')", 10_000);
     await pause(150);
   };
   const switchAround = async (settle = false) => {
@@ -51,7 +53,10 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
     await waitFor(shown("[data-assistant-panel]"), 10_000); await pause(150);
     for (const toggle of ["[data-assistant-more]", '[data-info-tab="now"]']) {
-      if (!(await evaluate<boolean>(shown(toggle)))) continue;
+      if (toggle === '[data-info-tab="now"]' && !(await evaluate<boolean>(shown(toggle)))) {
+        await browser.click("[data-assistant-side-toggle]");
+      }
+      await waitFor(shown(toggle));
       toggled.add(toggle);
       await evaluate(`document.querySelector('${toggle}').click()`); await pause(150);
       await evaluate(`document.querySelector('${toggle}').click()`); await pause(100);
@@ -61,14 +66,14 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
       await evaluate("document.querySelector('[data-assistant-expand]').click()"); await pause(150);
       await evaluate("document.querySelector('[data-assistant-retract]').click()"); await pause(100);
     }
+    await evaluate("document.querySelector('[data-assistant-panel-close]').click()");
+    await waitFor(`!${shown("[data-assistant-panel]")}`, 10_000); await pause(150);
     await browser.click("[data-bar-you]");
     await browser.click("[data-bar-notices]");
     await waitFor(shown("[data-assistant-notices]"));
     await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
     await waitFor(`!${shown("[data-assistant-notices]")}`);
     toggled.add("[data-bar-notices]");
-    await evaluate("document.querySelector('[data-assistant-panel-close]').click()");
-    await waitFor(`!${shown("[data-assistant-panel]")}`, 10_000); await pause(150);
   };
   const cases: Array<[string, (warmup?: boolean) => Promise<void>, number]> = [["split and close", split, 60], ["switch four plugins", (warmup) => switchAround(Boolean(warmup)), 10], ["open and close the side panel", side, 30],
     ["open and close the Assistant, its list, side and bell", assistant, 30]];

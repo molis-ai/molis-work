@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "ba95126191cd903f1fa446171de7eeabf43a436c",
+    "commit": "2506a45b742ee842076ab763feaedf81e96b62df",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit ba95126191 (Prologue PR #257 merge, tree b6ac0609e7474f990f86a69d24e8afed225a8328). First-parent commits after #255: #256 7772113e8f (a single Run and the built-in Agent share one model retry and fallback chain; before every send the Node Host's beforeModelDispatch gives the App the attempt's sequence, kind, target and previous failure; every sent request settles one usage-recorded with its attempt, keyed by callId) and #257 (an Agent run that halts mid-turn again settles the tool calls the model fully sent as interrupted, as before #256). Pull request checks passed on #257 (run 49511584733). User approved this change and the swap on 2026-12-15 (Molis Work 104-1a)."
+    "note": "Official main commit 2506a45b74 (Prologue PR #258 merge, tree 9ab7dfbda9853fa579dde1fff13b29d0162a229b), directly after #257. Same-model compaction accepts the round's maxOutputTokens for cold calls and rejects model-truncated snapshots on both the cold and same-prefix paths after accounting for usage. ToolRegistration.concurrentRead schedules reads independently of idempotent replay, with a per-call predicate for gateways. User approved the upstream change and swap on 2026-12-15 (Molis Work 62-1A)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1984794,
-    "sha256": "66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3",
-    "integrity": "sha512-NKlpOCHGDnjcCv8+OvftXNcGr0ElsguSM+ULHiqPkG1mvyZxdyjpR7X2Rk4oBIQ7XSfNRh+I3dfsvenWnMbLAg=="
+    "bytes": 1985827,
+    "sha256": "5c52d7aa183ca36828cf4496f74d50c09238ae1cec8222a61c01ec6458fc0203",
+    "integrity": "sha512-s5w7cuwUIEcCQVStgBygmUPldOWCAB1YiGZydhCVqyva+T7AOigjncuTpxCV69auTSCJGoANUtCkkO8CKFPhlA=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive ba95126191cd903f1fa446171de7eeabf43a436c into three clean source directories.",
+      "Extract git archive 2506a45b742ee842076ab763feaedf81e96b62df into three clean source directories.",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk; two with upstream Node 24.14.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-15",
+    "packedOn": "2026-12-16",
     "note": "The third clean archive was built with Work's Node 24.15.0 and pnpm 11.9.0 and matched both pinned builds byte for byte."
   }
 }

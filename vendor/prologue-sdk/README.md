@@ -1,6 +1,15 @@
 # Prologue SDK 构建来源
 
-## 当前包 · 官方 main `ba95126191`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
+## 当前包 · 官方 main `2506a45b74`（2026-12-16，拒绝截断的工作快照，支持并发读取最新结果）
+
+`prologue-sdk-0.1.0-rc.4.tgz` 共 **1,985,827 字节**，SHA-256 为 `5c52d7aa183ca36828cf4496f74d50c09238ae1cec8222a61c01ec6458fc0203`。官方提交为 `2506a45b742ee842076ab763feaedf81e96b62df`，树为 `9ab7dfbda9853fa579dde1fff13b29d0162a229b`。用户于 2026-12-15 批准 [62-1A](../../specs/post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 的上游改动与换包。相对上一份只多一个首父提交 [#258](https://github.com/molis-ai/molis-prologue/pull/258)。
+
+- 同模型压缩器的冷调用接受本轮的 `maxOutputTokens`，同前缀调用沿用父请求的参数。模型因输出上限停下时，两条路径都结算用量并以 `MODEL_OUTPUT_TRUNCATED` 拒绝未写完的快照，保留原历史。
+- 读工具可用 `concurrentRead` 声明能否并发，网关可按每次调用的参数同步判断。调度和 `idempotent` 回放分开，同样的参数也能每次读到新结果。
+
+从三份独立的官方 `git archive` 离线构建。前两份使用上游锁定的 Node 24.14.0，第三份使用 Work 的 Node 24.15.0，均使用 pnpm 11.9.0，两次 `cmp` 均通过。来源表累计记录 191 个 Prologue 提交。上一份 ba95126191 包（1,984,794 字节）可按 Git blob `a328390fab83c0a0b53fde45074a8cf73bdc9cbd` 找回。[构建记录](prologue-sdk-0.1.0-rc.4.tgz.provenance.json) · [来源历史](patch-history.json)
+
+## 上一份：官方 main `ba95126191`（2026-12-15，单次调用与 Agent 共用模型重试与备选切换）
 
 `prologue-sdk-0.1.0-rc.4.tgz` 共 **1,984,794 字节**，SHA-256 为 `66363c108695be80a27554a12685d2b3453ec847414492fc150a6ed1a0400ad3`。官方提交为 `ba95126191cd903f1fa446171de7eeabf43a436c`，树为 `b6ac0609e7474f990f86a69d24e8afed225a8328`。用户于 2026-12-15 批准这次上游改动与换包（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#scope-104-1)）。相对上一份多两个首父提交：
 

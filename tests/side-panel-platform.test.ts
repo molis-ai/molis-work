@@ -456,8 +456,14 @@ function sideFilesPage() {
     click({ target: { closest: () => ({ dataset: { sideCard: "edit" } }) } });
     return { brief: form.elements.brief, fields, save: () => submit({ target: form, preventDefault() {} }) };
   };
-  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
+  const classes = new Set<string>();
+  const body = fake({ classList: { add: (name: string) => classes.add(name), remove: (name: string) => classes.delete(name) } });
+  const parts = new Map([["[data-side-files-filter]", filter], ["[data-side-files-card]", card], ["[data-side-files-body]", body]]);
+  const root = fake({ querySelector: (selector: string) => parts.get(selector) ?? fake(), addEventListener() {} });
+  let renderFile!: (file: { media_type: string; encoding: "base64" | "utf8"; data: string; raw?: string; title: string }) => void;
+  const zooms: string[] = [];
   const page = vm.createContext({
+    window: { molisMediaZoom() { zooms.push("open"); return { dispose() { zooms.push("dispose"); } }; } },
     document: { documentElement: {}, createElement, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
     molisWorkRequest: async (path: string, options: { body: object }) => {
@@ -471,9 +477,25 @@ function sideFilesPage() {
   });
   vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
-    kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
-  return { asked, filter, typed, timers, card, edits, edit };
+    kit: { renderFilePreview: () => "", materialsReader: (options: { renderFile: typeof renderFile }) => {
+      renderFile = options.renderFile;
+      return fake();
+    } }, openRecord() {} });
+  return { asked, filter, typed, timers, card, edits, edit, renderFile, zooms, classes };
 }
+
+test("repainting the same side reader releases zoom before the next image and leaves frame mode with the PDF", () => {
+  const { renderFile, zooms, classes } = sideFilesPage();
+  const image = { title: "a.png", media_type: "image/png", encoding: "base64" as const, data: "iVBORw==" };
+  renderFile(image);
+  renderFile({ ...image, title: "b.png" });
+  assert.deepEqual(zooms, ["open", "dispose", "open"]);
+  renderFile({ title: "a.pdf", media_type: "application/pdf", encoding: "base64", data: "JVBERi0=", raw: "/api/side/files/raw?id=a" });
+  assert.deepEqual(zooms, ["open", "dispose", "open", "dispose"]);
+  assert.ok(classes.has("is-frame"));
+  renderFile({ title: "note", media_type: "text/plain", encoding: "utf8", data: "hello" });
+  assert.equal(classes.has("is-frame"), false);
+});
 
 test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
   const { card, edits, edit } = sideFilesPage();

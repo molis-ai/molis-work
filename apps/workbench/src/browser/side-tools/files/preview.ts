@@ -54,7 +54,6 @@ const safePdfUrl = (url: unknown) => {
 };
 // The shared preview renderer (design system), the same one the 成果库 uses: Markdown, CSV as a table, plain text.
 export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePreview } }: FilesHost, file: PreviewContent, note?: string) {
-  body.classList.remove("is-frame");
   // Where a handed-over page came from: the page itself opens again in the side panel's browser.
   const source = /^https?:\/\//.test(file.source_url || "")
     ? '<p class="side-files-source">' +
@@ -89,7 +88,7 @@ export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePr
   if (type === "application/pdf" && pdfUrl) {
     body.classList.add("is-frame");
     body.innerHTML = head + '<iframe title="' + esc(file.title) + '" src="' + esc(pdfUrl) + '"></iframe>';
-    return;
+    return { dispose: () => body.classList.remove("is-frame") };
   }
   let image = /^image\//.test(type) ? safeFileUrl : "";
   if (!image && file.encoding === "base64" && /^image\/(png|jpeg|gif|webp|avif)$/.test(type) && typeof file.data === "string") {

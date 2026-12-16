@@ -158,9 +158,14 @@ export function mountFiles(host: FilesHost) {
     currentFileTarget = target;
     paintFileHandlers(handlersBox, target);
   };
-  let zoom: ReturnType<typeof renderPreview>;
+  let rendered: ReturnType<typeof renderPreview>;
+  const disposePreview = () => {
+    rendered?.dispose();
+    rendered = undefined;
+  };
   const paintPreview = (file: PreviewContent, note?: string) => {
-    zoom = renderPreview(body, host, file, note);
+    disposePreview();
+    rendered = renderPreview(body, host, file, note);
   };
   const { materialsReader } = host.kit;
   // A file of the project's folders opens in the platform's reader: quote, pin, read on, add to the task (materials-ui-contract §4).
@@ -177,10 +182,8 @@ export function mountFiles(host: FilesHost) {
   });
 
   const closePreview = () => {
-    zoom?.dispose();
-    zoom = undefined;
+    disposePreview();
     reader.close();
-    body.classList.remove("is-frame");
   };
   const showCard = bindCard(cardBox, { get, post, current: () => current, stateOf, stateText: (item) => cardStatus(item)?.text ?? "", paint });
   const wordsAt = (at: string) =>

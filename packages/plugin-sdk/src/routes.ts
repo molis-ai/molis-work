@@ -10,7 +10,7 @@ function routeInput<Input>(map: (request: PluginRouteRequest) => Input, request:
   try { return map(request); }
   catch (error) {
     if (isCodedFailure(error)) throw error;
-    throw new ActionError("actions.input_invalid", error instanceof Error ? error.message : String(error));
+    throw new ActionError("actions.input_invalid", "Route input mapping failed", { text_key: "common.error.invalid" });
   }
 }
 
@@ -39,8 +39,8 @@ export function bindPluginActionRoute<Input, Output>(
 ): PluginRouteBinding {
   return { route_id, async handle(request) {
     try {
-      if (!context.actor_id || request.actor_id !== context.actor_id) throw new ActionError("actions.forbidden", "调用者与当前插件入口不一致");
-      if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
+      if (!context.actor_id || request.actor_id !== context.actor_id) throw new ActionError("actions.forbidden", "Route actor does not match the plugin owner", { text_key: "common.error.forbidden" });
+      if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Host action service is unavailable", { text_key: "common.error.unavailable" });
       const emit = request.emit;
       return { status: 200, body: await context.services.actions.invoke(definition, routeInput(input, request), request.execution, emit ? { on_progress: event => emit(event) } : undefined) };
     } catch (error) {
@@ -58,10 +58,10 @@ export function bindOwnerPluginAction<Input, Output>(
   dependencies: readonly ActionReference[] = [],
 ): ActionHandlerBinding {
   const checkDependencies = (caller: ActionCallContext): ActionAvailability => {
-    if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" };
+    if (!context.actor_id || caller.actor_id !== context.actor_id) return { available: false, code: "actions.owner_mismatch", reason: "Caller does not own the local data", text_key: "workbench.plugin-runtime.error.owner-only" };
     for (const dependency of dependencies) {
       const state = context.services?.actions?.availability(dependency);
-      if (!state) return { available: false, code: "actions.dependency_unknown", reason: "宿主未提供依赖状态检查" };
+      if (!state) return { available: false, code: "actions.dependency_unknown", reason: "Host dependency check is unavailable", text_key: "common.error.unavailable" };
       if (!state.available) return state;
     }
     return { available: true };
@@ -71,17 +71,17 @@ export function bindOwnerPluginAction<Input, Output>(
     if (!owner.available) throw actionErrorFromAvailability(owner);
     const beforeWrite = async () => {
       caller.signal?.throwIfAborted();
-      if (!context.services?.actions) throw new ActionError("actions.unredeemed", "宿主未提供系统动作调用入口");
+      if (!context.services?.actions) throw new ActionError("actions.unredeemed", "Host action service is unavailable", { text_key: "common.error.unavailable" });
       // The plugin's own registration of this action: look up the single action instead of discovering the full project catalog on every write.
       const reference = { capability_id: definition.capability_id, provider_id: context.provider_id };
       const candidate = await context.services.actions.discoverOne(reference);
       const current = candidate && candidate.provider.plugin_install_id === context.install_id ? candidate : undefined;
-      if (!current) throw new ActionError("actions.missing", "原插件动作已撤下，不能继续保存");
+      if (!current) throw new ActionError("actions.missing", "Action registration was removed before save", { text_key: "workbench.plugin-runtime.error.save-unavailable" });
       await caller.validate_authority?.({ capability_id: definition.capability_id, provider_id: current.provider.provider_id });
       if (!current.availability.available) throw actionErrorFromAvailability(current.availability);
       await caller.beforeEffect();
       for (const permission of definition.action.permissions) context.requireGrant(permission);
-      requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+      requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
       caller.signal?.throwIfAborted();
     };
     // A query writes nothing, and the registry already routed it to the live registration after the Host checked its

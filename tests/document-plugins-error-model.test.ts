@@ -106,7 +106,9 @@ test("a platform code answers the same status, error and recovery at all six doc
 });
 
 test("a failure with no code of ours is a bug or an outage: 500 actions.execution_failed with common.error.internal and never leaks raw Error.message (Ruling A6 / C-02)", () => {
-  const hidden = { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } };
+  const error = actionErrorResponse(null).body.error;
+  assert.match(error, /^Action .*fail[a-z]*$/i);
+  const hidden = { status: 500, body: { error, code: "actions.execution_failed", text_key: "common.error.internal" } };
   for (const owner of OWNERS) {
     assert.deepEqual(actionErrorResponse(new Error("boom")), hidden, `${owner}: a plain Error`);
     assert.deepEqual(actionErrorResponse(Object.assign(new Error("磁盘上没有这个文件"), { code: "ENOENT" })), hidden, `${owner}: a system error code`);

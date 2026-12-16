@@ -18,7 +18,7 @@ import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { defineArtifactCompareAction, defineArtifactContinueAction, defineArtifactPinAction, defineArtifactPreviewAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { artifactPreview } from "./fixtures/artifact-preview.js";
-import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues } from "./fixtures/declaration-manifest.js";
 
 type Part = Record<string, unknown>;
 const ID = DECLARATION_PLUGIN_ID;
@@ -54,7 +54,7 @@ function producing(type: Part, actions: ReadonlyArray<unknown> = ALL, consumes: 
 /** The code and message a Manifest is refused with, or null when it parses. */
 function refusal(input: unknown): { code: string; message: string } | null {
   try { parsePluginManifest(input); return null; } catch (error) {
-    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return { code: error.code, message: error.message };
+    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return { code: error.code, message: declarationIssues(error) };
     throw error;
   }
 }
@@ -246,7 +246,7 @@ function definitionOf(manifest: Record<string, unknown>): PluginDefinition {
 test("Runtime refuses to install a plugin whose type has no preview, and installs one that has", () => {
   const unreadable = definitionOf(declarationManifest({ artifacts: { produces: [{ artifact_type_id: TYPE_ID, schema_version: 1, title: "笔记" }], consumes: [] } }));
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: unreadable, deployment: "local" }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && error.message.includes(`成果类型 ${KEY} 缺少预览动作（preview）`));
+    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes(`成果类型 ${KEY} 缺少预览动作（preview）`));
   const note = artifactPreview(ID, TYPE_ID);
   const readable = definitionOf(declarationManifest({ actions: [note.definition], artifacts: { produces: [note.type], consumes: [] } }));
   assert.equal(new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: readable, deployment: "local" }).install.plugin_id, ID);

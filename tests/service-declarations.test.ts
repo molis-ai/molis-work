@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -38,14 +39,14 @@ test("RAC-311 the Manifest's image_generation declares its store, names and the 
   assert.ok(parsePluginManifest(manifest(preferences())).settings_entries, "a model choice kept as an ordinary setting still parses");
   const retired = { key: "probe.model", preference: { store_name: "notes", file_name: "preferences.json" }, custom_provider: { provider_id: "notes-text", display_name: "Notes 模型" },
     actions: { read: settings.read, save: settings.write } };
-  assert.throws(() => parsePluginManifest(manifest(preferences({ model_configuration: retired }))), /settings_entries\.model_configuration/u);
+  assert.throws(() => parsePluginManifest(manifest(preferences({ model_configuration: retired }))), declarationRefusal(/settings_entries\.model_configuration/u));
   for (const [extra, mentions, permissions] of [
     [{ image_generation: "images" }, /image_generation 必须为对象/u],
     [{ image_generation: { ...IMAGES, bucket: "x" } }, /image_generation 不认这些字段：bucket/u],
     [{ image_generation: { ...IMAGES, generate_permission: "notes:elsewhere" } }, /image_generation\.generate_permission/u],
     [{ image_generation: { ...IMAGES, read_permission: undefined } }, /image_generation\.read_permission/u],
     [{ image_generation: IMAGES }, /image_generation 需要这份 Manifest 在 permissions 里声明 model:invoke/u, ["notes:read", "notes:write", "notes:generate"]],
-  ] as const) assert.throws(() => parsePluginManifest(manifest(extra, permissions as string[] | undefined)), mentions, JSON.stringify(extra));
+  ] as const) assert.throws(() => parsePluginManifest(manifest(extra, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(extra));
 });
 
 test("RAC-312 Images' image connections are its own Manifest's declaration and no registration names them", () => {

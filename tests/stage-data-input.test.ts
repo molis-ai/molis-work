@@ -12,7 +12,7 @@ import { PAGE_ROUTE_LIMITS, parsePluginManifest, matchDeclaredPageRoute, matchPa
 import { desktopWorkbenchRendererPorts } from "@molis-ai/molis-work-app-desktop";
 import { BUILTIN_PLUGIN_CATALOG, type MolisWorkWebView } from "@molis-ai/molis-work-app-workbench";
 import { createLocalHostWorkbenchRenderer, declaredStageRequests } from "@molis-ai/molis-work-app-local-host";
-import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues, declarationRefusal } from "./fixtures/declaration-manifest.js";
 
 type Part = Record<string, unknown>;
 
@@ -179,7 +179,7 @@ for (const name of ["actor_id", "project_id", "install_id", "idempotency_key", "
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "plugin.declaration_invalid");
         assert.equal(error.kind, "invalid");
-        assert.ok(error.message.includes(`${location === "stage_data.input" ? "stage_data.input " : ""}不能声明可信字段 ${name}`));
+        assert.ok(declarationIssues(error).includes(`${location === "stage_data.input" ? "stage_data.input " : ""}不能声明可信字段 ${name}`));
         return true;
       });
     });
@@ -224,9 +224,9 @@ test("RAC-2681 declaration constants are bounded, disjoint and projected without
   assert.deepEqual(match.params, { collection: "archive", note_id: "n1", tab: "body" });
   assert.deepEqual(stageRequestParams(["note_id", "collection"], match.params), { note_id: "n1", collection: "archive" });
   for (const overlap of [{ note_id: "constant" }, { tab: "constant" }]) {
-    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params: overlap }])), /参数名重复/);
+    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params: overlap }])), declarationRefusal(/参数名重复/));
   }
   for (const params of [[], { collection: 1 }, { Collection: "archive" }, { collection: "x".repeat(UI_PAGE_ROUTE_PARAM_LIMIT + 1) }]) {
-    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params }])), /params 必须/);
+    assert.throws(() => parsePluginManifest(stageManifest(["note_id"], [{ ...routes[0], params }])), declarationRefusal(/params 必须/));
   }
 });

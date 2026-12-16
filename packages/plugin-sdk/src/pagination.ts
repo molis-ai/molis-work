@@ -31,7 +31,7 @@ export async function* readPages<T>(read: (request: PageRequest) => Promise<Page
     signal.throwIfAborted();
     cursor = page.next_cursor;
     if (cursor !== null) {
-      if (typeof cursor !== "string" || cursors.has(cursor)) throw new ActionError("actions.output_invalid", "next_cursor");
+      if (typeof cursor !== "string" || cursors.has(cursor)) throw new ActionError("actions.output_invalid", "Invalid next_cursor", { text_key: "common.error.internal" });
       cursors.add(cursor);
     }
     yield page;
@@ -149,7 +149,7 @@ export function encodeTupleCursor(tuple: readonly unknown[]): string {
 export function parseTupleCursor<T>(
   cursor: string | null | undefined,
   validate: (raw: unknown) => T | null,
-  fail: () => never = () => { throw new ActionError("actions.input_invalid", "cursor"); },
+  fail: () => never = () => { throw new ActionError("actions.input_invalid", "Invalid page cursor", { text_key: "common.error.invalid" }); },
 ): T | null {
   if (cursor === undefined || cursor === null) return null;
   if (typeof cursor !== "string" || cursor.length === 0) fail();

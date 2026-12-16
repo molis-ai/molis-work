@@ -102,13 +102,13 @@ test("变更集默认没有落盘：批准与写入是两件事", () => {
   assert.equal(changeset.files[0]!.path.startsWith("/"), false);
   assert.equal(CODING_CHANGESET_TYPE, "coding.changeset.v1");
   assert.deepEqual(parseCodingChangeSet(changeset), changeset);
-  assert.throws(() => parseCodingChangeSet({ ...changeset, scope: "workspace-current" }), /固定变更格式无效/, "没有写入方的取值被拒绝");
+  assert.throws(() => parseCodingChangeSet({ ...changeset, scope: "workspace-current" }), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /frozen change set/ }, "没有写入方的取值被拒绝");
   const { review: _review, ...withoutReview } = changeset.files[0]!;
-  assert.throws(() => parseCodingChangeSet({ ...changeset, files: [withoutReview] }), /原审查内容无效/, "每个文件都带原审查，缺了就拒绝");
+  assert.throws(() => parseCodingChangeSet({ ...changeset, files: [withoutReview] }), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /original file review/ }, "每个文件都带原审查，缺了就拒绝");
   const { origin: _origin, ...withoutOrigin } = changeset;
-  assert.throws(() => parseCodingChangeSet(withoutOrigin), /固定变更来源无效/);
+  assert.throws(() => parseCodingChangeSet(withoutOrigin), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /origin/ });
   const { coverage: _coverage, ...withoutCoverage } = changeset;
-  assert.throws(() => parseCodingChangeSet(withoutCoverage), /变更覆盖范围无效/);
+  assert.throws(() => parseCodingChangeSet(withoutCoverage), { code: "work.workspace.invalid_payload", text_key: "common.error.invalid", message: /coverage/ });
 });
 
 test("只读角色拿不到改写者的 Prompt——角色各自声明自己的", async () => {

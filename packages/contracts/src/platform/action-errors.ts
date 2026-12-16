@@ -8,6 +8,20 @@ import type { TextArgs } from "./ui-text.js";
 export const ACTION_ERROR_KIND_NAMES = ["invalid", "forbidden", "not_found", "conflict", "too_large", "rate_limited", "cancelled", "internal", "upstream", "unavailable", "timeout"] as const;
 export type ActionErrorKind = (typeof ACTION_ERROR_KIND_NAMES)[number];
 
+export const ACTION_ERROR_TEXT_KEYS = {
+  invalid: "common.error.invalid",
+  forbidden: "common.error.forbidden",
+  not_found: "common.error.not-found",
+  conflict: "common.error.conflict",
+  too_large: "common.error.too-large",
+  rate_limited: "common.error.rate-limited",
+  cancelled: "common.error.cancelled",
+  internal: "common.error.internal",
+  upstream: "common.error.upstream",
+  unavailable: "common.error.unavailable",
+  timeout: "common.error.timeout",
+} as const satisfies Record<ActionErrorKind, string>;
+
 export interface ActionErrorText {
   readonly key: string;
   readonly args?: TextArgs;
@@ -173,10 +187,10 @@ export type ErrorCodeRaisers<Reasons extends Readonly<Record<string, ActionError
 };
 
 function declaredCode(prefix: string, reason: string, kind: unknown): string {
-  if (!ERROR_REASON.test(reason)) throw new TypeError(`错误原因 ${JSON.stringify(reason)} 不合规：用小写字母开头的单词，可含数字和下划线，不含点（reason）`);
+  if (!ERROR_REASON.test(reason)) throw new TypeError(`Invalid error reason ${JSON.stringify(reason)}: start with a lowercase letter and use lowercase letters, digits or underscores`);
   const code = `${prefix}.${reason}`;
-  if (!isActionErrorKind(kind)) throw new TypeError(`错误码 ${code} 的 kind ${JSON.stringify(kind)} 不是已知的类别：${ACTION_ERROR_KIND_NAMES.join("、")}`);
-  if (platformErrorKind(code)) throw new TypeError(`${code} 是平台自己的错误码，主人不能再声明一次`);
+  if (!isActionErrorKind(kind)) throw new TypeError(`Unknown kind ${JSON.stringify(kind)} for ${code}: expected one of ${ACTION_ERROR_KIND_NAMES.join(", ")}`);
+  if (platformErrorKind(code)) throw new TypeError(`Cannot redeclare platform error code ${code}`);
   return code;
 }
 
@@ -188,14 +202,14 @@ function declaredCode(prefix: string, reason: string, kind: unknown): string {
  */
 export function defineErrorCodes<const Reasons extends Readonly<Record<string, ActionErrorKind>>>(prefix: string, reasons: Reasons,
   recoveries?: Readonly<{ [Reason in keyof Reasons]?: ActionRecovery }>): ErrorCodeRaisers<Reasons> {
-  if (!OWNER_PREFIX.test(prefix)) throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：写主人的名字，小写字母开头，可含数字和下划线，用点接子段（prefix）`);
-  if (prefix.split(".")[0] === "actions") throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：actions 是平台自己的，主人要用自己的名字开头`);
-  const raise = (code: string, kind: ActionErrorKind, declared: ActionRecovery | undefined) => (
+  if (!OWNER_PREFIX.test(prefix)) throw new TypeError(`Invalid error prefix ${JSON.stringify(prefix)}: use dot-separated owner names starting with a lowercase letter`);
+  if (prefix.split(".")[0] === "actions") throw new TypeError(`Error prefix ${JSON.stringify(prefix)} is reserved for platform actions`);
+  const raise = (code: string, kind: ActionErrorKind, codeStep: ActionRecovery | undefined) => (
     message: string,
     text?: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
     recovery?: ActionRecovery,
-  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery: recovery ?? declared });
+  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery: recovery ?? codeStep });
   const declared: Readonly<Record<string, unknown>> = recoveries ?? {};
   for (const [reason, recovery] of Object.entries(declared)) {
     if (!Object.hasOwn(reasons, reason)) throw new TypeError(`Recovery for ${prefix}.${reason} names a reason that is not declared`);

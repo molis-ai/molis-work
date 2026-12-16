@@ -178,7 +178,7 @@ function inspectText(value: unknown, path: string, inspection: Inspection): void
 }
 
 function inspectJson(value: unknown, path: string, problems: PluginDeclarationProblem[]): void {
-  try { assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason); }); }
+  try { assertJson(value, (_kind, reason) => { throw pluginErrors.declaration_invalid(reason, { key: "common.error.invalid" }); }); }
   catch (error) { problems.push({ path, reason: error instanceof Error ? error.message : "需要有界 JSON 值" }); }
 }
 

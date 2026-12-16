@@ -1,5 +1,6 @@
 // Batch 113-3A (specs/slimming-and-unified-permissions/contract-identity-design §2): the identity, permission-key and principal helpers
 // every later step keys on, the caller the permission service judges "the person acting directly" from, and the C-03 credential list.
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -98,7 +99,7 @@ test("a Manifest keeps a well-formed local_access and refuses a malformed one", 
   const local_access = { files: true, reason_text: { key: "notes.local-access.reason" } };
   assert.deepEqual(parsePluginManifest({ ...manifest, local_access }).local_access, local_access);
   for (const bad of [{ ...local_access, files: "yes" }, { files: true }, { ...local_access, shell: true }, "files"]) {
-    assert.throws(() => parsePluginManifest({ ...manifest, local_access: bad }), /local_access/u);
+    assert.throws(() => parsePluginManifest({ ...manifest, local_access: bad }), declarationRefusal(/local_access/u, "plugin.manifest_invalid"));
   }
 });
 

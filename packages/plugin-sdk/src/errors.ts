@@ -1,5 +1,5 @@
 import { isRecord } from "./json-value.js";
-import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,7 +16,7 @@ const KIND_STATUS: Readonly<Record<ActionErrorKind, number>> = {
 const STATUS_KIND = new Map(ACTION_ERROR_KIND_NAMES.map(kind => [KIND_STATUS[kind], kind] as const));
 /** The code of a failure that has none of ours: it is a bug or an outage, not a mistake of the caller. */
 const FALLBACK_CODE = "actions.execution_failed";
-const FALLBACK_MESSAGE = "能力执行失败";
+const FALLBACK_MESSAGE = "Action execution failed";
 /** The shared words such a failure names, so every exit (the Host's included) tells the generic sentence by its key, never by its words. */
 const FALLBACK_TEXT_KEY = "common.error.internal";
 
@@ -140,6 +140,7 @@ export function actionErrorFromResponse(status: number, body: unknown): ActionEr
   const raw = typeof answer.error === "string" && answer.error !== "" ? answer.error : "";
   const words = !raw && code === FALLBACK_CODE ? { text_key: FALLBACK_TEXT_KEY } : textOf(answer);
   const message = !raw || isGenericFailure({ code, ...words }) ? fallbackMessage() : raw;
-  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}), ...words,
+  return new ActionError(code, message, { kind, ...(isRecord(answer.details) ? { details: answer.details } : {}),
+    text_key: words.text_key ?? ACTION_ERROR_TEXT_KEYS[kind], ...(words.text_args ? { text_args: words.text_args } : {}),
     ...(isActionRecovery(answer.recovery) ? { recovery: answer.recovery } : {}) });
 }

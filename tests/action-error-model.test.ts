@@ -13,6 +13,7 @@ import test from "node:test";
 import {
   ACTION_ERROR_CODE,
   ACTION_ERROR_KINDS,
+  actionErrorFromAvailability,
   ActionError,
   defineErrorCodes,
   pluginMayNameTextKey,
@@ -99,21 +100,24 @@ test("the kind comes from the error itself, then from the platform table, and a 
 });
 
 test("an error with no code of ours is an internal failure, and so is anything that is not an error", () => {
+  const error = actionErrorBody(null).error;
+  assert.match(error, /^Action .*fail[a-z]*$/i);
+  const hidden = { status: 500, body: { error, code: "actions.execution_failed", text_key: "common.error.internal" } };
   assert.equal(actionErrorKind(new Error("boom")), "internal");
   assert.equal(actionErrorKind("boom"), "internal");
   assert.equal(actionErrorKind(undefined), "internal");
   assert.equal(actionErrorKind(Object.assign(new Error("no such file"), { code: "ENOENT" })), "internal", "a system error code is not one of our codes");
-  assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(actionErrorResponse(new Error("boom")), hidden);
   // Ruling A6 / C-02: the body never leaks uncoded raw Error.message (e.g. OS paths, SQLite internals) or foreign codes/details.
   for (const foreignCode of ["ENOENT", "ERR_SQLITE_ERROR", "Todo.not_found", "todo", "todo."]) {
     const foreign = Object.assign(new Error("no such file, open /x/y"), { code: foreignCode, details: { path: "/x/y" } });
-    assert.deepEqual(actionErrorResponse(foreign), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } }, foreignCode);
+    assert.deepEqual(actionErrorResponse(foreign), hidden, foreignCode);
   }
   // A foreign code with a kind of its own is still not a code of ours: status, code, message and details agree on one generic internal answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
-    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
-  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
-  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+    hidden);
+  assert.deepEqual(actionErrorResponse("boom"), hidden);
+  assert.deepEqual(actionErrorResponse(null), hidden);
 });
 
 test("the body is { error, code, details? } for an ActionError and for a coded error another realm's class made", () => {
@@ -138,8 +142,11 @@ test("translate applies to the message only", () => {
   const response = actionErrorResponse(new ActionError("todo.invalid", "日期不对", { details: { field: "due_date" } }), { translate });
   assert.deepEqual(response, { status: 400, body: { error: "EN:日期不对", code: "todo.invalid", details: { field: "due_date" } } });
   assert.deepEqual(seen, ["日期不对"]);
-  assert.equal(actionErrorBody(new Error("boom"), { translate }).error, "EN:能力执行失败");
-  assert.equal(actionErrorBody("x", { translate }).error, "EN:能力执行失败");
+  const generic = actionErrorBody(null).error;
+  for (const failure of [new Error("boom"), "x"]) {
+    assert.deepEqual(actionErrorBody(failure, { translate }), { error: `EN:${generic}`, code: "actions.execution_failed", text_key: "common.error.internal" });
+  }
+  assert.deepEqual(seen, ["日期不对", generic, generic]);
 });
 
 test("a response round-trips into the same code, kind and details", () => {
@@ -157,7 +164,18 @@ test("a response round-trips into the same code, kind and details", () => {
   // A body whose code is not ours is read as no code, the same way the edge writes it.
   assert.equal(actionErrorFromResponse(500, { error: "x", code: "ENOENT" }).code, "actions.execution_failed");
   const bare = actionErrorFromResponse(502, null);
-  assert.deepEqual([bare.code, bare.message, bare.kind], ["actions.execution_failed", "能力执行失败", "upstream"]);
+  assert.deepEqual([bare.code, bare.message, bare.kind, bare.text_key], ["actions.execution_failed", actionErrorBody(null).error, "upstream", "common.error.internal"]);
+  assert.equal(actionErrorFromResponse(404, { code: "notes.missing", error: "Missing note" }).text_key, "common.error.not-found");
+});
+
+test("104-2 availability keeps the owner's kind and words, or names the shared words for the failure", () => {
+  const text_args = { title: "  Monday {2}  ", count: 3 };
+  const blocked = actionErrorFromAvailability({ available: false, code: "notes.closed", kind: "conflict", reason: "Note closed", text_key: "notes.error.closed", text_args });
+  assert.deepEqual([blocked.code, blocked.kind, blocked.text_key, blocked.text_args], ["notes.closed", "conflict", "notes.error.closed", text_args]);
+  const denied = actionErrorFromAvailability({ available: false, code: "actions.forbidden", reason: "Denied" });
+  assert.equal(denied.text_key, "common.error.forbidden");
+  const model = actionErrorFromAvailability({ available: false, code: "actions.model_required", reason: "Missing text model", text_key: "common.error.model-required" });
+  assert.deepEqual([model.code, model.text_key, model.recovery], ["actions.model_required", "common.error.model-required", "open_model_settings"]);
 });
 
 test("104-2 a failure's next step comes from its owner and survives the body, the HTTP round trip and the extension process", () => {

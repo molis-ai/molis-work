@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -48,7 +49,7 @@ test("RAC-309 the Manifest's owner_files declare top-level entries that are sing
     [{ ...FILES, read_permission: "notes:elsewhere" }, /owner_files\.read_permission/u],
     [{ ...FILES, write_permission: undefined }, /owner_files\.write_permission/u],
     [FILES, /需要这份 Manifest 在 permissions 里声明 storage:private/u, ["notes:read", "notes:write"]],
-  ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), mentions, JSON.stringify(declared));
+  ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(declared));
 });
 
 test("RAC-310 Shelf's and Images' files are their Manifests' owner_files: their registrations name none, and Images is the only catalog plugin that declares any", () => {

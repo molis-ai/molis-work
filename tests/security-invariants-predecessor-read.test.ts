@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -107,16 +108,16 @@ function seedPredecessorPartition(home: string, partitionId: string, pluginUuid:
 }
 
 test("S-predecessor-read Manifest validation refuses self supersedes, invalid UUID, content kind and reserved plugin: permission", () => {
-  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: SUCCESSOR_UUID })), /supersedes 必须是另一个插件的 UUID/);
-  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: "not-a-uuid" })), /supersedes 必须是另一个插件的 UUID/);
+  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: SUCCESSOR_UUID })), { code: "plugin.manifest_invalid", text_key: "common.error.invalid", message: /supersedes.*different.*UUID/ });
+  assert.throws(() => parsePluginManifest(baseManifest({ supersedes: "not-a-uuid" })), { code: "plugin.manifest_invalid", text_key: "common.error.invalid", message: /supersedes.*different.*UUID/ });
   assert.throws(() => parsePluginManifest(baseManifest({
     entrypoints: [],
     permissions: [],
     supersedes: PREDECESSOR_UUID,
-  })), /plugin\.declaration_invalid|内容包|supersedes/);
+  })), declarationRefusal(/supersedes/));
   assert.throws(() => parsePluginManifest(baseManifest({
     permissions: [{ permission: `plugin:read-predecessor:${PREDECESSOR_UUID}`, reason: "self-grant" }],
-  })), /插件清单不能声明/);
+  })), { code: "plugin.permission_invalid", text_key: "common.error.invalid", message: new RegExp(`plugin:read-predecessor:${PREDECESSOR_UUID}`) });
   const ok = parsePluginManifest(baseManifest({ supersedes: PREDECESSOR_UUID }));
   assert.equal(ok.supersedes, PREDECESSOR_UUID);
 });

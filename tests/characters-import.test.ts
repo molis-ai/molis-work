@@ -147,9 +147,10 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid", text_key: "workbench.characters.error.config-folder" });
   const snapshot = candidate.snapshot;
   assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, rules: [{ ...snapshot.rules[0], content: oversized }] }),
-    error => error instanceof Error && error.message.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)));
+    { code: "characters.invalid", text_key: "workbench.characters.error.file-limit", text_args: { limit: CHARACTER_IMPORT_LIMITS.fileBytes } });
   for (const path of ["../outside", "/absolute", "foo/../../outside", "C:\\secret", "foo//bar"]) {
-    assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }), { message: /安全的相对路径/ });
+    assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, skills: [{ ...snapshot.skills[0], files: [{ path, encoding: "utf8", content: "malicious" }] }] }),
+      { code: "characters.invalid", text_key: "workbench.characters.error.resource-path" });
   }
 });
 

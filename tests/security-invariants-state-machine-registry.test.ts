@@ -19,6 +19,7 @@ import {
 } from "@molis-ai/molis-work-plugin-runtime";
 import { releaseHeldHomeSqlite } from "@molis-ai/molis-work-storage";
 import { installedPluginDeclarations, openHomePluginStore, MolisWorkLocalHost, molisWorkHostProjectReference, PluginPackageStore, readCodePackage, readKeptPackage, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codeBundle, PACKAGE_PLUGIN_ID, packageFiles, payloadOf } from "./fixtures/code-package.js";
 
@@ -261,13 +262,14 @@ test("SMP-06 SMP-11 a code package's machines are its Manifest's: one that decla
     const { files, manifest } = packageFiles("example", (_files, manifest) => { (manifest as { state_machines?: unknown }).state_machines = declared; });
     return readCodePackage(payloadOf(manifest, files));
   };
-  // The package reader reports a declaration the SDK refuses as one developer diagnostic ("Invalid manifest", the cause is not carried), so the
-  // duplicate is told apart from any other fault by the sound read above: the same Manifest without the repeated machine is read.
-  const refused = (words: string) => (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.text_key === "common.error.invalid" && error.message === words;
 
   const sound = read(machines);
   assert.deepEqual(sound.manifest.state_machines, machines, "the Manifest's machines, as written");
-  assert.throws(() => read([...machines, machines[0]]), refused("Invalid manifest"), "the Manifest declares one machine twice");
+  const duplicate = [...machines, machines[0]!];
+  assert.throws(() => parsePluginManifest({ ...sound.manifest, state_machines: duplicate }),
+    (error: unknown) => error instanceof ActionError && error.code === "state_machines.declaration_invalid" && error.text_key === "common.error.invalid"
+      && /duplicate/i.test(error.message) && error.message.includes(machines[0]!.machine_id));
+  assert.throws(() => read(duplicate), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" }, "the Manifest declares one machine twice");
 
   const f = registryFixture(t);
   try {

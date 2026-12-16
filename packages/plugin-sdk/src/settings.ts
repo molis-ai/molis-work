@@ -56,19 +56,19 @@ export interface SettingsFileOwner extends Omit<SettingsOwner, "transaction"> {
   withWriteTransaction<R>(scope: SettingsOwnerScope, run: (transaction: SettingsTransaction) => R): Promise<R>;
 }
 
-const invalidOutput = (reason: string) => new ActionError("actions.output_invalid", reason);
+const invalidOutput = (reason: string) => new ActionError("actions.output_invalid", reason, { text_key: "common.error.internal" });
 const invalidJsonOutput: JsonSchemaFailure = (_kind, reason) => { throw invalidOutput(reason); };
-const synchronous = "设置事务必须同步完成";
+const synchronous = "Settings transactions must run synchronously";
 
 /** Preserve false, zero and null, and keep an unavailable snapshot separate from a provider default. */
 export function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSetting {
   const { key, revision } = snapshot;
-  if (!isText(key) || !isText(revision)) throw invalidOutput("设置读回缺少 key 或 revision");
+  if (!isText(key) || !isText(revision)) throw invalidOutput("Setting snapshot lacks a key or revision");
   if (snapshot.state === "unavailable") {
-    if (!isText(snapshot.reason)) throw invalidOutput("不可用的设置必须说明原因");
+    if (!isText(snapshot.reason)) throw invalidOutput("Unavailable setting lacks a reason");
     return { key, revision, state: "unavailable", reason: snapshot.reason };
   }
-  if (snapshot.state !== "ok" || !isJsonObject(snapshot.layers)) throw invalidOutput("设置各层读回无效");
+  if (snapshot.state !== "ok" || !isJsonObject(snapshot.layers)) throw invalidOutput("Invalid setting layers");
   const layers: SettingLayers = {};
   for (const source of SETTINGS_SOURCES) {
     const value = snapshot.layers[source];
@@ -78,8 +78,8 @@ export function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSet
   }
   const revisions = snapshot.layer_revisions;
   if (revisions && (!isJsonObject(revisions) || Object.entries(revisions).some(([layer, token]) =>
-    !(SETTINGS_LAYERS as readonly string[]).includes(layer) || !isText(token)))) throw invalidOutput("设置层的修订无效");
-  if (snapshot.value_unavailable !== undefined && !isText(snapshot.value_unavailable)) throw invalidOutput("不可用的设置值必须说明原因");
+    !(SETTINGS_LAYERS as readonly string[]).includes(layer) || !isText(token)))) throw invalidOutput("Invalid setting layer revisions");
+  if (snapshot.value_unavailable !== undefined && !isText(snapshot.value_unavailable)) throw invalidOutput("Unavailable setting value lacks a reason");
   const proof = { ...(revisions && { layer_revisions: { ...revisions } }), ...(snapshot.value_unavailable && { value_unavailable: snapshot.value_unavailable }) };
   for (const source of SETTINGS_SOURCES) {
     const value = layers[source];
@@ -89,7 +89,7 @@ export function resolveEffectiveSetting(snapshot: SettingSnapshot): EffectiveSet
       return { key, revision, state: "ok", value: snapshot.effective_value, source, layers, ...proof };
     }
   }
-  return { key, revision, state: "unavailable", reason: "当前没有有效设置值" };
+  return { key, revision, state: "unavailable", reason: "actions.unavailable" };
 }
 
 /** Bind the fixed actions to the owner's storage ports. The dispatcher validates the input and supplies the caller. */
@@ -101,7 +101,7 @@ export function bindSettingsHandlers(actions: SettingsActions, declaration: Sett
   const entries = new Map(declaration.entries.map(entry => [entry.key, entry]));
   const actionProblems = settingsActionProblems(declaration, [actions.read, actions.write]);
   if (actionProblems.length || !isText(owner_id) || entries.size !== declaration.entries.length) {
-    throw new ActionError("actions.definition_invalid", actionProblems.map(problem => problem.reason).join("；") || "设置动作缺少主人或有重复的 key");
+    throw new ActionError("actions.definition_invalid", "Invalid settings actions, owner or duplicate key", { text_key: "common.error.invalid", cause: actionProblems });
   }
   const actionScope = actions.read.action.scope;
   return {
@@ -111,13 +111,13 @@ export function bindSettingsHandlers(actions: SettingsActions, declaration: Sett
 }
 
 function ownerScope(ownerId: string, actionScope: ActionMetadata["scope"], caller: ActionCallContext): SettingsOwnerScope {
-  if (!caller.actor_id) throw new ActionError("actions.unauthenticated", "设置动作需要可信调用身份");
-  if (actionScope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "设置动作需要当前项目");
+  if (!caller.actor_id) throw new ActionError("actions.unauthenticated", "Settings require a trusted caller", { text_key: "common.error.forbidden" });
+  if (actionScope === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Settings require the current project", { text_key: "workbench.assistant.error.project-required" });
   return { owner_id: ownerId, actor_id: caller.actor_id, project_id: caller.project_id };
 }
 
 function assertCurrent(caller: ActionExecutionContext): void {
-  requireSynchronous(caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+  requireSynchronous(caller.assert_authority_current?.(), "Final authorization check must be synchronous");
   caller.signal?.throwIfAborted();
 }
 
@@ -125,12 +125,12 @@ async function readSettings(owner: SettingsOwner | SettingsFileOwner, scope: Set
   entries: ReadonlyMap<string, SettingEntryDeclaration>, requested: readonly string[]): Promise<SettingsValues> {
   const order = [...requested];
   const keys = [...new Set(order)];
-  if (keys.some(key => !entries.has(key))) throw owner.errors.setting_invalid("请求读取未声明的设置");
+  if (keys.some(key => !entries.has(key))) throw owner.errors.setting_invalid("Read of undeclared setting", { key: "common.error.invalid" });
   if (keys.length === 0) return { values: [] };
   const snapshots = await owner.read(scope, keys);
   assertCurrent(caller);
   const byKey = new Map(snapshots.map(snapshot => [snapshot.key, snapshot]));
-  if (snapshots.length !== keys.length || byKey.size !== keys.length) throw invalidOutput("设置主人必须返回每个请求 key 的一份读回");
+  if (snapshots.length !== keys.length || byKey.size !== keys.length) throw invalidOutput("Expected one snapshot per requested setting");
   return { values: order.map(key => resolveEffectiveSetting(currentSetting(byKey.get(key), key))) };
 }
 
@@ -138,35 +138,35 @@ async function readSettings(owner: SettingsOwner | SettingsFileOwner, scope: Set
 function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTransaction, input: SettingsWriteInput, current: SettingSnapshot): boolean {
   const { recovery, key, layer } = input;
   if (!recovery) return false;
-  if (current.state !== "ok") throw owner.errors.setting_conflict("当前无法核对设置的原层");
+  if (current.state !== "ok") throw owner.errors.setting_conflict("Cannot verify the original setting layer", { key: "workbench.blueprints.error.setting-temporarily-unreadable-retry" });
   if ("previous" in recovery) {
     const prior = Object.hasOwn(current.layers, layer) && current.layers[layer] !== undefined ? { set: current.layers[layer] } : { inherit: true };
-    if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("原层与读取时不同");
+    if (canonicalJsonText(prior) !== canonicalJsonText(recovery.previous)) throw owner.errors.setting_conflict("Setting layer changed since read", { key: "workbench.settings.error.changed" });
     return false;
   }
   const original = requireSynchronous(tx.readReceipt({ key, layer, request_id: recovery.undo_of }), synchronous);
   if (!original) {
-    throw owner.errors.setting_conflict("原设置写入回执不存在", undefined, { reason: "receipt_missing", undo_of: recovery.undo_of });
+    throw owner.errors.setting_conflict("Original setting receipt not found", { key: "workbench.settings.error.undo-unavailable" }, { reason: "receipt_missing", undo_of: recovery.undo_of });
   }
   const proof = original.request.recovery;
   const written = original.result.values[0];
   if (original.request.key !== key || original.request.layer !== layer || original.request.request_id !== recovery.undo_of
     || !proof || !("previous" in proof) || canonicalJsonText(proof.previous) !== canonicalJsonText(input.change)
     || !written || written.key !== key || written.state !== "ok") {
-    throw owner.errors.setting_conflict("原设置写入回执与撤销不符");
+    throw owner.errors.setting_conflict("Setting receipt does not match undo", { key: "workbench.settings.error.undo-unavailable" });
   }
   const applied = written.layer_revisions?.[layer], now = current.layer_revisions?.[layer];
   if (applied !== undefined && now !== undefined ? applied !== now : written.revision !== current.revision)
-    throw owner.errors.setting_conflict("采用后这项设置已改变", undefined, { undo_of: recovery.undo_of, reason: "revision_changed" });
+    throw owner.errors.setting_conflict("Setting changed since adoption", { key: "workbench.settings.error.undo-changed" }, { undo_of: recovery.undo_of, reason: "revision_changed" });
   return true;
 }
 
 async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: SettingsOwnerScope, caller: ActionExecutionContext,
   entries: ReadonlyMap<string, SettingEntryDeclaration>, input: SettingsWriteInput): Promise<SettingsValues> {
-  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "只有本人能写入设置");
-  if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("写入项目设置需要可信项目上下文");
+  if (!isDirectHuman(caller) || caller.audience !== "user") throw new ActionError("actions.forbidden", "Only a direct human caller may change settings", { text_key: "workbench.settings.error.person-only" });
+  if (input.layer === "project" && !scope.project_id) throw owner.errors.setting_invalid("Project settings require a trusted project", { key: "workbench.assistant.error.project-required" });
   const { key, layer, expected_revision, request_id } = input;
-  const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason); };
+  const invalidJson: JsonSchemaFailure = (_kind, reason) => { throw owner.errors.setting_invalid(reason, { key: "common.error.invalid" }); };
   if ("set" in input.change) assertJson(input.change.set, invalidJson);
   const change = structuredClone(input.change);
   const request: SettingsWriteInput = {
@@ -180,11 +180,11 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
     assertCurrent(caller);
     const saved = requireSynchronous(transaction.readReceipt(identity), synchronous);
     if (saved) {
-      if (canonicalJsonText(saved.request) !== canonicalJsonText(request)) throw owner.errors.setting_conflict("同一个 request_id 已用于不同的设置请求");
+      if (canonicalJsonText(saved.request) !== canonicalJsonText(request)) throw owner.errors.setting_conflict("Setting request_id reused for a different request", { key: "common.error.conflict" });
       return saved.result;
     }
     const entry = entries.get(key);
-    if (!entry?.layers.includes(layer)) throw owner.errors.setting_invalid("设置没有声明此写入层");
+    if (!entry?.layers.includes(layer)) throw owner.errors.setting_invalid("Write to undeclared setting layer", { key: "common.error.invalid" });
     const current = currentSetting(requireSynchronous(transaction.readCurrent(key), synchronous), key);
     if ("set" in change) assertJsonMatches(entry.schema, change.set, invalidJson);
     const restoringOriginal = verifyRecovery(owner, transaction, request, current);
@@ -201,6 +201,6 @@ async function writeSetting(owner: SettingsOwner | SettingsFileOwner, scope: Set
 }
 
 function currentSetting(snapshot: SettingSnapshot | undefined, key: string): SettingSnapshot {
-  if (!snapshot || snapshot.key !== key || !isText(snapshot.revision)) throw invalidOutput("设置主人返回了错误的 key 或 revision");
+  if (!snapshot || snapshot.key !== key || !isText(snapshot.revision)) throw invalidOutput("Setting owner returned the wrong key or revision");
   return snapshot;
 }

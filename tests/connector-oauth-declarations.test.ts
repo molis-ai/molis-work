@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { builtinIntegrationDeclarations } from "../apps/local-host/dist/integration-registry.js";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -65,7 +66,7 @@ function manifest(serviceId: string, oauth: unknown): PluginManifest {
 }
 
 const refused = (serviceId: string, oauth: unknown, message: RegExp) =>
-  assert.throws(() => parsePluginManifest(manifest(serviceId, oauth)), { code: "plugin.declaration_invalid", message }, message.source);
+  assert.throws(() => parsePluginManifest(manifest(serviceId, oauth)), declarationRefusal(message), message.source);
 
 test("RAC-1081 a well-formed oauth method passes, and a bare kind is a declaration error (slice 4: the platform's table is gone)", () => {
   assert.ok(parsePluginManifest(manifest("slack", method())));
@@ -527,14 +528,14 @@ const withMethods = (methods: unknown[], authKind = "oauth"): PluginManifest => 
 test("RAC-2547 a service declares one oauth method per grant: the same grant twice is refused, each grant once passes", () => {
   assert.ok(parsePluginManifest(withMethods([method(), device()])), "the web flow and the device grant side by side");
   assert.ok(parsePluginManifest(withMethods([device(), method()])), "in either order");
-  assert.throws(() => parsePluginManifest(withMethods([method(), method({ scopes: ["write"] })])), { code: "plugin.declaration_invalid", message: /接入方式重复：oauth/u });
-  assert.throws(() => parsePluginManifest(withMethods([device(), device({ scopes: ["write"] })])), { code: "plugin.declaration_invalid", message: /接入方式重复：oauth（device）/u });
-  assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), { code: "plugin.declaration_invalid", message: /接入方式重复：token/u }, "every other kind is still once");
+  assert.throws(() => parsePluginManifest(withMethods([method(), method({ scopes: ["write"] })])), declarationRefusal(/接入方式重复：oauth/u));
+  assert.throws(() => parsePluginManifest(withMethods([device(), device({ scopes: ["write"] })])), declarationRefusal(/接入方式重复：oauth（device）/u));
+  assert.throws(() => parsePluginManifest(withMethods([method(), { kind: "token", label: "Token" }, { kind: "token", label: "Token again" }])), declarationRefusal(/接入方式重复：token/u), "every other kind is still once");
 });
 
 test("RAC-2547 auth_kind accepts authentication mechanisms and rejects provider names", () => {
   for (const kind of ["oauth", "token", "none"]) assert.ok(parsePluginManifest(withMethods([method()], kind)), kind);
   for (const kind of ["feishu", "github", "gmail", "notion", "slack", ""]) {
-    assert.throws(() => parsePluginManifest(withMethods([method()], kind)), { code: "plugin.declaration_invalid", message: /auth_kind 不合法/u }, kind);
+    assert.throws(() => parsePluginManifest(withMethods([method()], kind)), declarationRefusal(/auth_kind 不合法/u), kind);
   }
 });

@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { serviceInstance, startFixture, fixtureIntegrations } from "./fixtures/integration-plugins.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
@@ -21,7 +22,7 @@ import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
-import { assertPluginLocales, pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { inspectPluginLocales, pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
@@ -588,11 +589,11 @@ test("only a web search can declare a positive integer query limit", () => {
   assert.equal(parse({ kind: "web_search", max_query_characters: 1 }).integrations![0]!.max_query_characters, 1);
   for (const limit of [0, -1, 1.5, "2", null]) {
     assert.throws(() => parse({ kind: "web_search", max_query_characters: limit }),
-      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+      declarationRefusal(/max_query_characters/u));
   }
   for (const entry of [{ kind: "source" }, { kind: "document_import", document_source: "books", connection_methods: ["token"] }]) {
     assert.throws(() => parse({ ...entry, max_query_characters: 1 }),
-      { code: "plugin.declaration_invalid", message: /max_query_characters/u });
+      declarationRefusal(/max_query_characters/u));
   }
 });
 
@@ -600,19 +601,19 @@ test("RAC-892 the SDK refuses connection_methods missing, empty, repeated or unk
   const base = (integration: Record<string, unknown>) => ({ ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods")], []), integrations: [integration] });
   const documents = (extra: Record<string, unknown>) => base({ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", ...extra });
   for (const [why, methods] of [["missing", undefined], ["empty", []], ["repeated", ["token", "token"]], ["unknown", ["token", "password"]], ["not a list", "token"]] as const) {
-    assert.throws(() => parsePluginManifest(documents(methods === undefined ? {} : { connection_methods: methods })), { code: "plugin.declaration_invalid", message: /connection_methods/u }, why);
+    assert.throws(() => parsePluginManifest(documents(methods === undefined ? {} : { connection_methods: methods })), declarationRefusal(/connection_methods/u), why);
   }
   assert.throws(() => parsePluginManifest(base({ integration_id: "methods", kind: "source", service_id: "methods", connection_methods: ["token"] })),
-    { code: "plugin.declaration_invalid", message: /只有文档导入才写 connection_methods/u });
-  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), { code: "plugin.declaration_invalid", message: /没声明的接入方式：cli/u });
+    declarationRefusal(/只有文档导入才写 connection_methods/u));
+  assert.throws(() => parsePluginManifest(documents({ connection_methods: ["token", "cli"] })), declarationRefusal(/没声明的接入方式：cli/u));
 });
 
 test("BL-690 a document import reads only with ways its service declares", () => {
   const manifest = (methods: readonly string[], declared: PluginConnectionServiceDeclaration["auth"]["methods"] = [{ kind: "token", label: "methods token" }]) => ({
     ...manifestOf("e97974fe-b5b4-40ab-9aa3-ea4fa89ac30d", [service("methods", { auth: { methods: declared } })], []),
     integrations: [{ integration_id: "methods", kind: "document_import", service_id: "methods", document_source: "notes", connection_methods: methods }] });
-  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), { code: "plugin.declaration_invalid", message: /没声明的接入方式：oauth/u });
-  assert.throws(() => parsePluginManifest(manifest(["mcp"])), { code: "plugin.declaration_invalid", message: /没声明的接入方式：mcp/u });
+  assert.throws(() => parsePluginManifest(manifest(["token", "oauth"])), declarationRefusal(/没声明的接入方式：oauth/u));
+  assert.throws(() => parsePluginManifest(manifest(["mcp"])), declarationRefusal(/没声明的接入方式：mcp/u));
   assert.ok(parsePluginManifest(manifest(["token", "mcp"], [{ kind: "token", label: "methods token" }, { kind: "mcp" }])), "both ways are the service's own");
 });
 
@@ -639,7 +640,7 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   assert.equal(registry.oauthOwner("asana"), undefined);
   // The bare kind named the platform's table, which is gone (W5-11 slice 4): the Manifest itself is refused, so nothing attaches.
   const bare = manifestOf("d18e1e0a-c270-474b-867d-7b3895deae40", [service("oauth-bare", { auth: { methods: [{ kind: "oauth" } as never] } })], [{ integration_id: "oauth-bare", kind: "source", service_id: "oauth-bare" }]);
-  assert.throws(() => parsePluginManifest(bare), { code: "plugin.declaration_invalid", message: /要把授权流程写成数据/u });
+  assert.throws(() => parsePluginManifest(bare), declarationRefusal(/要把授权流程写成数据/u));
   assert.equal(registry.oauthOwner("oauth-bare"), undefined);
   // The Host's own build may carry the flow: it is enabled, and is the owner with its install and declared method.
   await startFixture(registry, fixturePlugin("6b2b9268-7a31-459a-9d93-0f721e4c96d6", [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [flow] } })], []));
@@ -795,22 +796,21 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   const publisher = packageAuthor(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = pluginTextOwner(manifest).prefix, key = prefix + ".card.title";
-  const bundleOf = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
+  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }, expected?: RegExp) => {
     const changed: PluginManifest = { ...manifest, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
     for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = { payload: { ...original.payload, manifest: changed, files } };
-    return bundle;
-  };
-  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title?: PluginConnectionServiceDeclaration["title"]) => readCodePackage(parsePluginPackage(bundleOf(words, title)).payload);
-  // The refusal of a locale set is told by its code and key; which file or word was wrong is asserted on the SDK's own check of the same files, the check it runs.
-  const invalidLocales = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "Invalid locale files" };
-  const localeCause = (words: Partial<Record<"zh" | "en", unknown>>, title?: PluginConnectionServiceDeclaration["title"]): string => {
-    const { payload } = bundleOf(words, title), read = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
-    try { assertPluginLocales(payload.manifest as PluginManifest, name => read.get(name) ?? null); } catch (error) { return error instanceof Error ? error.message : String(error); }
-    return "";
+    if (expected) {
+      const issues = inspectPluginLocales(changed, path => {
+        const file = files.find(row => row.path === path);
+        return file ? Buffer.from(file.content_base64, "base64").toString("utf8") : null;
+      });
+      assert.ok(issues.some(issue => issue.blocking && issue.key === key && issue.code === "ui.locale_connector_word" && expected.test(issue.reason)));
+    }
+    return readCodePackage(parsePluginPackage(bundle).payload);
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
   const homeA = new IntegrationRegistry(), homeB = new IntegrationRegistry();
@@ -824,13 +824,11 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   assert.deepEqual(titles("en"), ["A’s connection", "B’s connection"]);
   assert.deepEqual(titles("zh"), ["甲的连接", "乙的连接"]);
   assert.deepEqual(old.declaration, first.manifest.connection_services![0], "projecting words did not write to the declaration");
-  assert.throws(() => localized({ en: {}, zh: {} }), invalidLocales);
-  assert.match(localeCause({ en: {}, zh: {} }), /默认语言/);
-  assert.throws(() => localized(words("错误 {value}", "Bad {value}")), invalidLocales);
-  assert.match(localeCause(words("错误 {value}", "Bad {value}")), /无参/);
-  // A title naming another plugin's key, or a key with arguments, is the Manifest's own check, before any locale file is read.
-  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), { code: "plugin.declaration_invalid", message: /本插件|文字/u });
-  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), { code: "plugin.declaration_invalid", message: /无参键/ });
+  const localeRefusal = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /locale files/i };
+  assert.throws(() => localized({ en: {}, zh: {} }, { key }, /默认语言/), localeRefusal);
+  assert.throws(() => localized(words("错误 {value}", "Bad {value}"), { key }, /无参/), localeRefusal);
+  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), declarationRefusal(/本插件|文字/u));
+  assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), declarationRefusal(/无参键/));
   const next = localized(words("新的连接", "New connection"));
   const bad = pluginLocaleReader(next.manifest, () => null);
   assert.throws(() => homeA.attach(serviceInstance(next.manifest, "same-install"), bad), { code: "plugin.declaration_invalid" });

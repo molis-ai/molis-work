@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { runningProjectPlatforms } from "../apps/local-host/dist/running-project-platforms.js";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -109,7 +110,7 @@ test("RAC-493a S-54 the type table fixes a connection change as a broadcast with
   const parse = (permissions: PluginPermissionDeclaration[]) => parsePluginManifest(manifestFor(S, [CHANGED], permissions));
   assert.doesNotThrow(() => parse([OBSERVE]));
   for (const permissions of [[], [{ ...OBSERVE, permission: "workspace:read" }]]) {
-    assert.throws(() => parse(permissions), { code: "plugin.declaration_invalid", message: /订阅宿主事件 host\.connection\.changed@1 要声明权限 connections:observe/ });
+    assert.throws(() => parse(permissions), declarationRefusal(/订阅宿主事件 host\.connection\.changed@1 要声明权限 connections:observe/));
   }
   assert.notEqual(HOST_CONNECTION_CHANGED_EVENT, HOST_WORKSPACE_CHANGED_EVENT);
 });

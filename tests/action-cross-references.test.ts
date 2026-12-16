@@ -16,7 +16,7 @@ import {
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
-import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { declarationManifest, manifestProblems, declarationIssues } from "./fixtures/declaration-manifest.js";
 
 type Part = Record<string, unknown>;
 
@@ -320,7 +320,7 @@ test("the Plugin Runtime does not install a plugin whose Manifest has a referenc
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   assert.doesNotThrow(() => runtime.install({ definition: definition(add(), remove()), deployment: "local", grants: [] }));
   assert.throws(() => new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS }).install({ definition: definition(add()), deployment: "local", grants: [] }),
-    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && /撤销命令 notes\.remove 不在同一提供方的声明里/.test(error.message));
+    (error: unknown) => (error instanceof ActionError && error.kind === "invalid") && error.code === "plugin.declaration_invalid" && /撤销命令 notes\.remove 不在同一提供方的声明里/.test(declarationIssues(error)));
 });
 
 // ---- the bundled Manifests ----------------------------------------------------------------------------------------------------

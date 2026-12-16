@@ -1,3 +1,4 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -29,11 +30,11 @@ test("RAC-2625 a view icon outside the platform's set is refused when the Manife
   assert.deepEqual(parsePluginManifest(accepted), accepted, "a name in the set reads back unchanged");
   const refused = withViewIcon("not-a-glyph");
   assert.throws(() => parsePluginManifest(refused),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes("not-a-glyph") && error.message.includes("不在平台图标集里"));
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("不在平台图标集里"));
   // A value that is not a valid icon declaration (not a string or `{ svg_path }`, or blank) is refused with one message, not two.
   for (const notAName of [7, " "]) {
     assert.throws(() => parsePluginManifest(withViewIcon(notAName)),
-      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === `视图 ${todoManifest.ui.views![0]!.view_id} 的 icon 必须是平台图标名或 { svg_path }`,
+      (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error) === `视图 ${todoManifest.ui.views![0]!.view_id} 的 icon 必须是平台图标名或 { svg_path }`,
       `${JSON.stringify(notAName)} is not a name`);
   }
 });
@@ -45,7 +46,7 @@ const stageIcon = (icon: string) => (files: PackageFiles, manifest: PluginManife
   files["index.mjs"] = files["index.mjs"]!.replace("views: []",
     `views: [{ descriptor: { contribution_id: ${JSON.stringify(contribution_id)}, kind: "primary-page", label: "Notes", slots: [] }, render: () => "<p>Notes</p>" }]`);
 };
-const outsideTheSet = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message.includes("not-a-glyph") && error.message.includes("不在平台图标集里");
+const outsideTheSet = (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && declarationIssues(error).includes("not-a-glyph") && declarationIssues(error).includes("不在平台图标集里");
 
 test("RAC-2625 readCodePackage reads the Manifest itself: given an unverified payload that names an icon outside the set, it refuses it", () => {
   const { files, manifest } = packageFiles("example", stageIcon("not-a-glyph"));

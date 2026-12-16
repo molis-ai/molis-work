@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -40,7 +41,7 @@ test("RAC-731 the Manifest's local_tools declare named tools with bare file name
     [{ ...TOOLS, directories: ["/opt/$(id)/bin"] }, /local_tools\.directories 每个是/u],
     [{ ...TOOLS, custom_executables: false }, /custom_executables 只能写 true/u],
     [TOOLS, /需要这份 Manifest 在 permissions 里声明 local-tools:read/u, ["storage:private"]],
-  ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), mentions, JSON.stringify(declared));
+  ] as const) assert.throws(() => parsePluginManifest(manifest(declared, permissions as string[] | undefined)), declarationRefusal(mentions, "plugin.manifest_invalid"), JSON.stringify(declared));
 });
 
 test("RAC-731 Shelf stages materials and runs no terminal Agent, so its Manifest looks for no local tools", () => {

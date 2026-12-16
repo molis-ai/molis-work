@@ -10,8 +10,10 @@ export { actionFieldInput, actionFieldLabel, actionFieldLabelKey, actionFieldLab
 export * from "./action-execution.js";
 export * from "./action-client.js";
 export type { ActionDelegationTarget, ActionDelegationOperation, ActionDelegationDeclaration, ActionDelegationEffect, ActionDelegationExtraction } from "./action-delegation.js";
-import { ACTION_ERROR_KINDS, ACTION_ERROR_KIND_NAMES, ActionError, type ActionErrorKind } from "./action-errors.js";
+import { ACTION_ERROR_KINDS, ACTION_ERROR_TEXT_KEYS as errorTextKeys, ActionError, type ActionErrorKind } from "./action-errors.js";
 export * from "./action-errors.js";
+// Keep a named table here so callers' choices are visible to the translation checker.
+export const ACTION_ERROR_TEXT_KEYS = errorTextKeys;
 import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
 import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
@@ -603,22 +605,6 @@ export type ActionAvailability = { readonly available: true } | {
   readonly text_args?: TextArgs;
 };
 
-/** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */
-export function actionErrorFromAvailability(
-  availability: Extract<ActionAvailability, { readonly available: false }>,
-  fallback?: { readonly code?: string; readonly reason?: string },
-): ActionError {
-  return new ActionError(
-    availability.code || fallback?.code || "actions.unavailable",
-    availability.reason || fallback?.reason || "原能力已不可用",
-    {
-      ...(availability.kind !== undefined ? { kind: availability.kind } : {}),
-      ...(availability.text_key !== undefined ? { text_key: availability.text_key } : {}),
-      ...(availability.text_args !== undefined ? { text_args: availability.text_args } : {}),
-    },
-  );
-}
-
 /** C-08: what cannot be taken back once it happened, a send out of the Home or a real deletion. Only these two ask by default. */
 export const isIrreversible = (effect: EffectClass): boolean => effect === "external_send" || effect === "destructive";
 /**
@@ -738,20 +724,6 @@ export interface ActionSceneDefinition {
   readonly default_rule?: ActionSceneDefaultRule;
 }
 
-export const ACTION_ERROR_TEXT_KEYS = {
-  invalid: "common.error.invalid",
-  forbidden: "common.error.forbidden",
-  not_found: "common.error.not-found",
-  conflict: "common.error.conflict",
-  too_large: "common.error.too-large",
-  rate_limited: "common.error.rate-limited",
-  cancelled: "common.error.cancelled",
-  internal: "common.error.internal",
-  upstream: "common.error.upstream",
-  unavailable: "common.error.unavailable",
-  timeout: "common.error.timeout",
-} as const satisfies Record<ActionErrorKind, string>;
-
 /**
  * Why a judgment cannot serve a scene, as a code and never as text (batch 113, #2585 follow-up): a page words it through `t()` with the
  * shared key `common.scene-mismatch.<code>` (`sceneMismatchTextKey`), and `choice` names the subject offer the `choice_*` codes are about.
@@ -831,7 +803,7 @@ export function serviceOutcomeUnknown(): ActionError {
 
 const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...Object.values(SERVICE_REFUSAL_KEYS),
-  ...ACTION_ERROR_KIND_NAMES.map(kind => `common.error.${kind.replaceAll("_", "-")}`),
+  ...Object.values(ACTION_ERROR_TEXT_KEYS),
   ...ACTION_SCENE_MISMATCHES.map(code => sceneMismatchTextKey({ code })),
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
   // A plugin refusing a structured answer cut short at the model's output limit says so in the platform's words, not as a bad format (104-1b).
@@ -1005,13 +977,13 @@ function providerId(v: unknown): v is string { return typeof v === "string" && v
 /** Exact selections do not grant permission; the action service checks live authority, so a wider provider id reaches no new provider. */
 export type ExactActionReference = ActionReference & { readonly provider_id: string };
 export function parseExactActionReferences(value: unknown): ExactActionReference[] {
-  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array");
+  if (!Array.isArray(value)) throw new ActionError("actions.reference_invalid", "An action selection must be an array", { text_key: "common.error.invalid" });
   const refs = value.map(item => {
     if (!object(item) || !id(item.capability_id) || !providerId(item.provider_id)) {
-      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider");
+      throw new ActionError("actions.reference_invalid", "An action selection requires its exact identity and provider", { text_key: "common.error.invalid" });
     }
     return { capability_id: item.capability_id, provider_id: item.provider_id };
   });
-  if (new Set(refs.map(ref => JSON.stringify(ref))).size !== refs.length) throw new ActionError("actions.reference_invalid", "Duplicate action selection");
+  if (new Set(refs.map(ref => JSON.stringify(ref))).size !== refs.length) throw new ActionError("actions.reference_invalid", "Duplicate action selection", { text_key: "common.error.invalid" });
   return refs;
 }

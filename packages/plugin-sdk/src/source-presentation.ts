@@ -1,7 +1,7 @@
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SourcePresentation, SourcePresentationInput } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 
-const invalid = (): never => { throw pluginErrors.declaration_invalid("来源展示只接受有限普通数据，返回范围选项、协议状态和网页地址"); };
+const invalid = (): never => { throw pluginErrors.declaration_invalid("Source presentation must contain bounded plain data", { key: "common.error.invalid" }); };
 const record = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
 const text = (value: unknown, max: number): value is string => typeof value === "string" && value.trim().length > 0 && value.length <= max && !/[<>\p{Cc}]/u.test(value);
 

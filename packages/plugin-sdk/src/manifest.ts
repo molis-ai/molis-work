@@ -75,20 +75,20 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   // A plugin's UUID, or a platform part's `system.<name>` (lower-case letters, digits and hyphens): the id stands in routes and file names.
   if (!text(manifest.plugin_uuid) || !isPluginOrPlatformId(manifest.plugin_uuid)
     || !text(manifest.name) || (publisher !== undefined && !text(publisher.publisher_id))) {
-    throw pluginErrors.manifest_invalid("Plugin Manifest 身份或名称不合法");
+    throw pluginErrors.manifest_invalid("Invalid plugin identity, publisher or name", { key: "common.error.invalid" });
   }
-  if (!Array.isArray(manifest.entrypoints)) throw pluginErrors.entrypoint_missing("Plugin entrypoints 必须为数组");
+  if (!Array.isArray(manifest.entrypoints)) throw pluginErrors.entrypoint_missing("Plugin entrypoints must be an array", { key: "common.error.invalid" });
   // A plugin with only declarations is held to its own list of keys first, so a key it may not write is refused by name.
   if (declaresOnly(manifest)) { const problems = inspectDeclarationsOnly(manifest); if (problems.length) refuseDeclarations(problems); }
   inspectOptionalDeclarations(manifest);
   inspectStateMachineDeclarations(manifest.state_machines, manifest.plugin_uuid);
   inspectPresentation(manifest);
   if (manifest.memory_scene !== undefined && !isMemoryPluginScene(manifest.memory_scene)) {
-    invalid('memory_scene 只能是 "common"，或这个插件自己的场景名：小写字母开头、只用小写字母、数字和连字符、至多 40 字，且不是 assistant、agent、both');
+    invalid("Invalid or reserved memory_scene");
   }
   if (manifest.supersedes !== undefined) {
     if (!text(manifest.supersedes) || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) {
-      invalid("supersedes 必须是另一个插件的 UUID");
+      invalid("supersedes must name a different plugin UUID");
     }
   }
   const deployments = new Set<string>();
@@ -96,49 +96,49 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     const entry = record(value, "entrypoint");
     if ((entry.deployment !== "local" && entry.deployment !== "server")
       || !text(entry.entrypoint) || deployments.has(entry.deployment)) {
-      throw pluginErrors.entrypoint_missing("同一部署环境只能声明一个有效 entrypoint");
+      throw pluginErrors.entrypoint_missing("Expected one valid entrypoint per deployment", { key: "common.error.invalid" });
     }
     deployments.add(entry.deployment);
   }
   if (!Array.isArray(manifest.permissions)) {
-    throw pluginErrors.permission_invalid("Plugin permissions 必须为数组");
+    throw pluginErrors.permission_invalid("Plugin permissions must be an array", { key: "common.error.invalid" });
   }
   const permissions = new Set<string>();
   for (const value of manifest.permissions) {
     const permission = record(value, "permission");
     if (!text(permission.permission) || !text(permission.reason) || permissions.has(permission.permission)) {
-      throw pluginErrors.permission_invalid("Plugin permission 必须唯一并说明用途");
+      throw pluginErrors.permission_invalid("Plugin permissions must be unique and include a reason", { key: "common.error.invalid" });
     }
     // Install means grant (user decision 2026-11-28): every declared permission is in effect once installed, so none is optional.
-    if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permission 不再区分必需与可选：安装即授权，去掉 required");
+    if (Object.hasOwn(permission, "required")) throw pluginErrors.permission_invalid("Plugin permissions no longer accept required", { key: "common.error.invalid" });
     const unknownPermissionKeys = Object.keys(permission).filter(key => !PERMISSION_ENTRY_KEYS.has(key));
     if (unknownPermissionKeys.length > 0) {
-      throw pluginErrors.permission_invalid(`Plugin permission 包含未声明字段：${unknownPermissionKeys.join("、")}`);
+      throw pluginErrors.permission_invalid(`Unknown permission fields: ${unknownPermissionKeys.join(", ")}`, { key: "common.error.invalid" });
     }
     // A capability only the platform writes (a person's stored allow, a directory, a space, a platform service) is never a Manifest line: the
     // install sheet's agreement and the person's settings give it, so a Manifest cannot grant it to itself.
     // Read as written but compared as the platform keys it, so a leading space or another letter case is no way past (security review 12-05).
-    if (isReservedCapability(permission.permission.trim().toLowerCase())) throw pluginErrors.permission_invalid(`${permission.permission} 由平台按本人的同意记录，插件清单不能声明`);
+    if (isReservedCapability(permission.permission.trim().toLowerCase())) throw pluginErrors.permission_invalid(`Reserved capability ${permission.permission} requires platform consent`, { key: "common.error.invalid" });
     permissions.add(permission.permission);
     if (permission.permission === SURFACE_BROWSER_PERMISSION) {
       // Coarse and exact, like a site rule: a path or query would make the declaration say less than it allows.
       if (!Array.isArray(permission.origins) || permission.origins.length === 0 || permission.origins.some(origin => !isWebOrigin(origin))) {
-        throw pluginErrors.permission_invalid("surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段");
+        throw pluginErrors.permission_invalid("surface:browser requires complete origins without paths, queries or fragments", { key: "common.error.invalid" });
       }
     } else if (permission.origins !== undefined) {
-      throw pluginErrors.permission_invalid("只有 surface:browser 可以列出 origins");
+      throw pluginErrors.permission_invalid("Only surface:browser accepts origins", { key: "common.error.invalid" });
     }
   }
   const databaseProblems = databaseDeclarationProblems(manifest.databases, permissions);
-  if (databaseProblems.length > 0) invalid(databaseProblems.join("；"));
+  if (databaseProblems.length > 0) invalid("Invalid database declarations", databaseProblems);
   const serviceProblems = [...ownerFilesDeclarationProblems(manifest.owner_files, permissions),
     ...imageGenerationDeclarationProblems(manifest.image_generation, permissions), ...localToolsDeclarationProblems(manifest.local_tools, permissions),
     ...vcsDeclarationProblems(manifest.vcs, permissions), ...reviewsDeclarationProblems(manifest.reviews, permissions),
     ...runtimeDeclarationProblems(manifest.runtime), ...localAccessDeclarationProblems(manifest.local_access), ...limitsDeclarationProblems(manifest.limits)];
-  if (serviceProblems.length > 0) invalid(serviceProblems.join("；"));
+  if (serviceProblems.length > 0) invalid("Invalid service declarations", serviceProblems);
   const capabilities = record(manifest.capabilities, "capabilities");
   if (Object.hasOwn(capabilities, "consumes")) {
-    invalid("capabilities.consumes 已取消：同域已启用能力默认放行，请删除 consumes");
+    invalid("capabilities.consumes is obsolete");
   }
   strings(capabilities.provides, "capabilities.provides");
   for (const field of ["artifacts", "process_items"] as const) {
@@ -146,36 +146,36 @@ export function parsePluginManifest(input: unknown): PluginManifest {
     const declared = record(manifest[field], field);
     for (const key of ["produces", "consumes"] as const) {
       const types = declared[key];
-      if (!Array.isArray(types)) invalid(`${field}.${key} 必须为数组`);
+      if (!Array.isArray(types)) invalid(`${field}.${key} must be an array`);
       for (const value of types) {
         const type = record(value, `${field}.${key}`);
         if (!text(type.artifact_type_id) || typeof type.schema_version !== "number"
           || !Number.isSafeInteger(type.schema_version) || type.schema_version < 1) {
-          invalid("类型必须声明 type ID 与正整数 schema_version");
+          invalid("Expected a type ID and positive integer schema_version");
         }
         if ((field !== "artifacts" || key !== "produces") && Object.hasOwn(type, "title_text")) {
-          invalid("title_text 只用于 artifacts.produces");
+          invalid("title_text is only allowed on artifacts.produces");
         }
         // Only a producer may let a person copy its type out of the project (Shelf), and only by writing `true`.
-        if (key === "consumes" && Object.hasOwn(type, "copy_out")) invalid(`${field}.consumes 不能写 copy_out，只有产出方能标`);
-        if (key === "produces" && type.copy_out !== undefined && type.copy_out !== true) invalid(`${field}.produces 的 copy_out 只能写 true`);
+        if (key === "consumes" && Object.hasOwn(type, "copy_out")) invalid(`${field}.consumes cannot declare copy_out`);
+        if (key === "produces" && type.copy_out !== undefined && type.copy_out !== true) invalid(`${field}.produces.copy_out must be true`);
       }
     }
   }
   const ui = record(manifest.ui, "ui");
   strings(ui.contributions, "ui.contributions");
   if (Object.hasOwn(ui, "messages")) {
-    throw pluginErrors.declaration_invalid("ui.messages 已取消：界面文字请放在 locales/<语言>.json 并声明 ui.locales，请删掉这一项");
+    throw pluginErrors.declaration_invalid("ui.messages is obsolete. Use ui.locales", { key: "common.error.invalid" });
   }
   if (Object.hasOwn(ui, "translations")) {
-    throw pluginErrors.declaration_invalid("ui.translations 已取消：界面文字请放在 locales/<语言>.json 并声明 ui.locales，请删掉这一项");
+    throw pluginErrors.declaration_invalid("ui.translations is obsolete. Use ui.locales", { key: "common.error.invalid" });
   }
-  if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands 已取消：没有界面调用插件的命令，请删掉这一项（BL-363）");
+  if (ui.commands !== undefined) throw pluginErrors.declaration_invalid("ui.commands is obsolete", { key: "common.error.invalid" });
 
   const parsed = input as PluginManifest;
   assertDeclarations(parsed, ui);
   const directory = directoryWordProblems(parsed);
-  if (directory.length) throw pluginErrors.declaration_invalid(directory.join("；"));
+  if (directory.length) throw Object.assign(pluginErrors.declaration_invalid("Invalid directory text declarations", { key: "common.error.invalid" }), { cause: directory });
   const read = readManifestRefreshFields(manifest) as PluginManifest;
   // Unknown sync keys were ignored by validation and are not carried into the effective manifest either.
   const effective = read.sync ? { ...read, sync: knownPluginSyncFields(read.sync) } : read;
@@ -187,7 +187,7 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   if (manifest.sync === undefined) return;
   try { parsePluginSyncDeclaration(manifest.sync); }
   catch (error) {
-    if (error instanceof ActionError) throw pluginErrors.manifest_invalid(error.message, undefined, error.details);
+    if (error instanceof ActionError) throw pluginErrors.manifest_invalid("Invalid plugin sync declaration", { key: "common.error.invalid" }, error.details);
     throw error;
   }
 }
@@ -196,8 +196,8 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
 /** What the market and the page heading show (W5-02 B2): `summary` is non-empty once trimmed. */
 function inspectPresentation(manifest: Record<string, unknown>): void {
   const summary = typeof manifest.summary === "string" ? manifest.summary.trim() : null;
-  if (manifest.summary !== undefined && !summary) invalid(`summary 必须是非空文字`);
-  if (Object.hasOwn(manifest, "name_en")) invalid("Manifest 不接收 name_en：请声明 name_text 并在语言文件中写词");
+  if (manifest.summary !== undefined && !summary) invalid("summary must be nonempty text");
+  if (Object.hasOwn(manifest, "name_en")) invalid("Use name_text instead of name_en");
 }
 
 function blueprintDeclarationProblems(manifest: PluginManifest, ui: Record<string, unknown>): PluginDeclarationProblem[] {
@@ -435,7 +435,7 @@ function isWebOrigin(value: unknown): boolean {
 }
 
 function record(value: unknown, label: string): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`${label} 必须为对象`);
+  if (!value || typeof value !== "object" || Array.isArray(value)) invalid(`${label} must be an object`);
   return value as Record<string, unknown>;
 }
 
@@ -444,9 +444,11 @@ function text(value: unknown): value is string {
 }
 
 function strings(value: unknown, label: string): void {
-  if (!Array.isArray(value) || !value.every(text)) invalid(`${label} 必须为非空字符串数组（可为空数组）`);
+  if (!Array.isArray(value) || !value.every(text)) invalid(`${label} must be an array of nonempty strings`);
 }
 
-function invalid(message: string): never {
-  throw pluginErrors.manifest_invalid(message);
+function invalid(message: string, problems?: readonly string[]): never {
+  const error = pluginErrors.manifest_invalid(message, { key: "common.error.invalid" });
+  if (problems) error.cause = problems;
+  throw error;
 }

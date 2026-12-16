@@ -11,7 +11,7 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { defineWorkflowContentActions, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
+import { DECLARATION_PLUGIN_ID, declarationManifest, manifestProblems, declarationIssues } from "./fixtures/declaration-manifest.js";
 import { renderMolisWorkWeb, type MolisWorkWebView } from "./workbench-renderer-fixture.js";
 import { BUILTIN_PLUGIN_IDS } from "@molis-ai/molis-work-app-local-host";
 
@@ -44,7 +44,7 @@ test("SH1303-02 public Manifest parsing retains colour names and refuses non-str
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "plugin.declaration_invalid");
       assert.equal(error.kind, "invalid");
-      assert.equal(error.message, `视图 main 的 hue ${String(hue)} 不是设计系统的颜色名${HUES}`);
+      assert.equal(declarationIssues(error), `视图 main 的 hue ${String(hue)} 不是设计系统的颜色名${HUES}`);
       return true;
     }, "reject " + JSON.stringify(hue));
   }
@@ -187,7 +187,7 @@ test("RAC-2745 public Manifest parsing refuses the settings embed control parame
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "plugin.declaration_invalid");
     assert.equal(error.kind, "invalid");
-    assert.equal(error.message, "视图 main 的 settings_address.query 不能声明 embed（外壳的默认或入口参数）");
+    assert.equal(declarationIssues(error), "视图 main 的 settings_address.query 不能声明 embed（外壳的默认或入口参数）");
     return true;
   });
 });

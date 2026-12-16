@@ -224,7 +224,7 @@ interface PluginRequestOptions {
  * give the same key when the same intent is sent again (the same words, the same choice), so a write the Host already did, whose
  * answer was lost, is refused as done rather than done twice; without one every request gets a new key.
  */
-export function pluginRequest(host: PluginRequestHost, { fallback, codes, readRefusal, scope, project }: PluginRequestOptions) {
+export function pluginRequest(host: PluginRequestHost, { fallback, codes: wordsByCode, readRefusal, scope, project }: PluginRequestOptions) {
   return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string): Promise<T> => {
     const projectId = project?.id();
     if (project && !projectId) throw new Error(project.missing());
@@ -238,7 +238,7 @@ export function pluginRequest(host: PluginRequestHost, { fallback, codes, readRe
       if (error instanceof Error && !isAbort(error)) {
         const code = codeOf(error), status = statusOf(error);
         const message = readRefusal && method === "GET" && status !== undefined ? host.readRefusal?.(status, code) : undefined;
-        const translated = message || (code && codes && Object.hasOwn(codes, code) ? codes[code]?.() : undefined);
+        const translated = message || (code && wordsByCode && Object.hasOwn(wordsByCode, code) ? wordsByCode[code]?.() : undefined);
         if (translated) error.message = translated;
       }
       throw error;

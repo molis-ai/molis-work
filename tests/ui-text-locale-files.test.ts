@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { lstatSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdtempSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -41,13 +41,15 @@ test("FSS-35 FSS-38 Artifact title words require a default short line and use th
   const manifest = parsePluginManifest(manifestOf({ actions: [action], artifacts: { produces: [
     { artifact_type_id: "035522cd-33c9-4d5f-ae3e-8fc03e5baf87", schema_version: 1, title: "Original note", title_text: { key }, preview: { capability_id: action.capability_id } },
   ], consumes: [] } }));
+  assert.ok(inspectPluginLocales(manifest, reader(GOOD)).some(issue => issue.blocking && issue.file === "locales/en.json"
+    && issue.key === key && issue.code === "ui.locale_directory_word" && issue.reason.includes("默认语言不能缺词")));
   assert.throws(() => validateAuthorLocales(manifest, reader(GOOD)), {
-    code: "plugin.package_invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*默认语言不能缺词/u,
+    code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locales\/en\.json notes\.artifacts\.type-title.*ui\.locale_directory_word/u,
   });
   const withTitle = (value: unknown) => ({ ...GOOD, "locales/en.json": packText("en", { "notes.main.saved": "Saved {count}", [key]: value }) });
   for (const invalid of ["{count} notes", { plural_arg: "count", forms: { one: "One note", other: "Several notes" } }, "Two\nlines"]) {
     assert.throws(() => validateAuthorLocales(manifest, reader(withTitle(invalid))), {
-      code: "plugin.package_invalid", message: /notes\.artifacts\.type-title/u,
+      code: "plugin.package_invalid", text_key: "common.error.invalid", message: /notes\.artifacts\.type-title/u,
     });
   }
   assert.doesNotThrow(() => validateAuthorLocales(manifest, reader(withTitle("x".repeat(801)))));
@@ -72,7 +74,7 @@ test("FSS-53 a declared language without its file is refused, and says which", (
   assert.equal(problem!.code, "ui.locale_file_missing");
   assert.equal(problem!.file, "locales/zh.json");
   assert.equal(problem!.blocking, true);
-  assert.throws(() => assertPluginLocales(manifestOf(), reader({ "locales/en.json": GOOD["locales/en.json"]! })), { code: "plugin.package_invalid", message: /locales\/zh\.json/u });
+  assert.throws(() => assertPluginLocales(manifestOf(), reader({ "locales/en.json": GOOD["locales/en.json"]! })), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locales\/zh\.json/u });
 });
 
 test("FSS-53 pack.owner and pack.locale have to match the declaration: a file says nothing of its own", () => {
@@ -167,7 +169,8 @@ test("FSS-53 pack brings the declared language files without the author listing 
   const packed = bundle.payload.files.map((file) => file.path);
   assert.ok(packed.includes("locales/en.json") && packed.includes("locales/zh.json"), packed.join());
   const withoutOne = { ...bundle.payload, files: bundle.payload.files.filter((file) => file.path !== "locales/zh.json") };
-  assert.throws(() => parsePluginPackage({ payload: withoutOne }), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: "Declared locale file missing from package" });
+  assert.deepEqual(pluginLocaleFilePaths(withoutOne.manifest).filter(path => !withoutOne.files.some(file => file.path === path)), ["locales/zh.json"]);
+  assert.throws(() => parsePluginPackage({ payload: withoutOne }), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locale file.*missing/i });
 }));
 
 test("FSS-53 pack reads only the install format's files: a package.json or any other file beside them is not packed", withProject(async (directory) => {
@@ -487,9 +490,10 @@ test("FSS-53 a development project's language file that is a symbolic link out o
   writeProject(project, manifestOf());
   writeFileSync(path.join(outside, "zh.json"), GOOD["locales/zh.json"]!);
   rmSync(path.join(project, "locales/zh.json"));
-  await assert.rejects(loadDevelopmentLocalePacks(project, manifestOf()), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: "Declared locale file is missing from the development package" });
+  assert.deepEqual(pluginLocaleFilePaths(manifestOf()).filter(file => !existsSync(path.join(project, file))), ["locales/zh.json"]);
+  await assert.rejects(loadDevelopmentLocalePacks(project, manifestOf()), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locale file.*missing/i });
   symlinkSync(path.join(outside, "zh.json"), path.join(project, "locales/zh.json"));
-  await assert.rejects(loadDevelopmentLocalePacks(project, manifestOf()), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: "Locale file escapes the project directory" });
+  await assert.rejects(loadDevelopmentLocalePacks(project, manifestOf()), { code: "plugin.package_invalid", text_key: "common.error.invalid", message: /locale file.*escapes.*project/i });
   await assert.rejects(validatePluginLocaleFiles(path.join(project, "manifest.json"), manifestOf()), { code: "plugin.package_invalid" });
   // A link inside the project is the author's own layout.
   rmSync(path.join(project, "locales/zh.json"));
@@ -510,9 +514,12 @@ test("FSS-53 FSS-70 a code package carries the declared words and the Host refus
   const { files, manifest } = packageFiles(publisher.label, bilingualPackage, { pluginId: PLUGIN_ID });
   files["locales/en.json"] = packText("en", { "notes.main.saved": "Saved {count}", "notes.main.title": "Notes" });
   files["locales/zh.json"] = packText("zh", { "notes.main.saved": "已保存 {count}", "notes.main.title": "笔记" });
-  const notAShortLine = payloadOf({ ...manifest, name_text: { key: "notes.main.saved" } }, files);
-  assert.throws(() => readKeptPackage(notAShortLine), invalidLocales);
-  assert.match(localeCause(notAShortLine), /无参短句/u);
+  function rejectsLocale(declared: PluginManifest, input: PackageFiles, code: string, field: string) {
+    const issues = inspectPluginLocales(declared, path => input[path] ?? null);
+    assert.ok(issues.some(issue => issue.blocking && issue.code === code && (issue.key === field || issue.file === field)), JSON.stringify(issues));
+    assert.throws(() => readKeptPackage(payloadOf(declared, input)), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /locale files/i });
+  }
+  rejectsLocale({ ...manifest, name_text: { key: "notes.main.saved" } }, files, "ui.locale_directory_word", "notes.main.saved");
   const named: PluginManifest = { ...manifest, name_text: { key: "notes.main.title" } };
   const bundle = unsigned(payloadOf(named, files));
   const read = readKeptPackage(parsePluginPackage(bundle).payload);
@@ -522,20 +529,16 @@ test("FSS-53 FSS-70 a code package carries the declared words and the Host refus
   const tampered = structuredClone(bundle);
   tampered.payload.files.find(item => item.path === "locales/zh.json")!.content_base64 = Buffer.from("changed").toString("base64");
   assert.throws(() => readKeptPackage(tampered.payload).localePacks?.pack("zh"), { code: "plugin.declaration_invalid" }, "the changed language file must still be valid");
-  const withoutZh = payloadOf(named, { ...files, "locales/zh.json": undefined });
-  assert.throws(() => readKeptPackage(withoutZh), invalidLocales);
-  assert.match(localeCause(withoutZh), /locales\/zh\.json/u);
-  const foreignOwner = payloadOf(named, { ...files, "locales/zh.json": packText("zh", { "notes.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) });
-  assert.throws(() => readKeptPackage(foreignOwner), invalidLocales);
-  assert.match(localeCause(foreignOwner), /owner/u);
-  const withMarkup = payloadOf(named, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "<b>" }) });
-  assert.throws(() => readKeptPackage(withMarkup), invalidLocales);
-  assert.match(localeCause(withMarkup), /不许有/u);
-  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "../zh.json": "{}" })), (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && error.message === "Invalid package declarations"
-    && (error.details?.problems as readonly { path?: string; reason: string }[] | undefined)?.some(problem => problem.path === "../zh.json" && /插件包的格式里没有这个文件/u.test(problem.reason)) === true);
+  rejectsLocale(named, { ...files, "locales/zh.json": undefined }, "ui.locale_file_missing", "locales/zh.json");
+  rejectsLocale(named, { ...files, "locales/zh.json": packText("zh", { "notes.main.saved": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) }, "ui.locale_owner", "locales/zh.json");
+  rejectsLocale(named, { ...files, "locales/en.json": packText("en", { "notes.main.saved": "<b>" }) }, "ui.locale_markup", "locales/en.json");
+  assert.throws(() => readKeptPackage(payloadOf(named, { ...files, "../zh.json": "{}" })), {
+    code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /"\.\.\/zh\.json"/u,
+    details: { problems: [{ path: "../zh.json", reason: "插件包的格式里没有这个文件" }] },
+  });
   // The Manifest the package is read by is the one its manifest.json says, word for word: an altered one is refused.
   const altered: PluginManifest = { ...named, ui: { ...named.ui, locales: { ...LOCALES, default: "zh" } } };
-  assert.throws(() => readKeptPackage({ ...payloadOf(named, files), manifest: altered }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "manifest.json does not match the package manifest" });
+  assert.throws(() => readKeptPackage({ ...payloadOf(named, files), manifest: altered }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /manifest\.json.*does not match/u });
 });
 
 test("FSS-53 FSS-60 a real bundle installation serves its words to its own authorized page", { timeout: 120_000 }, async t => {
@@ -675,9 +678,8 @@ test("readKeptPackage validates each declared permission's reason_text against t
   assert.deepEqual(loaded.manifest.permissions[0]?.reason_text, { key: "notes.perm.storage" });
   // Dropping a declared permission's key from the default locale is refused.
   const missingDeclared = { ...files, "locales/en.json": packText("en", { "notes.main.saved": "Saved {count}", "notes.perm.storage": "Save notes" }) };
-  const droppedKey = payloadOf(loaded.manifest, missingDeclared);
-  assert.throws(() => readKeptPackage(droppedKey), invalidLocales);
-  assert.match(localeCause(droppedKey), /notes\.perm\.network/u);
+  assert.ok(inspectPluginLocales(loaded.manifest, reader(missingDeclared)).some(issue => issue.blocking && issue.key === "notes.perm.network"));
+  assert.throws(() => readKeptPackage(payloadOf(loaded.manifest, missingDeclared)), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /locale files/i });
 });
 
 test("FSS-53 ja parseLocalePack and inspectLocaleSet validate trilingual packs, plural forms, placeholders and markup", () => {

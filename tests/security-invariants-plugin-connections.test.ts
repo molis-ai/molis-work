@@ -1,3 +1,4 @@
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import assert from "node:assert/strict";
 import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
@@ -52,7 +53,7 @@ test("S-57 the SDK reads connection slots only with the permission and valid ser
   const slot = { slot_id: "github", service_id: "github", reason: "读取通知" };
   assert.deepEqual(parsePluginManifest(manifest({ connections: { slots: [slot] } })).connections, { slots: [slot] });
   const refused = (value: PluginManifest, fragment: RegExp) => assert.throws(() => parsePluginManifest(value),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(error.message));
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.declaration_invalid" && fragment.test(declarationIssues(error)));
   refused(manifest({ connections: { slots: [slot] } }, []), /connections:use/);
   // 统筹 12-05 ruling (not the user's words), decision 70: connections:use alone, with no slots, loads; it gives no services.connections
   // (below). Was: refused with plugin.declaration_invalid.

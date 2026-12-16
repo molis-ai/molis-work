@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ComputerActivity,
   ComputerClientMessage,
@@ -177,14 +177,16 @@ function mountComputer() {
         ) +
         missing
           .map(
-            (k) =>
+            (k, index) =>
               '<div class="side-computer-perm"><span>' +
               esc(names[k] || k) +
-              '</span><button type="button" data-computer-grant="' +
-              esc(k) +
-              '" class="primary">' +
-              esc(globalThis.t.text("workbench.side-panel-computer.grant")) +
-              "</button></div>",
+              "</span>" +
+              renderButton({
+                label: globalThis.t.text("workbench.side-panel-computer.grant"),
+                variant: index === 0 ? "primary" : "secondary",
+                attrs: { "data-computer-grant": k },
+              }) +
+              "</div>",
           )
           .join("");
     } else if (problem) {

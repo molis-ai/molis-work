@@ -114,8 +114,8 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       held || !row.decisions.approve.available
         ? ""
         : remember
-          ? browserButton("approve-site", globalThis.t.text("workbench.side-panel-browser.dont-ask-again-site"), "primary") +
-            browserButton("approve-once", globalThis.t.text("workbench.side-panel-browser.allow-once"), "secondary")
+          ? browserButton("approve-once", globalThis.t.text("workbench.side-panel-browser.allow-once"), "secondary") +
+            browserButton("approve-site", globalThis.t.text("workbench.side-panel-browser.dont-ask-again-site"), "primary")
           : browserButton("approve-once", globalThis.t.text("workbench.side-panel-browser.allow-once"), "primary");
     approval.innerHTML =
       '<h2 id="side-browser-approval-title" tabindex="-1">' +
@@ -129,13 +129,14 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
       details +
       "</dl></div>" +
       '<div class="side-browser-actions-row">' +
-      choices +
       (row.decisions.reject.available
         ? browserButton("reject", globalThis.t.text("workbench.side-panel-browser.dont-allow"), "ghost")
         : "") +
+      choices +
       "</div>";
     approval.dataset.site = site;
     approval.hidden = false;
+    if (!same) window.molisCraft?.ask(approval);
     paintApprovalBusy();
     const copy = approval.querySelector<HTMLElement>(".side-browser-approval-copy")!;
     copy.scrollTop = scroll;

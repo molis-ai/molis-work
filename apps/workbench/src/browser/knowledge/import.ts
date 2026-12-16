@@ -83,7 +83,7 @@ function bindFileSelection(root: HTMLElement, dialog: HTMLDialogElement, take: (
   const drop = $("[data-knowledge-import-drop]");
   const accept = (target: HTMLElement, opens: boolean) => {
     target.addEventListener("dragover", event => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); });
-    const mark: DropMark = on => drop.classList.toggle("is-over", on);
+    const mark: DropMark = on => target.classList.toggle("is-over", on);
     window.molisDropZone?.(target, mark, undefined, uiText.text("workbench.import.kind-content-can-t-be-dropped-here"));
     target.addEventListener("drop", event => {
       if (!event.dataTransfer?.items.length || !event.dataTransfer.types.includes("Files")) return;

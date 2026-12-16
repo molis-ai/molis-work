@@ -2,7 +2,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FilePreviewContent } from "@molis-ai/molis-work-design-system";
 import type { FilesHost } from "./types.js";
 
-interface PreviewContent extends FilePreviewContent {
+export interface PreviewContent extends FilePreviewContent {
   source_url?: string;
   url?: string;
   raw?: string;
@@ -91,29 +91,24 @@ export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePr
     body.innerHTML = head + '<iframe title="' + esc(file.title) + '" src="' + esc(pdfUrl) + '"></iframe>';
     return;
   }
-  if (safeFileUrl && /^image\//.test(type)) {
-    body.innerHTML = head + '<img alt="' + esc(file.title) + '" src="' + esc(safeFileUrl) + '">';
-    return;
-  }
-  if (
-    file.encoding === "base64" &&
-    /^image\/(png|jpeg|gif|webp|avif)$/.test(type) &&
-    typeof file.data === "string" &&
-    /^[A-Za-z0-9+/=\s]+$/.test(file.data)
-  ) {
-    body.innerHTML = head;
-    const img = document.createElement("img");
-    img.alt = file.title || "";
-    img.src = "data:" + type + ";base64," + file.data.replace(/\s+/g, "");
-    body.append(img);
-    return;
+  const bytes = file.encoding === "base64" && /^[A-Za-z0-9+/=\s]*$/.test(file.data) ? file.data.replace(/\s+/g, "") : null;
+  const image = /^image\//.test(type) && (safeFileUrl ||
+    (bytes && /^image\/(png|jpeg|gif|webp|avif)$/.test(type) ? "data:" + type + ";base64," + bytes : ""));
+  if (image) {
+    body.innerHTML = head + '<div class="side-files-image"><img alt="' + esc(file.title) + '" src="' + esc(image) + '"></div>';
+    return window.molisMediaZoom?.(body.querySelector<HTMLElement>(".side-files-image")!, body.querySelector<HTMLImageElement>("img")!);
   }
   if (file.encoding === "base64") {
+    // The raw viewer only serves PDFs and raster images. Offer the complete original as a download, never a truncated prefix.
+    const original = bytes !== null && !file.truncated
+      ? '<a class="side-files-link" download="' + esc(file.title) + '" href="data:application/octet-stream;base64,' + bytes + '">' +
+        esc(readText("workbench.browser-ui.download-original-file")) + "</a>"
+      : "";
     body.innerHTML =
       head +
       '<p class="side-files-note">' +
-      esc(globalThis.t.text("workbench.side-panel-files.kind-file-type-cannot-be-previewed-here-can", { type })) +
-      "</p>";
+      esc(globalThis.t.text("workbench.side-panel-files.no-preview", { type })) +
+      "</p>" + original;
     return;
   }
   body.innerHTML = head + (note && !file.data ? "" : renderFilePreview({ ...file, truncated: false }, { escape: esc, text: readText }));

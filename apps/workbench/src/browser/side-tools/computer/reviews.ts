@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentReviewRow } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ComputerState, ComputerControlMode } from "@molis-ai/molis-work-contracts/services/computer";
 import { surfaceReviews, type SurfaceReview } from "../reviews.js";
@@ -72,16 +72,10 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
       : !row.decisions.approve.available
         ? globalThis.say.text(row.decisions.approve.reason)
         : "";
-    const choices = !canApprove
-      ? row.decisions.reject.available
-        ? btn("reject", globalThis.t.text("workbench.side-panel-computer.dont-allow"), "")
-        : ""
-      : roundAllow
-        ? btn("approve-permanent", globalThis.t.text("workbench.side-panel-computer.allow-permanent"), "primary") +
-          btn("approve", globalThis.t.text("workbench.side-panel-computer.allow-once"), "") +
-          (row.decisions.reject.available ? btn("reject", globalThis.t.text("workbench.side-panel-computer.dont-allow"), "ghost") : "")
-        : btn("approve", globalThis.t.text("workbench.side-panel-computer.allow-once"), "primary") +
-          (row.decisions.reject.available ? btn("reject", globalThis.t.text("workbench.side-panel-computer.dont-allow"), "") : "");
+    const choices =
+      (row.decisions.reject.available ? btn("reject", globalThis.t.text("workbench.side-panel-computer.dont-allow"), "ghost") : "") +
+      (canApprove ? btn("approve", globalThis.t.text("workbench.side-panel-computer.allow-once"), roundAllow ? "secondary" : "primary") : "") +
+      (canApprove && roundAllow ? btn("approve-permanent", globalThis.t.text("workbench.side-panel-computer.allow-permanent"), "primary") : "");
     approval.innerHTML =
       '<h2 tabindex="-1">' +
       esc(globalThis.t.text("workbench.side-panel-computer.assistant-asks-confirm")) +
@@ -95,6 +89,7 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
       choices +
       "</div>";
     approval.hidden = false;
+    if (!same) window.molisCraft?.ask(approval);
     for (const b of approval.querySelectorAll<HTMLButtonElement>("[data-computer-review]")) b.disabled = deciding.has(reviewing);
     if (same && focused)
       (
@@ -103,8 +98,8 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
       ).focus({ preventScroll: true });
     if (!visible()) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "computer" } }));
   };
-  const btn = (action: string, label: string, cls: string) =>
-    '<button type="button" data-computer-review="' + action + '" class="' + (cls || "") + '">' + esc(label) + "</button>";
+  const btn = (action: string, label: string, variant: "ghost" | "secondary" | "primary") =>
+    renderButton({ label, variant, attrs: { "data-computer-review": action } });
   const decide = async (decision: "approve" | "reject", opts?: { lifespan: "once" } | { remember: "permanent" }) => {
     const id = reviewing;
     if (!id || deciding.has(id)) return;

@@ -45,7 +45,7 @@ export function renderSideBrowser({ icon }: SidePanelPrimitives): string {
 }
 
 export const SIDE_BROWSER_STYLES = String.raw`
-.side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-height:0}
+.side-browser{position:relative;display:flex;flex-direction:column;flex:1;min-width:0;min-height:0}
 .side-browser-search{padding:8px;border-bottom:1px solid var(--line)}
 .side-browser-search[hidden]{display:none}
 .side-browser-bar{display:flex;align-items:center;gap:2px;flex:none;padding:6px 8px;border-bottom:1px solid var(--line)}
@@ -63,7 +63,7 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-strip{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-bottom:1px solid var(--line);font-size:12px;color:var(--ink-soft,var(--ink))}
 .side-browser-strip[hidden]{display:none}
 .side-browser-strip p{flex:1;min-width:0;margin:0;line-height:1.5}
-.side-browser-strip[data-tone=problem]{background:color-mix(in srgb,var(--red,#b03d45) 8%,var(--paper))}
+.side-browser-strip[data-tone=problem]{background:color-mix(in srgb,var(--red) 8%,var(--paper))}
 .side-browser-view{position:relative;flex:1;min-height:0;overflow:hidden;background:var(--paper);outline:none;cursor:default}
 .side-browser-view:focus-within{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 40%,transparent)}
 .side-browser-view canvas{position:absolute;inset:0;display:block;width:100%;height:100%}
@@ -84,16 +84,22 @@ export const SIDE_BROWSER_STYLES = String.raw`
 .side-browser-sheet .side-browser-actions{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}
 .side-browser-control{display:flex;align-items:center;gap:8px;flex:none;padding:8px 12px;border-top:1px solid var(--line);font-size:12px}
 .side-browser-control[hidden]{display:none}
-.side-browser-control p{flex:1;min-width:0;margin:0;line-height:1.5}
-.side-browser-control[data-mode=assistant]{background:color-mix(in srgb,var(--accent) 8%,var(--paper))}
+.side-browser-control p{flex:1;min-width:0;margin:0;line-height:1.5;overflow-wrap:anywhere}
+.side-browser-control[data-mode=assistant]{background:var(--surface-soft)}
 .side-browser-approval,.side-browser-sites{display:grid;gap:8px;flex:none;padding:12px;border-bottom:1px solid var(--line);font-size:13px;line-height:1.6}
-.side-browser-approval{background:color-mix(in srgb,var(--accent) 7%,var(--paper))}
+.side-browser-approval{grid-template-columns:minmax(0,1fr);background:var(--amber-soft);max-height:100%;overflow:auto;overflow-wrap:anywhere}
+.side-browser-approval .side-browser-actions-row{justify-content:flex-end}
+.side-browser :is(.side-browser-approval,.side-browser-control,.side-browser-strip) .mw-btn{max-width:100%;white-space:normal;height:auto}
+@media(pointer:coarse){
+  .side-browser :is(.mw-btn,.side-browser-tool,.side-browser-address,.side-browser-address input){min-width:44px;min-height:44px}
+  .side-browser-address{margin:0;padding-inline:6px}
+}
 .side-browser-approval[hidden],.side-browser-sites[hidden]{display:none}
 .side-browser-approval-note{margin:0;color:var(--muted)}
 .side-browser-approval h2,.side-browser-sites h2{margin:0;font-size:13px;font-weight:600}
 .side-browser-approval p,.side-browser-sites p{margin:0;overflow-wrap:anywhere}
 .side-browser-approval-copy{display:contents}
-.side-browser-approval dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:2px 12px;margin:0;font-size:12px}
+.side-browser-approval dl{display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr);gap:2px 12px;margin:0;font-size:12px}
 .side-browser-approval dt{color:var(--muted)}.side-browser-approval dd{margin:0;overflow-wrap:anywhere}
 .side-browser-actions-row{display:flex;flex-wrap:wrap;gap:8px}
 .side-browser-sites ul{display:grid;gap:4px;margin:0;padding:0;list-style:none}

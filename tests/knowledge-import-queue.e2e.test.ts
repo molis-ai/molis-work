@@ -2,7 +2,7 @@ import { buildSync } from "esbuild";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openProjectVersionStores, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -416,4 +416,62 @@ test("a one-character content search reports failure separately and can be retri
   await b.click("[data-side-files-action=retry-search]");
   await b.waitFor("window.__searches.length === 2 && !document.querySelector('[data-side-files-action=retry-search]')");
   assert.deepEqual(await b.evaluate("window.__searches"), ["税", "税"]);
+});
+
+test("file drops mark the receiving area and a failed binary preview can be retried and downloaded", { timeout: 120_000 }, async t => {
+  const b = await openImport(t);
+  if (!b) return;
+  const drag = (selector: string) => b.evaluate<boolean[]>(`(() => {
+    const target = document.querySelector('${selector}');
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(['hi'], 'sample.txt'));
+    target.dispatchEvent(new DragEvent('dragenter', { bubbles: true, dataTransfer }));
+    const areas = ['[data-side-files-browse]', '[data-knowledge-import-drop]'].map(s => document.querySelector(s));
+    const marked = areas.map(n => n.classList.contains('is-over'));
+    target.dispatchEvent(new DragEvent('dragleave', { bubbles: true, dataTransfer }));
+    return marked.concat(areas.some(n => n.classList.contains('is-over')));
+  })()`);
+  assert.deepEqual(await drag("[data-knowledge-import-drop]"), [false, true, false]);
+  await b.click("[data-knowledge-import-dialog] footer [data-knowledge-import-close]");
+  await b.waitFor("!document.querySelector('[data-knowledge-import-dialog]').open");
+  assert.deepEqual(await drag("[data-side-files-list]"), [true, false, false]);
+  await b.waitFor("document.querySelector('[data-side-files-list]').getAttribute('aria-busy') !== 'true'");
+  await b.evaluate(`{
+    const request = molisWorkRequest;
+    const states = ['pending', 'failed', 'ready'].map((state, i) => ({ state, id:String(i), kind:'attachment', changed: i===2 }));
+    const entries = states.map(({id, kind}) => ({ title:'report-' + id + '.bin', folder:[], subject:{id,kind}, media_type:'application/octet-stream' }));
+    let attempts = 0;
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path.includes('/api/side/files/sources')) return {sources:[{id:'reports', state:'ready', title:'Reports', page:{entries, next_cursor:null}}]};
+      if (path.includes('/api/knowledge/states')) return {states,model_ready:true};
+      if (path.includes('/api/knowledge/card')) return {card:null};
+      if (path.includes('/api/side/files/content')) {
+        if (!attempts++) throw Error("offline");
+        return {content:{title:'report-0.bin',media_type:'application/octet-stream',encoding:'base64',data:'AP8B',truncated:false}};
+      }
+      return request(path, options);
+    }, request);
+  }`);
+  await b.click("[data-side-files-action=refresh]");
+  await b.waitFor("document.querySelectorAll('[data-side-file][data-source=reports]').length === 3");
+  assert.deepEqual(await b.evaluate(`[...document.querySelectorAll('[data-side-file] [data-tone]')].map(n => n.dataset.tone)`),
+    ["muted", "problem", "attention"]);
+  await b.click("[data-side-file][data-source=reports]");
+  await b.waitFor("document.querySelector('[data-side-files-body] [role=alert]')");
+  await b.click("[data-side-files-body] button");
+  await b.waitFor("document.querySelector('[data-side-files-body] a[download]')");
+  const downloads = join(b.homeDirectory, "file-downloads");
+  await mkdir(downloads);
+  await b.command("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: downloads });
+  await b.click("[data-side-files-body] a[download]");
+  const deadline = Date.now() + 8_000;
+  for (;;) {
+    try {
+      assert.deepEqual(await readFile(join(downloads, "report-0.bin")), Buffer.from([0, 255, 1]));
+      break;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || Date.now() >= deadline) throw error;
+      await new Promise(resolve => setTimeout(resolve, 50));
+    }
+  }
 });

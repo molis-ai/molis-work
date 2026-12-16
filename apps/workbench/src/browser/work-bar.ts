@@ -497,7 +497,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const wing = (id: WorkListId) => [...events.values()].filter(event => groupOf(event) === id).sort((a, b) => Number(a.wing !== id) - Number(b.wing !== id) || a.rank - b.rank);
 
   // A row of a list: the event, then the tasks behind it under it, a sub-agent's step one level further in.
-  const rowOf = (event: WorkLineEvent, fresh: boolean) => `<div class="work-list-item"${event.suggestion ? " data-suggested" : ""}>${renderLineEvent(view(event, fresh))}${tasks.rows(event.subject)}</div>`;
+  const rowOf = (event: WorkLineEvent, fresh: boolean) => `<div class="work-list-item"${event.suggestion ? " data-suggested" : ""}>${renderLineEvent(view(event, fresh))}${tasks.rows(event.subject).html}</div>`;
   const list = installLists({ line, state, column, tabs, lists, body, sources, heading, dialog }, {
     wing, row: rowOf, unplaced: () => tasks.unplaced(), waiting: () => waitingCount(), current: id => {
       const event = events.get(id);

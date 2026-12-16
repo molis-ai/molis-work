@@ -14,6 +14,8 @@ import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
+import { recordingTextModel } from "./fixtures/recording-text-model.js";
+import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { assistantTextModel } from "./fixtures/assistant-text-model.js";
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from "./fixtures/review-evidence.js";
 
@@ -183,9 +185,18 @@ const PAGE = "[...document.querySelectorAll('.tab-item.is-active')].find(tab => 
 const CLOSE_PAGE = `${PAGE}.querySelector('[data-tab-close]').click()`;
 /** Back with the Assistant: 「给谁」 → 助理 (WLN-03: the receiver, the conversation's line and the placeholder are one thing). */
 const TAG = "document.querySelector('[data-assistant-composer] [data-composer-receiver]')", SEND_TO = "document.querySelector('[data-assistant-send-to]')";
-async function toAssistant(evaluate: <T>(expression: string) => Promise<T>, waitFor: (expression: string, timeout?: number) => Promise<void>): Promise<void> {
-  await evaluate(`${TAG}.click()`);
+async function openReceiver({ click, evaluate, waitFor }: EventBrowser) {
+  // A new conversation names nobody in the input. More opens the same menu.
+  if (await evaluate(`${TAG}?.checkVisibility()`)) await click("[data-assistant-composer] [data-composer-receiver]");
+  else {
+    await click("[data-assistant-composer] [data-composer-more]");
+    await click("[data-assistant-composer] [data-composer-control=to]");
+  }
   await waitFor(`${SEND_TO}?.matches(':popover-open')`, 15_000);
+}
+async function toAssistant(browser: EventBrowser): Promise<void> {
+  const { evaluate, waitFor } = browser;
+  await openReceiver(browser);
   await evaluate(`[...${SEND_TO}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === '助理').click()`);
   await waitFor(`${ABOUT} === ${NEW_TITLE}`, 10_000);
 }
@@ -313,7 +324,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
 
   // WLN-13: words half written here stay here; a new conversation's box is its own.
   await evaluate(type("先问预算"));
-  await toAssistant(evaluate, waitFor);
+  await toAssistant(browser);
   await waitFor(`${INPUT}.value === ''`);
   assert.equal(await evaluate(`${EVENT}.hasAttribute('aria-current')`), false, "back with the Assistant no row is marked");
   assert.doesNotMatch(String(await evaluate(`${INPUT}.placeholder`)), /给王总回电话/u);
@@ -377,7 +388,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await waitForWorks(evaluate, works, list => list.some(work => work.work_id === made[0]!.work_id && (work.serves || []).some(one => one.id === item.id)), 15_000);
   await waitFor(`/为哪个事件给王总回电话/u.test(${CARD}?.querySelector('.work-task-facts').textContent || '')`, 20_000);
   // One step from the card to the event; the card's back key is one press back to the list.
-  await toAssistant(evaluate, waitFor);
+  await toAssistant(browser);
   await evaluate(openRow);
   await waitFor(`Boolean(${CARD})`);
   await evaluate(press("[data-work-task-float] [data-task-event]"));
@@ -516,66 +527,64 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
   assert.deepEqual(box.small, [], "every target in the foot, the conversation's line and the column's tabs is at least 44px");
 });
 
-// WLN-32: under the reply that handed a task to the background the conversation says where the task went, with 「改」. The
-// fixture model delegates nothing by itself: the page's read of the conversation is given the round
-// and one task it handed out — the work started for the event, with where the Host says it stands now — and everything after
-// that read is the product's own.
+// A genuine delegation with a still-running child. A change of event must reach
+// both the original reply and the open task through their authorised streams.
 test("WLN-32: the reply that handed a task out says where it went; 「改」 opens the task's card with where it can go, and the row follows the change", { timeout: 150_000 }, async t => {
-  // A task behind an event is one under way: the fixture model holds its first reply, so the round the words start is really running.
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => { await assistantTextModel(t, home, "好的。"); } });
+  let eventId: string, handed = false, childCalls = 0;
+  const finish = Promise.withResolvers<void>();
+  t.after(() => finish.resolve());
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome, prepareHome: async home => {
+    await recordingTextModel(t, home, async body => {
+      const first = JSON.stringify(body.messages.find(message => message.role === "user")?.content);
+      if (first?.includes("询问会议预算")) {
+        childCalls++;
+        await finish.promise;
+      } else if (!handed && first?.includes("顺便订会议室")) {
+        handed = true;
+        return reply({ name: "delegate-work", input: { title: "先问预算", brief: "询问会议预算", acceptance: "确认金额", for_event: { kind: "todo_item", id: eventId } } });
+      }
+      return reply(undefined, "好的。");
+    });
+  } });
   if (!browser) return;
   const { command, sessionId, navigate, origin, projectId, homeDirectory, evaluate, waitFor, click } = browser;
   const store = openTodoStore(homeDirectory, undefined, projectId!);
   const item = store.create({ title: "给王总回电话", planned_date: today() }, { actor: "user" as const, actorId: "test" }).item;
   store.close();
   const PRESS = `[data-work-lists] [data-work-event*="todo-planned:${item.id}"]`;
-  await command("Page.addScriptToEvaluateOnNewDocument", { source: `window.__handed = null; (() => { const real = window.fetch; window.fetch = async function (input, init) {
-    const response = await real.apply(this, arguments);
-    try {
-      const url = new URL(typeof input === 'string' ? input : input.url, location.href);
-      if (!window.__handed || !/\\/api\\/assistant\\/(works\\/[^/]+|send$)/.test(url.pathname)) return response;
-      // Every way the page gets the conversation: a read, the wait that follows it, the answer to a Send.
-      const body = await response.clone().json(), view = body.view && body.view.work ? body.view : body;
-      if (!view.work || view.work.work_id === window.__handed || (view.work.serves || []).length || !Array.isArray(view.rounds)) return response;
-      // (The model here hands nothing out by itself: the reply that handed the task out is given, with its round if none is there yet.)
-      if (!view.rounds.length) view.rounds = [{ run_id: 'run-handed', text: '顺便订会议室', materials: [], context: null, started_at: view.work.created_at, phase: 'completed', turns: [], activity: [], awaiting_input: [] }];
-      const child = (await real(url.pathname.replace(/\\/api\\/assistant\\/.*$/, '/api/assistant/works/' + encodeURIComponent(window.__handed))).then(read => read.json())).work, serves = child.serves || [];
-      view.delegated = [{ work_id: child.work_id, title: child.title, state: child.state, follow_ups: 0, created_at: view.rounds[view.rounds.length - 1].started_at, ...(serves.length ? { serves } : { line_event: true }) }];
-      return new Response(JSON.stringify(body), { status: response.status, headers: { "content-type": "application/json" } });
-    } catch { return response; }
-  }; })();` }, sessionId);
+  eventId = item.id;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
   const send = "document.querySelector('[data-assistant-composer] [data-composer-send]').click()";
   const works = `fetch(${JSON.stringify(`/projects/${projectId}/api/assistant/works`)}).then(response => response.json()).then(body => body.items)`;
 
-  // A task done for the todo's event (the words said in its tab), then words in a new conversation.
   await waitFor(`document.querySelector(${JSON.stringify(PRESS)})?.textContent.includes('给王总回电话')`, 20_000);
-  await openEvent(browser, PRESS);
-  await waitFor(`${ABOUT} === '给王总回电话'`);
-  await evaluate(type("先问预算")); await evaluate(send);
-  const firstWorks = await waitForWorks(evaluate, works, list => list.some(work => (work.serves || []).some(one => one.id === item.id)), 15_000);
-  const task = firstWorks.find(work => (work.serves || []).some(one => one.id === item.id))!.work_id;
-  await toAssistant(evaluate, waitFor);
+  await toAssistant(browser);
   await waitFor(`${INPUT}.value === ''`);
-  await evaluate(`window.__handed = ${JSON.stringify(task)}`);
   await evaluate(type("顺便订会议室")); await evaluate(send);
-  // The answer to the Send is not a read of the work; coming back to the conversation (from the list of works) is.
-  const nextWorks = await waitForWorks(evaluate, works, list => list.some(work => work.work_id !== task), 15_000);
-  const talk = nextWorks.find(work => work.work_id !== task)!.work_id;
+  const made = await waitForWorks(evaluate, works, list => childCalls > 0 && list.some(work => work.serves?.some(one => one.id === item.id)), 20_000);
+  const task = made.find(work => work.serves?.some(one => one.id === item.id))!.work_id;
+  const talk = made.find(work => work.work_id !== task)!.work_id;
+  // Come back through the list: both the initial snapshot and later changes matter.
   await openEvent(browser, PRESS);
   await waitFor(`${ABOUT} === '给王总回电话'`);
   await evaluate("document.querySelector('[data-assistant-works-toggle]').click()");
   await waitFor(`document.querySelector('[data-assistant-works] [data-work-id=${JSON.stringify(talk)}]')`, 15_000);
   await evaluate(`document.querySelector('[data-assistant-works] [data-work-id=${JSON.stringify(talk)}]').click()`);
-  await waitFor(`${ABOUT} === '顺便订会议室'`, 15_000);
+  await waitFor(`${ABOUT} === '测试工作' && document.querySelector('[data-assistant-thread] .assistant-msg--user')?.textContent === '顺便订会议室'`, 15_000);
 
   // The row stands under that reply: done for the event, by the event's name on the line.
   const ROW = `document.querySelector(${JSON.stringify(`[data-assistant-thread] [data-placed-task="${task}"]`)})`, WHERE = `${ROW}?.querySelector('.work-reply-placed-where')?.textContent`;
   await waitFor(`${WHERE} === '为「给王总回电话」办'`, 20_000);
   assert.equal(await evaluate(`${ROW}.previousElementSibling?.matches('.assistant-round')`), true, "it ends the reply that handed the task out");
-  const button = await evaluate<{ name: string; border: string }>(`(() => { const node = ${ROW}.querySelector('[data-place-change]'); return { name: node.textContent.trim(), border: getComputedStyle(node).borderTopWidth }; })()`);
+  const entry = ".assistant-board button.mw-task-line:not([data-board-group])";
+  await waitFor(`document.querySelector('${entry}')?.offsetWidth > 0`);
+  assert.equal(await evaluate(`${ROW}.checkVisibility()`), false, "the board represents the child only once");
+  await click(entry);
+  const placed = `.assistant-main > [data-placed-task="${task}"]`, current = `document.querySelector('${placed} .work-reply-placed-where')`;
+  await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '为「给王总回电话」办'`);
+  const button = await evaluate<{ name: string; border: string }>(`(() => { const node = document.querySelector('${placed} [data-place-change]'); return { name: node.textContent.trim(), border: getComputedStyle(node).borderTopWidth }; })()`);
   assert.deepEqual(button, { name: "改", border: "1px" }, "「改」 is a button with an edge");
   if (shouldSaveReviewScreenshots()) {
     const shot = new URL("../.impeccable/qa/review/work-line/", import.meta.url);
@@ -584,13 +593,15 @@ test("WLN-32: the reply that handed a task out says where it went; 「改」 ope
   }
 
   // 「改」: the task's card in the information column's place, with where it can go; the event it is on is ticked.
-  await click(`[data-placed-task="${task}"] [data-place-change]`);
+  await click(`${placed} [data-place-change]`);
   await waitFor("document.querySelector('[data-work-task-float] [data-task-card] [data-place-menu]')", 20_000);
   assert.deepEqual(await evaluate("[...document.querySelectorAll('[data-place-menu] [aria-checked=\"true\"]')].map(node => node.textContent.trim())"), ["给王总回电话"]);
   // Moved: the work goes on as it was (same work, nothing started again), and the row, the line and the panel say the new place.
   const before = await evaluate<Array<{ work_id: string }>>(works);
   await click('[data-place-menu] [data-place-to="new_event"]');
   await waitFor(`${WHERE} === '新事件「先问预算」'`, 25_000);
+  await waitFor(`${current}?.checkVisibility() && ${current}.textContent === '新事件「先问预算」'`);
+  assert.equal(childCalls, 1, "changing the event never restarts the child");
   await waitFor("[...document.querySelectorAll('[data-work-lists] [data-work-event]')].some(node => node.textContent.includes('先问预算'))", 20_000);
   assert.match(String(await evaluate("document.querySelector('[data-work-task-float] .work-task-facts').textContent")), /为哪个事件先问预算/u);
   assert.deepEqual((await evaluate<Array<{ work_id: string }>>(works)).map(work => work.work_id).sort(), before.map(work => work.work_id).sort(), "no work was started or ended by moving it");
@@ -624,10 +635,9 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
   const MENU = SEND_TO;
   const rows = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent)`;
   const open = async () => {
-    // A new conversation names nobody in the input: 更多 holds the way to the same menu.
-    if (await evaluate("Boolean(document.querySelector('[data-assistant-composer] [data-composer-receiver]'))")) await browser.click("[data-assistant-composer] [data-composer-receiver]");
-    else { await browser.click("[data-assistant-composer] [data-composer-more]"); await browser.click("[data-assistant-composer] [data-composer-control=to]"); }
-    await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
+    await openReceiver(browser);
+    await waitFor(`${MENU}.textContent.includes('严格的编辑')`, 15_000);
+  };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
   // At now the Assistant is ticked; BLIND-25 lists project discussion alongside the line's events.

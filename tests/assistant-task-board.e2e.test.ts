@@ -130,8 +130,17 @@ test("CUI-20: task states fit the project side column or open in place when spac
   const { evaluate, waitFor, click, setViewport } = browser;
   await evaluate(tasks);
   await waitFor("one('[data-personal-thread]') && one('[data-work-state]')");
+  // WLN-32: a handoff with no board binding stays beside its reply. A task
+  // with the same title or local id is not evidence of ownership.
+  await evaluate(`sample.delegated = [{ work_id: "c", title: "核对订单", state: "running",
+    follow_ups: 0, created_at: sample.rounds.at(-1).started_at, line_event: true }]; snapshot()`);
+  const where = `one('[data-assistant-thread] [data-placed-task="c"]')`;
+  await waitFor(`${where}?.querySelector('[data-place-change]')?.checkVisibility()`);
   await evaluate("board(2)");
   await waitFor("row('c')?.offsetWidth");
+  assert.deepEqual(await evaluate(`[${where}.previousElementSibling.matches('.assistant-round'),
+    ${where}.querySelector('.work-reply-placed-where').innerText, ${where}.querySelector('[data-place-change]').checkVisibility()]`),
+    [true, "新事件「核对订单」", true]);
   for (const width of [1440, 1280, 1024, 960]) {
     await setViewport(width, 780);
     // Two sizes can both be split. Let this resize reach the layout before checking the new right edge.

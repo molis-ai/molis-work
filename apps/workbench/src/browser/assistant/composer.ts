@@ -285,7 +285,7 @@ export function createComposer({
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere as ComposerDraftAdapter },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
-      attachments: { accept: upload.accept, upload: (file) => upload.upload(file) }, onMaterials: () => materials.paintMats(),
+      attachments: upload, onMaterials: () => materials.paintMats(),
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
       required: () => !display.discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
       stop: () => control("stop"),

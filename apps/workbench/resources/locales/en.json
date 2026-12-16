@@ -12,6 +12,9 @@
     "workbench.assistant-process.delegates-directory": "Available delegates",
     "workbench.assistant-source.version": "Version {version}",
     "workbench.assistant-source.attachment": "Attachment {n}",
+    "workbench.assistant-source.unavailable": "This original is unavailable. Check the source and your access.",
+    "workbench.assistant-source.changed": "The original has changed. Select the material again.",
+    "workbench.assistant-source.external": "External conversation text was used for that turn only and was not saved.",
     "workbench.assistant-source.loading": "Reading the source…",
     "workbench.assistant-source.open": "Open original",
     "workbench.assistant-source.close": "Close preview",
@@ -431,8 +434,7 @@
     "workbench.assistant.error.skill-scope": "“{name}” can’t be used here",
     "workbench.assistant.error.skills-next": "Selected skills can only be sent at the start of a new turn. Wait for this turn to finish.",
     "workbench.assistant.error.skills-unavailable": "This turn didn’t start. No skills were substituted. {skills}. Fix the issue, choose different skills or remove them.",
-    "workbench.assistant.error.source-ambiguous": "The source can’t be read or several sources share its name. Choose again.",
-    "workbench.assistant.error.source-unavailable": "The source can’t be read right now. Choose it again.",
+    "workbench.assistant.error.source-ambiguous": "This material appears in more than one turn. Open it from the original message.",
     "workbench.assistant.error.step-changed": "This question has changed or closed. Check the latest progress.",
     "workbench.assistant.error.step-decision": "Choose whether to continue or hold off.",
     "workbench.assistant.error.stop-pending": "Stopping hasn’t been confirmed. Choose Stop again.",
@@ -3338,7 +3340,7 @@
         "other": "{count} parts"
       }
     },
-    "workbench.assistant-attachments.partial": "Only the first part was read",
+    "workbench.assistant-attachments.partial": "Only part was read",
     "workbench.assistant-attachments.title": "{name} ({notes})",
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "The file is over 25 MB; bring only the part you need",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "File too large; bring only the part you need",

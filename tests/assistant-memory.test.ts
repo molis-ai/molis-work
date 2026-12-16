@@ -512,8 +512,9 @@ test("a round with no configured model never prepares memory or sends a model re
   const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
   const { storageOwner, memory, memoryPolicy, store, memoryForCall, actions } = platformMemory(host, home, t);
   const personCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user" as const, principal: { kind: "human" as const, entry: "workbench" as const }, permissions: [...MEMORY_PERMISSIONS] };
-  const preparedReceipts: string[] = [], forRun = memory.forRun.bind(memory);
+  const queries: Array<string | undefined> = [], preparedReceipts: string[] = [], forRun = memory.forRun.bind(memory);
   t.mock.method(memory, "forRun", async (...args: Parameters<MemoryService["forRun"]>) => {
+    queries.push(args[1].query);
     const recipe = await forRun(...args);
     if (recipe) preparedReceipts.push(recipe.receipt_id);
     return recipe;
@@ -532,6 +533,7 @@ test("a round with no configured model never prepares memory or sends a model re
     await until(async () => (await service.read(workId)).work.state === "completed", "first round");
     const [kept] = await service.memory.memories("project-a");
 
+    assert.equal(queries[0], first.work.title, "recall searches for the first request once, without repeating its temporary title");
     // forRun is only a recipe: missing model configuration fails before SDK preparation, so it neither reads nor claims use.
     flags.model = false;
     const sentBefore = modelRequests, preparedBefore = preparedReceipts.length;
@@ -539,6 +541,7 @@ test("a round with no configured model never prepares memory or sends a model re
     assert.equal(modelRequests, sentBefore, "no model request was dispatched for the rejected start");
     assert.deepEqual(memory.uses({ work_id: workId }), [], "no App pre-recall or unconfirmed usage is recorded");
     assert.equal(preparedReceipts.length, preparedBefore + 1);
+    assert.equal(queries.at(-1), "总结一下 " + first.work.title, "a distinct title still provides context for a follow-up");
     const rejectedReceipt = preparedReceipts.at(-1)!;
 
     // The memory is switched off, and the next send gets a new recipe; the failed attempt's receipt is never reused.

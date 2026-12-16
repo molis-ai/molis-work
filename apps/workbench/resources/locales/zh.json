@@ -12,6 +12,9 @@
     "workbench.assistant-process.delegates-directory": "可委派的助理",
     "workbench.assistant-source.version": "版本 {version}",
     "workbench.assistant-source.attachment": "附件 {n}",
+    "workbench.assistant-source.unavailable": "当前无法查看这份原件，请检查来源和访问权限。",
+    "workbench.assistant-source.changed": "原件版本已变化，请重新选择材料。",
+    "workbench.assistant-source.external": "外部会话的原文只在发送时使用，未保存。",
     "workbench.assistant-source.loading": "正在读取原文…",
     "workbench.assistant-source.open": "打开原件",
     "workbench.assistant-source.close": "关闭预览",
@@ -425,8 +428,7 @@
     "workbench.assistant.error.skill-scope": "「{name}」不适用于这里",
     "workbench.assistant.error.skills-next": "选好的技能只能在新一轮开始时交给执行方，请等这一轮结束后再发。",
     "workbench.assistant.error.skills-unavailable": "这一轮没有开始，也没有替换技能。{skills}。请处理后重试，或更换、移除这些技能。",
-    "workbench.assistant.error.source-ambiguous": "读不到来源，或有多个同名来源，请重新选择。",
-    "workbench.assistant.error.source-unavailable": "现在读不到来源，请重新选择。",
+    "workbench.assistant.error.source-ambiguous": "无法确定是哪一轮的材料。请从对应的消息里打开。",
     "workbench.assistant.error.step-changed": "这一步的询问已更新或结束，请查看最新进展。",
     "workbench.assistant.error.step-decision": "请选择接着做，还是先不做。",
     "workbench.assistant.error.stop-pending": "还没收到停止确认，请再次选择停止。",
@@ -3256,7 +3258,7 @@
         "other": "共 {count} 段"
       }
     },
-    "workbench.assistant-attachments.partial": "只取了前面一部分",
+    "workbench.assistant-attachments.partial": "只读取了部分内容",
     "workbench.assistant-attachments.title": "{name}（{notes}）",
     "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need": "文件超过 25 MB，请只带需要的部分",
     "workbench.assistant-attachments.file-too-large-bring-only-part-need": "文件太大，请只带需要的部分",

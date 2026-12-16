@@ -116,6 +116,7 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 }
 
 export interface StoredRound {
+  submission_id?: string;
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
   run_id: string;
@@ -359,6 +360,11 @@ export class AssistantStore {
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
     this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(round)));
     this.#changed(workId);
+  }
+
+  round(workId: string, runId: string): StoredRound | undefined {
+    const row = this.db.prepare("SELECT body FROM assistant_rounds WHERE work_id=? AND run_id=?").get(workId, runId);
+    return row && JSON.parse(String(row.body)) as StoredRound;
   }
 
   rounds(workId: string, last?: number): StoredRound[] {

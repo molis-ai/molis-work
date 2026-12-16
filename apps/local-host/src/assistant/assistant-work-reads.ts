@@ -1,3 +1,4 @@
+import { isMaterialExcerpt, type ReadMaterial } from "./assistant-external-sessions.js";
 import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
 import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
@@ -157,8 +158,9 @@ export class AssistantWorkReads {
     }
     const items = await Promise.all(page.items.map(async (relation): Promise<AssistantWorkObject> => {
       const base = { relation: relation.relation, subject: { kind: relation.object.kind, id: relation.object.id }, recorded_revision: relation.object.revision, recorded_at: relation.recorded_at };
-      const context = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
-      if (context && typeof context !== "string") {
+      const result = actions && await readWorkSubject(workPartition(work), actions, views, relation.object.kind, relation.object.id);
+      if (result && typeof result !== "string") {
+        const { context } = result;
         const changed = relation.object.revision !== null && context.revision !== relation.object.revision;
         if (context.title) this.store.rememberObjectTitle(this.actorId, workPartition(work), relation.object, context.title);
         const item: AssistantWorkObject = { ...base, title: context.title || nameOf(relation.object), current_revision: context.revision, state: changed ? "changed" as const : "current" as const,
@@ -166,11 +168,11 @@ export class AssistantWorkReads {
         capture?.set(item, context);
         return item;
       }
-      if (context === "missing" || context === "moved") {
+      if (result === "missing" || result === "moved") {
         // Not here any more may mean moved: the placement service says where, and the work names it without reading it.
         const moved = await whereNow(work, actions, relation.object);
         if (moved) return { ...base, title: moved.title, current_revision: null, state: "moved" as const, moved_to: moved.to };
-        return { ...base, title: nameOf(relation.object), current_revision: null, state: context };
+        return { ...base, title: nameOf(relation.object), current_revision: null, state: result };
       }
       return { ...base, title: nameOf(relation.object), current_revision: null, state: "unavailable" as const };
     }));
@@ -398,13 +400,16 @@ export class AssistantWorkReads {
     const character = storedCharacter(round.character);
     const text = openingText(round);
     const turns = spokenTurns(view?.turns ?? [], round, text);
-    return { run_id: round.run_id, text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
-      materials: round.materials.map(({ text: _text, ...rest }) => {
+    return { run_id: round.run_id, ...(round.submission_id ? { submission_id: round.submission_id } : {}), text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
+      materials: round.materials.map((material: ReadMaterial) => {
+        const { text: _text, reading: _reading, ...rest } = material;
+        if (isMaterialExcerpt(material)) rest.truncated = true;
         if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
         const name = rest.method && labels?.get(methodKey(rest.method));
         return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
       }),
-      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials), awaiting_input: view?.awaiting_input ?? [],
+      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials),
+      awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,

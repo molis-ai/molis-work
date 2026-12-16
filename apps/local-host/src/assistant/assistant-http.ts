@@ -178,8 +178,8 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
   if (existing && existing.home === ports.homeDirectory) return existing;
   const store = ports.localHost.assistantStore?.();
   if (!store) throw assistantErrors.executor_unavailable("Assistant store not configured", { key: "common.error.invalid" });
-  const { personContext, personClient, personBound, freshPersonClient } = assistantPersonActions(ports.localHost, (reference, decision) =>
-    localWebActionContext(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal, decision));
+  const { personContext, personClient, personBound, freshPersonClient } = assistantPersonActions(ports.localHost, (reference, decision, signal) =>
+    localWebActionContext(ports.localHost, reference, LOCAL_OWNER_PERMISSIONS, decision?.signal ?? signal, decision));
   const definitions = () => agentDefinitionsFor(ports.homeDirectory, builtinRegistrations);
   // The shared Skill catalog, read as the person for an Assistant round: the Host's own entry freezes what the person named (§2.3).
   const skillReader = async (reference: LocalHostProjectReference, named: readonly SkillSelection[]) => {
@@ -268,7 +268,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     activityWords: async (work, views) => resolveActionLibraryWords(views, {
       host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref),
     }),
-    scopeActions: async (work, decision) => personClient(work.project_ref, decision, work.work_id), readMaterial: personMaterialReader(ports.localHost),
+    scopeActions: async (work, decision, signal) => personClient(work.project_ref, decision, work.work_id, signal), readMaterial: personMaterialReader(ports.localHost),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).
     readReferences: async (projectId, picked) => ports.localHost.search ? ports.localHost.search.readReferences(projectId, picked) : picked.map(() => null),
@@ -312,7 +312,7 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
 
 /** A material the person handed in, read through the platform's materials service as them, with the folder read their page has. */
 function personMaterialReader(host: MolisWorkLocalHost): NonNullable<AssistantServicePorts["readMaterial"]> {
-  return async (project, ref) => bindLocalWebActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS])
+  return async (project, ref, signal) => bindLocalWebActions(host, project, [...LOCAL_OWNER_PERMISSIONS, ...MATERIALS_OWNER_PERMISSIONS], { signal })
     .invoke(materialsActions.read, { ref, mode: "text" });
 }
 

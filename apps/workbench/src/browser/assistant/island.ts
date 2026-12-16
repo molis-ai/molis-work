@@ -73,7 +73,7 @@ export function createAssistant(host: Host) {
   const scoped = (name: string) => "molis.assistant." + name + (session.project ? ":" + session.project.id : "") + (session.currentWorkItem ? ":item:" + session.currentWorkItem.id : "");
   session.curId = store.get(scoped("current"));
 
-  const api: Api = (path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",
+  const api: Api = (path,method,body,route=host.route("/api/assistant"+path),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
     ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
     fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
   const receipts = createReceipts({

@@ -64,7 +64,7 @@ export type View = Omit<AssistantWorkView, "sdk_subtasks" | "rounds" | "cards" |
   rounds: Round[]; cards: Card[]; reviews: Review[];
   next_html?: string; next_all_html?: string; has_waiting_step?: boolean; delivery_html?: string;
 };
-export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string) => Promise<T>;
+export type Api = <T = View>(path: string, method?: "GET" | "POST" | "PATCH" | "PUT" | "DELETE", body?: unknown, route?: string, signal?: AbortSignal) => Promise<T>;
 export interface Store { get(key: string): string | null; set(key: string, value: string | null): void }
 export interface Problem extends Error {
   action?: string; recovery?: string; code?: string; status?: number;

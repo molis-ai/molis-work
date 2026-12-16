@@ -26,12 +26,12 @@ import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { WorkExecutor, executorProviders, offerExecutors, type ExecutorRunControl, type ExecutorControl } from "./assistant-executor.js";
 import type { ExecutorHanded } from "./assistant-executor-input.js";
 import { AssistantInputs, addressesRound, assertRoundToAddress, inputEvent, inputsOf, type SendIntent } from "./assistant-inputs.js";
-import { carriesExternalSessionInput, chosenFile, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
+import { carriesExternalSessionInput, chosenFile, sourceMaterials, stripExternalSessionPersistence } from "./assistant-external-sessions.js";
 import { ownerOf, roundGetsSidePanel, roundStartInput } from "./assistant-round-start.js";
 import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding, assistantWorkPermission, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { recoveryAction } from "./assistant-parked-answer.js";
 import { RUNTIME, sessionRef, assertSendCurrent, type AssistantServicePorts, type RoundMaterials } from "./assistant-service-shared.js";
-import type { CapabilityTitles } from "./assistant-present.js";
+import { activityLocale, activityTitles, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantRoundMaterials } from "./assistant-round-materials.js";
 import type { AssistantMemoryBridge } from "./assistant-memory-bridge.js";
@@ -410,9 +410,15 @@ export class AssistantDispatch {
       // The same round as above: its named Skills and whether it may pick automatic ones travel with every call it makes.
       base = await roundAuthority(); authority = startAuthority();
       const { offered, unavailable } = await this.actionTools(authority);
-      this.titles.set(ownerOf(work), new Map(offered.map(view => [view.capability_id, { title: view.action.title, provider: view.provider.title }])));
-      prepared = work.thread_round ? threadReplyMaterials(work.thread_round) : await this.link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings);
-      const ready = prepared;
+      if (!work.thread_round) materials = sourceMaterials(materials);
+      // Localised activity labels and the round use the same authorised views.
+      // Reading display text does not need to delay preparing the model's input.
+      const [ready, titles]: [RoundMaterials, CapabilityTitles] = await Promise.all([
+        work.thread_round ? threadReplyMaterials(work.thread_round) : this.link.roundMaterials(work, materials, context, offered, unavailable, previousWaitWithdrawn, autoSkills, intent?.bindings),
+        activityTitles(this.ports, work, offered),
+      ]);
+      prepared = ready;
+      this.titles.set(activityLocale(work), titles);
       const knowledge = ready.knowledgeDispatch;
       if (knowledge) {
         const original = authority.beforeDispatch;

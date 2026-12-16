@@ -4,7 +4,7 @@ import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services
 import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { characterActionClient } from "./action-client.js";
 import { characterSkillClient } from "./skill-client.js";
-import { pageRequest, partsOf, type CharacterRequest } from "./common.js";
+import { pageRequest, partsOf, taskRoles, type CharacterRequest } from "./common.js";
 import { RoleDrawer, type DrawerTarget } from "./drawer.js";
 
 const ROLE_REASON = {
@@ -14,8 +14,7 @@ const ROLE_REASON = {
 
 type Ref = PersonalCharacterRef | ProjectCharacterMemberRef;
 type Row = AssistantCharacter & Pick<CharacterRoleContent, "host_tools"> & { availability: CharacterRoleAvailability };
-/** `role_tools`: the tools of the role a chosen Character runs as, as the opener read them from the Host; a Character asking for more is not offered. */
-type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean; role_tools: readonly string[] };
+type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean; work_id?: string; signal: AbortSignal };
 type Mode = "task" | "project" | "personal";
 const say = (key: string, values?: Record<string, string>): string => globalThis.t.text(key, values);
 const keyOf = (ref: Ref): string => ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
@@ -46,7 +45,9 @@ class TaskRolePicker {
   private readonly opener = document.activeElement;
   private readonly scope: "project" | "personal";
   private readonly request: CharacterRequest;
+  private readonly lifetime = new AbortController();
   private catalog: CharacterRoleCatalog | null = null;
+  private roleTools: readonly string[] = [];
   private mode: Mode = "task";
   private taskValue: string;
   private busy = false;
@@ -59,7 +60,9 @@ class TaskRolePicker {
     this.dialog.dataset.taskRolePicker = "";
     this.dialog.setAttribute("aria-labelledby", "task-role-picker-title");
     this.dialog.addEventListener("close", () => {
+      this.lifetime.abort();
       this.dialog.remove();
+      if (this.input.signal.aborted) return;
       if (this.opener instanceof HTMLElement) {
         const selector = this.opener.hasAttribute("data-assistant-role-picker") ? "[data-assistant-role-picker]" : '[data-composer-control="character"]';
         const target = this.opener.getClientRects().length ? this.opener : this.island.querySelector<HTMLElement>(selector);
@@ -76,8 +79,17 @@ class TaskRolePicker {
     this.render();
     document.body.append(this.dialog);
     this.dialog.showModal();
-    try { this.catalog = await this.request("GET", "/roles"); this.render(); this.select()?.focus(); }
+    this.input.signal.addEventListener("abort", () => this.dialog.close(), { signal: this.lifetime.signal });
+    try { await this.load(); if (this.dialog.open) { this.render(); this.select()?.focus(); } }
     catch (error) { molisWorkRequest.show(this.dialog.querySelector("[data-task-role-notice]")!, error, say("workbench.characters.request-failed")); }
+  }
+
+  private async load(): Promise<void> {
+    const { project_id, work_id } = this.input;
+    const { catalog, role_tools } = await taskRoles(project_id ?? PERSONAL_SPACE_PROJECT_ID, work_id, this.lifetime.signal);
+    if (!catalog) throw new Error(say("workbench.characters.request-failed"));
+    this.catalog = catalog;
+    this.roleTools = role_tools;
   }
 
   private note(text: string): void { this.dialog.querySelector("[data-task-role-notice]")!.textContent = text; }
@@ -103,7 +115,7 @@ class TaskRolePicker {
     if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: ended.title }) }); return; }
     const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
     const source = resolved.source === "project" ? say("workbench.assistant-choosers.project-default") : resolved.source === "personal" ? say("workbench.assistant-choosers.my-default") : assistant;
-    hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row, this.input.role_tools)].filter(Boolean).join(" · ");
+    hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row, this.roleTools)].filter(Boolean).join(" · ");
   }
 
   private render(value?: string): void {
@@ -114,7 +126,7 @@ class TaskRolePicker {
     const option = (id: string, text: string, unavailable = false) => `<option value="${esc(id)}"${id === current ? " selected" : ""}${unavailable ? " disabled" : ""}>${esc(text)}</option>`;
     const rows = this.rows();
     const options = rows.map(row => {
-      const id = keyOf(row.ref), why = reason(row, this.input.role_tools);
+      const id = keyOf(row.ref), why = reason(row, this.roleTools);
       const tag = id === storedDefault(catalog!, "project") ? say("workbench.assistant-choosers.project-default") : id === storedDefault(catalog!, "personal") ? say("workbench.assistant-choosers.my-default") : "";
       return option(id, [row.title, tag, why].filter(Boolean).join(" · "), Boolean(why));
     }).join("");
@@ -164,7 +176,7 @@ class TaskRolePicker {
     const row = this.rows().find(one => keyOf(one.ref) === value);
     if (act === "project" || act === "personal") {
       this.mode = act;
-      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry, this.input.role_tools));
+      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry, this.roleTools));
       this.render(candidate ? keyOf(candidate.ref) : undefined);
       this.select()?.focus();
       return;
@@ -217,7 +229,7 @@ class TaskRolePicker {
     const skills = characterSkillClient({ q: find, changed: () => drawer.changed() });
     const drawer = new RoleDrawer({
       q, scope: projectId ? "project" : "personal", request, actions, skills, catalog: () => this.catalog, storage: "molis.characters.drafts:" + roleRoute(projectId),
-      reload: async () => { this.catalog = await this.request("GET", "/roles"); this.emit(); },
+      reload: async () => { await this.load(); this.emit(); },
       landed: key => { this.taskValue = key.replace(/^original:/u, "personal:").replace(/^member:/u, "project:"); },
       note: message => { status.textContent = message; }, failure: error => molisWorkRequest.show(status, error, say("workbench.characters.failure-kept")), imported: () => {},
     });

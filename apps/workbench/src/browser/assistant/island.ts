@@ -109,7 +109,6 @@ export function createAssistant(host: Host) {
     const work = getWork();
     if (island.dataset.receiver === "page") { if (sync) composer.syncComposer(); return; }
     input.readOnly = !!work?.reply_target;
-    if (!choices.executorsHere() && targeting.nextExec !== "assistant") targeting.nextExec = "assistant";
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
     input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : work ? readText("workbench.assistant-island.add-answer-correct") : targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title })
       : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
@@ -129,7 +128,7 @@ export function createAssistant(host: Host) {
   // `about`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
-    renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
+    recipients.closeSendTo(false); renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
@@ -258,9 +257,7 @@ export function createAssistant(host: Host) {
   // Callbacks between controllers defer calls until the corresponding view has mounted.
   const choices = createChoosers({
     host, adoptView, showWorkError, showError, readText, island, targeting, getWork, api,
-    paintSum: (...args) => info.paintSum(...args), paintAim,
-    sendToOpen: (...args) => recipients.sendToOpen(...args),
-    paintSendTo: (...args) => recipients.paintSendTo(...args), session,
+    paintSum: (...args) => info.paintSum(...args), paintAim, session,
   });
   const handback = createBrowserHandback({
     paintSum: (...args) => info.paintSum(...args), session, api, host, getWork, reload, poll,
@@ -378,8 +375,7 @@ export function createAssistant(host: Host) {
   });
   const composer = createComposer({
     api,
-    sendToOpen: (...args) => recipients.sendToOpen(...args),
-    paintSendTo: (...args) => recipients.paintSendTo(...args), switchTo, scopeLabel, info, targeting, choices,
+    refreshDiscussion: () => recipients.refreshDiscussion(), switchTo, scopeLabel, info, targeting, choices,
     openSendTo: (...args) => recipients.openSendTo(...args), newDraftKey, heading, paintAim, drafts, catalog,
     control,
     closeSendTo: (...args) => recipients.closeSendTo(...args), isLive,

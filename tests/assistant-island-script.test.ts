@@ -171,17 +171,26 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   pending[4]!.resolve({ items: [{ ...work, draft: "older server text", draft_revision: 2 }] }); await refresh;
   assert.equal(list.read()[0].draft, "new local text", "refresh preserves the person's current draft");
   assert.equal(list.read()[0].draft_revision, 7, "the draft and its revision remain one observation");
+  const pendingList = list.loadWorks();
+  list.edit(work.work_id, "saved while looking away", 8);
+  session.curId = null;
+  pending.at(-1)!.resolve({ items: [{ ...work, draft: "new local text", draft_revision: 7 }] }); await pendingList;
+  assert.deepEqual([list.read()[0].draft, list.read()[0].draft_revision], ["saved while looking away", 8],
+    "a list read before saving and switching cannot roll back a background draft");
+  const foreignEdit = list.loadWorks();
+  pending.at(-1)!.resolve({ items: [{ ...work, draft: "confirmed in another window", draft_revision: 9 }] }); await foreignEdit;
+  assert.deepEqual([list.read()[0].draft, list.read()[0].draft_revision], ["confirmed in another window", 9]);
   const old = list.loadWorks();
   session.curId = "just-receipted";
-  pending[5]!.resolve({ items: [] }); await old;
+  pending[7]!.resolve({ items: [] }); await old;
   assert.deepEqual(released, ["older-work"], "only a confirmed removal releases a background editor");
   assert.deepEqual(removed, [], "an older listing cannot revoke a just-opened work");
   await new Promise<void>(resolve => setImmediate(resolve));
-  pending[6]!.resolve({ items: [{ ...work, work_id: "just-receipted" }] });
+  pending[8]!.resolve({ items: [{ ...work, work_id: "just-receipted" }] });
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(list.read()[0].work_id, "just-receipted");
   const closed = list.loadWorks();
-  pending[7]!.resolve({ items: [] }); await closed;
+  pending[9]!.resolve({ items: [] }); await closed;
   assert.deepEqual(removed, ["just-receipted"], "confirmed removal uses the stream's own teardown");
 });
 
@@ -416,4 +425,62 @@ test("the subtask record submits Work and SDK decisions against the original chi
   ]);
   entry.closeSubtask();
   assert.equal(opened!.signal.aborted, true);
+});
+
+test("losing a chosen executor during drafting cannot redirect the next message or change its selected mode", async () => {
+  const events = new EventTarget();
+  const session = { signal: new AbortController().signal, project: { id: "one" }, curId: null, works: [] };
+  const targeting = { nextScope: "project", nextExec: "reports", nextMode: "review" };
+  const host = { route: (path: string) => path };
+  const shared = { session, targeting, host, getWork: () => null, readText: t.text };
+  const globals = { document: events, crypto, window: listener };
+  const offer = { plugin_id: "reports", title: "Reports", modes: [{ id: "review", title: "Review" }] };
+  let entries = [offer];
+  const choices = assistantModule("choosers", globals).createChoosers({
+    ...shared, island: listener, api: async () => ({ executors: entries }), paintAim: noop, paintSum: noop,
+  });
+  await choices.ensureExecutors();
+  assert.equal(choices.executorOffer("reports")?.title, "Reports");
+  entries = [];
+  events.dispatchEvent(new CustomEvent("molis-work:plugins-changed", { detail: { gone: ["reports"] } }));
+  await choices.ensureExecutors();
+  assert.equal(choices.executorOffer("reports"), null);
+  const failure = new Error("unavailable");
+  const bodies: Array<{ executor?: { plugin_id?: string }; mode?: string }> = [];
+  const sender = assistantModule("send", globals).createSend({
+    ...shared, choices, api: async (_: string, method: string, body: typeof bodies[number]) => { assert.equal(method, "POST"); bodies.push(body); throw failure; },
+    materials: { pageContext: noop, sendMaterials: () => [], executorSession: noop },
+    store: { get: noop, set: noop }, scoped: String, setPanel: noop, tray: { files: [], removed: new Set(), joined: new Set() },
+    conversation: { pending: { settle: noop } }, renderer: { render: noop }, poll: noop,
+  });
+  await assert.rejects(sender.post("keep this private"), failure);
+  assert.deepEqual(bodies.map(body => [body.executor?.plugin_id, body.mode]), [["reports", "review"]]);
+  assert.ok(choices.executorChoices().some((one: { id: string }) => one.id === "reports"));
+  entries = [offer];
+  await choices.ensureExecutors(true);
+  assert.equal(choices.executorOffer(targeting.nextExec)?.title, "Reports");
+  choices.disposeChoosers();
+});
+
+test("CUI-19: the assistant page cursor keeps opened history alongside a refreshed executor window", () => {
+  const { replaceWindow } = assistantModule("work-stream");
+  const work = assistantWorkFixture;
+  const own = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "assistant" });
+  const plugin = (run_id: string, started_at: string) => ({ run_id, started_at, executor: "plugin" });
+  const pinned = own("opened-early", "01"), boundary = own("boundary", "03"), current = own("latest", "05");
+  const previous = { work, rounds: [pinned, plugin("before", "02"), boundary, plugin("retired", "04"), current], earlier_rounds: pinned.run_id };
+  const refreshed = { work, rounds: [plugin("before", "02"), boundary, plugin("new", "04"), current], earlier_rounds: boundary.run_id };
+  const shown = replaceWindow(previous, refreshed);
+  assert.deepEqual(Array.from(shown.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "before", "boundary", "new", "latest"]);
+  assert.equal(shown.earlier_rounds, pinned.run_id);
+  const latest = { work, rounds: [current], earlier_rounds: current.run_id };
+  const reduced = replaceWindow(shown, latest);
+  assert.deepEqual(Array.from(reduced.rounds, (row: { run_id: string }) => row.run_id), ["opened-early", "boundary", "latest"],
+    "only the page before the assistant cursor survives, never an old plugin session");
+  const inserted = { ...refreshed, rounds: [plugin("older-than-opened", "00"), ...refreshed.rounds] };
+  const combined = replaceWindow(previous, inserted);
+  assert.deepEqual(Array.from(combined.rounds, (row: { run_id: string }) => row.run_id),
+    ["older-than-opened", "opened-early", "before", "boundary", "new", "latest"]);
+  assert.equal(replaceWindow(null, inserted), inserted);
+  assert.equal(replaceWindow(previous, { ...latest, work: { ...work, work_id: "other" } }).rounds.length, 1);
 });

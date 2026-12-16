@@ -1,4 +1,4 @@
-import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/modules/characters";
+import { taskRoles } from "../characters/common.js";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   AssistantWork, AssistantExecutorOffer, AssistantCharacterRef, AssistantCharacter,
@@ -18,21 +18,23 @@ interface Options {
   api: Api;
   paintSum: () => void;
   paintAim: (sync?: boolean) => void;
-  sendToOpen: () => boolean;
-  paintSendTo: () => void;
   session: Session;
 }
 
 export function createChoosers({
   host, adoptView, showWorkError, showError, readText, island, targeting, getWork, api, paintSum, paintAim,
-  sendToOpen, paintSendTo, session,
+  session,
 }: Options) {
   let executors: AssistantExecutorOffer[] = [], executorRequest = 0, executorsFor: string | null = null, executorsReady = false, executorsLoaded = Promise.resolve();
 
   const selectedPartition = () => getWork()?.scope.project_id ?? ((session.curEvent || targeting.nextScope === "project") && session.project ? session.project.id : personalSpaceId);
   const partitionApi = <T>(partition: string, endpoint: string) => api<T>("", "GET", undefined, "/projects/" + encodeURIComponent(partition) + "/api/assistant/" + endpoint);
   const executorOffer = (id: string) => executors.find((one) => one.plugin_id === id && !one.problem) || null;
-  const executorsHere = () => executors.some((one) => !one.problem);
+  const executorIssue = () => {
+    if (targeting.nextExec === "assistant" || executorOffer(targeting.nextExec)) return "";
+    if (executorsReady) return readText("workbench.assistant-choosers.selected-unavailable");
+    return readText(executorsFor ? "workbench.assistant-choosers.checking" : "workbench.assistant-choosers.unconfirmed");
+  };
   const loadExecutors = () => {
     const targetId = selectedPartition(), request = ++executorRequest;
     executors = [];
@@ -40,12 +42,12 @@ export function createChoosers({
     executorsReady = false;
     const promise = partitionApi<{ executors: AssistantExecutorOffer[] }>(targetId, "executors").catch(() => null).then((result) => {
       if (request !== executorRequest) return;
-      if (!result) { if (executorsFor === targetId) executorsFor = null; executorsReady = false; host.onExecutors?.(targetId, null); return; }
-      executors = result.executors || [];
-      executorsReady = true;
-      if (targeting.nextExec !== "assistant" && !executorOffer(targeting.nextExec)) { targeting.nextExec = "assistant"; targeting.nextMode = ""; }
+      if (result) {
+        executors = result.executors;
+        executorsReady = true;
+      } else executorsFor = null;
       paintAim(); paintSum();
-      host.onExecutors?.(targetId, executors);
+      host.onExecutors?.(targetId, result && executors);
     });
     executorsLoaded = promise;
     return promise;
@@ -55,7 +57,6 @@ export function createChoosers({
     const gone = (event as CustomEvent<{ gone?: string[] }>).detail?.gone || [];
     if (gone.length && session.project && executorsFor === session.project.id) {
       executors = executors.filter((one) => !gone.includes(one.plugin_id));
-      if (targeting.nextExec !== "assistant" && !executorOffer(targeting.nextExec)) { targeting.nextExec = "assistant"; targeting.nextMode = ""; }
       paintAim(); paintSum();
       host.onExecutors?.(session.project.id, executors);
     }
@@ -66,8 +67,17 @@ export function createChoosers({
     }
   };
   document.addEventListener("molis-work:plugins-changed", onExecutorPluginsChanged);
-  const executorChoices = () => [{ id: "assistant", label: readText("workbench.assistant-choosers.default-assistant"), hint: readText("workbench.assistant-choosers.assistant-hint") }].concat(executors.filter((one) => !one.problem)
-    .map((one) => ({ id: one.plugin_id, label: one.title, hint: readText("workbench.assistant-choosers.plugin-executor-hint") })));
+  // A refresh can withdraw an offer but only the person changes the recipient.
+  // Sending still binds the original id at the Host, which knows its current availability.
+  const executorChoices = () => {
+    const rows: { id: string; label: string; hint: string; disabled?: boolean }[] = [
+      { id: "assistant", label: readText("workbench.assistant-choosers.default-assistant"), hint: readText("workbench.assistant-choosers.assistant-hint") },
+      ...executors.filter(one => !one.problem).map(one => ({ id: one.plugin_id, label: one.title, hint: readText("workbench.assistant-choosers.plugin-executor-hint") })),
+    ];
+    const issue = executorIssue();
+    if (issue) rows.push({ id: targeting.nextExec, label: issue, hint: executors.find(one => one.plugin_id === targeting.nextExec)?.problem || issue, disabled: true });
+    return rows;
+  };
   const modeOffer = () => { const work = getWork(); return executorOffer(work ? work.executor.kind === "plugin" ? work.executor.plugin_id : "" : targeting.nextExec); };
   const modeRows = (offer: AssistantExecutorOffer) => offer.modes.map((mode) => ({ id: mode.id, label: mode.title, mode: true }));
   /** A new plugin work's first round, or an open work's next one: the session's own setting, the same one its page shows. */
@@ -96,7 +106,8 @@ export function createChoosers({
       if (!island.isConnected || !allowsCharacter() || at !== roleTarget()) return;
       const work = getWork(), required = work?.character_selection_required && targeting.pendingChar === undefined;
       island.dispatchEvent(new CustomEvent("molis-work:task-role-picker", { bubbles: true, detail: {
-        target: at, project_id: selectedPartition(), required, new_work: !work, role_tools: roleTools,
+        target: at, project_id: selectedPartition() === personalSpaceId ? null : selectedPartition(), work_id: work?.work_id,
+        required, new_work: !work, signal: session.signal,
         selection: required ? undefined : chosenCharacter()?.ref ?? (work ? null : targeting.nextChar),
       } }));
     };
@@ -111,46 +122,30 @@ export function createChoosers({
   island.addEventListener("molis-work:task-role-picked", (event) => {
     const result = (event as CustomEvent<{ target: string; character?: AssistantCharacter | null; reset?: boolean }>).detail;
     if (result?.target !== roleTarget()) return;
-    characterCache.clear();
     if ("character" in result) {
       if (getWork()) targeting.pendingChar = result.character; else targeting.nextChar = result.character;
     } else if (result.reset && !getWork()) targeting.nextChar = undefined;
     else return;
     paintAim(); paintSum();
   });
-  // The tools of the role a chosen Character runs as, as the Host reported them with the catalog.
-  let roleTools: readonly string[] = [];
-  const roleChoices = (catalog: CharacterRoleCatalog) => {
+  /** The open menu owns its read. No previous conversation or grant supplies a role. */
+  const characterChoices = async (signal: AbortSignal) => {
+    const { catalog, role_tools } = await taskRoles(selectedPartition(), getWork()?.work_id, AbortSignal.any([signal, session.signal]));
     if (!catalog) return [];
     const rows = catalog.in_project
       ? catalog.members.map((one) => ({ ...one, ref: { kind: "project" as const, member_id: one.role.current.member_id }, character_id: one.role.current.original.character_id }))
       : catalog.originals.map((one) => ({ ...one, character_id: one.ref.character_id }));
-    return rows.map((one) => ({ ref: one.ref, title: one.title, character_id: one.character_id,
-      available: one.availability.available && (one.host_tools === null || one.host_tools.every(tool => roleTools.includes(tool))) }));
+    return rows.filter(one => one.availability.available && (one.host_tools === null || one.host_tools.every(tool => role_tools.includes(tool))))
+      .map(({ ref, title, character_id }): AssistantCharacter => ({ ref, title, character_id }));
   };
-  // The conversation menu holds one directory read per work (or scope for a new one) for up to a minute.
-  const characterCache = new Map<string, { at: number; choices: ReturnType<typeof roleChoices> | null }>();
-  const characterChoices = () => {
-    const work = getWork(), scope = selectedPartition(), key = work?.work_id || scope || "", held = characterCache.get(key);
-    if (held && Date.now() - held.at < 60000) return held.choices;
-    characterCache.set(key, { at: Date.now(), choices: held ? held.choices : null });
-    const path = "/api/assistant/characters" + (work ? "?work=" + encodeURIComponent(work.work_id) : "");
-    api<{ catalog: CharacterRoleCatalog; role_tools: string[] }>("", "GET", undefined, (scope ? "/projects/" + encodeURIComponent(scope) : "") + path).then((res) => {
-      roleTools = res.role_tools;
-      characterCache.set(key, { at: Date.now(), choices: roleChoices(res.catalog) }); paintSum(); paintAim(); if (sendToOpen()) paintSendTo();
-    }).catch(() => { characterCache.set(key, { at: Date.now(), choices: [] }); });
-    return held ? held.choices : null;
-  };
-  const asChosen = (one?: AssistantCharacter ) => one ? { ref: one.ref, title: one.title, character_id: one.character_id } : null;
   const projectExecutors = () => executorsReady && executorsFor && session.project && executorsFor === session.project.id ? executors : null;
   const resetChoosers = () => {
     executors = []; executorRequest++; executorsFor = null; executorsReady = false; executorsLoaded = Promise.resolve();
-    characterCache.clear();
   };
   const disposeChoosers = () => {
     executorRequest++; executorsFor = null; executorsReady = false;
     document.removeEventListener("molis-work:plugins-changed", onExecutorPluginsChanged);
   };
 
-  return { executorsHere, executorOffer, ensureExecutors, selectedPartition, modeOffer, modeRows, executorChoices, roleButtonLabel, get executors() { return executors; }, openRolePicker, applyMode, allowsCharacter, roleKey, partitionApi, chosenCharacter, characterChoices, asChosen, resetChoosers, projectExecutors, disposeChoosers };
+  return { executorIssue, executorOffer, ensureExecutors, selectedPartition, modeOffer, modeRows, executorChoices, roleButtonLabel, get executors() { return executors; }, openRolePicker, applyMode, allowsCharacter, roleKey, partitionApi, chosenCharacter, characterChoices, resetChoosers, projectExecutors, disposeChoosers };
 }

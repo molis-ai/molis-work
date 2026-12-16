@@ -6,7 +6,7 @@ import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import { attr } from "./shared.js";
 import { el, typeableOrCap } from "./stage.js";
-import type { ReadText, Host, Session, Display, Editor } from "./types.js";
+import type { ReadText, Host, Session, Display, Editor, Problem } from "./types.js";
 
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 interface Options {
@@ -82,6 +82,35 @@ export function createRecipients({
     return group;
   };
   const whoMark = (name: string) => { const mark = el("span", "work-reply-who", Array.from(name)[0] || ""); mark.setAttribute("aria-hidden", "true"); return mark; };
+  let roles: AbortController | undefined;
+  const addRoles = (group: HTMLElement, selected: AssistantCharacter | null, talk: (ref: AssistantCharacter | null) => () => void) => {
+    const status = el("div", "mw-menu__label", readText("workbench.characters.loading"));
+    status.setAttribute("role", "status");
+    group.append(status);
+    const { signal } = roles = new AbortController();
+    const read = async () => {
+      const here = () => !signal.aborted && !session.signal.aborted && group.isConnected;
+      try {
+        const available = await choices.characterChoices(signal);
+        if (!here()) return;
+        const items = available.map(one => sendToItem(whoMark(one.title), one.title, "",
+          !!selected && choices.roleKey(selected.ref) === choices.roleKey(one.ref), talk(one)));
+        status.replaceWith(...items);
+      } catch (error) {
+        if (!here()) return;
+        const denied = (error as Problem).status === 403;
+        const retry = el("button", "mw-menu__item", readText(denied ? "workbench.assistant-choosers.roles-denied" : "workbench.assistant-choosers.roles-failed") + " · " + readText("common.control.retry"));
+        retry.type = "button";
+        retry.setAttribute("role", "menuitem");
+        status.replaceWith(retry);
+        retry.addEventListener("click", () => {
+          if (document.activeElement === retry) group.querySelector("button")?.focus({ preventScroll: true });
+          retry.replaceWith(status); void read();
+        });
+      }
+    };
+    void read();
+  };
   const discussionSendToGroup = () => {
     if (!session.project) return [];
     const disc = globalThis.molisWorkDiscussion;
@@ -92,7 +121,23 @@ export function createRecipients({
       sendToItem(msgMark, readText("workbench.discussion.main-title"), "", display.discussionMode && !display.discussionThreadId, () => composer.enterDiscussion(""), unread[""] ? (typeof unread[""] === "number" ? unread[""] : 1) : 0),
       ...topics.map((topic) => sendToItem(msgMark, topic.title, ago(topic.updated_at), display.discussionMode && display.discussionThreadId === topic.id, () => composer.enterDiscussion(topic.id), Number(unread[topic.id] ?? 0))),
     ];
-    return [sendToGroup(readText("workbench.discussion.group-label"), items)];
+    items.forEach((item, index) => { item.dataset.discussionTarget = index ? topics[index - 1]!.id : ""; });
+    const group = sendToGroup(readText("workbench.discussion.group-label"), items);
+    group.dataset.discussions = "";
+    return [group];
+  };
+  const refreshDiscussion = () => {
+    if (!sendToOpen()) return;
+    const previous = sendTo.querySelector<HTMLElement>("[data-discussions]");
+    if (!previous) return;
+    const [next] = discussionSendToGroup();
+    if (!next) return;
+    const focused = previous.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.discussionTarget : undefined;
+    previous.replaceWith(next);
+    if (focused !== undefined) {
+      const topics = [...next.querySelectorAll<HTMLButtonElement>("[data-discussion-target]")];
+      (topics.find(button => button.dataset.discussionTarget === focused) ?? topics[0])?.focus({ preventScroll: true });
+    }
   };
   const paintSendTo = () => {
     const page = globalThis.molisBarReceivers?.front() || null, named = (page?.options as Extract<ComposerOptions, { kind: "ai" }> | undefined)?.receiver?.() || null;
@@ -105,12 +150,16 @@ export function createRecipients({
       const leave = () => { composer.leaveDiscussion(); if (page) editorState.declined = page; };
       // Who carries the conversation in front from its next round, or the new one the next Send starts (WLN-40).
       const now = !onPage && !display.discussionMode && !session.curEvent, to = now ? choices.chosenCharacter() : null;
-      const offered = (choices.characterChoices() || []).filter((one) => one.available).map(one => choices.asChosen(one)!);
       const talk = (ref: AssistantCharacter | null) => () => { leave(); void heading.talkTo(ref).then(composer.syncComposer); };
+      const assistants = sendToGroup(readText("workbench.work-line.now"), [
+        sendToItem(spark, readText("workbench.common.assistant"), "", now && !to && choices.allowsCharacter(), talk(null)),
+      ]);
+      // Only this group gains rows when the read finishes. A person moving
+      // by keyboard keeps the same item and can still activate it.
+      addRoles(assistants, to ?? null, talk);
       sendTo.replaceChildren(
         ...(named ? [sendToGroup(readText("workbench.assistant-composer.this-page"), [sendToItem(mark, named.label, named.detail || "", onPage, () => { composer.leaveDiscussion(); editorState.declined = null; composer.syncComposer(); })])] : []),
-        sendToGroup(readText("workbench.work-line.now"), [sendToItem(spark, readText("workbench.common.assistant"), "", now && !to, talk(null)),
-          ...offered.map((one) => sendToItem(whoMark(one.title), one.title, "", Boolean(now && to && choices.roleKey(to.ref) === choices.roleKey(one.ref)), talk(one)))]),
+        assistants,
         ...discGroup,
         ...(line.length ? [sendToGroup(readText("workbench.work-line.events-on-line"), line.map((event) => sendToItem(glyphOf(event.mark), event.title, "",
           !onPage && !display.discussionMode && (session.curEvent ? session.curEvent === heading.eventKey(event.subject) : event.subject.kind === WORK_KIND && event.subject.id === session.curId), () => { leave(); void heading.openEvent(event); composer.syncComposer(); })))] : []),
@@ -129,7 +178,8 @@ export function createRecipients({
   };
   function closeSendTo(back?: boolean) {
     if (!sendToOpen()) return;
-    sendTo.hidePopover(); attr(sendToTag(), "aria-expanded", "false");
+    roles?.abort(); roles = undefined;
+    sendTo.hidePopover(); sendTo.replaceChildren(); attr(sendToTag(), "aria-expanded", "false");
     if (back) (materials.visible(sendToTag()) ? sendToTag() : input)?.focus();
   }
   function openSendTo() {
@@ -158,5 +208,6 @@ export function createRecipients({
   }, { capture: true, signal: session.signal });
   window.addEventListener("resize", () => closeSendTo(false), { signal: session.signal });
 
-  return { sendToOpen, paintSendTo, openSendTo, closeSendTo };
+  document.addEventListener("molis-work:plugins-changed", () => closeSendTo(true), { signal: session.signal });
+  return { refreshDiscussion, openSendTo, closeSendTo };
 }

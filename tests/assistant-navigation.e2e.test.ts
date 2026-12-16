@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { openCharacters } from "./fixtures/characters-store.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
-import { openWork, putInput, seedWork, sendBarrier, sendBrowser, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const chrome = sharedGoalChrome();
 const nav = "document.querySelector('[data-assistant-works]')";
@@ -120,4 +121,79 @@ test("a page bringing a material to A cannot leave it on B when A's stream opens
   await openWork(page, a);
   await waitFor(`${files}.length === 1`);
   assert.ok(await evaluate(`${files}[0].includes('只属于 A 的材料')`));
+});
+
+test("D-41: the chooser and project dock pass through a click in their margin but still own the editor", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, [], {}, chrome);
+  if (!page) return;
+  const { command, sessionId, evaluate, waitFor } = page;
+  for (const place of ["chooser", "project"]) {
+    if (place === "project") {
+      await page.navigate(() => command("Page.navigate", { url: page.origin + "/projects/" + page.projectId + "/" }, sessionId));
+    }
+    await waitFor(`${field}?.offsetWidth`);
+    // A control in the page, behind the bar's inset. A real press must reach it.
+    const point = await evaluate<{ x:number; y:number }>(`(() => {
+      const bar=document.querySelector(".workbench-bar"), r=bar.getBoundingClientRect();
+      const button=document.createElement("button");
+      window.through=0;
+      button.type="button";
+      button.onclick=event=>{if(event.isTrusted)window.through++};
+      const side=Math.floor(parseFloat(getComputedStyle(bar).paddingLeft)/2);
+      const x=r.left + Math.max(2, side), y=r.top+r.height/2;
+      Object.assign(button.style,{position:"fixed",left:(x-7)+"px",top:(y-7)+"px",width:"14px",height:"14px",
+        zIndex:String(Number(getComputedStyle(bar).zIndex)-1)});
+      bar.before(button);
+      return {x,y};
+    })()`);
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await command("Input.dispatchMouseEvent", { type, button: "left", ...point, clickCount: 1 }, sessionId);
+    }
+    assert.equal(await evaluate("window.through"), 1, place);
+    await page.click("[data-assistant-composer] textarea");
+    assert.equal(await evaluate(`document.activeElement===${field}`), true, place);
+  }
+});
+
+test("Send to preserves keyboard focus during a slow role load, shows failure in place and rereads on retry", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, [], {}, chrome);
+  if (!page) return;
+  const { command, sessionId, origin, projectId, evaluate, waitFor } = page;
+  const records = openCharacters(page.homeDirectory, "web-user");
+  try {
+    const role = records.service.create({ title: "排版校对", instructions: "核对成稿", host_tools: ["read-file"] });
+    records.service.roles.addMember(projectId!, role.character_id);
+  } finally { records.close(); }
+  await page.navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/` }, sessionId));
+  // A new project conversation has no named receiver. More opens the same Send to menu.
+  const more = "[data-assistant-composer] [data-composer-more]";
+  const open = async () => {
+    await page.click(more);
+    await page.click("[data-assistant-composer] [data-composer-control=to]");
+  };
+  const menu = "document.querySelector('[data-assistant-send-to]:popover-open')";
+  await waitFor(`document.querySelector('${more}')?.checkVisibility()`);
+  await putInput(page, "还在写，请保留");
+  const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/characters*", requestStage: "Response" }]);
+  try {
+    await open();
+    const first = await barrier.next();
+    await waitFor(`${menu}?.querySelector('[aria-checked=true]') === document.activeElement`);
+    await evaluate("window.intended = document.activeElement");
+    await barrier.release(first);
+    await waitFor(`${menu}?.textContent.includes('排版校对')`);
+    assert.equal(await evaluate("window.intended === document.activeElement"), true);
+    await evaluate(`${menu}.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`);
+    await waitFor(`document.activeElement.matches('${more}')`);
+    await open();
+    await barrier.drop(await barrier.next());
+    await waitFor(`${menu}?.querySelector('[role=menuitem]')?.textContent.includes("重试")`);
+    assert.equal(await evaluate(`${menu}.textContent.includes("排版校对")`), false);
+    await page.click("[data-assistant-send-to] [role=menuitem]");
+    await barrier.release(await barrier.next());
+    await waitFor(`${menu}?.textContent.includes('排版校对')`);
+    assert.equal(await evaluate(`${menu}.contains(document.activeElement)`), true);
+    assert.equal(await evaluate(`${field}.value`), "还在写，请保留");
+    assert.equal(page.model!.requests.length, 0);
+  } finally { await barrier.close(); }
 });

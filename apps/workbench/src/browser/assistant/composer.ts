@@ -24,8 +24,7 @@ import type { ReadText, Host, Session, Selection, Display, Editor, Api } from ".
 
 interface Options {
   api: Api;
-  sendToOpen: () => boolean;
-  paintSendTo: () => void;
+  refreshDiscussion: () => void;
   switchTo: (id: string | null) => Promise<void>;
   scopeLabel: (scope: AssistantWork["scope"], title?: string) => string;
   info: ReturnType<typeof createInfo>;
@@ -69,7 +68,7 @@ interface Options {
 }
 
 export function createComposer({
-  api, sendToOpen, paintSendTo, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
+  api, refreshDiscussion, switchTo, scopeLabel, info, targeting, choices, openSendTo, newDraftKey, heading,
   paintAim, drafts, catalog, control, closeSendTo, isLive, paintItemPill, receipts, conversation, sender,
   starters, showError, host, readText, getWork, reload, poll, session, editorState, compose, workNav, setWorks,
   worksToggle, materials, notifications, layout, sideToggle, panel, display, island, setPanel, input,
@@ -111,7 +110,7 @@ export function createComposer({
       syncComposer();
     }
     if (detail.showUnreadDot) host.lineConversation?.({ unread: true });
-    if (sendToOpen()) paintSendTo();
+    refreshDiscussion();
   }, { signal: session.signal });
   /** Who the next Send goes to: the work in front, a discussion topic, or a new work — 助理 by default (POLISH-11: this page's own place is never said); a place is named first only when it is not this page's (#1919), so words typed here are not filed elsewhere unseen. */
   const receiverNow = () => {
@@ -134,7 +133,7 @@ export function createComposer({
     if (about && !work?.reply_target) return { open, icon: "sparkles" as const, label: about.title, reset: () => { void switchTo(null); input.focus(); }, resetLabel: readText("workbench.assistant-dock.start-new-work-instead") };
     // A new work of the Assistant's, on a page that takes no words of its own, is what the input is for: it needs no name.
     if (!work && !place && !globalThis.molisBarReceivers?.front() && targeting.nextExec === "assistant" && !targeting.nextChar) return null;
-    if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? choices.executorOffer(targeting.nextExec)!.title : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
+    if (!work) return { open, icon: "sparkles" as const, label: place + (targeting.nextExec !== "assistant" ? choices.executorOffer(targeting.nextExec)?.title || choices.executorIssue() : targeting.nextChar ? targeting.nextChar.title : readText("workbench.common.assistant")),
     };
     const where = work.scope?.project_id !== session.project?.id ? scopeLabel(work.scope, work.scope_title) : "";
     // With a page in front that takes words, say plainly that this Send goes to the Assistant, not to that page.
@@ -156,8 +155,8 @@ export function createComposer({
     // With the side pane shown, its summary (「谁来做」「方式」, the Character) is where these are chosen, as before K3: one place for
     // each choice, so the composer does not repeat them (implementation-plan §3.2's 「更多」 is the narrow composer's fold, not this).
     if (island.hasAttribute("data-side-shown")) return list;
-    if (!work && choices.executorsHere() && targeting.nextExec !== "assistant") list.push({ kind: "select", id: "executor", label: readText("workbench.assistant-dock.who-does"),
-      options: choices.executorChoices().map((one) => ({ value: one.id, label: one.label + (one.id === targeting.nextExec && materials.executorSession(one.id) ? " · " + readText("workbench.assistant-island.session") : "") })), value: targeting.nextExec,
+    if (!work && targeting.nextExec !== "assistant") list.push({ kind: "select", id: "executor", label: readText("workbench.assistant-dock.who-does"),
+      options: choices.executorChoices().map((one) => ({ value: one.id, disabled: one.disabled, label: one.label + (one.id === targeting.nextExec && materials.executorSession(one.id) ? " · " + readText("workbench.assistant-island.session") : "") })), value: targeting.nextExec,
       change: (value) => { targeting.nextExec = value; targeting.nextMode = ""; if (value !== "assistant") targeting.nextChar = undefined; paintAim(); info.paintSum(); } });
     // A new work that continues a session open on the page runs in that session's own mode, shown once it is the work's.
     const offer = choices.modeOffer();

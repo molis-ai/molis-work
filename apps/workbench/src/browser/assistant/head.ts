@@ -254,7 +254,8 @@ export function createHead({
     if (session.curId && !session.curEvent) targeting.pendingChar = ref || null;
     else {
       targeting.nextChar = ref || null; targeting.talkDraft = choices.roleKey(targeting.nextChar?.ref);
-      if (targeting.nextChar) { targeting.nextScope = session.project ? "project" : "personal"; targeting.nextExec = "assistant"; }
+      targeting.nextExec = "assistant"; targeting.nextMode = "";
+      if (targeting.nextChar) targeting.nextScope = session.project ? "project" : "personal";
       if (session.curEvent) await switchTo(null);
     }
     drawHead(); paintAim(); info.paintSum(); input.focus();

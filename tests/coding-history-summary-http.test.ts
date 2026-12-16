@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:http";
-import { draftText, LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
+import { draftText, LocalHost, LocalProjectDatabase, DEMO_PROJECT_ID, seedDemoBoard, releaseProjectPlugins, handleProjectPluginHttp, runWithLocale, openProjectVersionStores, pluginInstallRecords } from "@molis-ai/molis-work-app-local-host";
 import { HISTORY_DIGEST_MARKER } from "@molis-ai/molis-work-plugin-coding";
 import { agentHostCapabilities as agent, type AgentDraftTextRequest, type AgentDraftTextResult, type AgentRunView, type AgentStartRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { projectDirectoryActions } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -60,7 +60,8 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
       throw new Error(`Unexpected capability ${definition.capability_id}`);
     } },
   });
-  const server = createServer((request, response) => { void handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText])).catch(error => { response.writeHead(500); response.end(String(error)); }); });
+  // The web server answers a request in the person's language (`runWithLocale`); the refusal the digest reports is read in it.
+  const server = createServer((request, response) => { void runWithLocale("zh", () => handleProjectPluginHttp(request, response, new URL(request.url!, "http://localhost"), withFakeAgentHost(host(), [agent.draftText]))).catch(error => { response.writeHead(500); response.end(String(error)); }); });
   await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
   const address = server.address(); assert.ok(address && typeof address !== "string");
   const send = async (task: string, extra: Record<string, unknown> = {}) => {

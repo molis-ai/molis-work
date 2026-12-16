@@ -78,10 +78,10 @@ test("an installed service presents its packaged mark and accepts only the retur
 
 test("a package cannot claim a different service's callback, another route or another host", () => {
   const pins = (callback: object) => installedAuthPins(parsePluginManifest(bundle({ ...oauth, callback } as PluginOAuthMethodDeclaration).payload.manifest));
-  assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), /callback/u);
+  assert.throws(() => pins({ path: "/api/settings/connectors/notion/oauth/callback" }), declarationRefusal(/callback/u));
   assert.throws(() => pins({ path: "/api/feed/connectors/example-feed/oauth/callback" }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
   assert.throws(() => pins({ path, project: true }), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" });
-  assert.throws(() => pins({ path, host: "example.com" }), /localhost/u);
+  assert.throws(() => pins({ path, host: "example.com" }), declarationRefusal(/localhost/u));
   assert.ok(pins({ path, host: "localhost" })[0]!.addresses.includes("http://localhost:<port>" + path));
 });
 

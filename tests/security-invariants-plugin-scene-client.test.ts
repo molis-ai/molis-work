@@ -124,7 +124,7 @@ async function platform(t: TestContext, wrap?: (scenes: HostScenes) => HostScene
 function caller() {
   let refusal: ActionError | undefined;
   const context: ActionCallContext = { actor_id: "owner", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [], assert_authority_current: () => { if (refusal) throw refusal; } };
-  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked"); } };
+  return { context, revoke: () => { refusal = new ActionError("actions.forbidden", "the caller was revoked", { text_key: "common.error.forbidden" }); } };
 }
 
 type Env = Awaited<ReturnType<typeof platform>>;
@@ -304,7 +304,9 @@ test("RAC-838 S-89 a plugin cannot register a platform scene's id and version", 
   assert.equal(refusal.code, "actions.scene_duplicate");
   assert.equal(refusal.text_key, "common.error.conflict");
   assert.ok(refusal.message.includes(`${system.scene_id}@${system.version}`));
-  assert.equal(squatted.failed.find(item => item.plugin_id === squat.id)?.message, refusal.message, "the platform reports the kernel's refusal of the reserved scene");
+  // The platform folds the kernel's refusal into its own registration failure; its record carries the code and words, never the developer message.
+  assert.deepEqual(squatted.failed.filter(item => item.plugin_id === squat.id).map(item => [item.status, item.code, item.text_key]),
+    [["failed", "plugin.contribution_unredeemed", "common.error.invalid"]], "the platform reports the failed registration of the reserved scene");
   assert.notEqual(env.running.runtime.list().find(item => item.plugin_id === squat.id)?.state, "running", "the squatter is not running: its actions were never registered and its activation is stopped");
   assert.equal((await inAction(env, env.main, { step: "bind", binding: "after-squat" })).error, undefined, "the plugins' own scenes still work");
 });
@@ -443,7 +445,7 @@ for (const change of ["revoke", "cancel"] as const) {
       bind: (caller, binding, options) => scenes.bind(caller, binding, options),
       runScene: (caller, scene, id, event) => scenes.runScene(caller, scene, id, event),
     }));
-    const who = caller(), cancel = new ActionError("actions.forbidden", "the caller cancelled");
+    const who = caller(), cancel = new ActionError("actions.forbidden", "the caller cancelled", { text_key: "common.error.forbidden" });
     env.main.state.afterAttempt = completed.resolve;
     const pending = inAction(env, env.main, { step: "discover-batch" }, "look", { ...who, context: { ...who.context, signal: abort.signal } });
     try {
@@ -530,7 +532,7 @@ for (const mutation of ["target-grant", "target-replace", "source-stop", "bindin
     const abort = new AbortController(), callerCheck = who.context.assert_authority_current!; let targetGranted = true, reads = 0;
     who.context = { ...who.context, signal: abort.signal, assert_authority_current: (ref, permissions) => {
       callerCheck(ref, permissions);
-      if (ref?.capability_id === judgment.capability_id && !targetGranted) throw new ActionError("actions.forbidden", "target grant revoked");
+      if (ref?.capability_id === judgment.capability_id && !targetGranted) throw new ActionError("actions.forbidden", "target grant revoked", { text_key: "common.error.forbidden" });
     } };
     env.main.state.beforeBindings = async () => { if (++reads === 2) { entered.resolve(); await release.promise; } };
     const pending = inAction(env, env.main, { step: "usages" }, "look", who).catch((error: { code?: string; message?: string }) => ({ value: undefined, error }));
@@ -559,7 +561,7 @@ test("T405-FULL17-C S-89 a target grant revoked during validate_authority is che
   let granted = true;
   who.context = { ...who.context, validate_authority: async ref => {
     if (ref.capability_id === judgment.capability_id) { entered.resolve(); await release.promise; }
-  }, assert_authority_current: ref => { if (ref?.capability_id === judgment.capability_id && !granted) throw new ActionError("actions.forbidden", "current target grant revoked"); } };
+  }, assert_authority_current: ref => { if (ref?.capability_id === judgment.capability_id && !granted) throw new ActionError("actions.forbidden", "current target grant revoked", { text_key: "common.error.forbidden" }); } };
   const pending = inAction(env, env.main, { step: "usages" }, "look", who);
   await Promise.race([entered.promise, pending.then(() => assert.fail("missed target authority await"))]);
   granted = false; release.resolve();

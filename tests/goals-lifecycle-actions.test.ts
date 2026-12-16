@@ -88,7 +88,7 @@ test("lifecycle actions preserve old receipts, active Goal, relations, history, 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:lifecycle", project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write"] };
   const client = host.actionClient(ref), bound = bindActionClient(client, () => caller);
   const snapshot = () => host.withProject(ref, r => boardSnapshot(r.store, project.project_id));
@@ -181,7 +181,7 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, membersWithoutCatalog: "every shipped plugin", completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Lifecycle disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "lifecycle-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const bound = bindActionClient(host.actionClient(ref), () => ({ actor_id: "user", audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: project.project_id, permissions: ["goals:read", "goals:write"] }));

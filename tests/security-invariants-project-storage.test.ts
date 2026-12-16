@@ -103,7 +103,7 @@ test("S-102 a deletion receipt whose recorded staged directory is not this proje
       assert.equal(await catalog.projectDeletion.finishAll(), 1, `the sweep leaves ${JSON.stringify(recorded)} pending`);
       const receipt = receiptOf(catalog, deletionId);
       assert.equal(receipt.cleanup_state, "pending", JSON.stringify(recorded));
-      assert.deepEqual(JSON.parse(receipt.cleanup_error!), [{ owner_id: "project-directory", code: "catalog.project_storage_invalid", text_key: "workbench.project-settings.error.stage-mismatch" }], JSON.stringify(recorded));
+      assert.deepEqual(JSON.parse(receipt.cleanup_error!), [{ owner_id: "project-directory", code: "catalog.project_storage_invalid", text_key: "workbench.projects.error.cleanup-directory-mismatch" }], JSON.stringify(recorded));
       const replay = await catalog.deleteProject({ project_id: projectId, actor_id: "tester", delete_confirmed: true, idempotency_key: key });
       assert.equal(replay.deletion.cleanup_state, "pending", `a person's retry of ${JSON.stringify(recorded)} is refused too`);
       await assert.rejects(catalog.projectDeletion.settleProject(projectId), guarded, `re-creating the project over ${JSON.stringify(recorded)}`);
@@ -178,7 +178,7 @@ test("S-102 a refused deletion receipt runs nothing: no owner is called and ever
       assert.deepEqual(calls, [], `no owner is called: ${edited}`);
       const receipt = receiptOf(catalog, deletionId);
       assert.equal(receipt.cleanup_state, "pending", edited);
-      assert.deepEqual(JSON.parse(receipt.cleanup_error!), [{ owner_id: "project-directory", code: "catalog.project_storage_invalid", text_key: "workbench.project-settings.error.stage-mismatch" }], edited);
+      assert.deepEqual(JSON.parse(receipt.cleanup_error!), [{ owner_id: "project-directory", code: "catalog.project_storage_invalid", text_key: "workbench.projects.error.cleanup-directory-mismatch" }], edited);
       assert.deepEqual(receipt.owner_steps, stepsBefore, `every step stays as it was: ${edited}`);
       assert.equal(existsSync(staged), true, `the stage waits: ${edited}`);
       assert.equal(readFileSync(join(outside, "keep.txt"), "utf8"), "keep", `outside the Home: ${edited}`);
@@ -249,7 +249,7 @@ test("SSC-21 S-102 deleting a default output directory's files never follows a s
     const refused = await deleteWithOutput(catalog, underLinkedOutputs.project_id);
     assert.equal(refused.deletion.cleanup_state, "pending");
     assert.equal(outputStep(refused.deletion).state, "pending");
-    assert.deepEqual(JSON.parse(outputStep(refused.deletion).error!), { code: "catalog.project_storage_invalid", text_key: "workbench.project-settings.error.output-folder" });
+    assert.deepEqual(JSON.parse(outputStep(refused.deletion).error!), { code: "catalog.project_storage_invalid", text_key: "workbench.projects.error.output-not-directory" });
     assert.equal(existsSync(underLinkedOutputs.database_path), false, "the project itself is deleted: only this step waits");
     assert.equal(await catalog.projectDeletion.finishAll(), 1, "the sweep leaves it pending too");
     assert.equal(readFileSync(keep(underLinkedOutputs.project_id), "utf8"), "keep", "nothing outside the Home is removed");

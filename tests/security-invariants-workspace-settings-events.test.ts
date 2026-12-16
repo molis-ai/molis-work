@@ -156,11 +156,11 @@ test("RAC-462 BL-521 S-54 a refused or unchanged settings change sends no worksp
 
   const before = f.heard.length;
   const MEMBER = "catalog.context.workspace_membership_not_found";
-  const refusals: Array<[string, Response, number, string | undefined]> = [
+  const refusals: Array<[string, Response, number, string]> = [
     ["another project's folder is not made the default directory", await f.change(f.first, "set_default", { workspace_id: "workspace-of-another-project" }), 400, MEMBER],
     ["a folder the project never linked is not removed", await f.change(f.first, "remove", { workspace_id: "workspace-unknown" }), 400, MEMBER],
     ["a folder that is still where it was is not repaired", await f.change(f.first, "repair", { workspace_id: workspace.workspace_id, workspace_path: f.folders[2] }), 400, "actions.input_invalid"],
-    ["a change the settings page does not know is refused", await f.call(f.first, "/api/project-settings/directories", "POST", { change: "link", input: {} }), 400, undefined],
+    ["a change the settings page does not know is refused", await f.call(f.first, "/api/project-settings/directories", "POST", { change: "link", input: {} }), 400, "actions.input_invalid"],
   ];
   for (const [why, response, status, code] of refusals) {
     const body = await response.json() as { code?: string };

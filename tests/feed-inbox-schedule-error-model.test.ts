@@ -17,9 +17,9 @@ import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/moli
 
 import * as attentionContracts from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import * as feedContracts from "@molis-ai/molis-work-plugin-feed/contract";
-import { ActionError, platformErrorRecovery, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorRecovery, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { schedulerErrors } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import * as feedPlugin from "@molis-ai/molis-work-plugin-feed";
 import * as inboxPlugin from "@molis-ai/molis-work-plugin-inbox";
 import * as schedulePlugin from "@molis-ai/molis-work-plugin-schedule";
@@ -137,9 +137,11 @@ test("every owner code answers, through the Host's real edge, the status its del
     const edge = await failingEdge(owner);
     try {
       for (const [reason, status] of Object.entries(spec.status)) {
-        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`));
+        // The exit shows dictionary words, never the raise's message: the words of the kind this code declares, in the person's language.
+        const text_key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(declared[reason]!(`${owner} ${reason}`, { key: "common.error.invalid" }))];
+        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, { key: text_key }));
         const recovery = owner === "feed" && reason === "connector_needs_auth" ? { recovery: "reconnect" } : {};
-        assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${spec.prefix}.${reason}`, ...recovery }], `${owner}.${reason}`);
+        assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(text_key), code: `${spec.prefix}.${reason}`, text_key, ...recovery }], `${owner}.${reason}`);
       }
     } finally { await edge.close(); }
   }
@@ -151,9 +153,10 @@ test("a platform code answers one status at Feed, Inbox and Schedule, with the o
     const edge = await failingEdge(owner);
     try {
       for (const [code, status] of platformErrors()) {
-        const answer = await edge.fail(new ActionError(code, "测试消息"));
+        const text_key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(new ActionError(code, "Test message", { text_key: "common.error.invalid" }))];
+        const answer = await edge.fail(new ActionError(code, "Test message", { text_key }));
         const recovery = platformErrorRecovery(code);
-        assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code, ...(recovery ? { recovery } : {}) }]);
+        assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: pageText("zh")(text_key), code, text_key, ...(recovery ? { recovery } : {}) }]);
       }
     } finally { await edge.close(); }
   }

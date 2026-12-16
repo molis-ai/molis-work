@@ -69,7 +69,8 @@ for (const [label, change, refusal] of [
   ["no body path", { body: undefined }, /要写 body/],
   ["no description", { description: undefined }, /要写 description/],
   ["no applies_to", { applies_to: undefined }, /要写 applies_to/],
-  ["an applies_to outside the list", { applies_to: "everyone" }, /applies_to「everyone」不是这里有的场景/],
+  // The install service refuses it (the scene is not one the plugin or an enabled plugin declares) with its own words naming the method.
+  ["an applies_to outside the list", { applies_to: "everyone" }, { code: "plugin.declaration_invalid", text_key: "workbench.plugin-install.error.scene-unavailable", text_args: { skill: "校对" } }],
 ] as const) {
   test(`RAC-2637 S-105 SKP-08 SKC-03 a packaged method with ${label} is refused before any install effect`, async () => {
     const h = await previewHarness();
@@ -79,7 +80,7 @@ for (const [label, change, refusal] of [
         for (const key of Object.keys(method)) if (method[key] === undefined) delete method[key];
         Object.assign(manifest, { methods: [method] });
       });
-      await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), declarationRefusal(refusal)); h.unchanged();
+      await assert.rejects(h.service.preview({ bundle: rawPackage(payload) }, previewWho), refusal instanceof RegExp ? declarationRefusal(refusal) : refusal); h.unchanged();
     } finally { await h.close(); }
   });
 }

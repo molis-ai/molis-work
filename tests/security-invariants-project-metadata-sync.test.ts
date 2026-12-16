@@ -344,7 +344,7 @@ test('PCSYNC-20 actual project registration admits delete and restore through th
  await registration.withMutation!({kind:'receive',event:conflicting,retry:false},()=>registration.withReplica(r=>r.receive(conflicting)));
  assert.equal(releases,1,'parent conflict is recorded without releasing before an explicit choice');
  const view=registration.withReplica(r=>r.inspectConflict!(p.project_id))!;
- await assert.rejects(registration.withMutation!({kind:'resolve',key:p.project_id,choice:'remote',revision:view.revision,state:'stale'},()=>registration.withReplica(r=>r.resolve(p.project_id,'remote',view.revision,'stale'))),/版本已变化/);assert.equal(releases,1);
+ await assert.rejects(registration.withMutation!({kind:'resolve',key:p.project_id,choice:'remote',revision:view.revision,state:'stale'},()=>registration.withReplica(r=>r.resolve(p.project_id,'remote',view.revision,'stale'))),{code:'catalog.project_storage_invalid',text_key:'common.error.sync-conflict-review'});assert.equal(releases,1);
  await registration.withMutation!({kind:'resolve',key:p.project_id,choice:'remote',revision:view.revision,state:view.state},()=>registration.withReplica(r=>r.resolve(p.project_id,'remote',view.revision,view.state)));
  assert.equal(releases,2);await withMolisWorkProjectCatalog({homeDirectory:home},c=>assert.equal(c.recycle.isRecycled(p.project_id),true));
  const recovery=registration.withReplica(r=>r.recoveries!())[0]!;

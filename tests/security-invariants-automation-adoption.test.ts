@@ -68,7 +68,7 @@ test("S-automation-adoption SCAF-01: only the person's current Host card can tur
   await refused({ ...person, actor_id: "someone-else" }, input, "actions.forbidden", "another actor");
   await refused(person, input, "actions.forbidden", "a person action without the original card decision");
   const outside = await fetch(fixture.origin + base(other) + `/api/assistant/works/${offered.work_id}/cards/${card.card_id}/run`, {
-    method: "POST", headers: { "content-type": "application/json", "x-molis-work-control-token": fixture.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
+    method: "POST", headers: { origin: fixture.origin, "content-type": "application/json", "x-molis-work-control-token": fixture.controlToken, "x-molis-work-idempotency-key": crypto.randomUUID() },
     body: JSON.stringify({ revision: card.revision, values: input }),
   });
   assert.equal(outside.status, 403);

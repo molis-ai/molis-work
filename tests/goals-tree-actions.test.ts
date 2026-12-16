@@ -39,7 +39,7 @@ test("tree actions preserve proposals, protected authority, atomic materializati
   // A plugin that holds every Goals permission, started by the Host (S-15).
   const decider = callerPlugin("treedecider", { "goals:read": true, "goals:write": true, "goals:decide": true });
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [decider.definition] }, actionAvailability: (_caller, view) =>
-    denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
+    denied.has(view.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const caller: ActionCallContext = { actor_id: "runtime:tree", audit_actor_id: "runtime:tree:session", runtime_session_id: "session",
     project_id: project.project_id, audience: "agent", principal: { kind: "assistant" }, permissions: ["goals:read", "goals:write", "attention:write"] };
   const client = typedActionClient(host.actionClient(ref)), bound = bindActionClient(client, () => caller);
@@ -200,7 +200,7 @@ test("Web tree approval reaches action policy, preserves trusted provenance and 
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   let denied = false;
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, view) =>
-    denied && view.capability_id === goalsActions.treeDecide.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled" } : { available: true } });
+    denied && view.capability_id === goalsActions.treeDecide.capability_id ? { available: false, code: "actions.plugin_disabled", reason: "Tree disabled", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "tree-control-token-012345678901234";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   const actions = bindActionClient(host.actionClient(ref), () => ({ actor_id: "planner", audience: "agent", principal: { kind: "assistant" }, project_id: project.project_id, permissions: ["goals:read", "goals:write", "attention:write"] }));

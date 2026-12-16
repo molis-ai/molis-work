@@ -50,8 +50,8 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     assert.deepEqual(await service.invoke(caller, homeEventActions.openEvent, request), { target: original.open });
     const { messages } = JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
     const code = "actions.connection_required", reason = "插件内部的连接诊断";
-    duringRead = () => { throw new ActionError(code, reason); };
-    const connectionIssue = ["笔记事项：" + messages["common.error.connection-required"]];
+    duringRead = () => { throw new ActionError(code, reason, { text_key: "common.error.unavailable" }); };
+    const connectionIssue = ["笔记事项：" + messages["common.error.unavailable"]];
     assert.deepEqual((await read()).issues, connectionIssue);
     duringRead = undefined;
     availability = { available: false, code, reason, text_key: "common.error.forbidden" };
@@ -171,7 +171,7 @@ test("Home says nothing about plugins turned off in the project, but still repor
     service.registerProvider({ provider: { provider_id: id, title, kind: "plugin", plugin_id: id, project_id: caller.project_id! }, availability: () => availability,
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: id, title, icon: "note" }, events: [original] }) }] });
   };
-  source("off.notes.events", "停用插件事项", { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" });
+  source("off.notes.events", "停用插件事项", { available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件", text_key: "common.error.plugin-disabled" });
   source("down.notes.events", "服务中断事项", { available: false, code: "actions.service_unavailable", reason: "笔记服务未启动" });
   const result = await service.invoke(caller, homeEventActions.events, window) as HomeEventsResult;
   assert.equal(result.events.length, 0);
@@ -212,7 +212,7 @@ test("RAC-2438 an unavailable source the project's plugin manifest lists is repo
       handlers: createHomeEventHandlers(service, { capability_id: "unavailable.recommendations" }, lookup) });
     const query = defineWorkEventsAction(`${projectId}.off.notes.events`, ["unknown-note"], "停用插件事项", ["notes:read"]);
     service.registerProvider({ provider: { provider_id: `${projectId}.off.plugin`, title: "停用插件事项", kind: "plugin", plugin_id: disabledPluginId, project_id: projectId },
-      availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件" }),
+      availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "此项目未启用该插件", text_key: "common.error.plugin-disabled" }),
       definitions: [query], handlers: [{ ...query, handle: () => ({ source: { surface: disabledPluginId, title: "停用插件事项", icon: "note" }, events: [original] }) }] });
     return await service.invoke({ ...caller, project_id: projectId }, homeEventActions.events, window) as HomeEventsResult;
   };
@@ -253,7 +253,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
       const query = defineWorkEventsAction(`fixture.t374.${project.project_id}.events`, ["unknown-note"], title, ["notes:read"]);
       stops.push(host.actionRegistry(reference).registerProvider({
         provider: { provider_id: `t374.${project.project_id}`, title, kind: "plugin", plugin_id: "04e96c4f-993a-405f-8b01-d65d1b47ef51", project_id: project.project_id },
-        availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "测试策略拒绝" }),
+        availability: () => ({ available: false, code: "actions.plugin_disabled", reason: "测试策略拒绝", text_key: "common.error.plugin-disabled" }),
         definitions: [query], handlers: [{ ...query, handle: () => {
           calls[project.project_id] += 1;
           return assert.fail("an unavailable event provider must not execute");

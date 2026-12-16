@@ -100,7 +100,7 @@ test("APR-11: an exited app never silently retargets the approved action to a ne
   const f = await fixture(t), original = context(); await f.open(original);
   const expected = await surfaceTarget(f.surface, original.control);
   const before = f.frames.length, barrier = f.holdNext("app.state");
-  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control, expected), /exited/u);
+  const rejected = assert.rejects(performSurface(f.surface, { what: "key", keys: ["Enter"] }, original.control, expected), { name: "HelperError", code: "app.gone" });
   await barrier.reached; barrier.reject("app.gone", "original app exited"); await rejected;
   assert.equal(f.frames.slice(before).some(frame => frame.op === "apps.running" || frame.op.startsWith("input.")), false);
   assert.equal(f.desk.target()?.pid, 42);
@@ -108,7 +108,7 @@ test("APR-11: an exited app never silently retargets the approved action to a ne
 
 test("APR-13: desktop focus failures and malformed replies refuse instead of approving a blank field", { timeout: 15_000 }, async t => {
   const f = await fixture(t), original = context(); await f.open(original);
-  const fail = f.holdNext("focused.field"), rejected = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), /unreadable/u);
+  const fail = f.holdNext("focused.field"), rejected = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), { code: "computer.outside_target", text_key: "workbench.computer.error.field" });
   await fail.reached; fail.reject("field.none", "original field unreadable"); await rejected;
   const invalid = f.holdNext("focused.field"), malformed = assert.rejects(surfaceTarget(f.surface, original.control).then(expected => f.surface.focusedField!(original.control, expected)), { code: "computer.driver_unavailable", text_key: "workbench.computer.error.field" });
   await invalid.reached; invalid.release({}); await malformed;

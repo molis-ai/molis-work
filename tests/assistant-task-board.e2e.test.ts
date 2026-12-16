@@ -109,6 +109,12 @@ test("CUI-20–23: 30 tasks with three layers, local tabs, late snapshots and st
     await command("Emulation.setDeviceMetricsOverride", { width, height: 780, deviceScaleFactor: 1, mobile: width < 400 }, sessionId);
     await waitFor("one('.mw-task-glance')?.offsetWidth && !one('.assistant-side').offsetWidth");
     assert.deepEqual(await evaluate(controls), [true,true,true], "task ring, send and editor each own their hit target at " + width);
+    const glance = await evaluate<string>("one('.mw-task-glance').innerText");
+    for (const state of notes.slice(3)) assert.ok(glance.includes(state), "the collapsed board must name every exception: " + glance);
+    assert.equal(await evaluate(`(() => {
+      const button = one('.mw-task-glance'), label = button.querySelector('small'), title = label.previousElementSibling;
+      return [title, label, button].every(node => node.offsetWidth > 0 && node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth);
+    })()`), true);
     await click(".mw-task-glance");
     await waitFor("one('.assistant-main .mw-tasks')?.offsetWidth");
     assert.equal(await evaluate("one('.assistant-main').scrollWidth <= one('.assistant-main').clientWidth && row('c').getBoundingClientRect().right <= innerWidth"), true);

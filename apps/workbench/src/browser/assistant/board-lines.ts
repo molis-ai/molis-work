@@ -114,7 +114,8 @@ export function presentBoard(state: Exclude<ConversationBoardState, { kind: "loa
   const summary = globalThis.format.list.text(states.filter(flag => counts[flag]).map(flag => say("workbench.assistant-board.count", { state: words.states[flag], n: counts[flag] })));
   const mark = offline ? "checking" : primary?.state ?? "queued";
   const title = notice || summary || label;
-  const issues = alerts.filter(flag => counts[flag] && flag !== primary?.state);
+  // The leading dot alone cannot tell a person they are needed.
+  const issues = alerts.filter(flag => counts[flag]);
   const more = issues.length ? globalThis.format.list.text(issues.map(flag => words.states[flag]))
     : counts.running > 1 ? say("workbench.assistant-board.more", { n: counts.running - 1 }) : undefined;
   return {

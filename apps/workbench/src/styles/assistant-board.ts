@@ -21,7 +21,10 @@ export const ASSISTANT_BOARD_STYLES = `
   .assistant-board-tabs,.assistant-record-path { flex:none; min-width:0 }
   .assistant-board-glance { min-width:0; max-width:100% }
   .assistant-board-glance .mw-task-glance { width:100% }
-  .assistant-board-glance .mw-task-glance > small { margin-inline-start:auto; white-space:nowrap }
+  /* Share a narrow line between the name and the exceptions. A long list
+     may wrap, but must never squeeze the task name down to the dot. */
+  .assistant-board-glance .mw-task-glance > span:has(+ small) { flex:none; max-width:50% }
+  .assistant-board-glance .mw-task-glance > small { margin-inline-start:auto; flex-shrink:1; min-width:0; overflow-wrap:anywhere; text-align:end }
   .assistant-board .mw-task-line[data-alert=waiting] .mw-task-line__note { color:var(--amber) }
   .assistant-board .mw-task-line[data-alert=failed] .mw-task-line__note { color:var(--red) }
   .mw-capsule .assistant-board-ring[hidden] { display:none }

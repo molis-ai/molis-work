@@ -168,6 +168,5 @@ declare global {
     molisWorkbenchPositionFrom?: typeof molisWorkbenchPositionFrom;
   }
   var __molisSideLinks: boolean | undefined;
-  var molisWorkPreferences: { sync(): void } | undefined;
   var molisCraft: { turn(node: HTMLElement, back: boolean): void } | undefined;
 }

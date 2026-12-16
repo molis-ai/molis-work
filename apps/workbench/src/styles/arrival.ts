@@ -54,6 +54,8 @@ export const ARRIVAL_STYLES = String.raw`
   .arrival[data-screen="welcome"] .arrival-global { display: none; }
   .arrival-theme { display: none; }
   .arrival[data-screen="welcome"] .arrival-theme { display: inline-flex; }
+  :root[data-resolved-theme="light"] .arrival-theme [data-theme-option="light"],
+  :root[data-resolved-theme="dark"] .arrival-theme [data-theme-option="dark"] { display: none; }
 
   /* ───────── The bar: three blocks whose contents change, level with the input's foot ───────── */
   .arrival-bar { position: relative; z-index: 30; display: grid; grid-template-columns: minmax(150px, 1fr) minmax(200px, 680px) minmax(max-content, 1fr); align-items: end; gap: 24px; min-width: 0; padding: 10px var(--sheet-inset, 14px); }

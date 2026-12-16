@@ -3,7 +3,6 @@ import { btn, choice, esc, glyph, primary, title, type Steps } from "./parts.js"
 import type { Intro, Page } from "./state.js";
 import type { Render } from "./types.js";
 
-export const preferences = (globalThis as typeof globalThis & { molisWorkPreferences: { theme(): string; density(): string } }).molisWorkPreferences;
 export const introKey = "molis-work:onboarding-intro";
 export const readIntro = () => {
   try {
@@ -110,8 +109,10 @@ export function createWelcome(
     );
   }
   function appearance() {
-    const theme = preferences.theme(), density = preferences.density();
-    const opt = (attr: string, value: string, label: string, current: string, g: string) =>
+    const preferences = globalThis.molisWorkPreferences;
+    const theme = preferences?.theme() ?? document.documentElement.dataset.theme;
+    const density = preferences?.density() ?? document.documentElement.dataset.density;
+    const opt = (attr: string, value: string, label: string, current: string | undefined, g: string) =>
       choice({ label: globalThis.t.text(label), icon: g, selected: current === value, attrs: { [attr]: value } });
     return {
       kind: "welcome",

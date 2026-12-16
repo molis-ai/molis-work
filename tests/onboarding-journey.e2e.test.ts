@@ -164,13 +164,16 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
     document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),
     document.querySelector('.welcome-options').getAttribute('aria-label')
   ]`), ["true", "Language"]);
-  // Repaint the same step through the real titlebar, including the return to the original theme.
-  const theme = await evaluate("document.documentElement.dataset.resolvedTheme");
-  await click("#cx-theme");
-  assert.notEqual(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
+  // The titlebar always shows one switch, including when following the system.
+  const theme = await evaluate<"light" | "dark">("document.documentElement.dataset.resolvedTheme");
+  const switchTheme = async (to: "light" | "dark") => {
+    assert.deepEqual(await evaluate("[...document.querySelectorAll('.arrival-theme button')].filter(b => b.getClientRects().length).map(b => b.dataset.themeOption)"), [to]);
+    await click(`.arrival-theme [data-theme-option=${to}]`);
+    assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), to);
+  };
+  await switchTheme(theme === "light" ? "dark" : "light");
   assert.equal(await evaluate("molisWorkPreferences.theme() === document.documentElement.dataset.resolvedTheme && document.documentElement.dataset.resolvedTerminalTheme === molisWorkPreferences.theme()"), true);
-  await click("#cx-theme");
-  assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), theme);
+  await switchTheme(theme);
   assert.deepEqual(await evaluate(`[
     document.querySelector('.ob-greeting strong').matches(':lang(en)'),
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
@@ -184,12 +187,19 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
     getComputedStyle(document.querySelector('.ob-greeting strong')).fontSize,
     document.querySelector('.ob-greeting strong').textContent
   ]`), ["true", true, "66px", "你好。"]);
+  // The first-paint values are still available if the page preferences haven't been installed.
+  await evaluate("window.savedPreferences = window.molisWorkPreferences; window.molisWorkPreferences = undefined");
   await click("[data-action=intro-next]");
   await waitFor("document.querySelector('.welcome')?.dataset.step === 'appearance'");
-  await click("[data-theme-option=dark]");
+  assert.deepEqual(await evaluate(`[
+    document.querySelector('.welcome-options [data-theme-option][aria-pressed=true]').dataset.themeOption,
+    document.querySelector('.welcome-options [data-density-option][aria-pressed=true]').dataset.densityOption
+  ]`), [theme, "standard"]);
+  await evaluate("window.molisWorkPreferences = window.savedPreferences; delete window.savedPreferences");
+  await click(".welcome-options [data-theme-option=dark]");
   assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), "dark", "a theme takes hold the moment it is chosen");
   await assertLayoutClean(evaluate, "appearance, dark");
-  await click("[data-theme-option=light]");
+  await click(".welcome-options [data-theme-option=light]");
   // The option just chosen has the focus, so Enter would choose it again; the button in the bar goes on.
   await click("[data-action=intro-next]");
   await waitFor(obView("sources"));

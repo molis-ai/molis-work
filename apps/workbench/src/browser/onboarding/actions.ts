@@ -12,7 +12,7 @@ import { pickerOf } from "./sources.js";
 import type { Page, Progress, Selection } from "./state.js";
 import type { Render, SourceKind } from "./types.js";
 import type { Uploads } from "./uploads.js";
-import { introKey, preferences, type Welcome } from "./welcome.js";
+import { introKey, type Welcome } from "./welcome.js";
 
 interface ActionHost extends Frame {
   selection: Selection;
@@ -148,17 +148,6 @@ export function bindActions(host: ActionHost) {
         page.error = keepFailure(err);
         render();
       }
-      return;
-    }
-    if (b.id === "cx-theme") {
-      // Let the document's delegated preference handler apply this click like an appearance choice.
-      const theme = preferences.theme();
-      const dark = theme === "dark" || (theme === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
-      b.dataset.themeOption = dark ? "light" : "dark";
-      document.addEventListener("click", () => {
-        delete b.dataset.themeOption;
-        b.removeAttribute("aria-pressed");
-      }, { once: true });
       return;
     }
     if (b.dataset.open && pickerOf(b.dataset.open)) {

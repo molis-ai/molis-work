@@ -405,7 +405,7 @@ export class GoalTreeProposalNormalizer {
       }
       if (issues.length) {
         // The provenance owner and the affected-object validation above produce this finite set.
-        throw treeErrors[issues[0]!.code as TreeErrorCode](issues.map(issue => `${issue.path}: ${issue.message}`).join("\n"), {
+        throw treeErrors[issues[0]!.code as TreeErrorCode](issues.map(issue => `${issue.path}: ${issue.message}`).join("\n"), undefined, {
           path: issues[0]!.path, issues,
           recovery: "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。",
         });

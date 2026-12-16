@@ -76,7 +76,7 @@ export function indexDocument(action: "stage" | "unstage", workspaceName: string
 export async function inspectGitIndex(context: GitReadContext, workspaceId: string, document: { files: readonly GitIndexFile[] }) {
   const { vcs } = context;
   const state = await readStatusOrDiff(context, { kind: "status", workspace_id: workspaceId });
-  if (state.outcome !== "status") throw "message" in state ? gitErrors.read_failed(state.message, { outcome: state.outcome }) : gitRefusal("git.error.status-unreadable", undefined, gitErrors.read_failed, "仓库状态不可读");
+  if (state.outcome !== "status") throw "message" in state ? gitErrors.read_failed(state.message, undefined, { outcome: state.outcome }) : gitRefusal("git.error.status-unreadable", undefined, gitErrors.read_failed, "仓库状态不可读");
   // An index another Git writer is writing is no evidence of what it holds: the person waits and checks again.
   const index = async () => {
     const live = await vcs.indexState({ directory: folder(workspaceId) });
@@ -107,7 +107,7 @@ export async function prepareGitIndex(context: GitReadContext, intent: GitIndexI
   ]);
   const side = intent.action === "stage" ? "worktree" : "index";
   const read = await readStatusOrDiff(context, { ...intent, kind: "diff", side });
-  if (read.outcome !== "diff") throw "message" in read ? gitErrors.read_failed(read.message, { outcome: read.outcome }) : gitRefusal("git.error.index.diff-unreadable", undefined, gitErrors.read_failed, "差异不可读");
+  if (read.outcome !== "diff") throw "message" in read ? gitErrors.read_failed(read.message, undefined, { outcome: read.outcome }) : gitRefusal("git.error.index.diff-unreadable", undefined, gitErrors.read_failed, "差异不可读");
   if (read.revision !== intent.revision) throw gitChanged("git.error.index.revision-changed", undefined, "预览后文件或暂存区已改变，请重新打开差异");
   const name = read.path.join("/");
   if (intent.action === "stage") await rawStagingAllowed(vcs, intent.workspace_id, [name]);

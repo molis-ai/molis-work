@@ -49,7 +49,7 @@ export function validatePortablePartitionEnablement(key:string,value:unknown,opt
  */
 export function assertPartitionEnablementReady(db:ProjectsSqliteDatabase,partitionId:string):void {
   if (!db.prepare('SELECT 1 FROM projects WHERE project_id=?').get(partitionId)) {
-    throw errors.sync_enablement_waiting('catalog.sync_enablement_waiting', { sync_waiting: true });
+    throw errors.sync_enablement_waiting('catalog.sync_enablement_waiting', undefined, { sync_waiting: true });
   }
 }
 

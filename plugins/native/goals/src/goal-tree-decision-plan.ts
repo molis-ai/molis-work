@@ -20,7 +20,7 @@ export class GoalTreeDecisionPlan {
   ): never {
     const detail = String(conflict.message ?? conflict.code ?? "当前事实与提案不一致");
     const recovery = String(conflict.recovery ?? this.ports.materialization.recovery(conflict));
-    throw treeErrors["goals.goal_tree_proposal.whole_confirmation_conflict"](`整份提案中的条目「${item.item_id}」暂时不能采用：${detail}。本次整份确认没有写入任何变更；${recovery}`, {
+    throw treeErrors["goals.goal_tree_proposal.whole_confirmation_conflict"](`整份提案中的条目「${item.item_id}」暂时不能采用：${detail}。本次整份确认没有写入任何变更；${recovery}`, undefined, {
         item_id: item.item_id,
         original_code: conflict.code ?? null,
         conflict,
@@ -36,7 +36,7 @@ export class GoalTreeDecisionPlan {
         throw treeErrors["goals.goal_tree_proposal.whole_confirmation_mixed"]("整份确认不能同时携带逐项决定；请二选一");
       }
       if (proposal.state !== "pending") {
-        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_requires_pristine_proposal"]("这份提案已经有条目落地，不能再作为一份完整变更原子确认；请基于当前 Goal Tree 生成只包含未落地内容的修订提案", {
+        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_requires_pristine_proposal"]("这份提案已经有条目落地，不能再作为一份完整变更原子确认；请基于当前 Goal Tree 生成只包含未落地内容的修订提案", undefined, {
             proposal_id: proposal.proposal_id,
             state: proposal.state,
             next_action: "create_revision_from_current_tree",
@@ -47,7 +47,7 @@ export class GoalTreeDecisionPlan {
         (authority.authority_source === "runtime_dialogue" &&
           authority.prompted_proposal_id !== proposal.proposal_id)
       ) {
-        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_ambiguous"]("简短确认只有在上一问明确点名这一整份提案时才能生效；请绑定准确的 Proposal ID，或逐项说明决定", {
+        throw treeErrors["goals.goal_tree_proposal.whole_confirmation_ambiguous"]("简短确认只有在上一问明确点名这一整份提案时才能生效；请绑定准确的 Proposal ID，或逐项说明决定", undefined, {
             proposal_id: proposal.proposal_id,
             whole_confirmation_prompted: authority.whole_confirmation_prompted === true,
             prompted_proposal_id: authority.prompted_proposal_id ?? null,

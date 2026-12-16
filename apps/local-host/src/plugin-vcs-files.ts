@@ -192,7 +192,7 @@ export async function readPlaceFile(root: string, file: string, maxBytes: number
     if (!opened.isFile()) throw vcsErrors.file_invalid("不是可读的普通文本文件");
     const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
     const hash = createHash("sha256"), parts: string[] = [];
-    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`, { max_bytes: maxBytes });
+    const tooLarge = () => vcsErrors.output_too_large(`文件超过本次读取的 ${maxBytes} 字节预算`, undefined, { max_bytes: maxBytes });
     if (opened.size > maxBytes) throw tooLarge();
     let total = 0, units = 0;
     const append = (bytes?: Buffer) => {
@@ -291,7 +291,7 @@ export async function writeReviewedFiles(root: string, files: readonly VcsReview
       written++;
     }
   } catch (error) {
-    if (written > 0) throw vcsErrors.uncertain("部分文件已经写入，请核对后再继续", { written });
+    if (written > 0) throw vcsErrors.uncertain("部分文件已经写入，请核对后再继续", undefined, { written });
     throw error;
   }
 }

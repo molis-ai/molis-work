@@ -124,7 +124,7 @@ export async function fetchMaterialPublicBytes(value: string, options: MaterialP
         }
         catch (error) { reject(error); } return;
       }
-      if (explicitDocument ? status < 200 || status >= 300 : status !== 200) { response.destroy(); reject(([401, 403, 412, 429].includes(status) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)(`来源返回 ${status}；原链接保留，可以粘贴原文或上传文件继续整理`, { status }, { key: "common.error.material-source-status", args: { status } })); return; }
+      if (explicitDocument ? status < 200 || status >= 300 : status !== 200) { response.destroy(); reject(([401, 403, 412, 429].includes(status) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)(`来源返回 ${status}；原链接保留，可以粘贴原文或上传文件继续整理`, { key: "common.error.material-source-status", args: { status } }, { status })); return; }
       const declared = Number(response.headers["content-length"]);
       if (Number.isFinite(declared) && declared > maxBytes) { response.destroy(); reject(materialSourceErrors.too_large(`来源超过 ${Math.round(maxBytes / 1024 / 1024)} MB 读取限制`)); return; }
       void readMaterialPublicBody(response, response.headers["content-encoding"] ?? "", maxBytes).then(data => finish({ data, type: response.headers["content-type"] ?? "", final_url: url.href, status }), reject);

@@ -32,22 +32,20 @@ export function assertMcpToolAllowed(
   if (catalog && !catalog.entries.some(entry => entry.definition.name === name)) {
     const known = catalog.known_names.has(name) || isPlatformMcpTool(name);
     if (!known) {
-      throw mcpErrors.tool_unknown(`${readErrorWord("common.error.not-found")}: ${name}`, undefined, { key: "common.error.not-found" });
+      throw mcpErrors.tool_unknown(`${readErrorWord("common.error.not-found")}: ${name}`, { key: "common.error.not-found" });
     }
     if (state.audience === "runtime" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name)) {
       throw mcpErrors.authority_denied(
         `${readErrorWord("common.error.forbidden")}: ${name}`,
-        undefined,
         { key: "common.error.forbidden" },
       );
     }
-    throw mcpErrors.tool_disabled(`${readErrorWord("common.error.unavailable")}: ${name}`, undefined, { key: "common.error.unavailable" });
+    throw mcpErrors.tool_disabled(`${readErrorWord("common.error.unavailable")}: ${name}`, { key: "common.error.unavailable" });
   }
   if (state.audience === "management") return;
   if (!runtimeSurface(name, catalog)) {
     throw mcpErrors.authority_denied(
       `${readErrorWord("common.error.forbidden")}: ${name}`,
-      undefined,
       { key: "common.error.forbidden" },
     );
   }
@@ -66,6 +64,7 @@ export function assertMcpProjectConnected(state: McpAuthorityState, callContext:
     if (state.connectionState.observe(host.runtimeContext) === "refresh_required") {
       throw mcpErrors.context_refresh_required(
         readErrorWord("common.error.conflict"),
+        { key: "common.error.conflict" },
         {
           next_action: "context_resolve_then_retry",
           requires_bind: false,
@@ -73,14 +72,12 @@ export function assertMcpProjectConnected(state: McpAuthorityState, callContext:
           retry_same_idempotency_key: true,
           retry_when_context_status: "bound",
         },
-        { key: "common.error.conflict" },
       );
     }
   }
   if (!state.runtimeConnection) {
     throw mcpErrors.connection_incomplete(
       readErrorWord("common.error.connection-required"),
-      undefined,
       { key: "common.error.connection-required" },
     );
   }
@@ -93,7 +90,6 @@ export function requireMcpRuntimeContextHost(
   if (!state.runtimeContextHost) {
     throw mcpErrors.context_host_missing(
       readErrorWord("common.error.invalid"),
-      undefined,
       { key: "common.error.invalid" },
     );
   }

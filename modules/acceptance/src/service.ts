@@ -151,7 +151,7 @@ export class AcceptanceService {
         if (!request.touches) throw acceptanceErrors.invalid("再次交付要写明这一版动了哪几项要求");
         touches = [...new Set(request.touches.map(id => id.trim()))];
         const unknown = touches.find(id => !ids.has(id));
-        if (unknown !== undefined) throw acceptanceErrors.requirement_unknown("这一版写明动到的要求不在清单里", { requirement_id: unknown });
+        if (unknown !== undefined) throw acceptanceErrors.requirement_unknown("这一版写明动到的要求不在清单里", undefined, { requirement_id: unknown });
       }
       this.store.addDelivery(subjectNo, { round: (last?.round ?? 0) + 1, version, summary: clean(request.summary), touches, made_in_session: madeIn ? caller.session : null, made_in_run: madeIn, delivered_at: at }, caller.actor_id);
     });
@@ -206,7 +206,7 @@ export class AcceptanceService {
       const subjectNo = this.known(caller, subject), rows = this.store.rows(subjectNo);
       reports.forEach((report, index) => {
         const requirement = assessed.find(row => row.requirement_id === report.requirement_id.trim());
-        if (!requirement) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", { requirement_id: report.requirement_id });
+        if (!requirement) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", undefined, { requirement_id: report.requirement_id });
         const stands = standsOn(rows.deliveries, requirement.requirement_id)!, checked = report.checked.version.trim(), cited = citedGaps[index];
         // Evidence of a delivered version the requirement does not stand on is marked stale rather than applied to the current delivery.
         const gap: AcceptanceGap | null = cited === undefined ? "wrong_object" : checked !== stands.version ? "evidence_stale" : cited;
@@ -240,10 +240,10 @@ export class AcceptanceService {
         if (!same) throw acceptanceErrors.invalid("决定编号已经被别的决定使用");
       } else {
         if (!latest) throw acceptanceErrors.version_unknown("还没有记过交付，没有可认可的版本");
-        if (latest.version !== request.version.trim()) throw acceptanceErrors.selection_changed("交付的版本在你看过之后变了，请按现在的版本再看一遍", { version: latest.version });
+        if (latest.version !== request.version.trim()) throw acceptanceErrors.selection_changed("交付的版本在你看过之后变了，请按现在的版本再看一遍", undefined, { version: latest.version });
         for (const item of items) {
           const requirement = current.find(row => row.requirement_id === item.id);
-          if (!requirement || requirement.version !== item.version) throw acceptanceErrors.selection_changed("有一项要求在你看过之后变了，请按现在的内容再看一遍", { requirement_id: item.id });
+          if (!requirement || requirement.version !== item.version) throw acceptanceErrors.selection_changed("有一项要求在你看过之后变了，请按现在的内容再看一遍", undefined, { requirement_id: item.id });
           const stands = standsOn(rows.deliveries, requirement.requirement_id)!;
           this.store.addDecision(subjectNo, { decision_id: decisionId, requirement_id: requirement.requirement_id, requirement_version: requirement.version, stands_round: stands.round, version: stands.version,
             decision: item.decision, note: item.note, actor_id: caller.actor_id, decided_at: at });

@@ -52,12 +52,12 @@ export function sessionSourceFailure(
 ): ActionError {
   const details = { failure_kind: kind, retryable };
   if (kind === "login_expired" || kind === "connection_removed" || kind === "account_changed") {
-    return sessionsErrors.needs_login(message, details);
+    return sessionsErrors.needs_login(message, undefined, details);
   }
   if (kind === "version_mismatch" || kind === "parse_error") {
-    return sessionsErrors.version_unreadable(message, details);
+    return sessionsErrors.version_unreadable(message, undefined, details);
   }
-  return sessionsErrors.read_failed(message, details);
+  return sessionsErrors.read_failed(message, undefined, details);
 }
 
 export function readSessionSourceFailure(error: unknown): SessionSourceFailureInfo | null {

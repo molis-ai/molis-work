@@ -41,7 +41,7 @@ export function createScheduleActionPorts(options: {
   };
   const asView = (taskId: string): ScheduleConversationTaskView => {
     const task = getScheduleConversationTask(options.db, taskId);
-    if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+    if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
     return viewOf(task);
   };
   return {
@@ -49,7 +49,7 @@ export function createScheduleActionPorts(options: {
     setEnabled: (jobId, enabled) => {
       const job = options.schedule.get(jobId);
       if (job && isScheduleConversationJob(job)) {
-        throw scheduleErrors.task_invalid("对话任务请用任务自己的开关", undefined, { key: "schedule.error.conversation-task-switch" });
+        throw scheduleErrors.task_invalid("对话任务请用任务自己的开关", { key: "schedule.error.conversation-task-switch" });
       }
       if (job && enabled) options.reminders?.assertCanEnable(job);
       const operation = setScheduledOperationEnabled(options.db, options.schedule, jobId, enabled);
@@ -95,7 +95,7 @@ export function createScheduleActionPorts(options: {
     deleteTask(taskId) {
       options.db.transaction(() => {
         const task = getScheduleConversationTask(options.db, taskId);
-        if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+        if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
         deleteScheduleConversationTask(options.db, taskId);
         if (task.job_id && options.schedule.get(task.job_id)) options.schedule.cancel(task.job_id);
       }).immediate();

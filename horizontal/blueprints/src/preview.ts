@@ -50,7 +50,7 @@ export async function readOwnerValues(access: SettingsAccess, wanted: readonly P
 async function readCandidates(access: SettingsAccess, wanted: ReadonlySet<string>, caller: ActionExecutionContext) {
   const declared = (await access.discover()).filter(item => wanted.has(item.entry.key));
   if (new Set(declared.map(item => item.entry.key)).size !== declared.length) {
-    throw blueprintsErrors.step_conflict("多个提供方声明了同一个设置，请先检查安装", undefined, {
+    throw blueprintsErrors.step_conflict("多个提供方声明了同一个设置，请先检查安装", {
       key: "workbench.blueprints.error.duplicate-setting-provider",
     });
   }
@@ -71,17 +71,17 @@ function currentValue(current: EffectiveSetting | undefined, unavailable?: strin
 export async function previewSettings(store: AdoptionStore, access: SettingsAccess, caller: ActionExecutionContext,
   input: BlueprintAdoptionPreviewInput, draft: BlueprintDraftResult["draft"]): Promise<BlueprintAdoptionPreviewResult> {
   if (input.upgrade_of || input.source.kind !== "draft") {
-    throw blueprintsErrors.part_unsupported("场景包版本升级尚未开放", undefined, {
+    throw blueprintsErrors.part_unsupported("场景包版本升级尚未开放", {
       key: "workbench.blueprints.error.upgrade-not-available",
     });
   }
   if (input.target.kind === "current_project" && !caller.project_id) {
-    throw blueprintsErrors.part_unsupported("请选择目标项目", undefined, {
+    throw blueprintsErrors.part_unsupported("请选择目标项目", {
       key: "workbench.blueprints.error.target-project-required",
     });
   }
   if (draft.source.revision !== input.source.revision) {
-    throw blueprintsErrors.step_conflict("草稿已经修改，请重新查看", undefined, {
+    throw blueprintsErrors.step_conflict("草稿已经修改，请重新查看", {
       key: "workbench.blueprints.error.draft-changed",
     });
   }
@@ -92,7 +92,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
   const selected = new Set(input.part_ids);
   if (changes.size !== (input.changes?.length ?? 0) || selected.size !== input.part_ids.length
     || input.part_ids.some(id => !all.has(id)) || [...changes.keys()].some(id => !selected.has(id))) {
-    throw blueprintsErrors.part_unsupported("请检查所选部分是否重复或已离开当前草稿", undefined, {
+    throw blueprintsErrors.part_unsupported("请检查所选部分是否重复或已离开当前草稿", {
       key: "workbench.blueprints.error.invalid-part-selection",
     });
   }
@@ -100,7 +100,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     const next = changes.get(part.part_id)?.proposal;
     if (!next) return part;
     if (next.kind !== part.proposal.kind || next.kind === "setting" && part.proposal.kind === "setting" && next.key !== part.proposal.key) {
-      throw blueprintsErrors.part_unsupported("只能修改同一部分和设置的建议", undefined, {
+      throw blueprintsErrors.part_unsupported("只能修改同一部分和设置的建议", {
         key: "workbench.blueprints.error.change-target-mismatch",
       });
     }
@@ -119,7 +119,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
       affected_step_ids: draft.blueprint.steps.filter(step => step.part_ids.includes(part_id)).map(step => step.step_id) };
     const change = changes.get(part_id), owner = proposal.kind === "setting" ? found.get(proposal.key) : undefined;
     if (change?.selection || change?.action && (!owner || canonicalJsonText(change.action) !== canonicalJsonText(owner.binding.write))) {
-      throw blueprintsErrors.part_unsupported("只能选择预览中列出的设置主人", undefined, {
+      throw blueprintsErrors.part_unsupported("只能选择预览中列出的设置主人", {
         key: "workbench.blueprints.error.owner-not-in-preview",
       });
     }

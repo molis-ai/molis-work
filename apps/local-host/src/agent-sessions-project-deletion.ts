@@ -30,8 +30,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
   const lifecycle = async () => {
     await ports.ready();
     const found = ports.agentHost.adapter("prologue").sessionLifecycle;
-    if (!found) throw hostErrors.project_conversations_unremovable("Agent 执行服务没有提供删对话的入口，这个项目的对话还在；这一步留着", undefined,
-      { key: "common.error.project-conversations-unremovable" });
+    if (!found) throw hostErrors.project_conversations_unremovable("Agent 执行服务没有提供删对话的入口，这个项目的对话还在；这一步留着", { key: "common.error.project-conversations-unremovable" });
     return found;
   };
   return projectDeletedHooksFor(ports.homeDirectory).register({ ...AGENT_SESSIONS_OWNER, alive: ports.alive,

@@ -36,7 +36,7 @@ export function parseOptionalReportProgress(
   if (record == null) return null;
   const unexpected = Object.keys(record).filter((key) => !REPORT_PROGRESS_KEYS.has(key));
   if (unexpected.length) {
-    throw goalErrors["goals.event_report.unknown_progress_field"](`不能使用未许可的进展字段：${unexpected.join("、")}`, {
+    throw goalErrors["goals.event_report.unknown_progress_field"](`不能使用未许可的进展字段：${unexpected.join("、")}`, undefined, {
       fields: unexpected,
     });
   }
@@ -88,7 +88,7 @@ export function normalizeTypeDefinition(
   const seen = new Set<string>();
   for (const field of fields) {
     if (seen.has(field.field_id)) {
-      throw goalErrors["goals.event_config.duplicate_field_id"](`字段 ID 重复: ${field.field_id}`, { field_id: field.field_id });
+      throw goalErrors["goals.event_config.duplicate_field_id"](`字段 ID 重复: ${field.field_id}`, undefined, { field_id: field.field_id });
     }
     seen.add(field.field_id);
   }
@@ -107,10 +107,10 @@ function normalizeField(field: GoalEventTypeDefinitionInput["fields"][number], i
   assertAllowedKeys(field, FIELD_KEYS, `字段 ${index + 1}`);
   const fieldId = requiredText(field.field_id, "goals.event_config.field_id_required", `字段 ${index + 1} 缺少稳定 ID`).trim();
   if (RESERVED_FIELD_IDS.has(fieldId)) {
-    throw goalErrors["goals.event_config.reserved_field"](`字段 ID ${fieldId} 不能用来伪造批准或连接状态`, { field_id: fieldId });
+    throw goalErrors["goals.event_config.reserved_field"](`字段 ID ${fieldId} 不能用来伪造批准或连接状态`, undefined, { field_id: fieldId });
   }
   if (!goalEventFieldFormats.includes(field.format)) {
-    throw goalErrors["goals.event_config.unsupported_field_format"](`不支持的字段格式: ${String(field.format)}`, { field_id: fieldId });
+    throw goalErrors["goals.event_config.unsupported_field_format"](`不支持的字段格式: ${String(field.format)}`, undefined, { field_id: fieldId });
   }
   const source = field.source
     ? {
@@ -183,16 +183,16 @@ export function normalizePayload(
   const normalized = Object.create(null) as Record<string, string>;
   for (const key of Object.keys(payload)) {
     if (RESERVED_FIELD_IDS.has(key)) {
-      throw goalErrors["goals.event_report.forged_authority"](`领域 payload 不能伪造 ${key}`, { field_id: key });
+      throw goalErrors["goals.event_report.forged_authority"](`领域 payload 不能伪造 ${key}`, undefined, { field_id: key });
     }
     const field = allowed.get(key);
-    if (!field) throw goalErrors["goals.event_report.unknown_field"](`未登记的字段: ${key}`, { field_id: key });
+    if (!field) throw goalErrors["goals.event_report.unknown_field"](`未登记的字段: ${key}`, undefined, { field_id: key });
     setOwn(normalized, key, payload[key]);
   }
   for (const field of fields) {
     const value = Object.hasOwn(normalized, field.field_id) ? normalized[field.field_id] : undefined;
     if (field.required && (value == null || !value.trim())) {
-      throw goalErrors["goals.event_report.missing_required_field"](`缺少必填字段: ${field.field_id}`, { field_id: field.field_id });
+      throw goalErrors["goals.event_report.missing_required_field"](`缺少必填字段: ${field.field_id}`, undefined, { field_id: field.field_id });
     }
     if (!Object.hasOwn(normalized, field.field_id)) setOwn(normalized, field.field_id, "");
   }

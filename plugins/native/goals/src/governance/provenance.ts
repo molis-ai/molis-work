@@ -28,7 +28,7 @@ export class GovernanceProvenance implements GovernanceProvenanceApi {
     }
     if (issues.length) {
       const first = issues[0]!;
-      throw proposalErrors[first.code](issues.map(issue => issue.message).join("；"), {
+      throw proposalErrors[first.code](issues.map(issue => issue.message).join("；"), undefined, {
         path: first.path, issues,
         recovery: "修正列出的字段后重试 goals.tree.submit；失败调用不会创建提案，无需切换接口。",
       });

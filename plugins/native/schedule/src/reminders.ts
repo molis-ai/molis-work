@@ -40,8 +40,8 @@ export function reminderDueAt(value: string, now: number): string {
   if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(value.trim())) {
     throw missingTimeZone("job_invalid");
   }
-  if (at < now - 60_000) throw scheduleErrors.job_invalid("提醒时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
-  if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("提醒时间最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
+  if (at < now - 60_000) throw scheduleErrors.job_invalid("提醒时间已经过去了", { key: "schedule.error.reschedule-past" });
+  if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("提醒时间最多设在一年以内", { key: "schedule.error.reschedule-far" });
   return new Date(at).toISOString();
 }
 
@@ -68,7 +68,7 @@ export function makeRoomForReminder(db: ScheduleTaskDatabase, schedule: Pick<Rem
   // Ties on when they were skipped (one reconcile pass skips a batch at the same moment) go by the time each was due, then by id.
   const oldest = db.prepare(`SELECT record_json ${mine} AND json_extract(record_json, '$.skippedAt') IS NOT NULL AND id IS NOT ?
     ORDER BY json_extract(record_json, '$.skippedAt'), json_extract(record_json, '$.at'), id LIMIT 1`).get(pluginId, exceptId ?? null) as { record_json: string } | undefined;
-  if (!oldest) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些", undefined, { key: "schedule.error.reminder-too-many" });
+  if (!oldest) throw scheduleErrors.job_invalid("这个插件的提醒已经太多了，先取消一些", { key: "schedule.error.reminder-too-many" });
   cancelReminderRecord(db, schedule, JSON.parse(oldest.record_json) as ScheduleReminder);
 }
 
@@ -104,8 +104,8 @@ export function createScheduleReminders(options: {
   return {
     add(identity: ReminderIdentity, input: ReminderInput): { reminderId: string } {
       const now = options.now?.() ?? Date.now(), repeat = input.repeat ?? "none", due = reminderDueAt(input.at, now);
-      if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的提醒重复方式", undefined, { key: "schedule.error.repeat-unknown" });
-      if (!input.text.trim()) throw scheduleErrors.job_invalid("请写下提醒文字", undefined, { key: "schedule.error.reminder-text-missing" });
+      if (!["none", "daily", "weekly"].includes(repeat)) throw scheduleErrors.job_invalid("未知的提醒重复方式", { key: "schedule.error.repeat-unknown" });
+      if (!input.text.trim()) throw scheduleErrors.job_invalid("请写下提醒文字", { key: "schedule.error.reminder-text-missing" });
       return db.transaction(() => {
         const descriptor = authorize(identity);
         makeRoomForReminder(db, schedule, identity.pluginId);

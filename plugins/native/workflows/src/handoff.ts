@@ -57,7 +57,7 @@ export function workflowJudgmentChoices(directory: readonly ActionView[]): Workf
 async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload): Promise<WorkflowVerdict> {
   const ref = link.judgment!;
   const view = await reach.find(ref);
-  if (!view) throw workflowsErrors.not_ready("The saved judgment rule is unavailable. Select a new rule.", undefined, { key: "workflows.ready.rule-gone" });
+  if (!view) throw workflowsErrors.not_ready("The saved judgment rule is unavailable. Select a new rule.", { key: "workflows.ready.rule-gone" });
   if (!view.availability.available) throw workflowsErrors.not_ready(`这一段的判断规则暂不可用：${view.availability.reason}`);
   const content = [handed.title, handed.body].filter(Boolean).join("\n\n");
   const result = await reach.invoke({ capability_id: ref.capability_id, provider_id: ref.provider_id }, { content }) as

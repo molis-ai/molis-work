@@ -362,5 +362,5 @@ export function assertInstructionRoles(registration: AgentDefinitionRegistration
   const roles = new Set(registration.roles.map(role => role.role_id));
   const stray = registration.prompts.find(prompt => prompt.role_id !== undefined && !roles.has(prompt.role_id));
   if (stray) throw promptErrors.instruction_role_unknown(`指令 ${stray.prompt_id} 说它为角色 ${stray.role_id} 做事，但 ${registration.owner_id} 没有声明这个角色`,
-    { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
+    undefined, { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
 }

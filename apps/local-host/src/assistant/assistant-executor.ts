@@ -89,7 +89,7 @@ async function missingReason(actions: BoundActionClient, views: readonly ActionV
     : uiText.text("workbench.assistant-executor.executor-not-running");
 }
 
-const unavailable = (reason?: string) => assistantErrors.executor_unavailable(reason || uiText.text("workbench.assistant-executor.executor-cannot-be-used-right-now"), { action: uiText.text("workbench.assistant-executor.check-plugin-management") });
+const unavailable = (reason?: string) => assistantErrors.executor_unavailable(reason || uiText.text("workbench.assistant-executor.executor-cannot-be-used-right-now"), undefined, { action: uiText.text("workbench.assistant-executor.check-plugin-management") });
 
 /**
  * A plugin as the executor of a work, driven only through the six actions of the work-executor protocol it publishes. The session is the

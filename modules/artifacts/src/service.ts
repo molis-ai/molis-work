@@ -72,7 +72,7 @@ export interface ArtifactsServiceOptions {
 function declaredOnly<T extends { producer_plugin_id: string; artifact_type_id: string; schema_version: number }>(normalized: T,
   declared: ArtifactsServiceOptions["declared"], kind: VersionStoreKind): T {
   const undeclared = declared?.({ plugin_id: normalized.producer_plugin_id }, normalized, kind);
-  if (undeclared) throw artifactErrors["artifacts.artifact.type_undeclared"](undeclared, { artifact_type_id: normalized.artifact_type_id, producer_plugin_id: normalized.producer_plugin_id });
+  if (undeclared) throw artifactErrors["artifacts.artifact.type_undeclared"](undeclared, undefined, { artifact_type_id: normalized.artifact_type_id, producer_plugin_id: normalized.producer_plugin_id });
   return normalized;
 }
 
@@ -223,7 +223,7 @@ export class ArtifactsService<
     return this.#repository.immediate(() => {
       const globalIdentity = this.#repository.getIdentityById(normalized.artifact_id);
       if (globalIdentity && globalIdentity.project_id !== normalized.project_id) {
-        throw artifactErrors["artifacts.artifact.board_mismatch"]("成果 ID 已属于另一个 Project", {
+        throw artifactErrors["artifacts.artifact.board_mismatch"]("成果 ID 已属于另一个 Project", undefined, {
           artifact_id: normalized.artifact_id,
         });
       }
@@ -237,7 +237,7 @@ export class ArtifactsService<
       );
       if (existing) {
         if (!sameVersion(existing, normalized)) {
-          throw artifactErrors["artifacts.artifact.version_conflict"]("同一成果 id + version 已有不同内容", {
+          throw artifactErrors["artifacts.artifact.version_conflict"]("同一成果 id + version 已有不同内容", undefined, {
             artifact_id: normalized.artifact_id,
             version: normalized.version,
           });
@@ -251,7 +251,7 @@ export class ArtifactsService<
 
       const latest = this.#repository.latestVersion(normalized.project_id, normalized.artifact_id);
       if (latest && normalized.version <= latest.version) {
-        throw artifactErrors["artifacts.artifact.version_not_increasing"]("成果版本必须由 Plugin 严格递增", {
+        throw artifactErrors["artifacts.artifact.version_not_increasing"]("成果版本必须由 Plugin 严格递增", undefined, {
           artifact_id: normalized.artifact_id,
           latest_version: latest.version,
           requested_version: normalized.version,
@@ -378,7 +378,7 @@ export class ArtifactsService<
     // A personal version belongs to the Home's owner even when its identity names a producer (first registered for a team project).
     const owner = this.#repository.readOwner(identity.owner_actor_id, input.scope);
     if (owner !== input.owner_actor_id) {
-      throw artifactErrors["artifacts.artifact.not_owner"]("只有成果 owner 可以注册新 version", {
+      throw artifactErrors["artifacts.artifact.not_owner"]("只有成果 owner 可以注册新 version", undefined, {
         owner_actor_id: owner,
         actor_id: input.created_by,
         requested_owner_actor_id: input.owner_actor_id,

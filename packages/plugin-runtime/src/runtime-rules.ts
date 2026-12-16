@@ -26,7 +26,7 @@ export const runtimeFailureCodes = {
 /** Only a structured contract failure can describe the entrypoint error to the person. */
 export function startRefusal(error: unknown): ActionError {
   return error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code)
-    ? error : pluginErrors.executor_failed("Plugin entrypoint 启动失败，已记录为 crashed", safeVersionDetails(error));
+    ? error : pluginErrors.executor_failed("Plugin entrypoint 启动失败，已记录为 crashed", undefined, safeVersionDetails(error));
 }
 
 const validated = new WeakSet<PluginManifest>();

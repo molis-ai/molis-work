@@ -255,7 +255,7 @@ export class AssistantDispatch {
     const sessionId = (work.executor as { session_id: string }).session_id;
     const read = await executor.read(sessionId, 2);
     assertSendCurrent(stillCurrent);
-    if (read.recovery) throw assistantErrors.needs_check(read.recovery.message, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
+    if (read.recovery) throw assistantErrors.needs_check(read.recovery.message, undefined, { action: uiText.text("workbench.assistant-dispatch.check-executor-s-page") });
     const latest = read.runs.at(-1);
     assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
@@ -374,12 +374,12 @@ export class AssistantDispatch {
     // A report may never stop, supplement, or append to a conversation another sender has since taken.
     assertFreshReport(Boolean(snapshot.latest_run));
     const session = await reportTurn(adapter, sessionRef(work), snapshot, runId => this.store.rounds(work.work_id, 1).some(round => round.run_id === runId && round.report_only));
-    if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
+    if (session.recovery) throw assistantErrors.needs_check(session.recovery.reason, undefined, { action: recoveryAction([session.latest_run && await adapter.read(session.latest_run.ref).catch(() => null)]) });
     assertSendCurrent(stillCurrent);
     const latest = session.latest_run;
     assertDispatchTarget(latest, intent);
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
-      if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", { action: "打开这项工作核对" });
+      if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("上一轮有结果未确认的操作，需要先核对", undefined, { action: "打开这项工作核对" });
       // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
       if (intent?.reask) throw assistantErrors.state("请等当前一轮结束后再重新问，原来的草稿还在");
       const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, { answer: control => inAssistantWorkEffect(adapter, inputEffect, () => adapter.control(latest.ref, control)), send: async input => {

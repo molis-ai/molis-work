@@ -187,7 +187,7 @@ export function pluginMemoryLearning(input: {
       const service = controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, control => prologueMemoryBackend(input.store, control), control);
       const result = await learnFromWork(service, { ...original, caller: { ...original.caller, operation_id: task.key, ...(context.signal ? { signal: context.signal } : {}) } });
       if (result.recording_error || result.formation && !["completed", "skipped"].includes(result.formation.outcome))
-        throw memoryErrors.conflict("记忆形成尚未全部记账，请携原操作对账", { formation: result.formation, recording_error: result.recording_error });
+        throw memoryErrors.conflict("记忆形成尚未全部记账，请携原操作对账", undefined, { formation: result.formation, recording_error: result.recording_error });
       current(); return { outcome: result.formation?.outcome === "completed" ? "completed" as const : "skipped" as const };
     } finally { binding.dispose(); }
   };

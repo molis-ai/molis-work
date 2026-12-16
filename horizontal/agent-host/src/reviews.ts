@@ -709,7 +709,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     const decision = (await this.decisions(input.review_id))[input.decision];
     if (!decision.available) {
       const refuse = agentErrors[decision.code.slice("agent.".length) as keyof typeof agentErrors];
-      throw refuse("原操作目前不能接受这项决定，请刷新后按当前状态处理", { review_decision: decision });
+      throw refuse("原操作目前不能接受这项决定，请刷新后按当前状态处理", undefined, { review_decision: decision });
     }
     if (input.lifespan === "once" && input.remember) {
       throw agentErrors.review_not_permitted("单次批准与长期允许不能同时选择");

@@ -152,7 +152,7 @@ export class ImagesService {
       } catch {
         control.signal?.throwIfAborted();
         requireSynchronous(control.assert_authority_current?.());
-        throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"), { service_id: key });
+        throw imagesErrors.connection_pending(uiText.text("images.service.delete-pending"), undefined, { service_id: key });
       }
     });
   }

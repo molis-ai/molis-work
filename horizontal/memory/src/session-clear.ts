@@ -97,7 +97,7 @@ export class MemorySessionClear {
   private load(actor: string, operationId: string, binding: MemorySessionBinding): MemorySessionClearPlan {
     const value = this.ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + operationId)?.body;
     if (!id(operationId) || !isMemorySessionClearPlan(value) || value.actor_id !== actor || value.operation_id !== operationId)
-      throw memoryErrors.conflict("原会话清理计划不可核验，请核对原操作", { cleanup: "needs-reconcile" });
+      throw memoryErrors.conflict("原会话清理计划不可核验，请核对原操作", undefined, { cleanup: "needs-reconcile" });
     if (!isDeepStrictEqual(value.binding, binding)) throw memoryErrors.forbidden("这项清理不属于当前业务会话");
     return value;
   }
@@ -105,7 +105,7 @@ export class MemorySessionClear {
     const facts = this.ports.ledger.forgetting.read().decisions;
     return new Map(plan.groups.map(group => {
       const decision = facts.find(one => one.actor_id === plan.actor_id && one.operation_id === group.operation_id);
-      if (decision && !this.matches(group, decision)) throw memoryErrors.conflict("原会话清理决定与固定计划不一致", { cleanup: "needs-reconcile" });
+      if (decision && !this.matches(group, decision)) throw memoryErrors.conflict("原会话清理决定与固定计划不一致", undefined, { cleanup: "needs-reconcile" });
       return [group.operation_id, !!decision];
     }));
   }
@@ -211,7 +211,7 @@ export class MemorySessionClear {
       try { accepted = this.accepted(plan); }
       catch (readError) {
         if (readError instanceof ActionError && readError.details?.cleanup === "needs-reconcile") throw readError;
-        throw memoryErrors.unavailable("原会话清理接受结果不可确认，请用原操作号核对", { operation_id: operationId, forgetting: "unknown", cleanup: "pending" });
+        throw memoryErrors.unavailable("原会话清理接受结果不可确认，请用原操作号核对", undefined, { operation_id: operationId, forgetting: "unknown", cleanup: "pending" });
       }
       const failed = plan.targets.findIndex(target => target.scope === currentGroup?.scope && target.owner === currentGroup.owner);
       return this.result(plan, accepted, failed, error instanceof ActionError && error.kind === "conflict");

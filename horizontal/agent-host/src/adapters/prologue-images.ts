@@ -19,8 +19,8 @@ export function createPrologueImageIntake(runtime: Runtime, storageRoot: string 
   // its own code) or for its own size; any other refusal is passed on as it came.
   const refusal = (error: unknown, input: { bytes: Uint8Array; name: string }) => {
     const reason = refusedFor(error);
-    if (reason?.code === "RESOURCE_CAPACITY_FULL") return agentErrors.images_over_runtime_total(`这个个人空间同时在处理的内容合计已满：${reason.message}`, { reason: reason.message, image: input.name });
-    if (reason?.code === "RESOURCE_LIMIT_EXCEEDED" && input.bytes.byteLength > itemMaxBytes) return agentErrors.image_over_runtime_size(`模型运行时不收这张图片：${reason.message}`, { reason: reason.message, image: input.name });
+    if (reason?.code === "RESOURCE_CAPACITY_FULL") return agentErrors.images_over_runtime_total(`这个个人空间同时在处理的内容合计已满：${reason.message}`, undefined, { reason: reason.message, image: input.name });
+    if (reason?.code === "RESOURCE_LIMIT_EXCEEDED" && input.bytes.byteLength > itemMaxBytes) return agentErrors.image_over_runtime_size(`模型运行时不收这张图片：${reason.message}`, undefined, { reason: reason.message, image: input.name });
     return error;
   };
   let intakeRoot: Promise<{ path: string; ref: ExactRef<"authorized-root"> }> | undefined;

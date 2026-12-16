@@ -531,7 +531,7 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
   if (!found.available) {
     const originalDisabled = found.reason === "original_disabled";
     throw assistantErrors.character_unavailable(originalDisabled ? "所选角色的原件已停用，请重新选择。" : "所选角色已停用，请重新选择。",
-      { action: "重新选择角色", reason: found.reason }, { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" });
+      { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" }, { action: "重新选择角色", reason: found.reason });
   }
   const held = storedCharacter(work.character);
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;

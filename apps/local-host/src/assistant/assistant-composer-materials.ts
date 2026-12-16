@@ -56,6 +56,6 @@ export async function readComposerMaterials(materials: AssistantMaterial[], scop
         reading: { source: "subject-owner", excerpt: Boolean(context.truncated) }, text: context.content });
     } catch (error) { unreadable.push({ material_id: material.material_id, reason: error instanceof Error ? error.message : String(error) }); }
   }
-  if (unreadable.length) throw assistantErrors.invalid("所选资料现在读不到，请逐项处理后再发", { unreadable });
+  if (unreadable.length) throw assistantErrors.invalid("所选资料现在读不到，请逐项处理后再发", undefined, { unreadable });
   return result;
 }

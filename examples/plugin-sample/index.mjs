@@ -36,7 +36,7 @@ export default definePlugin({
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
       // A refusal a person may see names its words; the message is English, for developers to debug.
-      if (!result) throw noteErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
+      if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
       return { version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {

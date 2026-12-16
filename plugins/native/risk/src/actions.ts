@@ -94,7 +94,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     catch (error) {
       if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
         || error.code === "actions.missing" || error.code.endsWith(".not_found")))
-        throw riskErrors.invalid("要关联的内容不存在或读不到", { subject: linked });
+        throw riskErrors.invalid("要关联的内容不存在或读不到", undefined, { subject: linked });
       throw error;
     }
   };

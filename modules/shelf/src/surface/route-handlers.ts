@@ -122,7 +122,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       // Validate required recipe & materials synchronously BEFORE enqueuing an async job or returning 202.
       const button = recipe && recipe !== "shortcut" ? SHELF_BUTTONS.find((entry) => entry.recipe === recipe) : undefined;
       if (!recipe || (recipe !== "shortcut" && !button)) {
-        return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", undefined, { key: "shelf.recipe.unsupported-kind" }));
+        return failWithShelf(shelfErrors.recipe_unavailable("Unknown Shelf action", { key: "shelf.recipe.unsupported-kind" }));
       }
       if (recipe === "shortcut" && !shortcutId) {
         return failWithShelf(shelfErrors.recipe_unavailable("这个快捷动作已经不在了"));
@@ -133,7 +133,7 @@ export function createShelfRouteHandlers(options: ShelfRouteHandlerPorts): Recor
       }
       const minimumCount = button?.minimum_count ?? 1;
       if (selectedIds.length < minimumCount) {
-        return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, undefined, { key: "shelf.bar.combine-needs-at-least-two" }));
+        return failWithShelf(shelfErrors.recipe_unavailable(`${recipe} requires at least ${minimumCount} materials`, { key: "shelf.bar.combine-needs-at-least-two" }));
       }
       const definition = recipe === "extract_text" ? shelfActions.extract : shelfActions.generate;
       const jobInput: ShelfRunJobInput = {

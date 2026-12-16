@@ -169,8 +169,8 @@ export interface ParsedTranscriptResult {
 
 export function sessionFileTooLarge() {
   const limit = EXTERNAL_SESSION_FILE_MAX_BYTES / (1024 * 1024);
-  return sessionsErrors.file_too_large(`外部会话文件太大，超过单个文件的 ${limit} MiB 读取上限`, { max_bytes: EXTERNAL_SESSION_FILE_MAX_BYTES },
-    { key: "workbench.sessions.file-too-large", args: { limit } });
+  return sessionsErrors.file_too_large(`外部会话文件太大，超过单个文件的 ${limit} MiB 读取上限`, { key: "workbench.sessions.file-too-large", args: { limit } },
+    { max_bytes: EXTERNAL_SESSION_FILE_MAX_BYTES });
 }
 
 /**

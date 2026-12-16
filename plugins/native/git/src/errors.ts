@@ -24,7 +24,7 @@ export const gitErrors = defineErrorCodes("git", {
  */
 export function gitRefusal(key: string, args?: TextArgs, raise: typeof gitErrors.invalid = gitErrors.invalid, fallback?: string) {
   const said = gitSays(key, args);
-  return raise(said === key && fallback ? fallback : said, { text: key, ...(args ? { args } : {}) });
+  return raise(said === key && fallback ? fallback : said, undefined, { text: key, ...(args ? { args } : {}) });
 }
 /** The repository moved since it was read or reviewed (`git.changed`), in Git's words. */
 export const gitChanged = (key: string, args?: TextArgs, fallback?: string) => gitRefusal(key, args, gitErrors.changed, fallback);

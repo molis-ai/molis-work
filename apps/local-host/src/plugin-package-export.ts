@@ -27,13 +27,13 @@ export const pluginPackageExport: ActionDefinition<InferActionInput<typeof expor
 export async function exportPluginPackage(home: string, source: ProjectPluginHost, caller: ActionCallContext, installId: string): Promise<PluginPackageExport> {
   const { installations } = await scopeInstallations(source, caller);
   const install = installations.find(row => row.record.install_id === installId);
-  if (!install) throw pluginErrors.export_unavailable("没有这个安装", { reason: "package_missing" });
+  if (!install) throw pluginErrors.export_unavailable("没有这个安装", undefined, { reason: "package_missing" });
   const { record, manifest } = install;
-  if (!hasStoredPackage(record)) throw pluginErrors.export_unavailable("随宿主构建的内置插件没有可分发的包", { reason: "host_build" });
-  if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("带运行代码的插件包不能导出", { reason: "not_content_package" });
+  if (!hasStoredPackage(record)) throw pluginErrors.export_unavailable("随宿主构建的内置插件没有可分发的包", undefined, { reason: "host_build" });
+  if (!manifest || !declaresOnly(manifest)) throw pluginErrors.export_unavailable("带运行代码的插件包不能导出", undefined, { reason: "not_content_package" });
   let content: string;
   try { content = new PluginPackageStore(home).keptText(record.plugin_id, record.package_digest); }
-  catch { throw pluginErrors.export_unavailable("留存的包读不到或内容不符", { reason: "package_missing" }); }
+  catch { throw pluginErrors.export_unavailable("留存的包读不到或内容不符", undefined, { reason: "package_missing" }); }
   return { plugin_id: record.plugin_id,
     filename: `${record.plugin_id}.json`, media_type: "application/json", content };
 }

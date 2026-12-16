@@ -69,7 +69,7 @@ export class AssistantOutcomes {
       const result = await executor.control(work.executor.session_id!, run.ref.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision: exactRevision(input.pending_revision, question.pending_revision),
         ...(execution ? { continue_after_answer: false } : {}),
         ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
-      if (!result.accepted) throw assistantErrors.state("执行方没有接受这份答案", { answer_accepted: false });
+      if (!result.accepted) throw assistantErrors.state("执行方没有接受这份答案", undefined, { answer_accepted: false });
       execution?.accepted();
       return this.link.read(workId);
     }

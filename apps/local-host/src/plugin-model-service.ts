@@ -137,7 +137,7 @@ export function createPluginModelPort(
           // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`ui-error-words.ts`).
           const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
           const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
-            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
+            undefined, empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;

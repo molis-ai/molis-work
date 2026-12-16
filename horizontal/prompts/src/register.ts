@@ -33,7 +33,7 @@ const sameSkillRefs = (left: readonly SkillRef[] | undefined, right: readonly Sk
 };
 
 function editBody(key: string, body: unknown): string {
-  if (!isPromptEditBody(body)) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", { key });
+  if (!isPromptEditBody(body)) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", undefined, { key });
   return body;
 }
 
@@ -142,7 +142,7 @@ export class PromptRegister {
       if (ids.has(prompt.prompt_id)) problems.push(`Prompt ${prompt.prompt_id} is declared twice`);
       ids.add(prompt.prompt_id);
     }
-    if (problems.length) throw promptErrors.invalid(`${registration.owner_id}: ${problems.join("; ")}`, { owner_id: registration.owner_id });
+    if (problems.length) throw promptErrors.invalid(`${registration.owner_id}: ${problems.join("; ")}`, undefined, { owner_id: registration.owner_id });
     this.refresh(registration.owner_id, scope, registration, concurrent);
   }
 
@@ -188,7 +188,7 @@ export class PromptRegister {
   /** The declaration settings and calls without their own installation use. */
   definition(ownerId: string, promptId: string): PromptDefinition {
     const prompt = this.find(ownerId, promptId);
-    if (!prompt) throw promptErrors.not_found("没有登记这段 Prompt", { key: promptKey(ownerId, promptId) });
+    if (!prompt) throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key: promptKey(ownerId, promptId) });
     return prompt;
   }
 
@@ -211,7 +211,7 @@ export class PromptRegister {
   /** One of them. An internal prompt is answered as if it were not registered: that it exists is not settings' business. */
   view(key: string, locale?: string): PromptView {
     const { owner, prompt } = this.registered(key);
-    if (prompt.class === "internal") throw promptErrors.not_found("没有登记这段 Prompt", { key });
+    if (prompt.class === "internal") throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key });
     return this.viewOf(owner, prompt, locale);
   }
 
@@ -249,7 +249,7 @@ export class PromptRegister {
     const key = promptKey(ownerId, promptId);
     const prompt = declared ? this.registeredDefault(ownerId, promptId, declared) : this.find(ownerId, promptId);
     if (!prompt) {
-      throw promptErrors.not_found("没有登记这段 Prompt", { key });
+      throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key });
     }
     // Internal by either account: an installation cannot open to edits what another one of the same owner keeps closed, nor the reverse.
     const closed = prompt.class === "internal" || (declared !== undefined && this.isInternal(key));
@@ -264,9 +264,9 @@ export class PromptRegister {
   prepare(request: PromptRequest): PreparedPrompt {
     const read = (promptId: string) => {
       const declared = request.declared?.find(item => item.prompt_id === promptId);
-      if (request.declared && !declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: promptKey(request.owner_id, promptId) });
+      if (request.declared && !declared) throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key: promptKey(request.owner_id, promptId) });
       const prompt = declared ?? this.definition(request.owner_id, promptId);
-      if (prompt.kind !== "instruction") throw promptErrors.invalid("这段 Prompt 不是模型调用的指令", { key: promptKey(request.owner_id, promptId) });
+      if (prompt.kind !== "instruction") throw promptErrors.invalid("这段 Prompt 不是模型调用的指令", undefined, { key: promptKey(request.owner_id, promptId) });
       return { prompt, text: this.inForce(request.owner_id, promptId, declared) };
     };
     const own = read(request.prompt_id);
@@ -322,7 +322,7 @@ export class PromptRegister {
       }
     }
     const followed = followedRefs.length ? request.methods?.(followedRefs) : [];
-    if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", { key: promptKey(request.owner_id, request.prompt_id) });
+    if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", undefined, { key: promptKey(request.owner_id, request.prompt_id) });
     // Always validate `{{placeholder}}` markers on shipped defaults so unfilled placeholders never leak to models,
     // while leaving user-edited text untouched.
     const instructions = [...parts.map(({ prompt, text }) => ({
@@ -393,8 +393,8 @@ export class PromptRegister {
 
   private editable(key: string, by: PromptEditor): { owner: PromptOwnerRegistration; prompt: PromptDefinition } {
     const found = this.registered(key);
-    if (found.prompt.class === "internal") throw promptErrors.internal("这段 Prompt 由系统使用，不能改写", { key });
-    if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有改动", { key });
+    if (found.prompt.class === "internal") throw promptErrors.internal("这段 Prompt 由系统使用，不能改写", undefined, { key });
+    if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有改动", undefined, { key });
     return found;
   }
 

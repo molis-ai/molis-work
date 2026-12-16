@@ -23,7 +23,7 @@ function requiredEnum<T extends string>(
   message: string,
 ): T {
   if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) {
-    throw goalErrors[code](message, { value });
+    throw goalErrors[code](message, undefined, { value });
   }
   return value as T;
 }

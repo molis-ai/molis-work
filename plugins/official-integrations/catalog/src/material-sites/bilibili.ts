@@ -71,6 +71,6 @@ export const bilibili: SiteReader = {
       }
     }
     const key = "common.error.subtitles-missing";
-    throw siteErrors.subtitles_missing(ports.text(key), undefined, { key });
+    throw siteErrors.subtitles_missing(ports.text(key), { key });
   },
 };

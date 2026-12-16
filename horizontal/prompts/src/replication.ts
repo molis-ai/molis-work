@@ -43,7 +43,7 @@ export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: 
   };
   const assertEditable = (key: string): void => {
     readKey(key);
-    if (prompts.isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过同步改写或重置", { key });
+    if (prompts.isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过同步改写或重置", undefined, { key });
   };
   return personalConfigReplica(db, PROMPT_EDITS_NAMESPACE, { spaceId, authorize }, {
     maximumBytes: PROMPT_RECORD_BYTES,

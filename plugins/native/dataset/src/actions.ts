@@ -129,8 +129,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
       // A name cut short at the output limit says so in the platform's shared words, not as an invalid reply (104-1b).
       if (reply.json_invalid) throw datasetErrors.invalid(reply.truncated ? "The column name reached the model output limit." : "The model returned an invalid column name.",
-        { json_invalid: true, text: reply.text, ...(reply.truncated && { truncated: true }) },
-        { key: reply.truncated ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply" });
+        { key: reply.truncated ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply" },
+        { json_invalid: true, text: reply.text, ...(reply.truncated && { truncated: true }) });
       const name = (reply.value as { name: string }).name.trim();
       if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
       await caller.beforeEffect();

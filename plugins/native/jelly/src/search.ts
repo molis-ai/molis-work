@@ -28,7 +28,7 @@ const open = (id: string) => ({ surface: JELLY_PLUGIN_ID, id });
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {
   const missing = (kind: "item" | "note") => {
     const key = kind === "item" ? "jelly.error.item-deleted" : "jelly.error.note-deleted";
-    return jellyErrors.not_found(key, undefined, { key });
+    return jellyErrors.not_found(key, { key });
   };
   return [
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {

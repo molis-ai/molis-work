@@ -23,8 +23,8 @@ const failures = defineErrorCodes("service", {
 });
 
 function refuse(reason: keyof typeof failures, service: string, details?: Record<string, unknown>): never {
-  throw failures[reason]("Service account: " + reason, { service_id: service, settings: connectionSettingsPath(service), ...details },
-    { key: SERVICE_REFUSAL_KEYS[reason] });
+  throw failures[reason]("Service account: " + reason, { key: SERVICE_REFUSAL_KEYS[reason] },
+    { service_id: service, settings: connectionSettingsPath(service), ...details });
 }
 
 type Permissions = Pick<UnifiedPermissionService, "check"> | undefined;

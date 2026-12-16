@@ -31,7 +31,7 @@ function upstreamFailure(status: number, body: Record<string, unknown>): Error {
   const raiser = status === 400 ? accountErrors.invalid_request : status === 401 ? accountErrors.login_required
     : status === 403 ? accountErrors.forbidden : status === 404 ? accountErrors.not_found
     : status === 409 ? accountErrors.conflict : status === 429 ? accountErrors.rate_limited : accountErrors.unavailable;
-  return raiser("Account service rejected the operation", details);
+  return raiser("Account service rejected the operation", undefined, details);
 }
 
 /** One wait for every account call, reading the answer included: an Auth service that hangs reads as unreachable (offline), not as forever. */

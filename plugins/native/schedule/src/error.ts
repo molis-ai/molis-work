@@ -33,5 +33,5 @@ export function scheduleFailure(error: unknown): unknown {
 
 export function missingTimeZone(kind: "task_invalid" | "job_invalid"): ActionError {
   const example = OFFSET_TIMESTAMP_FORMAT;
-  return scheduleErrors[kind](`时间要带上时区，例如 ${example}`, undefined, { key: "schedule.error.time-zone", args: { example } });
+  return scheduleErrors[kind](`时间要带上时区，例如 ${example}`, { key: "schedule.error.time-zone", args: { example } });
 }

@@ -36,7 +36,7 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
   const expected = identity(record);
   return () => {
     const now = current();
-    if (!now || !isDeepStrictEqual(identity(now), expected)) throw skillErrors.read_refused("技能所在的安装已变化，请重新选择", { reason: "not_current" });
+    if (!now || !isDeepStrictEqual(identity(now), expected)) throw skillErrors.read_refused("技能所在的安装已变化，请重新选择", undefined, { reason: "not_current" });
   };
 }
 

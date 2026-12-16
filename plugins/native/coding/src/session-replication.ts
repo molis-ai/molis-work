@@ -40,7 +40,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
       {name:'coding_saved_history',columns:['session_id','source_id','archive_json'],keys:['session_id','source_id']},
       {name:'coding_inputs',columns:['session_id','revision','draft','questions_json'],keys:['session_id']},
     ],journalTypes:[],receiptOperations:[],sequenceFields:[],
-    project(rows){for(const row of rows.coding_sessions!)if(row.runtime_session_id!==null&&['done','failed','stopped','cancelled'].includes(String(row.state))&&!rows.coding_saved_history!.some(archive=>archive.session_id===row.session_id&&archive.source_id===row.runtime_session_id))throw errors.sync_active('原 SDK 历史尚未导出，完整记录和队列已保留',{sync_waiting:true});return {coding_saved_history:rows.coding_saved_history!,coding_plan_versions:[],coding_input_versions:[],coding_sessions:rows.coding_sessions!.map(row=>({...row,state:'idle',runtime_session_id:null,steps_json:null,background_json:null})),
+    project(rows){for(const row of rows.coding_sessions!)if(row.runtime_session_id!==null&&['done','failed','stopped','cancelled'].includes(String(row.state))&&!rows.coding_saved_history!.some(archive=>archive.session_id===row.session_id&&archive.source_id===row.runtime_session_id))throw errors.sync_active('原 SDK 历史尚未导出，完整记录和队列已保留',undefined, {sync_waiting:true});return {coding_saved_history:rows.coding_saved_history!,coding_plan_versions:[],coding_input_versions:[],coding_sessions:rows.coding_sessions!.map(row=>({...row,state:'idle',runtime_session_id:null,steps_json:null,background_json:null})),
       coding_plan_drafts:rows.coding_plan_drafts!.map(row=>({...row,revision:0,draft_json:JSON.stringify(portablePlan(String(row.draft_json)))})),coding_inputs:rows.coding_inputs!.map(row=>({...row,revision:0}))};},
     validate(rows){
       if(rows.coding_plan_versions!.length||rows.coding_input_versions!.length)invalid();const ids=new Set<string>();
@@ -63,7 +63,7 @@ export function codingContentReplicationDefinition(validateHistory?:(json:string
     beforeClear(local){
       for(const row of local.coding_sessions!){
         if((CODING_ACTIVE_STATES as readonly string[]).includes(String(row.state))||row.background_json!==null&&String(row.background_json)!=='[]')
-          throw errors.sync_active('此项目的编码执行或后台命令尚未结束，内容已保留',{sync_waiting:true});
+          throw errors.sync_active('此项目的编码执行或后台命令尚未结束，内容已保留',undefined, {sync_waiting:true});
       }
     },
     restore(rows,local){return restore(rows,local);},

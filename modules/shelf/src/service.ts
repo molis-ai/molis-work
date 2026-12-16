@@ -171,7 +171,7 @@ export function hashBytes(bytes: Uint8Array): string {
 
 function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   const identity = shelfSyncKey(key);
-  if (catalog.jobs.some(job => job.status === 'running' && !isStaleJob(job, root) && (identity.kind === 'job' ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) throw shelfErrors.conflict('材料或任务正在使用中，稍后再同步', {sync_waiting:true});
+  if (catalog.jobs.some(job => job.status === 'running' && !isStaleJob(job, root) && (identity.kind === 'job' ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) throw shelfErrors.conflict('材料或任务正在使用中，稍后再同步', undefined, {sync_waiting:true});
 }
 export function openShelfReplica(root: string, sync: ShelfSyncOptions) {
   const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root), root);

@@ -123,8 +123,8 @@ export function platformErrorKind(code: string): ActionErrorKind | undefined {
 export type ErrorCodeRaisers<Reasons extends Readonly<Record<string, ActionErrorKind>>> = {
   readonly [Reason in keyof Reasons & string]: (
     message: string,
-    details?: Readonly<Record<string, unknown>>,
     text?: ActionErrorText,
+    details?: Readonly<Record<string, unknown>>,
   ) => ActionError;
 };
 
@@ -146,8 +146,8 @@ export function defineErrorCodes<const Reasons extends Readonly<Record<string, A
   if (prefix.split(".")[0] === "actions") throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：actions 是平台自己的，主人要用自己的名字开头`);
   const raise = (code: string, kind: ActionErrorKind) => (
     message: string,
-    details?: Readonly<Record<string, unknown>>,
     text?: ActionErrorText,
+    details?: Readonly<Record<string, unknown>>,
   ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args });
   return Object.fromEntries(Object.entries(reasons).map(([reason, kind]) => [reason, raise(declaredCode(prefix, reason, kind), kind)])) as ErrorCodeRaisers<Reasons>;
 }

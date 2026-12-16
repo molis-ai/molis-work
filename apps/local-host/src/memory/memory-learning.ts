@@ -64,7 +64,7 @@ export async function learnFromQueuedWork(home: string, task: Pick<AgentSchedule
     });
     const result = await learnFromWork(controlled, { ...originals.request, caller: { ...originals.request.caller, operation_id: task.key } }, stillWanted);
     if (result.recording_error || result.formation && !["completed", "skipped"].includes(result.formation.outcome))
-      throw memoryErrors.conflict("记忆形成尚未全部记账，请携原操作重试", { formation: result.formation, recording_error: result.recording_error });
+      throw memoryErrors.conflict("记忆形成尚未全部记账，请携原操作重试", undefined, { formation: result.formation, recording_error: result.recording_error });
     return result;
   } finally { binding.dispose(); }
 }

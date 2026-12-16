@@ -112,7 +112,7 @@ const refs = (row: Row, table: string): string[] => {
     if (Array.isArray(value) && value.every(item => typeof item === "string")) return value;
   } catch { /* refused below, without the parser's message (it quotes the text) */ }
   throw errors.record_unreadable("项目长期说明存的一条记录读不出来（JSON 已损坏），读取已停止，没有按空值处理",
-    { storage: { table, column: "source_refs_json", row_ref: String(row.stored_row) } });
+    undefined, { storage: { table, column: "source_refs_json", row_ref: String(row.stored_row) } });
 };
 
 function entryOf(row: Row): ProjectGuidanceEntryRecord {

@@ -28,7 +28,7 @@ export function createScheduleSearchHandlers(projectId: string, tasks: () => rea
     bindActionHandler(scheduleSearchActions.subject, (input, caller) => {
       scoped(caller);
       const task = tasks().find(entry => entry.task_id === input.subject_id);
-      if (!task) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+      if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
       return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
         open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);
     }),

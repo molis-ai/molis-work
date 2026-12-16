@@ -107,7 +107,7 @@ export function createPluginArtifactOperations(input: PluginArtifactOperationsIn
       if (!artifact) return null;
       const problem = issue(artifact, item ? "process_item" : "artifact");
       if (problem?.kind === "denied") throw pluginArtifactErrors.plugin_denied(problem.message);
-      if (problem) throw pluginArtifactErrors.plugin_incompatible(problem.message, { reason: problem.reason });
+      if (problem) throw pluginArtifactErrors.plugin_incompatible(problem.message, undefined, { reason: problem.reason });
       return artifact;
     },
     head(artifactId) {

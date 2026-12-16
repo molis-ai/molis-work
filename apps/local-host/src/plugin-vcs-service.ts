@@ -162,7 +162,7 @@ export const spawnVcsProcess: VcsProcessPort = request => new Promise((resolve, 
   child.on("error", error => settle(() => reject((error as NodeJS.ErrnoException).code === "ENOENT" ? vcsErrors.unavailable("这台电脑找不到这个程序") : error)));
   child.on("close", exitCode => settle(() => {
     if (stopped === "timeout") return reject(vcsErrors.timeout("运行超时，已停止"));
-    if (stopped === "size") return reject(vcsErrors.output_too_large(`子进程输出超过本机 ${limit} 字节的内存缓冲容量，已停止`, { max_bytes: limit }));
+    if (stopped === "size") return reject(vcsErrors.output_too_large(`子进程输出超过本机 ${limit} 字节的内存缓冲容量，已停止`, undefined, { max_bytes: limit }));
     if (stopped === "cancelled") return reject(vcsErrors.cancelled("调用已取消，已停止"));
     const stdout = Buffer.concat(out);
     resolve({ exit_code: exitCode ?? -1, stdout: stdout.toString("utf8"), ...(!isUtf8(stdout) ? { stdout_utf8_invalid: true as const } : {}), stderr: Buffer.concat(err).toString("utf8") });
@@ -376,7 +376,7 @@ class VcsExecutor {
       const port = this.options.sourceRuns;
       if (!port) throw vcsErrors.unavailable("这台宿主还读不到运行位置");
       // The run's session must be the calling plugin's (plugin and installation, from the call), never the executor's own installation.
-      if (!call.calling) throw vcsErrors.source_foreign("运行位置只能由拥有那个会话的插件经动作读取", { reason: "installation" });
+      if (!call.calling) throw vcsErrors.source_foreign("运行位置只能由拥有那个会话的插件经动作读取", undefined, { reason: "installation" });
       const { directory: frozen } = await port.resolveSourceRun({ plugin_id: call.calling.plugin_id, install_id: call.calling.install_id, project_id: call.project_id }, run);
       this.alive(call);
       const root = await sameRealDirectory(frozen);
@@ -898,7 +898,7 @@ class VcsExecutor {
       for (const file of new Set([...before.keys(), ...after.keys()])) {
         const was = before.get(file) ?? [], now = after.get(file) ?? [];
         if (was.join("\n") === now.join("\n")) continue;
-        if (!reviewed.has(file)) throw vcsErrors.outside_review("准备好的暂存区改了审查之外的路径", { path: file.slice(0, 256) });
+        if (!reviewed.has(file)) throw vcsErrors.outside_review("准备好的暂存区改了审查之外的路径", undefined, { path: file.slice(0, 256) });
         if (now.length > 1 || (now.length === 1 && !/^(?:100644|100755) [0-9a-f]+ 0$/u.test(now[0]!))) throw vcsErrors.file_invalid("审查路径在暂存区里只能是普通文件或删除");
       }
     } finally { await rm(copy, { recursive: true, force: true }); }

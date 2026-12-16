@@ -129,7 +129,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
-    if (problems.length) throw formErrors.answer_invalid(`有 ${problems.length} 题的回答不能提交`, { problems });
+    if (problems.length) throw formErrors.answer_invalid(`有 ${problems.length} 题的回答不能提交`, undefined, { problems });
     return { row, answers };
   };
   return {

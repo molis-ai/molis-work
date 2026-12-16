@@ -53,7 +53,7 @@ export function installedAuthPins(manifest: PluginManifest) {
     }
     if (method.kind === "cli") {
       if (!pinnedLaunch(method)) throw pluginErrors.declaration_invalid("Command-line sign-in must match a method shipped with this build",
-        undefined, { key: "workbench.connector-methods.cli-unpinned" });
+        { key: "workbench.connector-methods.cli-unpinned" });
       const commands = [method.login, method.setup, method.version, method.identity, method.read, ...method.account.map(shape => shape.follow_up?.args), method.api?.args];
       const addresses = [
         ...commands.flatMap(args => args ? [[method.binary, ...args].join(" ")] : []),

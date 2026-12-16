@@ -48,7 +48,7 @@ export interface SkillAuthoringPorts extends Pick<SkillImportPorts, 'installed' 
 /** Personal-space authoring targets the person's content pack. Its enablement is independently scoped by SkillCatalog. */
 function assertScopeInPartition(scope: SkillScope, who: Who): void {
   if (scope === 'project' && who.project_id === PERSONAL_SPACE_PROJECT_ID) {
-    throw skillErrors.authored_invalid('在个人空间写的技能每个项目都能用，这里没有「只在这个项目」', { field: 'scope' });
+    throw skillErrors.authored_invalid('在个人空间写的技能每个项目都能用，这里没有「只在这个项目」', undefined, { field: 'scope' });
   }
 }
 
@@ -59,7 +59,7 @@ const bodyPath = (skillId: string) => `${CONTENT_PACKAGE_FILES.skills}/${skillId
  * emptiness and a single-line name are checked. Delivery budgets never restrict saving.
  */
 function checkedFields(input: SkillAuthoredFields): SkillAuthoredFields {
-  const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, { field }); };
+  const refuse = (field: string, message: string): never => { throw skillErrors.authored_invalid(message, undefined, { field }); };
   const name = input.name.trim(), description = input.description.trim(), body = input.body.trim();
   const whenNot = input.when_not_to_use?.trim(), hint = input.argument_hint?.trim();
   if (!name) refuse('name', '请给技能起个名称');
@@ -130,7 +130,7 @@ export class SkillAuthoringService {
     const assertEdit = this.holdMayEdit(targetSkillId, caller);
     const active = this.ports.activeScenes ? await this.ports.activeScenes(input.scope, who.project_id, caller.locale) : builtinActiveSkillScenes();
     if (!skillAudienceActive(fields.applies_to, active)) {
-      throw skillErrors.authored_invalid('「给谁用」所选的场景当前不可用，请改选其他对象', { field: 'applies_to' });
+      throw skillErrors.authored_invalid('「给谁用」所选的场景当前不可用，请改选其他对象', undefined, { field: 'applies_to' });
     }
     const installed = await this.ports.installed(SKILL_AUTHORED_PLUGIN_UUIDS[input.scope], input.scope, who.project_id), held = this.held(installed);
     const current = held.find(skill => skill.declaration.skill_id === input.skill_id)?.declaration;
@@ -186,7 +186,7 @@ export async function saveOwnSkill(service: SkillAuthoringService, cases: SkillC
 export async function draftSkill(intent: string, complete: SkillModel | undefined, authority: HostTextRequestOptions | undefined,
   declared: (appliesTo: unknown) => boolean = appliesTo => skillAudienceActive(appliesTo, builtinActiveSkillScenes())): Promise<SkillFieldsProposal> {
   const asked = intent.trim();
-  if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', { field: 'intent' });
+  if (!asked) throw skillErrors.authored_invalid('请说想让这个技能做什么', undefined, { field: 'intent' });
   if (!complete) throw textModelRequired('起草技能');
   await authority?.beforeDispatch?.();
   const answer = await complete(SKILL_DRAFT, { intent: asked }, { ...authority, structured: SKILL_DRAFT_OUTPUT });

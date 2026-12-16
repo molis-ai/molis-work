@@ -31,7 +31,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
  return {async read(sessionId,owner,authorize){
   authorize();const saved=await index.read(sessionId);authorize();
   if(!saved||Object.entries(owner).some(([key,value])=>saved.owner[key as keyof typeof owner]!==value))throw agentErrors.history_scope('会话历史不属于当前项目、插件或用户');
-  const settled=async()=>{const work=await runtime.listOpenWork();authorize();if(work.unavailable.length||work.items.some(item=>item.origin.session===sessionId)||saved.attempts.some(attempt=>!attempt.run_id&&!attempt.refused))throw agentErrors.history_waiting('会话执行尚未结算，历史暂不上传',{sync_waiting:true});};
+  const settled=async()=>{const work=await runtime.listOpenWork();authorize();if(work.unavailable.length||work.items.some(item=>item.origin.session===sessionId)||saved.attempts.some(attempt=>!attempt.run_id&&!attempt.refused))throw agentErrors.history_waiting('会话执行尚未结算，历史暂不上传',undefined, {sync_waiting:true});};
   await settled();const session=await runtime.sessions.open(saved.ref);authorize();if(!session)throw agentErrors.history_invalid('原 SDK 会话不可读取');
   const exported=await session.exportPackage();authorize();const runs=[];
   for(const run of exported.runs){
@@ -41,7 +41,7 @@ export function createPrologueSavedHistory(runtime:Runtime,index:SessionIndexSto
    const portable=JSON.parse(JSON.stringify(events,(_key,value)=>value instanceof Error?{name:value.name,message:value.message,...('code' in value?{code:value.code}:{}),...('safeMessage' in value?{safeMessage:value.safeMessage}:{})}:value)) as ModelEvent[];
    runs.push({runId:run.runId,events:portable});
   }
-  await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting('会话历史已变化，请重新读取',{sync_waiting:true});
+  await settled();const current=await session.terminalRuns();authorize();if(JSON.stringify(current.map(ref=>ref.id))!==JSON.stringify(exported.runs.map(run=>run.runId)))throw agentErrors.history_waiting('会话历史已变化，请重新读取',undefined, {sync_waiting:true});
   const result=JSON.stringify(buildExport({sessionId:exported.sessionId,runs,...(exported.entries?{entries:exported.entries}:{})}));
   readSavedAgentHistory(result);authorize();return result;
  }};

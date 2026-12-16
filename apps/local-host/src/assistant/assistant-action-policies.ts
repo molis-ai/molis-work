@@ -92,7 +92,7 @@ export class AssistantActionPolicies {
         .update(JSON.stringify([actorId, key, disabled.get(key) ?? "", confirmation.get(key) ?? "", this.#epochs.get(key) ?? 0]))
         .digest("hex"),
     };
-    if (input.expected !== current.expected) throw assistantErrors.conflict("这项能力的授权已变化，请刷新后再决定", { current });
+    if (input.expected !== current.expected) throw assistantErrors.conflict("这项能力的授权已变化，请刷新后再决定", undefined, { current });
     const enabled = input.enabled ?? current.enabled, confirm = input.confirm_always ?? current.confirm_always;
     assertCurrent();
     const ops: PermissionSyncOp[] = [];

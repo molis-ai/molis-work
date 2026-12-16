@@ -30,5 +30,5 @@ export function storedJson<T>(row: StoredRow, table: string, column: string, fal
       // Not JSON: reported below, without the parser's message (it quotes the text).
     }
   }
-  throw storedRecordErrors.record_unreadable(unreadableMessage, { storage: { table, column, row_ref: String(ref) } });
+  throw storedRecordErrors.record_unreadable(unreadableMessage, undefined, { storage: { table, column, row_ref: String(ref) } });
 }

@@ -53,7 +53,7 @@ export async function generateCogniaDraft(stores: CogniaStores, input: DraftInpu
   const flags = answerFlags(reply);
   let answer = reply.json_invalid ? undefined : (reply.value as Answer | undefined);
   if (!answer?.body.trim()) {
-    if (!reply.text.trim()) throw cogniaErrors.model_invalid("模型没有返回正文，未保存草稿；请重试。", undefined, { key: "cognia.error.model-empty-reply" });
+    if (!reply.text.trim()) throw cogniaErrors.model_invalid("模型没有返回正文，未保存草稿；请重试。", { key: "cognia.error.model-empty-reply" });
     flags.json_invalid = true;
     answer = { title: "", body: reply.text, cited: [] };
   }
@@ -86,7 +86,7 @@ async function pickForQuestion(stores: CogniaStores, question: string, domain: s
   requireCognia(!signal?.aborted, "生成已取消，未保存草稿", cogniaErrors.cancelled);
   // A selection cut short at the output limit says so in the platform's shared words, not as an invalid selection (104-1b).
   if (reply.json_invalid) throw cogniaErrors.model_invalid(reply.truncated ? "The source selection reached the model output limit." : "The model returned an invalid source selection.",
-    { ...answerFlags(reply), text: reply.text }, { key: reply.truncated ? "common.error.model-output-truncated" : "cognia.ai.invalid-selection" });
+    { key: reply.truncated ? "common.error.model-output-truncated" : "cognia.ai.invalid-selection" }, { ...answerFlags(reply), text: reply.text });
   const { labels } = reply.value as { labels: string[] };
   const chosen = [...new Set(labels)].flatMap(label => {
     const index = catalog.findIndex(entry => entry.label === label);

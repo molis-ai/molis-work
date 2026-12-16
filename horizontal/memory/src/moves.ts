@@ -97,9 +97,9 @@ export class MemoryMoves {
       // The original was already taken out of use (its forgetting accepted) and only the storage cleanup is left: said as that, not as "still there".
       if ((error as { details?: { forgetting?: unknown } } | null)?.details?.forgetting === "accepted")
         throw memoryErrors.unavailable("抹掉还差最后一步：原来那条已经不会再被用到，抹掉后的新一条已经存好，但原来那条在存储里的清理还没做完。请再让助理抹一次，或到记忆设置里把它清掉",
-          { operation_id: caller.operation_id, erase: "cleanup-pending", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id });
+          undefined, { operation_id: caller.operation_id, erase: "cleanup-pending", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id });
       throw memoryErrors.unavailable("抹掉没有做完：原来那条记忆（还带着这段内容）还在，抹掉后的新一条已经存好。请再让助理抹一次把它做完，或到记忆设置里删掉原来那条",
-        { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id,
+        undefined, { operation_id: caller.operation_id, erase: "incomplete", original_memory_id: request.memory_id, memory_id: destination.entry.memory_id,
           cause: (error as { code?: unknown } | null)?.code ?? null });
     };
     if (move.result?.memory_id) {
@@ -134,7 +134,7 @@ export class MemoryMoves {
       if (kind !== "erase") throw error;
       // The original is gone, so the erase is done; a call stopped or revoked meanwhile writes nothing more (C-09), its change included.
       throw memoryErrors.unavailable("已经抹掉了：原来那条和它的历史版本已清除，抹掉后的新一条在；只是这次变动没来得及记进最近变动",
-        { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
+        undefined, { operation_id: caller.operation_id, erase: "done-unrecorded", memory_id: destination.entry.memory_id, cause: (error as { code?: unknown } | null)?.code ?? null });
     }
     return { memory: scopes.item(destination), change: changeView(change) };
   }

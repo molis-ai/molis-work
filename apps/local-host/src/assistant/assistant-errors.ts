@@ -13,7 +13,7 @@ export const assistantErrors = defineErrorCodes("assistant", {
 // Business callers retain the original error code. Only the reason and configured limit
 // are needed to choose a registered explanation when a delegation tool is refused.
 export function delegationError(code: keyof typeof assistantErrors, reason: DelegationRefusal, message: string, limit?: number) {
-  return assistantErrors[code](message, { reason, ...(limit !== undefined ? { limit } : {}) });
+  return assistantErrors[code](message, undefined, { reason, ...(limit !== undefined ? { limit } : {}) });
 }
 
 /**

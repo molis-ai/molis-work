@@ -71,14 +71,14 @@ function workshopFields(input: SkillWorkshopFields, saved?: CatalogSkill): Skill
   if (!saved || !isOwnSkill(saved) || saved.ref.skill_id !== input.body.skill_id) throw skillErrors.authored_unknown("这个范围里没有你写的这个技能");
   const body = skillFields(saved).body;
   if (createHash("sha256").update(body).digest("hex") !== input.body.sha256) {
-    throw skillErrors.authored_invalid("技能正文已经变化，请重新打开后再试", { field: "body" });
+    throw skillErrors.authored_invalid("技能正文已经变化，请重新打开后再试", undefined, { field: "body" });
   }
   return { ...input, body };
 }
 
 /** A known answer as kept: trimmed; an empty required field is refused by name. */
 function checkedCase(input: SkillCaseFields): SkillCaseFields {
-  const refuse = (field: string, message: string): never => { throw skillErrors.case_invalid(message, { field }); };
+  const refuse = (field: string, message: string): never => { throw skillErrors.case_invalid(message, undefined, { field }); };
   const title = input.title.trim(), task = input.task.trim(), expected = input.expected.trim(), material = input.material?.trim();
   if (!title) refuse("title", "请给已知答案起个标题");
   if (!task) refuse("task", "请写要做的事");
@@ -111,7 +111,7 @@ export class SkillWorkshop {
   private scopeRef(caller: ActionCallContext, scope: SkillScope): string {
     if (scope === "home") return "home";
     if (caller.project_id === PERSONAL_SPACE_PROJECT_ID) {
-      throw skillErrors.authored_invalid("在个人空间写的技能每个项目都能用，这里没有「只在这个项目」", { field: "scope" });
+      throw skillErrors.authored_invalid("在个人空间写的技能每个项目都能用，这里没有「只在这个项目」", undefined, { field: "scope" });
     }
     if (!caller.project_id) throw skillErrors.scope_mismatch("需要当前项目才能写项目里的技能");
     return caller.project_id;
@@ -141,14 +141,14 @@ export class SkillWorkshop {
     const result = this.store.putCase(owner, fields, input.case_id, () => {
       try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("这个技能已经不在了，已知答案没有记下"); }
     });
-    if (result === "missing") throw skillErrors.case_invalid("这个技能没有这个已知答案", { field: "case_id" });
+    if (result === "missing") throw skillErrors.case_invalid("这个技能没有这个已知答案", undefined, { field: "case_id" });
     return result;
   }
 
   async removeCase(caller: ActionExecutionContext, input: SkillCaseRemoveRequest): Promise<{ case_id: string }> {
     const { owner } = await this.ownCases(caller, input.scope, input.skill_id);
     await caller.beforeEffect();
-    if (!this.store.removeCase(owner, input.case_id)) throw skillErrors.case_invalid("这个技能没有这个已知答案", { field: "case_id" });
+    if (!this.store.removeCase(owner, input.case_id)) throw skillErrors.case_invalid("这个技能没有这个已知答案", undefined, { field: "case_id" });
     return { case_id: input.case_id };
   }
 
@@ -168,7 +168,7 @@ export class SkillWorkshop {
    */
   async revise(caller: ActionExecutionContext, input: SkillReviseRequest): Promise<SkillFieldsProposal> {
     const scopeRef = this.scopeRef(caller, input.scope), asked = input.instruction.trim();
-    if (!asked) throw skillErrors.authored_invalid("请说怎么改", { field: "instruction" });
+    if (!asked) throw skillErrors.authored_invalid("请说怎么改", undefined, { field: "instruction" });
     const { scopeScenes, saved } = await this.ports.withSkills(caller, (skills, scenes) => ({
       scopeScenes: scenesForScope(scenes, scopeRef),
       saved: typeof input.fields.body === "string" ? undefined : this.own(skills, input.scope, input.fields.body.skill_id),
@@ -202,8 +202,8 @@ export class SkillWorkshop {
       scopeScenes: scenesForScope(scenes, scopeRef) }));
     if (live === null) throw input.skill_id ? skillErrors.authored_unknown("这个范围里没有你写的这个技能") : skillErrors.not_found("原来的技能已经不在了");
     const fields = workshopFields(input.fields, input.skill_id ? live : undefined);
-    if (!fields.body.trim()) throw skillErrors.authored_invalid("请先写怎么做，再试用", { field: "body" });
-    if (!skillAudienceActive(fields.applies_to, scopeScenes)) throw skillErrors.authored_invalid("「给谁用」所选的场景当前不可用，请改选其他对象再试用", { field: "applies_to" });
+    if (!fields.body.trim()) throw skillErrors.authored_invalid("请先写怎么做，再试用", undefined, { field: "body" });
+    if (!skillAudienceActive(fields.applies_to, scopeScenes)) throw skillErrors.authored_invalid("「给谁用」所选的场景当前不可用，请改选其他对象再试用", undefined, { field: "applies_to" });
     const complete = this.model("试用技能"), authority = { signal: caller.signal,
       beforeDispatch: async () => { await caller.beforeEffect(); live?.assertCurrent(); } };
     const sides: Array<{ side: SkillTrialCell["side"]; fields: SkillAuthoredFields }> = [...live ? [{ side: "live" as const, fields: { ...skillFields(live), name: live.declaration.name } }] : [], { side: "editing", fields }];
@@ -267,7 +267,7 @@ export class SkillWorkshop {
    */
   async readSource(caller: ActionCallContext, input: SkillSourceReadRequest): Promise<SkillSourceFields> {
     const scopeRef = this.scopeRef(caller, input.scope);
-    if (!input.ref === !input.skill_id) throw skillErrors.authored_invalid("请只给一个要读的技能", { field: input.ref ? "skill_id" : "ref" });
+    if (!input.ref === !input.skill_id) throw skillErrors.authored_invalid("请只给一个要读的技能", undefined, { field: input.ref ? "skill_id" : "ref" });
     return this.ports.withSkills(caller, skills => {
       if (input.ref) {
         const source = skills.find(skill => isDeepStrictEqual(skill.ref, input.ref));

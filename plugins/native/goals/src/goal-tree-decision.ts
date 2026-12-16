@@ -223,7 +223,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
         const blocking = graph.issues.filter((issue) =>
           issue.code === "goals.planning.part_of_cycle" || issue.code === "goals.planning.dependency_cycle" || issue.code === "goals.planning.execution_cycle");
         if (blocking[0]) {
-          throw treeErrors[blocking[0].code as "goals.planning.part_of_cycle" | "goals.planning.dependency_cycle" | "goals.planning.execution_cycle"](blocking[0].message, {
+          throw treeErrors[blocking[0].code as "goals.planning.part_of_cycle" | "goals.planning.dependency_cycle" | "goals.planning.execution_cycle"](blocking[0].message, undefined, {
             goal_ids: blocking[0].goal_ids,
             relation_ids: blocking[0].relation_ids,
           });

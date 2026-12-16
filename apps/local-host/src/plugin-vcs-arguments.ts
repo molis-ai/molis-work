@@ -125,8 +125,8 @@ const oneOf = (...allowed: string[]) => (value: string) => allowed.includes(valu
 const plainValue = (limit: number = VCS_LIMITS.arg) => (value: string) => value.length > 0 && value.length <= limit && !value.startsWith("-") && !value.includes("\0");
 
 const refuseOption = (token: string, refused: boolean): never => {
-  throw refused ? vcsErrors.option_refused("这个选项不能经平台执行", { option: optionName(token) })
-    : vcsErrors.option_not_allowed("这个选项不在允许的写法里", { option: optionName(token) });
+  throw refused ? vcsErrors.option_refused("这个选项不能经平台执行", undefined, { option: optionName(token) })
+    : vcsErrors.option_not_allowed("这个选项不在允许的写法里", undefined, { option: optionName(token) });
 };
 const optionName = (token: string) => token.split("=")[0]!.slice(0, 64);
 
@@ -147,7 +147,7 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
   for (let i = 0; i < args.length; i++) {
     const token = args[i]!, at = offset + i;
     if (state === "paths") {
-      if (!validRepoPath(token)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git", { position: at });
+      if (!validRepoPath(token)) throw vcsErrors.path_invalid("路径要在仓库里，不能是绝对路径、带 .. 或 .git", undefined, { position: at });
       parsed.paths!.push(token);
       parsed.pathIndex.push(at);
       continue;
@@ -159,7 +159,7 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
       continue;
     }
     if (state === "refs") {
-      if (token.startsWith("-")) throw vcsErrors.ref_invalid("ref 不能以 - 开头", { position: at });
+      if (token.startsWith("-")) throw vcsErrors.ref_invalid("ref 不能以 - 开头", undefined, { position: at });
       parsed.refs!.push(token);
       parsed.refIndex.push(at);
       continue;
@@ -171,8 +171,8 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
       continue;
     }
     if (!token.startsWith("-") || token === "-") {
-      if (!allow.words || token === "-") throw vcsErrors.value_invalid("这里不收位置参数；ref 写在 --end-of-options 后，路径写在 -- 后", { position: at });
-      if (token.startsWith("/")) throw vcsErrors.path_invalid("不收绝对路径", { position: at });
+      if (!allow.words || token === "-") throw vcsErrors.value_invalid("这里不收位置参数；ref 写在 --end-of-options 后，路径写在 -- 后", undefined, { position: at });
+      if (token.startsWith("/")) throw vcsErrors.path_invalid("不收绝对路径", undefined, { position: at });
       parsed.words.push(token);
       parsed.wordIndex.push(at);
       continue;
@@ -196,7 +196,7 @@ function parse(args: readonly string[], offset: number, options: Options, allow:
       value = args[++i]!;
     }
     if (option!.dashValue !== undefined ? value !== option!.dashValue : ((value.startsWith("-") && !option!.words) || !option!.value?.(value))) {
-      throw vcsErrors.value_invalid("选项的值不合规", { option: name });
+      throw vcsErrors.value_invalid("选项的值不合规", undefined, { option: name });
     }
     const list = parsed.values.get(name) ?? [];
     if (list.length >= (option!.repeat ?? 1)) refuseOption(token, false);
@@ -442,7 +442,7 @@ function git(args: readonly string[], mode: VcsMode, hasScratchIndex: boolean): 
     case "apply":
       throw vcsErrors.subcommand_not_allowed(`git ${sub} 不开放`);
     default:
-      if (typeof sub === "string" && sub.startsWith("-")) throw vcsErrors.option_refused("子命令前不能带全局选项", { option: optionName(sub) });
+      if (typeof sub === "string" && sub.startsWith("-")) throw vcsErrors.option_refused("子命令前不能带全局选项", undefined, { option: optionName(sub) });
       throw vcsErrors.subcommand_not_allowed("这个子命令不在允许名单里");
   }
 }
@@ -462,13 +462,13 @@ function gh(args: readonly string[], mode: VcsMode): VcsPlan {
     const words = (limit: number) => (value: string) => value.length <= limit && !value.includes("\0");
     parse(args.slice(2), 2, { "--base": eq(plainValue(256)), "--head": eq(plainValue(256)), "--title": eqWords(value => value.length > 0 && words(1024)(value)),
       "--body": eqWords(value => {
-        if (Buffer.byteLength(value) > GH_PR_BODY_BYTES) throw vcsErrors.args_too_large(`PR 说明作为命令行参数不能超过 ${GH_PR_BODY_BYTES / 1024} KiB`, { option: "--body", max_bytes: GH_PR_BODY_BYTES });
+        if (Buffer.byteLength(value) > GH_PR_BODY_BYTES) throw vcsErrors.args_too_large(`PR 说明作为命令行参数不能超过 ${GH_PR_BODY_BYTES / 1024} KiB`, undefined, { option: "--body", max_bytes: GH_PR_BODY_BYTES });
         return true;
       }),
       "--draft": SWITCH }, {});
     return plan("pr create", "write");
   }
-  if (typeof args[0] === "string" && args[0].startsWith("-")) throw vcsErrors.option_refused("子命令前不能带全局选项", { option: optionName(args[0]) });
+  if (typeof args[0] === "string" && args[0].startsWith("-")) throw vcsErrors.option_refused("子命令前不能带全局选项", undefined, { option: optionName(args[0]) });
   throw vcsErrors.subcommand_not_allowed("这个子命令不在允许名单里");
 }
 
@@ -504,10 +504,10 @@ function argvCopy(program: PluginVcsProgram, value: unknown): string[] {
   let total = 0;
   for (let index = 0; index < length; index++) {
     const item: unknown = value[index];
-    if (typeof item !== "string" || item.includes("\0")) throw vcsErrors.value_invalid("参数要是不含 NUL 的字符串", { position: index });
+    if (typeof item !== "string" || item.includes("\0")) throw vcsErrors.value_invalid("参数要是不含 NUL 的字符串", undefined, { position: index });
     // The reviewed PR description has its own bound in gh(); every argument still counts toward the total.
     const prBody = program === "gh" && list[0] === "pr" && list[1] === "create" && item.startsWith("--body=");
-    if (!prBody && item.length > VCS_LIMITS.arg) throw vcsErrors.args_too_large("参数太长", { position: index });
+    if (!prBody && item.length > VCS_LIMITS.arg) throw vcsErrors.args_too_large("参数太长", undefined, { position: index });
     total += prBody ? Buffer.byteLength(item) : item.length;
     if (total > VCS_LIMITS.total) throw vcsErrors.args_too_large("参数总长超过上限");
     list.push(item);
@@ -531,14 +531,14 @@ export function checkIndexInfo(text: string, oidLength: 40 | 64, reviewed: Reado
   const oid = new RegExp(`^[0-9a-f]{${oidLength}}$`, "u");
   return raw.map((record, position) => {
     const match = /^(\d+) (?:(blob) )?([0-9a-f]+)(?: ([0-3]))?\t([\s\S]+)$/u.exec(record);
-    if (!match || (match[2] !== undefined && match[4] !== undefined)) throw vcsErrors.index_info_invalid("--index-info 的记录格式不对", { position });
+    if (!match || (match[2] !== undefined && match[4] !== undefined)) throw vcsErrors.index_info_invalid("--index-info 的记录格式不对", undefined, { position });
     const mode = match[1]!, id = match[3]!, stage = match[4], path = match[5]!;
-    if (mode !== "0" && mode !== "100644" && mode !== "100755") throw vcsErrors.index_info_invalid("--index-info 只认模式 0、100644、100755", { position });
-    if (!oid.test(id)) throw vcsErrors.index_info_invalid("对象名长度与仓库的对象格式不符", { position });
-    if (!validRepoPath(path)) throw vcsErrors.path_invalid("--index-info 的路径不合规", { position });
-    if (!reviewed.has(path)) throw vcsErrors.outside_review("--index-info 的路径不在审查里", { position });
+    if (mode !== "0" && mode !== "100644" && mode !== "100755") throw vcsErrors.index_info_invalid("--index-info 只认模式 0、100644、100755", undefined, { position });
+    if (!oid.test(id)) throw vcsErrors.index_info_invalid("对象名长度与仓库的对象格式不符", undefined, { position });
+    if (!validRepoPath(path)) throw vcsErrors.path_invalid("--index-info 的路径不合规", undefined, { position });
+    if (!reviewed.has(path)) throw vcsErrors.outside_review("--index-info 的路径不在审查里", undefined, { position });
     const count = (perPath.get(path) ?? 0) + 1;
-    if (count > VCS_LIMITS.indexRecordsPerPath) throw vcsErrors.index_info_invalid("同一路径的记录太多", { position });
+    if (count > VCS_LIMITS.indexRecordsPerPath) throw vcsErrors.index_info_invalid("同一路径的记录太多", undefined, { position });
     perPath.set(path, count);
     return { mode, oid: id, stage: stage === undefined ? 0 : Number(stage), path };
   });

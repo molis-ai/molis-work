@@ -39,5 +39,5 @@ export function refuseDeclarations(problems: ReadonlyArray<string | PluginDeclar
     : problem.path === undefined ? problem : { ...problem, path: shortened(problem.path) });
   const listed = all.length <= LISTED_PROBLEMS ? all : [...all.slice(0, LISTED_PROBLEMS), { reason: `另有 ${all.length - LISTED_PROBLEMS} 项` }];
   const message = listed.map(problem => problem.path === undefined ? problem.reason : `${JSON.stringify(problem.path)}：${problem.reason}`).join("；");
-  throw pluginErrors.declaration_invalid(message, { problems: listed });
+  throw pluginErrors.declaration_invalid(message, undefined, { problems: listed });
 }

@@ -146,18 +146,18 @@ export async function bindMemorySession(input: {
     catch {
       const binding = { session, current_scene: kind, target };
       if (input.mode !== "delete" || !input.acceptedPlan?.(binding) || !lifecycle.readOwner)
-        throw memoryErrors.conflict("原执行会话不可核验，请核对原清理操作", { cleanup: "needs-reconcile" });
+        throw memoryErrors.conflict("原执行会话不可核验，请核对原清理操作", undefined, { cleanup: "needs-reconcile" });
       let owner: Awaited<ReturnType<NonNullable<typeof lifecycle.readOwner>>>;
       try { owner = await lifecycle.readOwner(session); }
-      catch { assertCurrent(); throw memoryErrors.conflict("原执行会话主人不可核验，请核对原清理操作", { cleanup: "needs-reconcile" }); }
+      catch { assertCurrent(); throw memoryErrors.conflict("原执行会话主人不可核验，请核对原清理操作", undefined, { cleanup: "needs-reconcile" }); }
       assertCurrent();
-      if (!owner) throw memoryErrors.conflict("原执行会话主人不可核验，请核对原清理操作", { cleanup: "needs-reconcile" });
+      if (!owner) throw memoryErrors.conflict("原执行会话主人不可核验，请核对原清理操作", undefined, { cleanup: "needs-reconcile" });
       current = { owner } as typeof current;
       usingOwnerFallback = true;
     }
     const owner = current.owner;
     if (owner.actor_id !== caller.actor_id || owner.project_id !== first.owner_project || owner.plugin_id !== first.plugin_id || owner.install_id !== first.install_id)
-      throw memoryErrors.forbidden("执行会话不属于当前业务主人", usingOwnerFallback ? { cleanup: "needs-reconcile" } : undefined);
+      throw memoryErrors.forbidden("执行会话不属于当前业务主人", undefined, usingOwnerFallback ? { cleanup: "needs-reconcile" } : undefined);
     if (input.mode === "write" && (fresh.archived || current.view.state !== "active")) throw memoryErrors.conflict("已归档会话不能修改记忆，请先恢复原会话");
     assertCurrent();
   };

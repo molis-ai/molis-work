@@ -66,7 +66,7 @@ export const connectorReadErrors = defineErrorCodes("connector.read", { refused:
  */
 export function connectorReadFailure(result: { message: string; failure?: string; retryAfterAt?: string; http_status?: number; httpStatus?: number }): Error {
   const retry_at = boundedRetryAt(result.retryAfterAt);
-  if (result.failure === "rate_limited") return connectorCheckErrors.rate_limited(result.message, retry_at ? { retry_at } : undefined);
+  if (result.failure === "rate_limited") return connectorCheckErrors.rate_limited(result.message, undefined, retry_at ? { retry_at } : undefined);
   const status = result.http_status ?? result.httpStatus;
   const reason = status !== undefined && status >= 400
     ? status === 401 || status === 403 ? "refused" : status >= 500 ? "unreachable" : "answered"
@@ -315,7 +315,7 @@ async function exchangeCredential(home: string, connectionId: string | undefined
   const token = result?.[exchange.result];
   if (reader === "document_import" && (typeof token !== "string" || !token || typeof result.code === "number" && result.code !== 0)) {
     // Only the service's numeric refusal may reach the worker. Keep the exchange body and token here.
-    throw pluginRequestErrors.connection_unavailable("Application credential exchange failed", {
+    throw pluginRequestErrors.connection_unavailable("Application credential exchange failed", undefined, {
       exchange_refused: true, ...typeof result?.code === "number" ? { provider_code: result.code } : {},
     });
   }

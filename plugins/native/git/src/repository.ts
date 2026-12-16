@@ -11,7 +11,7 @@ const TEXT_LIMIT = 256 * 1024;
 type ReadOutcome = Exclude<WorkspaceGitResult["outcome"], "status" | "diff" | "summary" | "pr-support" | "conflict-file">;
 /** A read that cannot be shown, in Git's words: `details.text` keeps the sentence's key, `details.outcome` what kind of read it was. */
 function failure(outcome: ReadOutcome, key: string, args?: Record<string, string>): never {
-  throw gitErrors.read_failed(gitSays(key, args), { outcome, text: key, ...(args ? { args } : {}) });
+  throw gitErrors.read_failed(gitSays(key, args), undefined, { outcome, text: key, ...(args ? { args } : {}) });
 }
 /** The outcome a read that cannot be shown answers (`git.read_failed`), or undefined for any other failure. */
 function readOutcome(error: unknown): ReadOutcome | undefined {

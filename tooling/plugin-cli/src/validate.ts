@@ -70,7 +70,7 @@ export async function validateTranslations(manifest: PluginManifest, texts: Read
   const blocking = issues.filter(issue => issue.blocking);
   if (blocking.length) {
     const message = blocking.map(({ file, key, reason, fix }) => `${file} ${key ?? ""}: ${reason} ${fix}`).join("\n");
-    throw pluginErrors.package_invalid(message, { locale_problems: blocking });
+    throw pluginErrors.package_invalid(message, undefined, { locale_problems: blocking });
   }
   return issues;
 }

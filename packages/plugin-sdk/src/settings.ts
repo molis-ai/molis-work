@@ -146,7 +146,7 @@ function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTr
   }
   const original = requireSynchronous(tx.readReceipt({ key, layer, request_id: recovery.undo_of }), synchronous);
   if (!original) {
-    throw owner.errors.setting_conflict("原设置写入回执不存在", { reason: "receipt_missing", undo_of: recovery.undo_of });
+    throw owner.errors.setting_conflict("原设置写入回执不存在", undefined, { reason: "receipt_missing", undo_of: recovery.undo_of });
   }
   const proof = original.request.recovery;
   const written = original.result.values[0];
@@ -157,7 +157,7 @@ function verifyRecovery(owner: SettingsOwner | SettingsFileOwner, tx: SettingsTr
   }
   const applied = written.layer_revisions?.[layer], now = current.layer_revisions?.[layer];
   if (applied !== undefined && now !== undefined ? applied !== now : written.revision !== current.revision)
-    throw owner.errors.setting_conflict("采用后这项设置已改变", { undo_of: recovery.undo_of, reason: "revision_changed" });
+    throw owner.errors.setting_conflict("采用后这项设置已改变", undefined, { undo_of: recovery.undo_of, reason: "revision_changed" });
   return true;
 }
 

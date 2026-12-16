@@ -54,7 +54,7 @@ export function normalizeRegistration<R extends FixedVersionRecord>(
     try {
       payload = normalizeArtifactPayload(input.content.payload);
     } catch (failure) {
-      throw artifactErrors["artifacts.artifact.payload_invalid"]("成果 inline payload 不是可往返的 JSON", {
+      throw artifactErrors["artifacts.artifact.payload_invalid"]("成果 inline payload 不是可往返的 JSON", undefined, {
         cause: failure instanceof Error ? failure.message : String(failure),
       });
     }
@@ -133,7 +133,7 @@ function ownerOf(input: Pick<RecordFixedVersionInput, "owner_actor_id">, scope: 
   const named = input.owner_actor_id === undefined ? undefined : requiredText(input.owner_actor_id, "owner_actor_id");
   const owner = readOwner(named ?? actorId, scope);
   if (named !== undefined && owner !== named) {
-    throw artifactErrors["artifacts.artifact.owner_invalid"]("这个 Home 里的个人成果属于本机的人", { owner_actor_id: named, home_owner: owner });
+    throw artifactErrors["artifacts.artifact.owner_invalid"]("这个 Home 里的个人成果属于本机的人", undefined, { owner_actor_id: named, home_owner: owner });
   }
   return owner;
 }

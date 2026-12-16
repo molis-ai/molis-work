@@ -291,7 +291,7 @@ export class MemoryScopeCommands {
         }
         return res;
       })().catch(() => {
-          throw memoryErrors.conflict("导入没有全部完成；已提交条目保留，请携原操作号和原文件重试或核对", {
+          throw memoryErrors.conflict("导入没有全部完成；已提交条目保留，请携原操作号和原文件重试或核对", undefined, {
             operation_id: caller.operation_id, completed_memory_ids: [...written], skipped, refused, failed_index: index,
             failed_operation_id: child.operation_id, failed_outcome: "unknown", not_started: entries.length - index - 1,
           });

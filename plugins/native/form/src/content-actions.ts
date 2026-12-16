@@ -46,8 +46,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
   const pending = new Map<string, Handoff>();
   const reference = (form: FormRecord) => ({ subject: { kind: "form", id: form.id }, title: form.title || t.text("form.untitled") });
   const incomplete = (form: FormRecord & { truncated?: true }) => formErrors.invalid("Saved an incomplete handoff as an editable form draft",
-    { draft_id: form.id, json_invalid: true, ...(form.truncated ? { truncated: true } : {}) },
-    { key: "form.error.handoff-incomplete" });
+    { key: "form.error.handoff-incomplete" },
+    { draft_id: form.id, json_invalid: true, ...(form.truncated ? { truncated: true } : {}) });
   const draft = async (handoff: Handoff, caller: ActionExecutionContext) => {
     const { title, body, request_id } = handoff.input;
     const original = body.trim();
@@ -113,7 +113,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
             catch { lifetime.assertActive(); }
             continue;
           }
-          if (!isDeepStrictEqual(input, handoff.input)) throw formErrors.request_conflict("Handoff input changed before saving", undefined, { key: "common.error.conflict" });
+          if (!isDeepStrictEqual(input, handoff.input)) throw formErrors.request_conflict("Handoff input changed before saving", { key: "common.error.conflict" });
           // Serialize both generation and save retries. A failed write leaves the paid answer here for the next live caller.
           handoff.attempt = lifetime.wait(draft(handoff, caller)).finally(() => {
             delete handoff.attempt;

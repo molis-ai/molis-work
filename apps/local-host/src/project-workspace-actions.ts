@@ -209,7 +209,7 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       }
       const observation = await withProjectCatalog(catalogOwner, catalog => read(catalog, projectId))
         .then(membership => ({ membership }), () => ({ committed_membership: saved }));
-      throw hostErrors.project_plugins_refresh_failed("插件选择已保存，切换尚未完成。请刷新项目。", { committed: true, ...observation });
+      throw hostErrors.project_plugins_refresh_failed("插件选择已保存，切换尚未完成。请刷新项目。", undefined, { committed: true, ...observation });
   };
   const handlers = [
     bindActionHandler(projectPluginActions.get, (_input, caller) =>

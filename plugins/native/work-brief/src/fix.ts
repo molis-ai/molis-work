@@ -55,7 +55,7 @@ export function createFixHandlers(ports: BriefPorts, versions: PluginFixedVersio
   const read = (id: string, version?: number) => ports.read(store => {
     const brief = store.get(id);
     const stored = store.version(brief, version);
-    if (!stored) throw workBriefErrors.not_found("这一版已不存在", { brief_id: id, version });
+    if (!stored) throw workBriefErrors.not_found("这一版已不存在", undefined, { brief_id: id, version });
     return briefReader(ports.directory(), stored).then(visibleToCaller => {
       const shown = visibleToCaller(stored);
       return { brief, shown, json: payloadOf(brief.title || "Work Brief", shown) };

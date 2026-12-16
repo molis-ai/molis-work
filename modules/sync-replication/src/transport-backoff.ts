@@ -14,7 +14,7 @@ export function syncTransportBackoff() {
   let notBefore = 0;
   let reason = 'sync.unavailable';
   let responseDetails: ReturnType<typeof syncResponseDetails> | undefined;
-  const failure = () => errors.transport_backoff(reason, {...responseDetails, reason});
+  const failure = () => errors.transport_backoff(reason, undefined, {...responseDetails, reason});
   const delay = (header: string | null) => {
     const now = Date.now();
     const exponential = 15_000 * 2 ** Math.min(failures++, 5);

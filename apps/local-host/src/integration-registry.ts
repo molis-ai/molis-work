@@ -255,7 +255,7 @@ export class IntegrationRegistry {
     if (typeof reader?.read !== "function") throw pluginErrors.integration_unavailable(`Account reader ${id} is unavailable`);
     const current = () => {
       captured();
-      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", undefined, { key: "common.error.forbidden" });
+      if (!scope.granted("connections:use")) throw pluginErrors.grant_denied("Account access was withdrawn", { key: "common.error.forbidden" });
     };
     return { service, scope, reader: reader as NonNullable<PluginContribution[K]>[string], current };
   }
@@ -277,7 +277,7 @@ export class IntegrationRegistry {
     if (!reader || !instance.granted("materials:fetch")) return;
     const current = (permission = "materials:fetch") => {
       captured();
-      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", undefined, { key: "common.error.forbidden" });
+      if (!instance.granted(permission)) throw pluginErrors.grant_denied("Material access was withdrawn", { key: "common.error.forbidden" });
     };
     return { reader, current };
   }

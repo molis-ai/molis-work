@@ -26,7 +26,7 @@ async function beforeWrite(caller: Guard): Promise<void> {
 
 function identity({ row, preview }: RecordView): Omit<BlueprintAdoptionApplyResult, "steps"> {
   if (!row.adoption_id) {
-    throw blueprintsErrors.step_conflict("此预览还没有采用", undefined, {
+    throw blueprintsErrors.step_conflict("此预览还没有采用", {
       key: "workbench.blueprints.error.preview-not-adopted",
     });
   }
@@ -98,7 +98,7 @@ export class AdoptionExecution {
   private async change(scope: Guard, record: RecordView, step: StepRecord, next: BlueprintApplyStep | UndoStep, operation: "apply" | "undo", current?: PendingOwnerStatus) {
     await beforeWrite(scope);
     if (!this.store.writeStep(record.row.preview_id, step, next, operation)) {
-      throw blueprintsErrors.step_conflict("采用进度已变化，请重新读取", undefined, {
+      throw blueprintsErrors.step_conflict("采用进度已变化，请重新读取", {
         key: "workbench.blueprints.error.adoption-progress-changed",
       });
     }
@@ -114,7 +114,7 @@ export class AdoptionExecution {
     const preview = this.store.load(caller, "preview_id", input.preview_id).preview;
     const selected = new Set(input.part_ids);
     if (selected.size !== input.part_ids.length || input.part_ids.some(id => !preview.parts.some(part => part.part_id === id))) {
-      throw blueprintsErrors.part_unsupported("请求包含未预览的部分", undefined, {
+      throw blueprintsErrors.part_unsupported("请求包含未预览的部分", {
         key: "workbench.blueprints.error.part-not-previewed",
       });
     }
@@ -122,7 +122,7 @@ export class AdoptionExecution {
     const adoptionId = this.store.start(caller, preview, input.part_ids, input.request_id);
     const record = this.store.load(caller, "adoption_id", adoptionId);
     if (record.row.undo_request) {
-      throw blueprintsErrors.step_conflict("这次采用已开始撤销，请查看进度", undefined, {
+      throw blueprintsErrors.step_conflict("这次采用已开始撤销，请查看进度", {
         key: "workbench.blueprints.error.undo-already-started",
       });
     }
@@ -247,7 +247,7 @@ export class AdoptionExecution {
     const problem = (plan: SettingPlan | null) => ownerProblem(owners, plan);
     const pending = record.steps.filter(step => step.apply.state === "pending_verification");
     if (!record.row.undo_request && pending.length && pending.some(step => step.plan && !problem(step.plan))) {
-      throw blueprintsErrors.step_conflict("有一步的结果还没确认，请先继续核对，再撤销", undefined, {
+      throw blueprintsErrors.step_conflict("有一步的结果还没确认，请先继续核对，再撤销", {
         key: "workbench.blueprints.error.pending-verification-before-undo",
       });
     }

@@ -46,7 +46,7 @@ export function isMaterialFailure(error: unknown): error is ActionError {
 /** The refusal a native helper reported under its own word; a word the extractor does not know is a failed extraction. */
 export function materialFailure(reason: string, message: string, details?: Readonly<Record<string, unknown>>): ActionError {
   const raise = Object.hasOwn(materialErrors, reason) ? materialErrors[reason as keyof typeof materialErrors] : materialErrors.extraction_failed;
-  return raise(message, details);
+  return raise(message, undefined, details);
 }
 
 /** Truncate on a code point boundary under both independent output budgets. */

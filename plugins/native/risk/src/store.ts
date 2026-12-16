@@ -55,7 +55,7 @@ export class RiskStore {
     if (filter.linked) { where.push("risk_id IN (SELECT risk_id FROM risk_links WHERE subject_kind = ? AND subject_id = ?)"); parameters.push(filter.linked.kind, filter.linked.id); }
     if (filter.unlinked !== undefined) where.push(`${filter.unlinked ? "NOT " : ""}EXISTS (SELECT 1 FROM risk_links WHERE risk_links.risk_id = risk_items.risk_id)`);
     const cursor = pageCursor(["text", "text"], reader, ["risk.list", where, parameters]);
-    const after = cursor.decode(page.cursor, () => riskErrors.invalid("翻页标记无效", { field: "cursor" }));
+    const after = cursor.decode(page.cursor, () => riskErrors.invalid("翻页标记无效", undefined, { field: "cursor" }));
     if (after) {
       const [updatedAt, riskId] = after;
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
@@ -93,7 +93,7 @@ export class RiskStore {
 
   get(riskId: string, reader: PluginDatabaseReader = this.db): RiskRecord {
     const risk = this.find(riskId, reader);
-    if (!risk) throw riskErrors.not_found("这条风险已不存在", { risk_id: riskId });
+    if (!risk) throw riskErrors.not_found("这条风险已不存在", undefined, { risk_id: riskId });
     return risk;
   }
 

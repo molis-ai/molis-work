@@ -828,10 +828,10 @@ export class MemoryService {
       return sameText(item.text, text);
     };
     if (!replay && earlier.some(alreadySuggested))
-      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提", { reason: "already-suggested" });
-    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了", { reason: "already-kept" });
+      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提", undefined, { reason: "already-suggested" });
+    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了", undefined, { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
-      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`, { reason: "pending-full" });
+      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`, undefined, { reason: "pending-full" });
     const target = input.supersedes ? formal.find(item => item.entry.memory_id === input.supersedes) : undefined;
     const formalExpiry = options.formal_expires_at === undefined ? target?.meta.expires_at ?? null : options.formal_expires_at;
     if (formalExpiry !== null && !Number.isFinite(Date.parse(formalExpiry))) throw memoryErrors.invalid("候选的正式期限不合格");

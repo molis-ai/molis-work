@@ -60,7 +60,7 @@ class Unavailable extends Error {}
 async function checkedDraft(draft: Draft, current: BriefVersion | null, views: readonly ActionView[], ports: BriefPorts, at: string): Promise<Omit<BriefBody, "sources">> {
   const directory = ports.directory();
   for (const [index, claim] of draft.claims.entries()) {
-    if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("本人口述的句子不带依据", { claim: index });
+    if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("本人口述的句子不带依据", undefined, { claim: index });
   }
   const subjects = [...draft.claims.flatMap(claim => claim.cites ?? []), ...(draft.attention ?? []).map(item => item.subject)];
   const reads = await readBriefSubjects(directory, views, subjects);
@@ -216,7 +216,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const brief = target(store, brief_id);
         if (!brief) return null;
         const shown = store.version(brief, version ?? brief.current_version), compared = compare_with ? store.version(brief, compare_with) : null;
-        if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("这一版已不存在", { brief_id: brief.brief_id, version: shown ? compare_with : version });
+        if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("这一版已不存在", undefined, { brief_id: brief.brief_id, version: shown ? compare_with : version });
         return { brief, shown, compared, proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
@@ -330,17 +330,17 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以处理简报提案");
       return writeBrief(caller, store => {
       const brief = store.get(brief_id), proposal = store.proposal(brief_id), at = ports.now();
-      if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("这份提案已不存在", { proposal_id });
+      if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("这份提案已不存在", undefined, { proposal_id });
       // Every change of the person since the draft is in `conflicts` (an edit re-measures the proposal); one that is not would be lost, so it is refused.
       const open = conflictsOf(store, brief_id, proposal.body.claims);
-      if (JSON.stringify(open.conflicts) !== JSON.stringify(proposal.conflicts)) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", { brief_id });
+      if (JSON.stringify(open.conflicts) !== JSON.stringify(proposal.conflicts)) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", undefined, { brief_id });
       if (discard) {
         store.dropProposal(brief_id);
         return { result: saved(store, brief), change: "proposal" };
       }
       const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
       if (taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
-        throw workBriefErrors.invalid("每一处冲突都要选保留哪一种写法", { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
+        throw workBriefErrors.invalid("每一处冲突都要选保留哪一种写法", undefined, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
       const current = store.version(brief) ?? { ...EMPTY };
       let claims = proposal.body.claims;
       for (const conflict of proposal.conflicts) {

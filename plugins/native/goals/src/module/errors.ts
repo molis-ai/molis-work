@@ -124,5 +124,5 @@ export function goalErrorTextKey(code: GoalErrorCode): string {
  * own words passes them as before.
  */
 export const goalErrors = Object.fromEntries(Object.entries(goalErrorRaisers).map(([code, raise]) => [code,
-  (message: string, details?: Readonly<Record<string, unknown>>, text?: ActionErrorText) =>
-    raise(message, details, text ?? { key: goalErrorTextKey(code as GoalErrorCode) })])) as typeof goalErrorRaisers;
+  (message: string, text?: ActionErrorText, details?: Readonly<Record<string, unknown>>) =>
+    raise(message, text ?? { key: goalErrorTextKey(code as GoalErrorCode) }, details)])) as typeof goalErrorRaisers;

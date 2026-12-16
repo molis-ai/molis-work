@@ -119,7 +119,7 @@ export function configuredSources(options: {
         } catch (error) {
           current();
           requireKey();
-          throw errors.provider_failed("Source poll failed", error instanceof ActionError ? { reason: error.code } : undefined, { key: "common.error.unavailable" });
+          throw errors.provider_failed("Source poll failed", { key: "common.error.unavailable" }, error instanceof ActionError ? { reason: error.code } : undefined);
         }
         await beforeEffect();
         requireKey();

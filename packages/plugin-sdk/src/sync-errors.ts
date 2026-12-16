@@ -5,7 +5,7 @@ import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } fr
 const errors = defineErrorCodes("plugin", SYNC_ERROR_KINDS);
 
 export function syncError(kind: SyncFailureReason, reason: `${string}.${string}`, details?: Readonly<Record<string, unknown>>): ActionError {
-  return errors[`sync_${kind}`](reason, {...details, reason, sync_waiting: syncWaitsForDependencies(kind)});
+  return errors[`sync_${kind}`](reason, undefined, {...details, reason, sync_waiting: syncWaitsForDependencies(kind)});
 }
 
 export function syncRefusalReason(error: unknown): `${string}.${string}` | undefined {
@@ -27,7 +27,7 @@ export function definePluginSyncErrors<Owner extends string, const Words extends
 ) {
   const errors = defineErrorCodes(owner, SYNC_ERROR_KINDS);
   return (kind: SyncFailureReason, reason: keyof Words & string): ActionError =>
-    errors[`sync_${kind}`](reason, {reason, sync_waiting: syncWaitsForDependencies(kind)}, {key: words[reason]});
+    errors[`sync_${kind}`](reason, {key: words[reason]}, {reason, sync_waiting: syncWaitsForDependencies(kind)});
 }
 
 /** Only a full key from this plugin's dictionary can be read back from a journal code. */

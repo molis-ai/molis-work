@@ -8,7 +8,7 @@ export function assertShelfTextBuffer(text: string): void {
   let characters = 0;
   for (let offset = 0; offset < text.length; offset += text.codePointAt(offset)! > 0xffff ? 2 : 1) {
     if (++characters > SHELF_TEXT_MAX_CHARACTERS) {
-      throw shelfErrors.too_large("文字超过置物架单次缓冲的 2,000,000 字符上限，请拆分后再放入", { max_characters: SHELF_TEXT_MAX_CHARACTERS });
+      throw shelfErrors.too_large("文字超过置物架单次缓冲的 2,000,000 字符上限，请拆分后再放入", undefined, { max_characters: SHELF_TEXT_MAX_CHARACTERS });
     }
   }
 }

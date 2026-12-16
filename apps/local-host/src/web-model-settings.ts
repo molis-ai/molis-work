@@ -13,7 +13,7 @@ import { modelCheckReason, modelCheckTarget, rememberModelCheck, withModelChecks
 const modelSettingsErrors = defineErrorCodes("model_provider", {
   settings_not_saved: "invalid", settings_invalid: "invalid", settings_unsupported: "invalid",
 });
-const refuse = (reason: keyof typeof modelSettingsErrors, key: string) => modelSettingsErrors[reason](uiText.text(key), undefined, { key });
+const refuse = (reason: keyof typeof modelSettingsErrors, key: string) => modelSettingsErrors[reason](uiText.text(key), { key });
 
 /** Global settings reuse the catalog's configuration and Host-owned secret store. */
 export async function handleModelSettingsHttp(

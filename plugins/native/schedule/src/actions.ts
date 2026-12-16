@@ -141,8 +141,8 @@ function oneOffAt(value: string | undefined, now: number): Date {
   if (!raw || !Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(raw)) {
     throw missingTimeZone("task_invalid");
   }
-  if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
-  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
+  if (at <= now) throw scheduleErrors.task_invalid("一次性任务的时间已经过去了", { key: "schedule.error.reschedule-past" });
+  if (at > now + 366 * 86_400_000) throw scheduleErrors.task_invalid("一次性任务最多设在一年以内", { key: "schedule.error.reschedule-far" });
   return new Date(at);
 }
 
@@ -158,7 +158,7 @@ const stageKey = (row: StageRow) => [row.kind, ...row.kind === "task" ? taskPage
 function listPage(ports: ScheduleActionPorts, request: SchedulePageRequest): ScheduleListPage {
   const size = pageSize(request), cursor = cursorKey(request);
   const section = cursor ? ["task", "job", "operation"].indexOf(cursor[0]!) : 0, after = cursor?.slice(1) ?? null;
-  if (section < 0 || (section === 0 && after && !/^[01]$/.test(after[0] ?? ""))) throw scheduleErrors.task_invalid("分页位置无效", undefined, { key: "schedule.error.page-invalid" });
+  if (section < 0 || (section === 0 && after && !/^[01]$/.test(after[0] ?? ""))) throw scheduleErrors.task_invalid("分页位置无效", { key: "schedule.error.page-invalid" });
   // An operation's alarm is shown as the operation, not a second time as an alarm. Both are counted for the fold whatever the page.
   const operations = [...ports.listOperations?.() ?? []].sort((a, b) => compareKeys(operationKey(a), operationKey(b)));
   const operationJobs = new Set(operations.map(item => item.jobId));
@@ -224,7 +224,7 @@ export function createScheduleActionHandlers(projectId: string, ports: ScheduleA
     bind(scheduleActions.createTask, input => ({ task: ports.createTask(editable(input)) })),
     bind(scheduleActions.updateTask, input => {
       const current = ports.getTask(input.task_id);
-      if (!current) throw scheduleErrors.task_not_found("定时任务不存在", undefined, { key: "schedule.error.task-missing" });
+      if (!current) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
       return { task: ports.updateTask(input.task_id, editable(input, current)) };
     }),
     bind(scheduleActions.deleteTask, input => { ports.deleteTask(input.task_id); return { deleted: true as const }; }),

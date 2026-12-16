@@ -55,7 +55,7 @@ export function createPptPlugin(): PluginDefinition {
         readPage: async (pageId, _caller, source) => {
           const stations = await discoverContentStations(directory);
           if (!source && stations.length > 1) throw pptErrors.invalid("Select the document source.",
-            undefined, { key: "ppt.outline.source-required" });
+            { key: "ppt.outline.source-required" });
           const station = source ? stations.find(({ read }) => read.provider.provider_id === source.provider_id
             && read.capability_id === source.capability_id) : stations[0];
           const unavailable = () => new ActionError("actions.forbidden", "The selected document source is unavailable.",

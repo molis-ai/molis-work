@@ -320,8 +320,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     caller.signal?.throwIfAborted();
     caller.assert_authority_current?.();
     const undo = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); }).steps[input.step]?.undo;
-    if (!undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", undefined, { key: "workflows.error.undo-none" });
-    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+    if (!undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", { key: "workflows.error.undo-none" });
+    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", { key: "workflows.error.undo-unavailable" });
     await reach.check(undo.reference, undo.input);
     caller.signal?.throwIfAborted();
     return undo;
@@ -336,7 +336,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const sentAt = new Date().toISOString();
     const { waiter: sender } = await markUndoActive(claim, signal, input.id, input.step, step => {
       if (!sameUndo(undoable(step, retry), checked))
-        throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+        throw workflowsErrors.unavailable("这一步的撤销现在用不了", { key: "workflows.error.undo-unavailable" });
       return { ...withoutSent(step), undo_sent_at: sentAt };
     });
     const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
@@ -565,9 +565,9 @@ function workflowTitle(store: WorkflowsStore, current: WorkflowInstance): string
 
 /** The undo a step can take now: refused when there is none, when it is done, or when one was sent and its outcome is not known yet. */
 function undoable(step: WorkflowStep | undefined, retry: boolean): NonNullable<WorkflowStep["undo"]> {
-  if (!step?.undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", undefined, { key: "workflows.error.undo-none" });
-  if (step.undone_at) throw workflowsErrors.conflict("这一步已经撤销过了", undefined, { key: "workflows.error.undo-done" });
-  if (step.undo_sent_at && !retry) throw workflowsErrors.conflict("这一步的撤销已经发出，还没确认结果", undefined, { key: "workflows.error.undo-unconfirmed" });
+  if (!step?.undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", { key: "workflows.error.undo-none" });
+  if (step.undone_at) throw workflowsErrors.conflict("这一步已经撤销过了", { key: "workflows.error.undo-done" });
+  if (step.undo_sent_at && !retry) throw workflowsErrors.conflict("这一步的撤销已经发出，还没确认结果", { key: "workflows.error.undo-unconfirmed" });
   return step.undo;
 }
 

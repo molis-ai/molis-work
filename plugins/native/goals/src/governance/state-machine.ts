@@ -37,7 +37,7 @@ export function assertGovernanceTransition(
 ): void {
   if (transitions[kind][from]?.includes(to)) return;
   throw governanceErrors.transition_invalid(`不允许把 ${kind} 从 ${from} 改成 ${to}`,
-    { kind, from, to },
+    undefined, { kind, from, to },
   );
 }
 

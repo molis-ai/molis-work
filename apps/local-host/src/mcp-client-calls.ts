@@ -120,7 +120,7 @@ export function personalConfirmationNeeded(service: Pick<UnifiedPermissionServic
 /** The refusal while the person has not answered the personal-space card yet; the client may try again once they did. */
 export const personalConfirmationPending = () => mcpErrors.personal_confirmation_pending(
   "Wait for the person to answer the personal space access card in Molis Work, then try again.",
-  { project_id: PERSONAL_SPACE_PROJECT_ID });
+  undefined, { project_id: PERSONAL_SPACE_PROJECT_ID });
 
 /** Refuses an action the client may not call now (its switch off, the action turned off, revoked mid-flight, or a send or deletion not allowed). */
 export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,

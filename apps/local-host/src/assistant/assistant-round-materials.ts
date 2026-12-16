@@ -52,7 +52,7 @@ export function assertRoleMaterials(materials: readonly AssistantMaterial[], max
 /** A role is a scoped material. Keep its original intact even when it needs the range reader. */
 function rolePart(material: AssistantMaterial, maxChars: number): AgentTextMaterial {
   const part = { material_id: roundMaterialId("role", material.material_id), title: material.title, text: material.text ?? "" };
-  if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", undefined, { key: "workbench.brought-text.empty-role" });
+  if (!part.text) throw assistantErrors.invalid("Selected role has no instructions", { key: "workbench.brought-text.empty-role" });
   return planTextMaterial(part, maxChars);
 }
 
@@ -339,35 +339,31 @@ export class AssistantRoundMaterials {
     const words = contextWords(locale);
     let actions: PersonActions | null = null;
     try { actions = await this.ports.scopeActions?.(work) ?? null; } catch { actions = null; }
-    if (!actions) throw assistantErrors.unsupported(words.text("referencesUnavailable"), undefined, { key: "workbench.assistant-reference.unavailable" });
+    if (!actions) throw assistantErrors.unsupported(words.text("referencesUnavailable"), { key: "workbench.assistant-reference.unavailable" });
     const views = await actions.discover().catch(() => [] as ActionView[]);
     const opener = views.find(view => view.capability_id === "search.open" && view.availability.available);
     const out: ReadMaterial[] = [];
     for (const material of materials) {
       if (!material.reference || !material.object || "material" in material.reference || "subject" in material.reference) { out.push(material.reference && "subject" in material.reference ? await readPickedPiece(actions, views, { ...material, reference: material.reference }) : material); continue; }
       const title = material.title;
-      if (!opener) throw assistantErrors.unsupported(words.text("referenceCannotCheck", { title }), undefined,
-        { key: "workbench.assistant-reference.cannot-check", args: { title } });
+      if (!opener) throw assistantErrors.unsupported(words.text("referenceCannotCheck", { title }), { key: "workbench.assistant-reference.cannot-check", args: { title } });
       const opened = await actions.invoke({ capability_id: opener.capability_id, provider_id: opener.provider.provider_id }, { hit_id: material.reference.hit_id })
         .catch((error: unknown) => ({ state: "unavailable" as const, reason: error instanceof Error ? error.message : String(error) })) as
         { state: "ok"; subject: { kind: string; id: string }; title: string; revision: string } | { state: "missing" | "unavailable"; reason: string };
       if (opened.state !== "ok") {
         const moved = opened.state === "missing" ? await whereNow(work, actions, material.object) : null;
         if (moved) {
-          throw assistantErrors.invalid(words.text("movedReference", { title, place: words.destination(moved.to) }), undefined,
-            moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }
+          throw assistantErrors.invalid(words.text("movedReference", { title, place: words.destination(moved.to) }), moved.to.kind === "personal" ? { key: "workbench.assistant-reference.moved-personal", args: { title } }
               : { key: "workbench.assistant-reference.moved-project", args: { title, project: moved.to.title } });
         }
         const missing = opened.state === "missing";
-        throw assistantErrors.invalid(words.text(missing ? "referenceMissing" : "referenceUnavailable", { title, reason: opened.reason }), undefined,
-          { key: missing ? "workbench.assistant-reference.missing" : "workbench.assistant-reference.unreadable", args: { title } });
+        throw assistantErrors.invalid(words.text(missing ? "referenceMissing" : "referenceUnavailable", { title, reason: opened.reason }), { key: missing ? "workbench.assistant-reference.missing" : "workbench.assistant-reference.unreadable", args: { title } });
       }
       const subject = opened.subject;
       const owner = material.source?.plugin_id ? { plugin_id: material.source.plugin_id } : undefined;
       const readOutcome = await readWorkSubject(workPartition(work), actions, views, subject.kind, subject.id, owner);
       if (readOutcome === "moved") {
-        throw assistantErrors.invalid(words.text("referenceCannotCheck", { title }), undefined,
-          { key: "workbench.assistant-reference.cannot-check", args: { title } });
+        throw assistantErrors.invalid(words.text("referenceCannotCheck", { title }), { key: "workbench.assistant-reference.cannot-check", args: { title } });
       }
       const context: ActionSubjectContext | null = readOutcome === "missing" ? null : readOutcome;
       out.push({ ...material, title: opened.title || material.title,

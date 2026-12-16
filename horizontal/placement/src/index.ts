@@ -244,7 +244,7 @@ export class PlacementService {
       // Versions still to follow cannot now: moving on would leave them behind, so the person is asked to try again, not to compare copies.
       const settled = await settleCarry(this.ports, pending).catch(error => {
         if (!pending.cause.startsWith(VERSIONS_LEFT)) throw error;
-        throw placementErrors.carry_in_progress(placementText(this.ports, "workbench.index.item-is-being-moved"), { cause: error });
+        throw placementErrors.carry_in_progress(placementText(this.ports, "workbench.index.item-is-being-moved"), undefined, { cause: error });
       });
       if (settled !== "settled") throw carryUnsettled(this.ports);
     }
@@ -861,7 +861,7 @@ async function attachRelationsOf(ports: PlacementPorts, scope: PlacementScope): 
   for (const view of views) byName.set(view.action.placement_relation!.relation, [...byName.get(view.action.placement_relation!.relation) ?? [], view]);
   const ambiguous = (relation: string, same: readonly ActionView[]) => {
     const providers = [...new Set(same.map(view => view.provider.provider_id))];
-    return placementErrors.relation_ambiguous(placementText(ports, "workbench.index.more-than-one-plugin-keeps-relation-link-providers", { relation, providers: listArg(providers) }), { relation, providers });
+    return placementErrors.relation_ambiguous(placementText(ports, "workbench.index.more-than-one-plugin-keeps-relation-link-providers", { relation, providers: listArg(providers) }), undefined, { relation, providers });
   };
   const all: AttachRelation[] = [];
   for (const [name, parts] of byName) {

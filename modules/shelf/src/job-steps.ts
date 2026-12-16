@@ -62,25 +62,25 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
   const spec = shortcut
     ? { recipe: "shortcut" as const, label: shortcut.name, accepts: shortcut.kinds, minimum_count: 1, requires_agent: true }
     : SHELF_BUTTONS.find(button => button.recipe === input.recipe);
-  if (!spec) throw shelfErrors.recipe_unavailable("Unknown Shelf action", undefined, { key: "shelf.recipe.unsupported-kind" });
+  if (!spec) throw shelfErrors.recipe_unavailable("Unknown Shelf action", { key: "shelf.recipe.unsupported-kind" });
   const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
   if (!itemIds.length) throw shelfErrors.empty_selection("请先选择一份材料");
   const items = itemIds.map((id) => requireItem(catalog, id));
   for (const item of items) {
     if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("请先选择一份材料");
     if (item.sensitive) {
-      throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
+      throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", undefined, { floor: "C-03" });
     }
     if (item.reference_only) {
       throw shelfErrors.invalid("仅保存引用的大文件不支持此处理");
     }
     if (!spec.accepts.includes(item.kind)) {
       if (shortcut) throw shelfErrors.recipe_unavailable(`选中的材料不能用「${shortcut.name}」`);
-      throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, undefined, { key: "shelf.recipe.unsupported-kind" });
+      throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
     }
   }
   if (items.length < spec.minimum_count) {
-    throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, undefined, { key: "shelf.bar.combine-needs-at-least-two" });
+    throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, { key: "shelf.bar.combine-needs-at-least-two" });
   }
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
   if (spec.requires_agent && (!ai.available || !ai.selected)) throw shelfErrors.no_model(ai.reason ?? noAi.reason!);

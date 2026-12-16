@@ -33,18 +33,18 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
   const { read, write } = ports;
   const option = (briefId: string, optionId: string) => read(store => {
     const brief = store.get(briefId), found = store.version(brief)?.next.find(entry => entry.option_id === optionId);
-    if (!found) throw workBriefErrors.option_stale("这条下一步已不在现行版里", { brief_id: briefId, option_id: optionId });
+    if (!found) throw workBriefErrors.option_stale("这条下一步已不在现行版里", undefined, { brief_id: briefId, option_id: optionId });
     return { found, mark: settledMarks(briefId, store.marks(briefId)).find(mark => mark.option_id === optionId) };
   });
   const refuseDealt = (optionId: string, state: NextMarkState) => state === "unknown"
-    ? workBriefErrors.option_stale("上一次执行没有确认结果。先到原处核对，再清除这条记录", { option_id: optionId, state })
-    : workBriefErrors.option_stale("这条下一步已经处理过", { option_id: optionId, state });
+    ? workBriefErrors.option_stale("上一次执行没有确认结果。先到原处核对，再清除这条记录", undefined, { option_id: optionId, state })
+    : workBriefErrors.option_stale("这条下一步已经处理过", undefined, { option_id: optionId, state });
   return [
     bindActionHandler(workBriefActions.runNext, async ({ brief_id, option_id }, caller) => {
       if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以执行简报的下一步");
       const { found, mark } = option(brief_id, option_id);
-      if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("这条下一步的动作在保存时就不可用，没有可直接执行的", { option_id });
-      if (found.act.kind !== "card") throw workBriefErrors.invalid("这条下一步是交给助理的，没有可直接执行的动作", { option_id });
+      if (found.act.kind === "unavailable") throw workBriefErrors.option_stale("这条下一步的动作在保存时就不可用，没有可直接执行的", undefined, { option_id });
+      if (found.act.kind !== "card") throw workBriefErrors.invalid("这条下一步是交给助理的，没有可直接执行的动作", undefined, { option_id });
       if (mark && mark.state !== "later" && mark.state !== "failed") throw refuseDealt(option_id, mark.state);
       const start = mark?.card ?? found.act.card, directory = ports.directory(), key = flight(brief_id, option_id);
       if (actionCardRunInFlight(key)) throw refuseDealt(option_id, "running");
@@ -63,7 +63,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
           authority: async () => ({ discover: async () => views, invoke: (reference, input) => { invoked = true; return directory.invoke(reference, input); },
             check: (view, input) => directory.check({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, input) }),
           readSubject: async subject => { const now = (await readBriefSubjects(directory, views, [subject])).get(briefSubjectKey(subject)); return now?.state === "ok" ? now.context : now?.state === "gone" ? "missing" : null; },
-          refuse: (reason, message) => reason === "conflict" ? workBriefErrors.conflict(message) : workBriefErrors.option_stale(message, { option_id, reason }) });
+          refuse: (reason, message) => reason === "conflict" ? workBriefErrors.conflict(message) : workBriefErrors.option_stale(message, undefined, { option_id, reason }) });
       } catch (error) {
         // Refused before anything ran: the option is free again (only while still active). Once the target action was invoked — or if
         // this call was cancelled or revoked — write nothing more (C-09): the claim stays and reads as `unknown` once this run ends.
@@ -76,7 +76,7 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
       // reads as `unknown` once this run ends; the person clears it after checking at the owner's. Writing it would violate
       // the library's state check and would invent a result the action never confirmed.
       if (result.state !== "unknown") await write(caller, store => store.mark(brief_id, result));
-      if (card.status === "stale") throw workBriefErrors.option_stale(card.outcome ? say.text(card.outcome) : "它针对的对象已经变了，这条下一步不再执行", { option_id });
+      if (card.status === "stale") throw workBriefErrors.option_stale(card.outcome ? say.text(card.outcome) : "它针对的对象已经变了，这条下一步不再执行", undefined, { option_id });
       return { brief_id, mark: result };
       });
     }),
@@ -86,10 +86,10 @@ export function createNextHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const brief = store.get(brief_id);
         const mark = settledMarks(brief_id, store.marks(brief_id)).find(entry => entry.option_id === option_id);
         const clearingUnknown = state === null && mark?.state === "unknown";
-        if (!clearingUnknown && !store.version(brief)?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("这条下一步已不在现行版里", { brief_id, option_id });
+        if (!clearingUnknown && !store.version(brief)?.next.some(entry => entry.option_id === option_id)) throw workBriefErrors.option_stale("这条下一步已不在现行版里", undefined, { brief_id, option_id });
         // An unconfirmed run can only be cleared, by the person, after they checked at the owner's: the option is then free again.
         if (mark && mark.state !== "later" && mark.state !== "handed" && !clearingUnknown)
-          throw workBriefErrors.conflict("这条下一步已经执行过，不能再改", { option_id, state: mark.state });
+          throw workBriefErrors.conflict("这条下一步已经执行过，不能再改", undefined, { option_id, state: mark.state });
         store.mark(brief_id, state === null ? { option_id, state } : { option_id, state, actor_id: caller.actor_id, at: ports.now() });
         return { brief_id, marks: settledMarks(brief_id, store.marks(brief_id)) };
       });

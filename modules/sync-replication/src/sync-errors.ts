@@ -3,7 +3,7 @@ import { defineErrorCodes, ActionError } from '@molis-ai/molis-work-contracts/pl
 import { SYNC_ERROR_KINDS, syncWaitsForDependencies, type SyncFailureReason } from '@molis-ai/molis-work-contracts/platform/plugin';
 const errors=defineErrorCodes('sync_replication', SYNC_ERROR_KINDS);
 export function syncError(reason:SyncFailureReason,code:string,details?:Readonly<Record<string,unknown>>):ActionError {
- return errors[`sync_${reason}`](code,{...details,reason:code,sync_waiting:syncWaitsForDependencies(reason)});
+ return errors[`sync_${reason}`](code,undefined, {...details,reason:code,sync_waiting:syncWaitsForDependencies(reason)});
 }
 
 /** A cycle may fail for several independent collections. Only presentation data travels with a status. */

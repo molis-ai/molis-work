@@ -110,7 +110,7 @@ function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
   if (!caller.project_id) throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
   const permit = store.decisions.getProjectAiRead(caller.project_id);
   if (!permit?.allowed) {
-    throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
+    throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", undefined, { next_step: "open_project_ai_read" });
   }
   return permit;
 }

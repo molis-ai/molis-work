@@ -188,11 +188,11 @@ function buildDraftAcceptanceOffer(
   });
   const ids = [...accepts.map(item => item.id), ...returns.map(item => item.id)];
   if (!ids.length || new Set(ids).size !== ids.length) throw acceptanceErrors.invalid("要列出认可或退回的要求，同一项只能出现一次");
-  if (view.version !== version) throw acceptanceErrors.selection_changed("交付的版本在你看过之后变了，请按现在的版本再看一遍", { version: view.version });
+  if (view.version !== version) throw acceptanceErrors.selection_changed("交付的版本在你看过之后变了，请按现在的版本再看一遍", undefined, { version: view.version });
   for (const selected of [...accepts, ...returns]) {
     const current = view.requirements.find(item => item.id === selected.id);
-    if (!current) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", { requirement_id: selected.id });
-    if (current.version !== selected.version) throw acceptanceErrors.selection_changed("有一项要求在你看过之后变了，请按现在的内容再看一遍", { requirement_id: selected.id });
+    if (!current) throw acceptanceErrors.requirement_unknown("报告的要求不在清单里", undefined, { requirement_id: selected.id });
+    if (current.version !== selected.version) throw acceptanceErrors.selection_changed("有一项要求在你看过之后变了，请按现在的内容再看一遍", undefined, { requirement_id: selected.id });
   }
   const command: AcceptanceDecideRequest = { subject: view.subject, version, accepts, returns };
   const label = returns.length ? (accepts.length ? "提交认可与退回" : "退回所选要求") : "认可所选要求";

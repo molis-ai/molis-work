@@ -65,7 +65,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     const business = execution.sessions.get(projectId, record.session_id).archived;
     const sdk = session ? await api.invoke(agent.readSessionLifecycle, [session]).catch(() => null) : null;
     if (session && (sdk === null || business !== (sdk.state === "archived"))) {
-      throw codingError(message => errors.lifecycle_incomplete(message, { lifecycle: { business: business ? "archived" : "active", execution: sdk?.state ?? null } }),
+      throw codingError(message => errors.lifecycle_incomplete(message, undefined, { lifecycle: { business: business ? "archived" : "active", execution: sdk?.state ?? null } }),
         archived ? "coding.session.archive-incomplete" : "coding.session.restore-incomplete");
     }
     throw error;

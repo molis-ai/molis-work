@@ -146,7 +146,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         try { verify(); }
         catch (error) {
           if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
-            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", undefined, { key: "common.error.unavailable" });
+            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", { key: "common.error.unavailable" });
           }
           throw error;
         }
@@ -156,7 +156,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         provider = registry.accountRead("documents", entry.id, ports.projectId);
       } catch (error) {
         if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
-          throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", undefined, { key: "common.error.unavailable" });
+          throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", { key: "common.error.unavailable" });
         }
         throw error;
       }
@@ -183,7 +183,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
           if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
             || typeof content !== "string" || format !== "text" && format !== "markdown" || !Array.isArray(warnings)
             || warnings.some(warning => typeof warning?.key !== "string")) {
-            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", undefined, { key: "common.error.unavailable" });
+            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", { key: "common.error.unavailable" });
           }
           return { source: document.source, source_id, source_url, title, content, format, warnings, connection_id: id };
         };
@@ -228,7 +228,7 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
       if (size > maxBytes) {
         rejected = true;
         chunks.length = 0;
-        reject(documentErrors.too_large(`导入请求超过本机 ${maxBytes} 字节的 JSON 请求缓冲容量，请改用文件上传`, { max_bytes: maxBytes }));
+        reject(documentErrors.too_large(`导入请求超过本机 ${maxBytes} 字节的 JSON 请求缓冲容量，请改用文件上传`, undefined, { max_bytes: maxBytes }));
       } else chunks.push(chunk);
     });
     request.on("end", () => {

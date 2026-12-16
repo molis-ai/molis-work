@@ -219,8 +219,8 @@ export class CharacterRoles {
     if (selection) {
       if (selection.kind === "assistant") return { kind: "assistant", source: "task" };
       const role = this.roleFor(project, selection);
-      if (!role) throw characterErrors.disabled("所选角色已移出或删除，请重新选择。", undefined, { key: "common.error.character-removed" });
-      if (role.state !== "active") throw characterErrors.disabled("所选角色已停用，请重新选择。", undefined, { key: "common.error.character-disabled" });
+      if (!role) throw characterErrors.disabled("所选角色已移出或删除，请重新选择。", { key: "common.error.character-removed" });
+      if (role.state !== "active") throw characterErrors.disabled("所选角色已停用，请重新选择。", { key: "common.error.character-disabled" });
       return { kind: "role", source: "task", role: role.current };
     }
     const defaults = this.defaults(project);

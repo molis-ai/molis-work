@@ -73,7 +73,7 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
     const live = Boolean(deps.state.activeRuns.get(run.run_id)?.live() && runtime.effects.pendings.hasLiveWaiter(pending.ref));
     const parked = !live && pending.state === "open" ? await parkedOn(runtime, deps.index, run, pending.ref, scope?.session) : undefined;
     const unavailable = questionUnavailable(pending, live || parked !== undefined);
-    if (unavailable) throw agentErrors.pending_not_open(unavailable, undefined, { key: AGENT_QUESTION_UNAVAILABLE_KEYS[unavailable] });
+    if (unavailable) throw agentErrors.pending_not_open(unavailable, { key: AGENT_QUESTION_UNAVAILABLE_KEYS[unavailable] });
     let reply: PendingAnswer;
     if (pending.kind === "text") {
       if (typeof answer.text !== "string" || !answer.text.trim() || answer.answers !== undefined) throw agentErrors.answer_invalid("请填写原问题的文字回答");
@@ -83,8 +83,8 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
       // A picked object is used only while its owner still hands it to the session's owner, under the owner's label (S-26).
       const owned = await ownedReferences(deps.options.readReferences, scope?.owner ?? (await deps.index.read(run.session_id))?.owner, pending.questions, answer.answers);
       const problems = answerProblems(pending.questions, owned.answers);
-      if (problems.length) throw Object.assign(agentErrors.answer_invalid(`有 ${problems.length} 道题的回答不能提交`, { problems }), { problems });
-      if (owned.refused.length) throw Object.assign(agentErrors.answer_invalid("选的对象现在不能用，请重新选择", { problems: owned.refused }), { problems: owned.refused });
+      if (problems.length) throw Object.assign(agentErrors.answer_invalid(`有 ${problems.length} 道题的回答不能提交`, undefined, { problems }), { problems });
+      if (owned.refused.length) throw Object.assign(agentErrors.answer_invalid("选的对象现在不能用，请重新选择", undefined, { problems: owned.refused }), { problems: owned.refused });
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();

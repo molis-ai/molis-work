@@ -18,7 +18,7 @@ export function assertProjectSyncChildren(children:readonly SyncRegistration[],p
    if(!replica.hasProjectChanges)throw catalogErrors.project_storage_invalid('项目内容归属检查尚未接入，原件已保留');
    return replica.hasProjectChanges(projectId);
   });
-  if(dirty)throw errors.sync_project_unsettled('项目仍有未同步内容或冲突，原件已保留',{sync_waiting:true});
+  if(dirty)throw errors.sync_project_unsettled('项目仍有未同步内容或冲突，原件已保留',undefined, {sync_waiting:true});
  }check();
 }
 
@@ -64,7 +64,7 @@ export function assertPartitionPluginSyncSettled(home: string, projectId: string
    }
    return hasUnsettledReplicaJournals(db as unknown as ReplicaDatabase);
   });
-  if (unsettled) throw errors.sync_project_unsettled('项目仍有未同步内容或冲突，原件已保留', { sync_waiting: true });
+  if (unsettled) throw errors.sync_project_unsettled('项目仍有未同步内容或冲突，原件已保留', undefined, { sync_waiting: true });
  }
  check();
 }

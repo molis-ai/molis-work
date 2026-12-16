@@ -43,7 +43,7 @@ export function storedCharacter(value: AssistantCharacter | undefined): Assistan
 
 export function assertStoredCharacter(value: AssistantCharacter | undefined): void {
   if (value !== undefined && !storedCharacter(value)) {
-    throw assistantErrors.character_unavailable("这项工作保存的角色选择已失效，请重新选择角色，或选助理本身", { action: "重新选择角色" });
+    throw assistantErrors.character_unavailable("这项工作保存的角色选择已失效，请重新选择角色，或选助理本身", undefined, { action: "重新选择角色" });
   }
 }
 

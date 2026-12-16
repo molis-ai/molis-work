@@ -162,7 +162,7 @@ export interface ShelfActionPorts {
 
 function assertSensitiveReadable(item: ShelfItemRecord | undefined, caller: ActionCallContext): void {
   if (item?.sensitive && !isDirectShelfHuman(caller)) {
-    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", { floor: "C-03" });
+    throw shelfErrors.forbidden("敏感材料仅本人可见，AI 与插件不可读取内容", undefined, { floor: "C-03" });
   }
 }
 
@@ -178,7 +178,7 @@ export function createShelfActionHandlers(ports: ShelfActionPorts): ActionHandle
     for (const targetId of targetIds) {
       const target = await resolveItem(ports, targetId);
       if (target?.sensitive) {
-        throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", { floor: "C-03" });
+        throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", undefined, { floor: "C-03" });
       }
     }
     const beforeEffect = () => caller.beforeEffect();
@@ -319,7 +319,7 @@ export function createShelfProjectActionHandlers(projectId: string, ports: Shelf
   const current = (caller: ActionCallContext, itemId: string) => {
     if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请在项目中打开 Shelf，再存到项目资料");
     const found = ports.readFile(itemId);
-    if (found.item.sensitive) throw shelfErrors.forbidden("敏感材料不能存为项目资料", { floor: "C-03" });
+    if (found.item.sensitive) throw shelfErrors.forbidden("敏感材料不能存为项目资料", undefined, { floor: "C-03" });
     return shelfTextMaterial(found);
   };
   return [

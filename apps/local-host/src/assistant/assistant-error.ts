@@ -13,14 +13,14 @@ export function assistantFailure(error: unknown): ActionError {
     if (code === "agent.model_not_configured") {
       return assistantErrors.model_missing(
         uiText.text("workbench.assistant-error.no-usable-model-configured-yet-so-assistant-can"),
-        { action: readWorkbenchText("workbench.assistant-error.open-model-settings"), action_kind: "open_model_settings" },
+        undefined, { action: readWorkbenchText("workbench.assistant-error.open-model-settings"), action_kind: "open_model_settings" },
       );
     }
     if (code === "agent.session_busy") return assistantErrors.busy(readWorkbenchText("workbench.assistant-error.session-busy"));
     if (code === "agent.storage_busy") {
       return assistantErrors.runtime_busy(
         uiText.text("workbench.assistant-error.agent-service-use-another-process-try-again-shortly"),
-        { action: readWorkbenchText("workbench.assistant-error.close-other-service") },
+        undefined, { action: readWorkbenchText("workbench.assistant-error.close-other-service") },
       );
     }
     const failure = localizeActionErrorResponse(error).body;

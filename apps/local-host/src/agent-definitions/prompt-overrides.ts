@@ -60,12 +60,12 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
   const held = new Map<string, Held>();
   const side = (key: string) => ({ workspace_id: "prompts", workspace_name: "提示词", path: key, source_plugin_id: key.slice(0, key.indexOf("/")), content_version: 1 });
   const refuseInternal = (keys: readonly string[]) => {
-    for (const key of keys) if (prompts().isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过导入改写", { key });
+    for (const key of keys) if (prompts().isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过导入改写", undefined, { key });
   };
   /** Every picked prompt is one the caller may change, or none is brought back. */
   const refuseUneditable = (keys: readonly string[], by: PromptEditor) => {
     refuseInternal(keys);
-    for (const key of keys) if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有导回任何一条", { key });
+    for (const key of keys) if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有导回任何一条", undefined, { key });
   };
   const viewOf = (ownerId: string, promptId: string): PromptView | undefined =>
     prompts().has(ownerId, promptId) ? prompts().view(`${ownerId}/${promptId}`) : undefined;
@@ -101,7 +101,7 @@ export function promptOverrideHandlers(prompts: () => PromptRegister, permission
       for (const row_id of input.row_ids) {
         const row = preview.rows.get(row_id);
         if (row?.status !== "applicable" && row?.status !== "default_changed")
-          throw promptErrors.overrides_row_not_applicable("只有能套用的行可以确认", { row_id, status: row?.status ?? "unknown" });
+          throw promptErrors.overrides_row_not_applicable("只有能套用的行可以确认", undefined, { row_id, status: row?.status ?? "unknown" });
         const prior = picked.get(row.key)?.row;
         if (prior && (prior.body !== row.body || prior.base_hash !== row.base_hash))
           throw new ActionError("actions.input_invalid", "Choose only one edit per prompt.");

@@ -215,8 +215,8 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
         result.validateResult();
         // An outline that does not fit is refused with the whole answer kept; one cut short says so (the shared error words), not a bad format.
         if (result.json_invalid) throw pptErrors.invalid(result.truncated ? "The slide outline reached the model output limit." : "The model returned an invalid slide outline.",
-          { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) },
-          { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" });
+          { key: result.truncated ? "common.error.model-output-truncated" : "ppt.actions.invalid-outline" },
+          { json_invalid: true, text: result.text, ...(result.truncated ? { truncated: true } : {}) });
         return applyOutline(store, input, asked, result.value as PptOutline);
       });
     }, caller => actionAvailabilityForCaller(caller, modelAvailability())),

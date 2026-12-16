@@ -266,7 +266,7 @@ export function pluginStudioActionProvider(home: string, personalPartitionRoot: 
     defineAction(pluginStudioActions.sessionControl, async (caller, input) => {
       caller.signal?.throwIfAborted();
       const sessionId = drafts.session(drafts.get(input.build_uuid).build_uuid);
-      if (!sessionId) throw studioErrors.draft_missing("这份草稿还没有对话", { build_uuid: input.build_uuid });
+      if (!sessionId) throw studioErrors.draft_missing("这份草稿还没有对话", undefined, { build_uuid: input.build_uuid });
       const given = input.control;
       // An answer is the person's word to the builder's question; no workflow or external tool answers for them.
       if (given.kind === "answer" && caller.audience !== "user") throw studioErrors.answer_person_only("只有本人能回答创作助理的提问");

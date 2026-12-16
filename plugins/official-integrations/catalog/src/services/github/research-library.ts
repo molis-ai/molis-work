@@ -24,7 +24,7 @@ export async function readResearchLibrary(input: {
   const registry = object(JSON.parse(await input.readText("sources.json")));
   if (!Array.isArray(registry.sources)) throw new Error("研究库缺少来源列表");
   const source = objects(registry.sources).find((row) => row.id === input.source_id);
-  if (!source || source.publication_state !== "ENABLED") throw errors.unpublished("Research source is not published", undefined, { key: "common.error.unavailable" });
+  if (!source || source.publication_state !== "ENABLED") throw errors.unpublished("Research source is not published", { key: "common.error.unavailable" });
   const catalog = object(JSON.parse(await input.readText("catalog.json")));
   if (!Array.isArray(catalog.packages)) throw new Error("研究库缺少发布索引");
   const entries: ResearchLibraryEntry[] = [];
@@ -89,7 +89,7 @@ export async function readResearchLibrary(input: {
 
 function verify(text: string, expected: unknown, label: string): void {
   if (typeof expected !== "string" || createHash("sha256").update(text).digest("hex") !== expected) {
-    throw errors.hash_mismatch(`Invalid published hash for ${label}`, undefined, { key: "common.error.invalid" });
+    throw errors.hash_mismatch(`Invalid published hash for ${label}`, { key: "common.error.invalid" });
   }
 }
 function object(value: unknown): Record<string, unknown> {

@@ -18,7 +18,7 @@ export function composePrompt(base: string, ...sections: readonly string[]): str
  */
 export function fillPrompt(body: string, params: Readonly<Record<string, string | number>>): string {
   return body.replace(/\{\{([a-z][a-z0-9_]*)\}\}/gu, (_place, name: string) => {
-    if (!Object.hasOwn(params, name)) throw promptErrors.invalid(`Prompt parameter ${name} has no value`, { parameter: name });
+    if (!Object.hasOwn(params, name)) throw promptErrors.invalid(`Prompt parameter ${name} has no value`, undefined, { parameter: name });
     return String(params[name]);
   });
 }

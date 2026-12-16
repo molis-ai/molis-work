@@ -67,8 +67,8 @@ export function parsePluginManifest(input: unknown): PluginManifest {
   for (const field of Object.keys(manifest)) {
     if (!Object.hasOwn(MANIFEST_FIELDS, field)) {
       const label = quoted(field);
-      throw pluginErrors.manifest_invalid(`Unknown top-level Manifest field: ${label}`, { reason: "unknown_field", field },
-        { key: "common.plugin-manifest.unknown-top-level-field", args: { field: label } });
+      throw pluginErrors.manifest_invalid(`Unknown top-level Manifest field: ${label}`, { key: "common.plugin-manifest.unknown-top-level-field", args: { field: label } },
+        { reason: "unknown_field", field });
     }
   }
   const publisher = manifest.publisher === undefined ? undefined : record(manifest.publisher, "publisher");
@@ -187,7 +187,7 @@ function inspectOptionalDeclarations(manifest: Record<string, unknown>): void {
   if (manifest.sync === undefined) return;
   try { parsePluginSyncDeclaration(manifest.sync); }
   catch (error) {
-    if (error instanceof ActionError) throw pluginErrors.manifest_invalid(error.message, error.details);
+    if (error instanceof ActionError) throw pluginErrors.manifest_invalid(error.message, undefined, error.details);
     throw error;
   }
 }

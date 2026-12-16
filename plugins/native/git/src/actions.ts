@@ -68,7 +68,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     const named = asked ? all.directories.find(item => item.workspace_id === asked) : undefined;
     const selected = named ?? (!asked || fallback ? all.directories.find(item => item.default) : undefined);
     // A folder that has left the project is unavailable, in Git's words, as a review's folder is (`reviewed-actions.ts`).
-    if (!selected && asked && !fallback) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
+    if (!selected && asked && !fallback) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), undefined, { text: "git.error.workspace-revoked" });
     if (!selected) throw gitRefusal("git.error.no-default-folder");
     return { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
   };

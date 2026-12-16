@@ -249,7 +249,7 @@ export function holdInstance(instance: WorkflowInstance, from: number, held: Wor
 export function reopenHeldInstance(instance: WorkflowInstance, at: string): WorkflowInstance {
   const from = instance.current, step = instance.steps[from];
   if (instance.status !== "stopped" || !step?.held || step.pending || instance.chain.links[from]?.kind !== "judgment")
-    throw workflowsErrors.invalid("这一次不是被判断规则拦下的，没有可以重试的一站", undefined, { key: "workflows.error.retry-none" });
+    throw workflowsErrors.invalid("这一次不是被判断规则拦下的，没有可以重试的一站", { key: "workflows.error.retry-none" });
   const { held: _held, ...open } = step;
   const { stopped: _stopped, ...run } = instance;
   return { ...run, status: "active", steps: instance.steps.map((item, index) => index === from ? open : item), updated_at: at };

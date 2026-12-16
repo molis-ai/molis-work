@@ -106,7 +106,7 @@ export class BriefStore {
   }
   get(briefId: string): BriefRecord {
     const brief = this.find(briefId);
-    if (!brief) throw workBriefErrors.not_found("这份简报已不存在", { brief_id: briefId });
+    if (!brief) throw workBriefErrors.not_found("这份简报已不存在", undefined, { brief_id: briefId });
     return brief;
   }
   home(): BriefRecord | null {
@@ -141,7 +141,7 @@ export class BriefStore {
     const version = Number(this.db.get("SELECT COALESCE(MAX(version), 0) AS top FROM brief_versions WHERE brief_id = ?", [brief.brief_id])?.top ?? 0) + 1;
     const moved = this.tx.run("UPDATE briefs SET current_version = ?, version = version + 1, updated_at = ?, title = ? WHERE id = ? AND version = ?",
       [version, at, title ?? brief.title, brief.brief_id, expectedRevision]);
-    if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", { brief_id: brief.brief_id });
+    if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", undefined, { brief_id: brief.brief_id });
     this.tx.run("INSERT INTO brief_versions (brief_id, version, edition_id, base_version, as_of, created_at, produced_by_json, body_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [brief.brief_id, version, crypto.randomUUID(), brief.current_version || null, at, at, JSON.stringify(producedBy), JSON.stringify(body)]);
     const now = this.get(brief.brief_id);
@@ -194,7 +194,7 @@ export class BriefStore {
   answered<T>(actorId: string, requestId: string, hash: string): T | null {
     const row = this.db.get("SELECT request_hash, result_json FROM brief_requests WHERE actor_id = ? AND request_id = ?", [actorId, requestId]);
     if (!row) return null;
-    if (text(row.request_hash) !== hash) throw workBriefErrors.conflict("这个 request_id 已用于另一份草稿", { request_id: requestId });
+    if (text(row.request_hash) !== hash) throw workBriefErrors.conflict("这个 request_id 已用于另一份草稿", undefined, { request_id: requestId });
     return parse<T | null>(row.result_json, null);
   }
   answer(actorId: string, requestId: string, hash: string, result: unknown, at: string): void {

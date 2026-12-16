@@ -93,7 +93,7 @@ export class KnowledgeWorkspace {
     let workspaceId = typeof target === "string" ? target : undefined;
     if (typeof target === "object") {
       const resolved = resolveWorkspaceFileSubject(subject!, directories);
-      if (!resolved) throw projectDirectoryErrors.directory_unmapped("这份资料在另一台设备的文件夹里，这台电脑还没有指定对应的文件夹", { source_workspace_id: target.workspace_id, path: target.path });
+      if (!resolved) throw projectDirectoryErrors.directory_unmapped("这份资料在另一台设备的文件夹里，这台电脑还没有指定对应的文件夹", undefined, { source_workspace_id: target.workspace_id, path: target.path });
       workspaceId = resolved.workspace_id;
     }
     const folders = workspaceId === undefined ? usable : usable.filter(item => item.workspace_id === workspaceId);

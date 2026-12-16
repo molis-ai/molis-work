@@ -460,7 +460,7 @@ async function placeServes(caller: ActionCallContext, client: ActionClient, requ
   const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
   const parts = directory.filter(view => view.availability.available && view.action.placement_relation?.relation === TASK_SERVES_RELATION && view.action.subject_kinds.includes(task.kind));
   const owners = [...new Set(parts.map(view => view.provider.provider_id))];
-  if (owners.length > 1) throw mainlineErrors.relation_ambiguous("有不止一个提供方声明保管这类任务与事件的关系，无法安放", { owners });
+  if (owners.length > 1) throw mainlineErrors.relation_ambiguous("有不止一个提供方声明保管这类任务与事件的关系，无法安放", undefined, { owners });
   const part = (role: TaskServesRole) => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
   const list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
   if (!list || !change) throw mainlineErrors.task_not_placeable("这个任务的主人不提供这种安放");

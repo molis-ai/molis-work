@@ -327,6 +327,17 @@ const readsWords = (callee: ts.Expression, sayAliases?: Set<string>, reference?:
   }
   return false;
 };
+/**
+ * The words of a `defineErrorCodes` raiser, `errors.reason(message, { key, args? }, details?)`: the second argument after a written
+ * message, on a call of a member of the owner's raisers (a bare function call such as `api("unlink", { key })` passes data).
+ */
+function raisedWords(call: ts.Node, argument: ts.Expression): call is ts.CallExpression {
+  if (!ts.isCallExpression(call) || call.arguments.length < 2 || call.arguments.length > 3 || call.arguments[1] !== argument) return false;
+  if (!ts.isPropertyAccessExpression(call.expression) && !ts.isElementAccessExpression(call.expression)) return false;
+  const message = call.arguments[0];
+  return ts.isStringLiteral(message) || ts.isNoSubstitutionTemplateLiteral(message) || ts.isTemplateExpression(message);
+}
+
 function isTextKey(
   node: ts.Node,
   repository = true,
@@ -344,18 +355,17 @@ function isTextKey(
   const { outer, parent } = textRefContext(object);
   if (hasExplicitTextRefType(outer, parent)) return true;
   if (ts.isCallExpression(parent) && parent.arguments[0] === outer && readsWords(parent.expression, sayAliases, reference)) return true;
-  if (ts.isCallExpression(parent) && parent.arguments.length === 3 && parent.arguments[2] === outer
-    && ts.isPropertyAssignment(node) && object.properties.length === fields.length
+  if (raisedWords(parent, outer) && ts.isPropertyAssignment(node) && object.properties.length === fields.length
     && fields.every(field => { const fieldName = nameOf(field.name); return fieldName === "key" || fieldName === "args"; })) return true;
   // In third-party plugin mode, heuristic `{ key }` data literals must not block packaging;
-  // only explicit `text_key`, explicit `TextRef` annotations, `say`/`*.text` refs, and 3rd-arg ActionErrorText qualify.
+  // only explicit `text_key`, explicit `TextRef` annotations, `say`/`*.text` refs, and a raiser's ActionErrorText qualify.
   if (!repository) return false;
   if (fields.length > 1 || ts.isVariableDeclaration(object.parent) && object.parent.type && textReferenceType(object.parent.type)) return true;
   // A lone key in a partial update or a request's data argument also names records and resources.
   if (object.properties.length > 1) return false;
   if (ts.isCallExpression(object.parent)) {
     if (object.parent.arguments.length === 1) return readsWords(object.parent.expression, sayAliases, reference);
-    return object.parent.arguments[2] === object && ts.isPropertyAssignment(node);
+    return raisedWords(object.parent, object) && ts.isPropertyAssignment(node);
   }
   if (ts.isReturnStatement(object.parent)) {
     const fn = ts.findAncestor(object.parent, ts.isFunctionLike);

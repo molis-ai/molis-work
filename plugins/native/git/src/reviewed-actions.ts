@@ -56,12 +56,12 @@ export function gitPlatform(context: PluginStartContext) {
    */
   const writableFolder = async (workspaceId: string, given?: PluginVcsClient) => {
     const row = await folderOf(workspaceId);
-    if (!row) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), { text: "git.error.workspace-revoked" });
+    if (!row) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), undefined, { text: "git.error.workspace-revoked" });
     if (row.access !== "read_write") throw directoryReadOnly(workspaceId);
     // A default location not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
-    if (row.state !== "ok") throw gitErrors.not_a_repository(gitSays("git.error.not-made"), { text: "git.error.not-made" });
+    if (row.state !== "ok") throw gitErrors.not_a_repository(gitSays("git.error.not-made"), undefined, { text: "git.error.not-made" });
     const client = given ?? vcs();
-    if (!client || !await client.available("git")) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
+    if (!client || !await client.available("git")) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), undefined, { text: "git.error.not-repository" });
     return { row, client };
   };
   const storage = () => services.storage!;
@@ -194,7 +194,7 @@ export async function reconcileIndex(platform: GitPlatform, reviewId: string) {
   const record = (await platform.reviews().list({ kind: "git-index" })).find(item => item.review_id === reviewId);
   if (!record || record.document.shape !== "file-changes") throw gitRefusal("git.error.not-index-review");
   const client = platform.vcs();
-  if (!client) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), { text: "git.error.not-repository" });
+  if (!client) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), undefined, { text: "git.error.not-repository" });
   return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });
 }
 

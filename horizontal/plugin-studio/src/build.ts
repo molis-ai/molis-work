@@ -105,7 +105,7 @@ interface ListedDirectory { through: string; ino: number; dev: number }
  */
 async function snapshot(scope: SnapshotScope, rel: string, target: string, listed?: ListedDirectory): Promise<void> {
   scope.signal?.throwIfAborted();
-  const escape = (path: string, text: string) => studioErrors.build_path_escape(text, { path: path || "." });
+  const escape = (path: string, text: string) => studioErrors.build_path_escape(text, undefined, { path: path || "." });
   const swapped = () => escape(rel, "草稿目录在构建时被换掉了");
   const logical = join(scope.draft, rel);
   const sameAsListed = (stat: { ino: number; dev: number; isDirectory(): boolean }) =>
@@ -167,8 +167,8 @@ function withoutPath(error: unknown, rel: string): unknown {
   if (error instanceof ActionError) return error;
   const code = (error as NodeJS.ErrnoException | null)?.code;
   return code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP"
-    ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", { path: rel || "." })
-    : studioErrors.build_draft_unreadable("草稿里有读不了的文件", { path: rel || ".", ...(code ? { errno: code } : {}) });
+    ? studioErrors.build_draft_changed("草稿在构建时被改动了，请再构建一次", undefined, { path: rel || "." })
+    : studioErrors.build_draft_unreadable("草稿里有读不了的文件", undefined, { path: rel || ".", ...(code ? { errno: code } : {}) });
 }
 
 /**

@@ -150,7 +150,7 @@ export class MainlineStore {
 
   private checkIdle(itemId: string): string {
     const key = JSON.stringify([this.db.location(), this.actorId, this.projectId, itemId]);
-    if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", { current: this.read() });
+    if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", undefined, { current: this.read() });
     return key;
   }
 
@@ -165,10 +165,9 @@ export class MainlineStore {
       const pending = JSON.parse(row.pending_conversions ?? "[]") as ConversionRequest[];
       const original = pending.find(entry => entry.kind === target.kind);
       if (original) {
-        if (original.provider_id !== target.provider_id) throw mainlineErrors.source_unavailable("Original conversion provider unavailable", undefined,
-          { key: "workbench.mainline.error.source-unavailable" });
+        if (original.provider_id !== target.provider_id) throw mainlineErrors.source_unavailable("Original conversion provider unavailable", { key: "workbench.mainline.error.source-unavailable" });
         if (original.name !== row.name) throw mainlineErrors.conflict("Restore the original name to retry this conversion or choose another kind",
-          { current: this.read(), original_name: original.name, kind: original.kind }, { key: "workbench.mainline.error.conversion-renamed", args: { name: original.name } });
+          { key: "workbench.mainline.error.conversion-renamed", args: { name: original.name } }, { current: this.read(), original_name: original.name, kind: original.kind });
         return { request: original };
       }
       const request = { ...target, name: row.name };
@@ -204,10 +203,10 @@ export class MainlineStore {
   /** A light item becomes the object made for it: what it holds stays; its name is read from the source from now on. */
   convert(itemId: string, source: ActionSubject, originalName: string): WorkItem {
     return this.write(() => {
-      if (this.itemOf(source)) throw mainlineErrors.conflict("这个对象已经是另一件事项", { current: this.read() });
+      if (this.itemOf(source)) throw mainlineErrors.conflict("这个对象已经是另一件事项", undefined, { current: this.read() });
       const result = this.db.prepare("UPDATE mainline_items SET name = NULL, pending_conversions = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND name = ?")
         .run(source.kind, source.id, this.actorId, this.projectId, itemId, originalName);
-      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", { current: this.read() }) : missing();
+      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", undefined, { current: this.read() }) : missing();
       return this.item(itemId)!;
     });
   }

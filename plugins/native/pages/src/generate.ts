@@ -147,7 +147,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
   let result: PluginModelResult;
   try {
     if (!complete) return fail(pagesErrors.unavailable(
-      readPagesText(generationWords.missing, "尚未配置写作模型，材料已保留。请配置模型后重试。"), undefined, { key: generationWords.missing }), "missing");
+      readPagesText(generationWords.missing, "尚未配置写作模型，材料已保留。请配置模型后重试。"), { key: generationWords.missing }), "missing");
     const prompt: PromptCall = {
       prompt_id: "pages.generate-from-materials",
       data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
@@ -160,7 +160,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
   const flags = { json_invalid, truncated };
   if (!text.trim()) {
     retry?.release();
-    return fail(pagesErrors.invalid(emptyDraft(), undefined, { key: generationWords.empty }), "empty");
+    return fail(pagesErrors.invalid(emptyDraft(), { key: generationWords.empty }), "empty");
   }
   if (retry) {
     answer = { request, text, retry, flags, saving: true };

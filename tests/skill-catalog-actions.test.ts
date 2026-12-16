@@ -284,7 +284,7 @@ test("SKC-09: a resource is named by its reference and a path under the Skill's 
 });
 
 test("the refusals are declared once under the skills owner, with a kind each", () => {
-  const raised = [skillErrors.not_found("x"), skillErrors.read_refused("x", { reason: "not_named" }), skillErrors.settings_locked("x"),
+  const raised = [skillErrors.not_found("x"), skillErrors.read_refused("x", undefined, { reason: "not_named" }), skillErrors.settings_locked("x"),
     skillErrors.resource_undeclared("x"), skillErrors.scope_mismatch("x"), skillErrors.import_preview_unknown("x"), skillErrors.import_skill_unknown("x"), skillErrors.import_source_unavailable("x")];
   for (const error of raised) assert.ok(error instanceof ActionError && error.code.startsWith("skills.") && error.kind, error.code);
   assert.equal(skillErrors.settings_locked("x").kind, "conflict");

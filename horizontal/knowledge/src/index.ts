@@ -253,18 +253,18 @@ export class KnowledgeService {
     if (input.line !== undefined && (input.anchor !== undefined || input.offset !== undefined)) throw knowledgeErrors.invalid("按行读（line）时不再给 anchor 或 offset");
     const context = await this.originals.read(access, namedSubject(this.options.cards, this.project(access), input.subject), knowledgeActions.read);
     if (input.expected_revision !== undefined && context.revision !== input.expected_revision) {
-      throw knowledgeErrors.revision_changed("这份资料在这一轮进行期间被修改了；为避免同一轮把新旧两个版本拼在一起，请在新一轮重新读取", {
+      throw knowledgeErrors.revision_changed("这份资料在这一轮进行期间被修改了；为避免同一轮把新旧两个版本拼在一起，请在新一轮重新读取", undefined, {
         subject: context.subject,
         expected_revision: input.expected_revision,
         actual_revision: context.revision,
       });
     }
     const lines = lineStarts(context.content);
-    if (input.line !== undefined && input.line > lines.length) throw knowledgeErrors.invalid(`这份资料现在只有 ${lines.length} 行`, { line: input.line, total_lines: lines.length, revision: context.revision });
+    if (input.line !== undefined && input.line > lines.length) throw knowledgeErrors.invalid(`这份资料现在只有 ${lines.length} 行`, undefined, { line: input.line, total_lines: lines.length, revision: context.revision });
     const range = input.line !== undefined ? { start: lines[input.line - 1]!, end: context.content.length } : rangeOf(context.content, input.anchor);
-    if (!range) throw knowledgeErrors.anchor_unknown("这份资料现在没有这个分节，先用 knowledge.outline 重新看它的结构", { anchor: input.anchor ?? null, revision: context.revision });
+    if (!range) throw knowledgeErrors.anchor_unknown("这份资料现在没有这个分节，先用 knowledge.outline 重新看它的结构", undefined, { anchor: input.anchor ?? null, revision: context.revision });
     const start = range.start + (input.offset ?? 0);
-    if (start > range.end) throw knowledgeErrors.invalid("读取位置超出了这一段的长度", { offset: input.offset ?? 0, length: range.end - range.start });
+    if (start > range.end) throw knowledgeErrors.invalid("读取位置超出了这一段的长度", undefined, { offset: input.offset ?? 0, length: range.end - range.start });
     await access.beforeEffect?.();
     await this.assertActive(access, context.subject);
     throwIfAborted(access);

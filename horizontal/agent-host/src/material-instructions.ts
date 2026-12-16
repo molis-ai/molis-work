@@ -93,7 +93,7 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
     if (instruction_prompt_id) {
       if (!resolver) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
       const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
-      if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
+      if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key: `${request.plugin_id}/${instruction_prompt_id}` });
       const resolved = resolver.inForce(request.plugin_id, instruction_prompt_id, declared);
       parts = instructionMaterials(plain, resolved.body, reserved);
       let remaining = resolved.body.length;

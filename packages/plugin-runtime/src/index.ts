@@ -550,7 +550,7 @@ export class PluginRuntime implements PluginRuntimeApi {
       this.repository.saveFrom(stage, updated);
       if (isIdentityFailure(error)) throw error;
       const refusal = !quarantined && startedContext && error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code) ? error
-        : (quarantined ? pluginErrors.quarantined : pluginErrors.executor_failed)(quarantined ? "Plugin 多次恢复失败，已隔离" : "Plugin 恢复失败，可以在策略上限内重试", safeVersionDetails(error));
+        : (quarantined ? pluginErrors.quarantined : pluginErrors.executor_failed)(quarantined ? "Plugin 多次恢复失败，已隔离" : "Plugin 恢复失败，可以在策略上限内重试", undefined, safeVersionDetails(error));
       throw refusal;
     }
   }

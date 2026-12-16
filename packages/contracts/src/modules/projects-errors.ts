@@ -20,4 +20,4 @@ export const projectDirectoryErrors = defineErrorCodes("projects", {
 
 /** `directory_read_only` with the same words and details wherever a write or a run in a read-only folder is refused. */
 export const directoryReadOnly = (workspaceId: string) =>
-  projectDirectoryErrors.directory_read_only("这个目录设为只读，改成可读写后才能写入或在里面运行", { workspace_id: workspaceId });
+  projectDirectoryErrors.directory_read_only("这个目录设为只读，改成可读写后才能写入或在里面运行", undefined, { workspace_id: workspaceId });

@@ -124,7 +124,7 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
       return true;
     });
     const [work] = store.list(LOCAL_PERSON_ACTOR_ID); assert.ok(work); assert.equal(work.draft, input.text);
-    fault = memoryErrors.conflict("主人拒绝这次变动", { owner_fact: 17, action: "主人给出的修复提示", work: { work_id: "forged-work", draft: "forged-draft" } });
+    fault = memoryErrors.conflict("主人拒绝这次变动", undefined, { owner_fact: 17, action: "主人给出的修复提示", work: { work_id: "forged-work", draft: "forged-draft" } });
     await assert.rejects(service.send({ ...input, work_id: work.work_id }, {}), error => {
       assert.ok(error instanceof ActionError);
       assert.deepEqual([error.code, error.kind, error.message, error.details?.owner_fact, error.details?.action],

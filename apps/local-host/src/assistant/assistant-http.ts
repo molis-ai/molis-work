@@ -782,7 +782,7 @@ async function answerQuestion(entry: AssistantPageEntry, workId: string, body: R
       if (!(error instanceof ActionError && error.code === "assistant.not_found")) hostLog.warn("assistant", "answer_context_read_failed", error);
       return undefined;
     }))?.rounds.flatMap(round => round.awaiting_input).find(item => item.pending_id === body.pending_id)?.questions;
-    throw assistantErrors.invalid(String(error.message), Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
+    throw assistantErrors.invalid(String(error.message), undefined, Array.isArray(error.problems) ? { errors: questionErrors(error.problems, readText, asked) } : undefined);
   });
   await control.beforeEffect(); control.assertCurrent();
   const answeredDraft = body.subtask === undefined ? draft : submittedDraft;
@@ -801,8 +801,7 @@ async function settleMemoryCandidate(ports: AssistantHttpPorts, candidate_id: st
 }
 
 function checkPageScope(scope: unknown): void {
-  if (scope !== undefined && typeof scope !== "string") throw assistantErrors.scope(uiText.text("workbench.assistant-http.invalid-work-scope"), undefined,
-    { key: "workbench.assistant-http.invalid-work-scope" });
+  if (scope !== undefined && typeof scope !== "string") throw assistantErrors.scope(uiText.text("workbench.assistant-http.invalid-work-scope"), { key: "workbench.assistant-http.invalid-work-scope" });
 }
 
 /** The Send HTTP input, before invoking its owner. */

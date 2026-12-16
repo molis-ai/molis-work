@@ -406,21 +406,21 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
   if (!runtime) throw new ActionError("actions.connection_required", "Agent 运行时尚未接通，不能读取来源");
   // A conversation deleted since (by its owner, or with its project) took its rounds along: the source is gone.
   const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id }).catch((error: unknown) => {
-    if ((error as { code?: unknown } | null)?.code === "agent.session_unknown") throw vcsErrors.source_missing("来源会话已删除", { reason: "run" });
+    if ((error as { code?: unknown } | null)?.code === "agent.session_unknown") throw vcsErrors.source_missing("来源会话已删除", undefined, { reason: "run" });
     throw error;
   });
-  if (session.owner.project_id !== projectId) throw vcsErrors.source_foreign("来源会话不属于本项目", { reason: "project" });
+  if (session.owner.project_id !== projectId) throw vcsErrors.source_foreign("来源会话不属于本项目", undefined, { reason: "project" });
   if (!calling) throw new ActionError("actions.forbidden", "带来源的操作只能由拥有那个会话的插件经动作发起");
-  if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw vcsErrors.source_foreign("来源会话不属于发起这次调用的插件安装", { reason: "installation" });
-  if (session.recovery) throw vcsErrors.source_unsettled("来源会话的结果仍需核对", { reason: "recovery" });
+  if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw vcsErrors.source_foreign("来源会话不属于发起这次调用的插件安装", undefined, { reason: "installation" });
+  if (session.recovery) throw vcsErrors.source_unsettled("来源会话的结果仍需核对", undefined, { reason: "recovery" });
   const ref = session.runs.find(run => run.run_id === source.run_id);
-  if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", { reason: "run" });
+  if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", undefined, { reason: "run" });
   const run = await runtime.read(ref);
   if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
   if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的默认工作目录位置未核实");
   if (source.subagent_id === undefined) {
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;
-    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("这一轮没有在独立目录里跑，没有可取的来源", { reason: "worktree" });
+    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("这一轮没有在独立目录里跑，没有可取的来源", undefined, { reason: "worktree" });
     if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的默认工作目录已不是这个目录");
     await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
     return { directory: directory.canonical_path };

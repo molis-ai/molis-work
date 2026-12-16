@@ -164,7 +164,7 @@ function skillCatalogPorts(home: string, source: ProjectPluginHost, definitions:
     const system = systemPacks().find(pack => systemPackInstallId(pack.manifest.plugin_uuid) === skill.ref.install_id);
     if (!system) return packages.skillResource(skill.ref.source.plugin_id, skill.ref.skill_id, path);
     const bytes = system.file(path);
-    if (!bytes) throw skillErrors.read_refused("技能的附带文件缺失", { reason: "resource_invalid" });
+    if (!bytes) throw skillErrors.read_refused("技能的附带文件缺失", undefined, { reason: "resource_invalid" });
     return bytes;
   } };
 }

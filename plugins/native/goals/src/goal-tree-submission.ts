@@ -96,7 +96,7 @@ export class GoalTreeSubmissionApplication implements Pick<GoalTreeApplicationAp
         const existingItem = this.ports.governance.records.findGoalTreeItemOwner(item.item_id);
         if (!existingItem) continue;
         const conflictingProposalId = existingItem.proposal_id;
-        throw treeErrors["goals.goal_tree_proposal.item_id_conflict"](`items[${index}].item_id=${item.item_id} 已被提案 ${conflictingProposalId} 使用；请为修订条目提供新的全局唯一 item_id，并用 supersedes_item_id 保留来源关联。`, {
+        throw treeErrors["goals.goal_tree_proposal.item_id_conflict"](`items[${index}].item_id=${item.item_id} 已被提案 ${conflictingProposalId} 使用；请为修订条目提供新的全局唯一 item_id，并用 supersedes_item_id 保留来源关联。`, undefined, {
             path: `items[${index}].item_id`,
             received_value: item.item_id,
             conflicting_proposal_id: conflictingProposalId,

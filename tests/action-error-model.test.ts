@@ -182,7 +182,7 @@ test("defineErrorCodes declares an owner's codes once, each raising an ActionErr
   const missing = errors.not_found("找不到这条笔记");
   assert.ok(missing instanceof ActionError);
   assert.deepEqual([missing.code, missing.message, missing.kind, missing.details], ["notes.not_found", "找不到这条笔记", "not_found", undefined]);
-  assert.deepEqual(errors.stale("过期了", { current_revision: 2 }).details, { current_revision: 2 });
+  assert.deepEqual(errors.stale("过期了", undefined, { current_revision: 2 }).details, { current_revision: 2 });
   assert.equal(actionHttpStatus(errors.stale("过期了")), 409);
   // A second segment after the owner is allowed (`goals.event.version_conflict`); every code has the shape the platform checks.
   const grouped = defineErrorCodes("notes.export", { too_big: "too_large" });
@@ -930,11 +930,11 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(Object.hasOwn(plain, field), false, field);
   }
   const ownerErrors = defineErrorCodes("sample", { missing: "not_found", limited: "invalid" });
-  const keyed = ownerErrors.missing("主线上没有这件事项", { item: "i-1" }, { key: "workbench.mainline.error.item-missing" });
+  const keyed = ownerErrors.missing("主线上没有这件事项", { key: "workbench.mainline.error.item-missing" }, { item: "i-1" });
   assert.equal(keyed.text_key, "workbench.mainline.error.item-missing");
   assert.equal(Object.hasOwn(keyed, "text_args"), false);
 
-  const parameterized = ownerErrors.limited("仅提取前 10 页", undefined, {
+  const parameterized = ownerErrors.limited("仅提取前 10 页", {
     key: "workbench.material-native.issue.pdf-page-limit",
     args: { limit: 10 },
   });

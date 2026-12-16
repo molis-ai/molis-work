@@ -68,7 +68,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
     assertOpen();
     const catalog = builtinAppearance();
     const { problems } = catalog.resolve(selection);
-    if (problems.length) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", { problems });
+    if (problems.length) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", undefined, { problems });
     await caller.beforeEffect();
     // Runs again inside the write's transaction, so a call cancelled or revoked by then writes nothing (C-09).
     const check = () => {
@@ -87,7 +87,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
       }
     } catch (error) {
       if (error instanceof ActionError || aborted(error, caller)) throw error;
-      throw appearanceErrors.write_failed("外观未保存。", {});
+      throw appearanceErrors.write_failed("外观未保存。", undefined, {});
     }
     cached = { chosen: selection, projection: effective(selection, catalog) };
     changed();
@@ -111,7 +111,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
     preview(selection: UiAppearanceSelection, locale: UiEnvironmentInput["locale"]) {
       assertOpen();
       const catalog = builtinAppearance(), { appearance, problems } = catalog.resolve(selection);
-      if (!appearance) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", { problems });
+      if (!appearance) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", undefined, { problems });
       return display({ selection, appearance, problems: catalog.problems }, locale);
     },
 

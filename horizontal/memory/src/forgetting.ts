@@ -110,13 +110,13 @@ export class MemoryForgetting {
   failed(caller: MemoryCaller, error: unknown, knownAccepted = false): never {
     if (error instanceof ActionError && error.details?.operation_id === caller.operation_id
       && ["accepted", "unknown", "conflict", "not-accepted"].includes(String(error.details?.forgetting))) throw error;
-    if (knownAccepted) throw memoryErrors.unavailable("遗忘决定已接受，清理未完成；请使用原操作号继续", {
+    if (knownAccepted) throw memoryErrors.unavailable("遗忘决定已接受，清理未完成；请使用原操作号继续", undefined, {
       operation_id: caller.operation_id, forgetting: "accepted", cleanup: "pending" });
     let accepted: MemoryForgettingDecision | undefined;
     try { accepted = this.accepted(caller); }
-    catch { throw memoryErrors.unavailable("遗忘决定的持久结果尚不能确认；内容已停止使用，请保留原操作号核对", {
+    catch { throw memoryErrors.unavailable("遗忘决定的持久结果尚不能确认；内容已停止使用，请保留原操作号核对", undefined, {
       operation_id: caller.operation_id, forgetting: "unknown", cleanup: "pending" }); }
-    if (accepted) throw memoryErrors.unavailable("遗忘决定已接受，清理未完成；请使用原操作号继续", {
+    if (accepted) throw memoryErrors.unavailable("遗忘决定已接受，清理未完成；请使用原操作号继续", undefined, {
       operation_id: accepted.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   }
@@ -157,7 +157,7 @@ export class MemoryForgetting {
         || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])) || (entireScope
         ? memories.some(one => !previous.memories.some(prior => prior.memory_id === one.memory_id && prior.version === one.version))
         : !isDeepStrictEqual(previous.memories, memories)))
-        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", { operation_id: caller.operation_id, forgetting: "conflict" });
+        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", undefined, { operation_id: caller.operation_id, forgetting: "conflict" });
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
       const earlier = this.ports.operations.find(caller, "forget-selection");
@@ -210,12 +210,12 @@ export class MemoryForgetting {
       ...where, selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids }); }
     catch (error) {
       if (error instanceof Error && "code" in error && error.code === "memory.conflict")
-        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", { operation_id: caller.operation_id, forgetting: "conflict" });
+        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", undefined, { operation_id: caller.operation_id, forgetting: "conflict" });
       let absent = false;
       try { absent = this.accepted(caller) === undefined; } catch { /* Unknown facts remain a closed read gate. */ }
-      if (absent) throw memoryErrors.unavailable("遗忘决定未被接受，没有开始清理；请保留原操作号重试", {
+      if (absent) throw memoryErrors.unavailable("遗忘决定未被接受，没有开始清理；请保留原操作号重试", undefined, {
         operation_id: caller.operation_id, forgetting: "not-accepted", cleanup: "not-started" });
-      throw memoryErrors.unavailable("遗忘决定的持久结果尚不能确认；请保留原操作号核对，尚未继续物理清理", {
+      throw memoryErrors.unavailable("遗忘决定的持久结果尚不能确认；请保留原操作号核对，尚未继续物理清理", undefined, {
         operation_id: caller.operation_id, forgetting: "unknown", cleanup: "pending" });
     }
     try {

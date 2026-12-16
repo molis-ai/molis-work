@@ -64,14 +64,14 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
         if (!prefs.enabled) throw memoryErrors.off("这个范围的记忆已关闭；仍可查看和删除，启用后才能保存或恢复");
         if (!formationAllowed(input.memory.prefsFor(input.actorId, "personal", null), prefs)) {
           if (suggesting) throw memoryErrors.off("用户关掉了“允许记住”，不要提出记忆建议");
-          throw assistantErrors.invalid("没有记住：你关掉了“允许记住”，这条没有记住，也没有留作建议", { reason: "formation-off" });
+          throw assistantErrors.invalid("没有记住：你关掉了“允许记住”，这条没有记住，也没有留作建议", undefined, { reason: "formation-off" });
         }
         return consumerAccess(prefs, "assistant", undefined, "explicit").allowed;
       };
       if (!permitted(scope === "personal" ? "personal" : "project") || projectId && !permitted("project"))
         throw memoryErrors.forbidden("用户没有允许本次记忆写入");
       if (suggesting && !input.memory.prefsFor(input.actorId, scope === "personal" ? "personal" : "project", scope === "personal" ? null : projectId).learn_from_work)
-        throw memoryErrors.forbidden(scope === "project" ? "用户没有允许从项目工作里提出项目约定" : "用户没有允许从工作里提出个人偏好", { reason: "suggestion-off", scope });
+        throw memoryErrors.forbidden(scope === "project" ? "用户没有允许从项目工作里提出项目约定" : "用户没有允许从工作里提出个人偏好", undefined, { reason: "suggestion-off", scope });
     }
     if (scope && owner && !input.memory.sourceAllowed(input.actorId, scope, owner, sources))
       throw memoryErrors.forbidden("这份来源已遗忘，停止记忆写入");
@@ -140,7 +140,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   return {
     ...(mayPropose ? { propose } : {}),
     ...(work.delegated_by || !formsPersonal && !formsProject ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
-      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("这一轮不是由某个角色承担的，不能记为角色记忆", { reason: "no-character" });
+      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("这一轮不是由某个角色承担的，不能记为角色记忆", undefined, { reason: "no-character" });
       // Calling remember is the model's judgment that the person asked to keep this. “You said” is the person's only when the text is found word for word in one message they typed
       // in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept is that whole message as they wrote it.
       // A paraphrase or anything not in their messages is the Assistant's own suggestion, which waits for the person.

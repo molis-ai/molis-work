@@ -66,7 +66,7 @@ async function itemSources(caller: ActionCallContext, client: ActionClient, port
 function sourceOf(sources: readonly ItemSource[], kind: string, part?: WorkItemPart): ItemSource {
   const source = sources.find(candidate => candidate.kind === kind);
   if (!source || (part && !source.parts[part])) {
-    throw mainlineErrors.source_unavailable("这种对象不能变成事项，或它的来源此刻不提供这一步", undefined, {
+    throw mainlineErrors.source_unavailable("这种对象不能变成事项，或它的来源此刻不提供这一步", {
       key: "workbench.mainline.error.source-unavailable",
     });
   }
@@ -83,9 +83,9 @@ async function readable(caller: ActionCallContext, client: ActionClient, subject
   try { return (await resolveActionSubject(client, { ...caller, query_only: true }, subject, directory)).context; }
   catch (error) {
     caller.signal?.throwIfAborted();
-    throw mainlineErrors.subject_unreadable("读不到这个对象，不能放进事项", { code: codeOf(error) }, {
+    throw mainlineErrors.subject_unreadable("读不到这个对象，不能放进事项", {
       key: "workbench.mainline.error.subject-unreadable",
-    });
+    }, { code: codeOf(error) });
   }
 }
 
@@ -99,7 +99,7 @@ const sourceRequestId = (caller: ActionCallContext, requestId: string | undefine
 async function makeSource(caller: ActionExecutionContext, client: ActionClient, source: ItemSource, name: string, requestId: string): Promise<ActionSubject> {
   const result = await client.invoke(caller, source.parts.create!, { name, request_id: requestId }) as WorkItemCreateResult;
   if (result?.subject?.kind !== source.kind || typeof result.subject.id !== "string") {
-    throw mainlineErrors.owner_answer_invalid("来源插件给出的对象读不了，请稍后重试", undefined, {
+    throw mainlineErrors.owner_answer_invalid("来源插件给出的对象读不了，请稍后重试", {
       key: "workbench.mainline.error.owner-answer-invalid",
     });
   }
@@ -158,7 +158,7 @@ function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>
 export async function readItemSubject(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: SubjectContextRequest): Promise<ActionSubjectContext> {
   const current = await withStore(caller, ports, store => store.itemWithRevision(request.subject_id));
   if (!current) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
+    throw mainlineErrors.item_missing("主线上没有这件事项", {
       key: "workbench.mainline.error.item-missing",
     });
   }
@@ -172,7 +172,7 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
 export async function readContents(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineContentsRequest): Promise<MainlineContentsResult> {
   const [item, page] = withStore(caller, ports, store => {
     const item = store.item(request.item_id);
-    if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
+    if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", {
       key: "workbench.mainline.error.item-missing",
     });
     return [item, store.heldPage(item.item_id, request, pageCaller(caller))] as const;
@@ -343,7 +343,7 @@ export async function holdsCreate(caller: ActionExecutionContext, client: Action
 export async function checkItemPlacement(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,
   item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<void> {
   if (!await visible()) {
-    throw mainlineErrors.subject_unreadable("读不到这个任务，不能放进事项", undefined, {
+    throw mainlineErrors.subject_unreadable("读不到这个任务，不能放进事项", {
       key: "workbench.mainline.error.task-unreadable",
     });
   }
@@ -380,7 +380,7 @@ export interface ItemLineScope {
 export async function itemLineScope(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, itemId: string, directory: readonly ActionView[]): Promise<ItemLineScope> {
   const [item, held] = await withStore(caller, ports, store => [store.item(itemId), store.item(itemId) ? store.held(itemId) : []] as const);
   if (!item) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", undefined, {
+    throw mainlineErrors.item_missing("主线上没有这件事项", {
       key: "workbench.mainline.error.item-missing",
     });
   }
@@ -399,7 +399,7 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
       const answer = (await client.invoke(reader, source.parts.next, { subjects: [item.source] }) as WorkItemNextResult).items.find(entry => subjectKey(entry.subject) === subjectKey(item.source!));
       // A start that names another provider's action (or omits provider_id) is not the source's own: it is left out, never run.
       if (answer?.next && answer.next.start && answer.next.start.action?.provider_id !== source.provider_id) {
-        throw mainlineErrors.owner_answer_invalid("下一步只能开始来源自己的动作", undefined, {
+        throw mainlineErrors.owner_answer_invalid("下一步只能开始来源自己的动作", {
           key: "workbench.mainline.error.next-owner-only",
         });
       }

@@ -506,7 +506,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
           const key = Object.hasOwn(PROLOGUE_MCP_TEXT_KEYS, error.code)
             ? PROLOGUE_MCP_TEXT_KEYS[error.code as keyof typeof PROLOGUE_MCP_TEXT_KEYS]
             : "common.error.upstream";
-          throw agentErrors.mcp_refused(safe, undefined, { key });
+          throw agentErrors.mcp_refused(safe, { key });
         }
         throw new Error(safe);
       }

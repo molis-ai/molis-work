@@ -391,8 +391,8 @@ const STDIO_GRACE_MS = 2_000;
 
 /** A declared variable on C-06's block list, named so the person knows which one to take out and why. */
 export const startupCodeVariableRefused = (name: string) => connectorErrors["connector.mcp.configuration"](
-  `环境变量 ${name} 会让程序启动时执行别处的代码或读取别处的设置，本机程序不能带着它启动；请去掉这个变量后重新准备接入`, { variable: name },
-  { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } });
+  `环境变量 ${name} 会让程序启动时执行别处的代码或读取别处的设置，本机程序不能带着它启动；请去掉这个变量后重新准备接入`, { key: "workbench.settings-connector-local.error.startup-code-variable", args: { name } },
+  { variable: name });
 const groups = process.platform !== "win32";
 const pause = () => new Promise<void>(resolve => setTimeout(resolve, STDIO_GRACE_MS).unref());
 
@@ -803,8 +803,8 @@ export interface LocalMcpConfiguration extends ConnectorProtocolConfiguration {
 const localMcpInvalid = () => connectorErrors["connector.mcp.configuration"]("本地 MCP 的程序、参数、工作目录或环境变量无效，请重新准备接入");
 /** The program is not on this machine: the person installs it themselves (the Host installs nothing) and checks again. */
 const programMissing = () => connectorErrors["connector.mcp.configuration"](
-  "这台电脑上还没有这个程序。请先按它的官方说明自己装好，再回来检查。", { missing: "program" },
-  { key: "workbench.settings-connector-local.error.program-missing" });
+  "这台电脑上还没有这个程序。请先按它的官方说明自己装好，再回来检查。", { key: "workbench.settings-connector-local.error.program-missing" },
+  { missing: "program" });
 // PATH comes from the launch's base environment and SHELL is the person's, so a declaration cannot name them. Variables a runtime acts
 // on at start-up, and the home and configuration directories (`HOME`, `XDG_CONFIG_HOME`, `APPDATA`…), are C-06's one block list
 // (`isStartupCodeVariable`) and are refused by name.
@@ -1079,7 +1079,7 @@ function safeError(error: unknown, refusal?: number): ActionError {
   // Only what the server did, never its text. A JSON-RPC number also exists in client-side errors.
   const answer = error instanceof StreamableHTTPError && typeof error.code === "number" && error.code >= 400 ? { http_status: error.code }
     : error instanceof McpError && refusal !== undefined && error.code === refusal ? { jsonrpc_code: refusal } : undefined;
-  return connectorErrors["connector.mcp.provider"]("MCP 连接失败，请检查服务地址、账号权限和 OAuth 应用配置后重试", answer);
+  return connectorErrors["connector.mcp.provider"]("MCP 连接失败，请检查服务地址、账号权限和 OAuth 应用配置后重试", undefined, answer);
 }
 
 function readOAuthCredential<T extends { issuer?: string }>(raw: string | null, allowUnbound = false): T | undefined {

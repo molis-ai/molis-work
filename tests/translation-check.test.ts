@@ -394,10 +394,10 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
   const pluginFiles: Record<string, string> = {
     "locales/zh.json": messages("zh", { "alpha.error.known": "已知", "alpha.page.open": "打开" }),
     "locales/en.json": messages("en", { "alpha.error.known": "Known", "alpha.page.open": "Open" }),
-    // No t() import at all — only error text_key and defineErrorCodes 3rd-arg { key }
+    // No t() import at all — only error text_key and a defineErrorCodes raiser's words { key } after its message
     "src/errors.js": [
       'export const a = () => ({ text_key: "alpha.error.missing" });',
-      'export const b = () => errs.bad("msg", undefined, { key: "alpha.error.typo" });',
+      'export const b = () => errs.bad("msg", { key: "alpha.error.typo" });',
       'export const c = (k) => ({ text_key: "alpha.error." + k });',
       'export const d = () => ({ text_key: "alpha.error.known" });',
     ].join("\n"),
@@ -425,6 +425,7 @@ test("P1-08 plugin mode ignores heuristic { key } data literals while blocking e
       'export const typed: { owner: string; key: string } = { owner: "alice", key: "cache.typed" };',
       'export const makeTab = (k: string) => ({ key: k });',
       'export const sample = makeTab("cache.v2");',
+      'export const unlink = () => api("unlink", { key: "cache.link" });',
     ].join("\n"),
   };
   assert.deepEqual(

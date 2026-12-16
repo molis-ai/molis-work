@@ -34,7 +34,7 @@ const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
 const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
 
 function fail(code: ExternalDocumentImportErrorCode, message: string): never {
-  throw externalDocumentErrors[code](message, code === "needs_auth" ? { credential_refused: true } : undefined);
+  throw externalDocumentErrors[code](message, undefined, code === "needs_auth" ? { credential_refused: true } : undefined);
 }
 
 function record(value: unknown): Record<string, unknown> {

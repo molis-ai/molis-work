@@ -197,7 +197,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     const replay = reading(value => value.byRequest(requestId, access));
     if (replay) return { batch: replay, replayed: true };
     // The first call failed or the batch has since moved. Only a fresh request may spend another model call.
-    if (active) throw todoErrors.not_found(uiText.text("todo.review.result-unavailable"), undefined, { key: "todo.review.result-unavailable" });
+    if (active) throw todoErrors.not_found(uiText.text("todo.review.result-unavailable"), { key: "todo.review.result-unavailable" });
     const waiters = new Set<() => void>();
     pending.set(key, waiters);
     try { return await organize(input, caller, access); }

@@ -146,7 +146,7 @@ export class FeedConnectorSync {
         this.recordActionableSourceFault(latest, listenerResult.error_code!, publicMessage, completedAt);
       });
       await this.feed.flushPendingJudgments();
-      throw feedErrors.connector_failed(publicMessage, { error_code: listenerResult.error_code! });
+      throw feedErrors.connector_failed(publicMessage, undefined, { error_code: listenerResult.error_code! });
     }
     const mode = connectorReceipt.mode === "fixture" ? "fixture" : "live";
     const cursor = listener.checkpoint().cursor;

@@ -3,6 +3,21 @@ import type { AgentRunView } from "./agent-host-run-view.js";
 type Turn = AgentRunView["turns"][number];
 type Step = AgentRunView["activity"][number];
 
+/**
+ * A published view and everything in it is read-only. Host and page subscribers share entries. Freeze only the new parts
+ * of each publication; an unchanged tail or field is already frozen.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
+export function freezeAgentRunView(view: AgentRunView): AgentRunView {
+  return deepFreeze(view);
+}
+
 /** The tail of a list from its first entry that is not the same as before: everything before `from` is kept as it was. */
 export interface AgentRunListTail<T> {
   readonly from: number;
@@ -39,7 +54,7 @@ export function agentRunPatch(before: AgentRunView, after: AgentRunView): AgentR
   const fields: Record<string, unknown> = {}, removed: (keyof AgentRunView)[] = [];
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof AgentRunView>) {
     if (LISTS.has(key) || before[key] === after[key]) continue;
-    if (key in after) fields[key] = after[key];
+    if (after[key] !== undefined) fields[key] = after[key];
     else removed.push(key);
   }
   const turns = tail(before.turns, after.turns), activity = tail(before.activity, after.activity);
@@ -52,9 +67,12 @@ export function agentRunPatch(before: AgentRunView, after: AgentRunView): AgentR
 export function applyAgentRunFrame(view: AgentRunView | undefined, frame: AgentRunStreamFrame): AgentRunView | undefined {
   if (frame.type === "view") return frame.view;
   if (frame.type === "end" || !view) return view;
-  const next: Record<string, unknown> = { ...view, ...frame.fields };
-  for (const key of frame.removed ?? []) delete next[key];
-  if (frame.turns) next.turns = [...view.turns.slice(0, frame.turns.from), ...frame.turns.entries];
-  if (frame.activity) next.activity = [...view.activity.slice(0, frame.activity.from), ...frame.activity.entries];
-  return next as unknown as AgentRunView;
+  const next: AgentRunView = {
+    ...view,
+    ...frame.fields,
+    ...(frame.turns ? { turns: [...view.turns.slice(0, frame.turns.from), ...frame.turns.entries] } : {}),
+    ...(frame.activity ? { activity: [...view.activity.slice(0, frame.activity.from), ...frame.activity.entries] } : {}),
+  };
+  for (const key of frame.removed ?? []) Reflect.deleteProperty(next, key);
+  return next;
 }

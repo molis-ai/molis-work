@@ -14,6 +14,7 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
   // Each step's verb in the three forms a line takes (bare, under way, done), each its own key so each language says it
   // whole: English needs "Reading" and "Read", not a prefix before "read".
   const VERBS: Record<string, [string, string, string]> = {
+    child: ["workbench.assistant-island.sub-task", "workbench.assistant-process.child.started", "workbench.assistant-process.child.completed"],
     lookup: ["workbench.assistant-process.lookup.bare", "workbench.assistant-process.lookup.started", "workbench.assistant-process.lookup.completed"],
     read: ["workbench.assistant-process.read.bare", "workbench.assistant-process.read.started", "workbench.assistant-process.read.completed"],
     change: ["workbench.assistant-process.change.bare", "workbench.assistant-process.change.started", "workbench.assistant-process.change.completed"],
@@ -65,6 +66,9 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
   const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
   const activityLine = (item: AssistantActivity) => {
     const what = item.target ? (item.verb === "ask" ? globalThis.t.text("workbench.assistant-process.target-named", { target: item.target }) : " " + item.target) : "";
+    if (item.verb === "child" && item.state === "failed") return globalThis.t.text(item.error_code === "CANCELLED"
+      ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed") + what;
+    if (item.verb === "child" && item.state === "unknown") return globalThis.t.text("workbench.assistant-process.child.unknown") + what;
     if (item.state === "started") return verb(item, started) + what;
     if (item.state === "completed") return verb(item, completed) + what + (item.verb === "ask" && item.answer ? " · " + globalThis.t.text("workbench.assistant-process.answer-named", { answer: item.answer }) : "");
     return capital(verb(item)) + what + " — " + globalThis.t.text(item.state === "failed" ? REASONS[item.reason!] ? REASONS[item.reason!] : ERROR_REASONS[item.error_code!] ? ERROR_REASONS[item.error_code!] : "workbench.assistant-process.not-finished" : "workbench.assistant-process.result-unconfirmed");

@@ -30,6 +30,7 @@ Use this only when another surface needs to show a plugin-owned object.
 - Escape dynamic text and attributes with `escapeHtml` when composing HTML. Pass ordinary unescaped text to helpers that escape labels themselves. Supply only trusted markup to HTML slots. Keep state in the owning plugin and communicate through the host bridge.
 - Refresh in place. Preserve focus, selection, scroll, composition and drafts (avoid losing post-submit typing or prompting resend once a write is confirmed). Use the page draft store and `formDraft` for submit-only fields, or `saveOnDraftFlush` for an editor's pending save through `@molis-ai/molis-work-plugin-sdk/page-drafts`. Scope drafts to the right object and test reload and language changes.
 - Keep required confirmation for irreversible or external effects. For a destructive action use `await host.confirm({ title, body, confirmLabel, cancelLabel, tone: "danger" })`. Cancel means no write. For a reversible change with real undo use `host.showToast(message, { undo })`. Use host UI for dialogs, never `window.confirm`, `alert` or `prompt`.
+- Follow live Agent round progress for your plugin's own sessions via `host.runs.follow` instead of polling `agent.run.wait` (see [Following an Agent round](../../docs/platform/PLUGIN-DEVELOPMENT.md#following-an-agent-round)).
 
 ## Objects and host controls in your page
 

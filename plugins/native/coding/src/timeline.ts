@@ -7,6 +7,7 @@ import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoun
  *
  * Everything it shows comes from the run projection. It never infers success the projection does not state.
  */
+import { childStepLabel } from "./words.js";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
@@ -312,6 +313,11 @@ export function createCodingTimeline(
     if (item.state === "started") return ended ? { tone: "unknown", label: uiText.text("coding.timeline.no-result") }
       : waiting ? (REVIEWED.has(item.name) ? { tone: "waiting", label: uiText.text("coding.timeline.approve") } : { tone: "held", label: uiText.text("coding.timeline.held") })
       : { tone: "running", label: uiText.text("coding.filter.running") };
+    if (item.name === "subagent") {
+      const tone = item.state === "completed" ? "ok" : item.state !== "failed" ? "unknown"
+        : item.error_code === "CANCELLED" ? "quiet" : "failed";
+      return { tone, label: childStepLabel(item) };
+    }
     if (item.name === "reasoning" && item.state === "completed") return { tone: "quiet", label: "" };
     if (item.state === "failed") {
       if (items && wasRetry(item, items)) return { tone: "retry", label: uiText.text("coding.timeline.retried") };
@@ -365,6 +371,10 @@ export function createCodingTimeline(
       const kind = kindOf(running), on = running.target ? " " + running.target : "", what = kind.verb + on;
       return waiting ? { live: false, waiting: true, text: uiText.text(REVIEWED.has(running.name) ? "coding.timeline.approve-action" : "coding.timeline.held-action", { action: what }) }
         : { live: true, waiting: false, text: kind.doing + on };
+    }
+    if (items.length === 1 && items[0]!.name === "subagent") {
+      const child = items[0]!;
+      return { live: false, waiting: false, text: kindOf(child).verb + " · " + outcome(child, ended, waiting).label };
     }
     const counts = new Map<string, { kind: ReturnType<typeof kindOf>; targets: Set<string>; calls: number }>();
     for (const item of items) {

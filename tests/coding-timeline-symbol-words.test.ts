@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildRoundMaterialsHtml, codingTimelineWords, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { createCodingExecutionReport } from "../plugins/native/coding/dist/report.js";
 import { pagePack, pageText, withPageText } from "./fixtures/page-text.js";
 
 test("A4-1: the scoped symbol tool reads as its own kind, never as the internal name", () => {
@@ -14,6 +15,29 @@ test("A4-1: the scoped symbol tool reads as its own kind, never as the internal 
   assert.equal(scoped.verb, "coding.call.find-symbol");
   assert.equal(scoped.doing, "coding.call.find-symbol.doing");
   assert.ok(seen.includes("coding.call.find-symbol"), "the words come from the language files");
+});
+
+test("91-2: the timeline names the child and the execution report distinguishes canceled, failed and completed steps", () => {
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["coding"], () => {
+    const read = pageText(locale, "coding");
+    const child = codingTimelineWords(read).KIND.subagent!;
+    assert.equal(child.verb, read("coding.field.subtask"));
+    assert.equal(child.doing, read("coding.call.subagent.doing"));
+    assert.notEqual(child.verb, child.doing);
+    const activity = (["completed", "failed", "failed", "started", "unknown"] as const).map((state, i) => ({
+      call_id: String(i), name: "subagent", state, target: "role-" + i, summary: "", at: null, ...(i === 2 ? { error_code: "CANCELLED" } : {}),
+    }));
+    const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
+      run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity, awaiting_input: [], command_outputs: [],
+        frozen: { role_id: "builder", execution: "workspace-write", model_id: "fixture-model", prompts: [], skills: [],
+          mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
+        usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
+        started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });
+    const labels = [read("coding.delegation-state.completed"), read("coding.timeline.failed"), read("coding.state.cancelled"),
+      read("coding.timeline.no-result"), read("coding.timeline.no-result")];
+    assert.equal(new Set(labels).size, 4);
+    for (const [index, word] of labels.entries()) assert.ok(report.body_markdown.includes(child.verb + " · role-" + index + " · " + word));
+  });
 });
 
 test("L7: failure explanations read structured error_code and stop_category fields, never prose regexes", () => {
@@ -37,7 +61,18 @@ test("L7: failure explanations read structured error_code and stop_category fiel
   assert.equal(words.explainFailure({ error_code: "MODEL_RESPONSE_INVALID" })?.titleKey, "coding.failure.response");
   assert.equal(words.explainFailure({ stop_category: "refused" })?.titleKey, "coding.failure.refused");
   assert.equal(words.explainFailure({ stop_category: "output-truncated" })?.titleKey, "coding.failure.truncated");
+  assert.equal(words.explainFailure({ stop_category: "request-refused" })?.titleKey, "coding.failure.provider");
+  assert.equal(words.explainFailure({ stop_category: "request-refused" })?.hintKey, "coding.failure.provider.hint");
   assert.equal(words.explainFailure({}), null, "absent structured fields produce no guessed explanation");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const read = pageText(locale, "coding");
+    assert.deepEqual(codingTimelineWords(read).explainFailure({ stop_category: "request-refused" }), {
+      titleKey: "coding.failure.provider",
+      hintKey: "coding.failure.provider.hint",
+      title: read("coding.failure.provider"),
+      hint: read("coding.failure.provider.hint"),
+    });
+  }
 
   const full = "RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.";
   const restore = installTextForTest({ locale: "en", packs: [pagePack("coding", "en")] });

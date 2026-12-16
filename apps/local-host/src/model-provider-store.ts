@@ -135,17 +135,20 @@ export interface ModelProviderStoreOptions {
   db: ModelProviderSqlite;
   secrets: ModelSecretPort;
   now?: () => Date;
+  onChanged?: () => void;
 }
 
 export class ModelProviderStore {
   readonly #db: ModelProviderSqlite;
   readonly #secrets: ModelSecretPort;
   readonly #now: () => Date;
+  readonly #onChanged?: () => void;
 
   constructor(options: ModelProviderStoreOptions) {
     this.#db = options.db;
     this.#secrets = options.secrets;
     this.#now = options.now ?? (() => new Date());
+    this.#onChanged = options.onChanged;
   }
 
   list(): ModelProviderRecord[] {
@@ -189,6 +192,7 @@ export class ModelProviderStore {
       record.credential_ref, record.enabled ? 1 : 0, record.prompt_cache, writeThinking(record.thinking), record.auth_mode ?? "key",
       JSON.stringify(record.models), record.created_at, record.updated_at,
     );
+    this.#onChanged?.();
     return record;
   }
 
@@ -258,6 +262,7 @@ export class ModelProviderStore {
   remove(providerId: string): boolean {
     if (this.get(providerId) === null) return false;
     this.#db.prepare("DELETE FROM model_providers WHERE provider_id = ?").run(providerId);
+    this.#onChanged?.();
     return true;
   }
 

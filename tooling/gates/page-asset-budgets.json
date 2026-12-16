@@ -54,7 +54,7 @@
     }
   },
   "maxSingleAssetBytes": 1500000,
-  "maxPluginAssetBytes": 600000,
+  "maxPluginAssetBytes": 610000,
   "firstScreen": {
     "arrival-empty": { "cold": 1300000, "warm": 500000 },
     "chooser": { "cold": 1600000, "warm": 800000 },

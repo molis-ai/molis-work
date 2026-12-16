@@ -62,15 +62,17 @@ export async function commandRounds(t: { after(fn: () => unknown): void }, optio
   let closed = false;
   const close = async () => { if (closed) return; closed = true; await current.adapter.close(); current.queue.close(); };
   t.after(async () => { await close(); await rm(root, { recursive: true, force: true }); });
-  const location = { canonical_path: directory, realpath_verified: true };
-  /** The project's one folder, as the Host reads it for a round: `work`, whose 「只读 / 可读写」 switch is the person's in `permissions`. */
-  const folder = { workspace_id: "work", canonical_path: directory };
-  const directories = { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: false };
+  const defaultFolder = "work";
   return {
-    directory, owner, permissions, script, folder: folder.workspace_id,
+    directory, owner, permissions, script, folder: defaultFolder,
     get queue() { return current.queue; }, get adapter() { return current.adapter; },
     /** `beforeDispatch` is the Host's recheck at every real dispatch (a model call or an approved operation). */
-    async start(task: string, turnsToRun: ScriptedTurn[], hooks: { beforeDispatch?: () => void | Promise<void> } = {}): Promise<AgentRunRef> {
+    async start(task: string, turnsToRun: ScriptedTurn[], { workspace = defaultFolder, ...hooks }: { workspace?: "work" | "other"; beforeDispatch?: () => void | Promise<void> } = {}): Promise<AgentRunRef> {
+      const directory = join(root, workspace);
+      await mkdir(directory, { recursive: true });
+      const location = { canonical_path: directory, realpath_verified: true };
+      const folder = { workspace_id: workspace, canonical_path: directory };
+      const directories = { revision: "1", default: folder, folders: [{ ...folder, access: "read_write" as const }], instructions_trusted: false };
       script.push(...turnsToRun);
       const session = await current.adapter.createSession({ ...owner, directory: location, title: task });
       const handle = await current.host.start("prologue", { ...owner, session, directory: location, role_id: "runner", task },

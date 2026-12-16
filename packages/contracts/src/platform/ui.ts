@@ -739,7 +739,8 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
 /**
  * A page follows a round of its own plugin's Agent session: `receive` gets the round's whole view each time it changes, at most as fast
  * as the page takes it. `done(true)` follows the round's end; `done(false)` a stream that was cut (access withdrawn, account switched,
- * connection lost) or refused, after which the page reads the round again if it still needs it. The returned function stops following.
+ * connection lost) or refused, after which the page reads the round again if it still needs it. Subscribers to the same round on
+ * one page share immutable views and one stream. The returned function stops only this subscription.
  */
 export interface UiRunFollower {
   follow(session: { readonly runtime_id: string; readonly session_id: string }, run: { readonly session_id: string; readonly run_id: string },

@@ -15,7 +15,7 @@ import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, runWithLocale, withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 

@@ -1805,6 +1805,7 @@
     "workbench.agent-review.deck-sum-none": "Everything is set to Later; nothing to submit.",
     "workbench.agent-review.deck-sum-delete": "Includes a deletion",
     "workbench.agent-review.deck-back": "Back",
+    "workbench.agent-review.not-saved": "No decision was saved. Review your choices before submitting again.",
     "workbench.agent-review.deck-check-submission": "Check previous submission",
     "workbench.agent-review.deck-submit": "Submit {n}",
     "workbench.agent-review.deck-confirm": {

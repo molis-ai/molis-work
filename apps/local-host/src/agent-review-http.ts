@@ -308,14 +308,18 @@ export async function handleAgentReviewHttp(
       const id = typeof frame === "string" ? frame + ":" + key : key;
       const submission = entryUserAction("web", projectId, { id }).message_ref;
       const selected = new Set(url.searchParams.getAll("review_id"));
-      const results = await Promise.all(candidates.filter(item => selected.has(item.review_id)).map(async item => {
-        const receipt = await ports.agentHost.reviews.submitted(item, submission, ports.actorId);
-        return receipt ? { review_id: item.review_id, version: item.reference.version, receipt } : undefined;
-      }));
+      const checked = await Promise.all(candidates.filter(item => selected.has(item.review_id)).map(async item => ({
+        item: { review_id: item.review_id, version: item.reference.version },
+        result: await ports.agentHost.reviews.submitted(item, submission, ports.actorId),
+      })));
       page?.assertCurrent();
       ports.assertAccountCurrent?.();
       const current = page ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
-      sendLocalWebJson(response, 200, { results: current === projectId ? results.filter(Boolean) : [] });
+      const visible = current === projectId ? checked : [];
+      sendLocalWebJson(response, 200, {
+        results: visible.flatMap(({ item, result }) => result && result !== "not_saved" ? [{ ...item, receipt: result }] : []),
+        not_saved: visible.flatMap(({ item, result }) => result === "not_saved" ? [item] : []),
+      });
       return true;
     }
     const projected = await ports.agentHost.reviews.readMany(candidates.map(review => review.review_id));

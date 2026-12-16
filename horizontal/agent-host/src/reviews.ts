@@ -947,8 +947,18 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** Consult the original decision, never a handler. Another submission or actor cannot certify a lost reply. */
-  async submitted(request: AgentReviewRequest, submissionId: string, actorId: string): Promise<AgentReviewReceipt | undefined> {
-    const saved = await this.#decisionStore?.read(request.reference, submissionId);
+  async submitted(request: AgentReviewRequest, submissionId: string, actorId: string): Promise<AgentReviewReceipt | "not_saved" | undefined> {
+    if (!this.#decisionStore) return undefined;
+    const id = request.review_id, row = this.#rows.get(id);
+    if (row?.receipt.status === "pending") {
+      // A claim covers both an in-flight save and one whose outcome is still unknown. Absence
+      // is conclusive only for the same open proposal with no claim and no decision of any kind.
+      if (this.#claims.has(id) || row.receipt.decision_save_error || !isDeepStrictEqual(row.request.reference, request.reference)) return undefined;
+      const decision = await this.#decisionStore.read(request.reference);
+      return !decision && this.#rows.get(id) === row && row.receipt.status === "pending"
+        && !this.#claims.has(id) && !row.receipt.decision_save_error ? "not_saved" : undefined;
+    }
+    const saved = await this.#decisionStore.read(request.reference, submissionId);
     if (saved?.record.source.kind !== "person" || saved.record.source.actor_id !== actorId) return undefined;
     const current = this.#rows.get(request.review_id);
     if (!current || !isDeepStrictEqual(current.request.reference, saved.record.reference) || current.receipt.status === "pending") return undefined;

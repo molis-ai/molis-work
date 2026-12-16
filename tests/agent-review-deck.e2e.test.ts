@@ -68,7 +68,7 @@ test("105-1b: a command can be remembered only within scope, and a deletion has 
   assert.equal(cards.removal.note, false);
 });
 
-for (const lookup of ["saved", "offline", "empty"]) test(`105-1b: preserve the typed objection and round focus, recover the original submission (first lookup ${lookup})`, async t => {
+for (const lookup of ["saved", "offline", "empty", "not-saved"]) test(`105-1b: preserve the typed objection and round focus, recover the original submission (first lookup ${lookup})`, async t => {
   const browser = await chrome.harness();
   assert.ok(browser);
   const context = await browser.context();
@@ -97,20 +97,21 @@ for (const lookup of ["saved", "offline", "empty"]) test(`105-1b: preserve the t
     before: string; after: string; count: number; cards: [string,boolean][]; title: string; summary: boolean;
     marks: string[]; single: [string,boolean][]; extra: boolean; later: boolean; answered: string; standalone: boolean;
   }>(`(async () => {
-    const posts = [], lookups = [], decisions = []; let submission;
+    const posts = [], lookups = [], decisions = [], keys = []; let submission;
     let html = ${JSON.stringify(html)};
     globalThis.t = {text:(key,args) => args?.text ?? key};
     globalThis.molisWorkRequest = async (path, options) => {
       if (options.body) {
         posts.push(options.body);
-        submission = options.key;
+        submission = options.key; keys.push(submission);
         throw Object.assign(new Error("Lost response"), {code:"ui_host.outcome_unknown"});
       }
       const query = new URL(path,"https://test.invalid").searchParams;
       if (query.has("submission_key")) {
         lookups.push([!!submission && query.get("submission_key") === submission, query.getAll("review_id")]);
         if (lookups.length === 1 && ${lookup === "offline"}) throw new Error("Read unavailable");
-        if (lookups.length === 1 && ${lookup === "empty"}) return {results:[]};
+        if (lookups.length === 1 && ${lookup === "not-saved"}) return {results:[],not_saved:posts[0].items.map(({review_id,version})=>({review_id,version}))};
+        if (lookups.length <= 2 && ${lookup === "empty"}) return {results:[]};
         return {results:posts[0].items.map(({review_id,version})=>({review_id,version,receipt:{review_id,status:"rejected"}}))};
       }
       return {html,reviews:[1,2,3,4,5,6]};
@@ -125,7 +126,7 @@ for (const lookup of ["saved", "offline", "empty"]) test(`105-1b: preserve the t
     const deck = id => decks().find(item => item.dataset.agentReviewDeck === id);
     const focused = () => document.activeElement.closest('[data-agent-review-deck]')?.dataset.agentReviewDeck;
     const active = () => deck("run-a").querySelector('[data-deck-card]:not([hidden])');
-    Object.assign(window,{posts,lookups,decisions,draw,deck,active,focused});
+    Object.assign(window,{posts,keys,lookups,decisions,draw,deck,active,focused});
     decks()[1].querySelector('[data-deck-fold]').focus();
     const before = focused();
     await draw();
@@ -175,18 +176,28 @@ for (const lookup of ["saved", "offline", "empty"]) test(`105-1b: preserve the t
   assert.ok((await page.evaluate<string>("deck('run-a').querySelector('[data-deck-summary]').textContent")).includes(note.trim()));
   await press("[data-deck-submit]");
   assert.deepEqual(await page.evaluate("lookups"), [[true,["test","edit"]]]);
+  const failure = lookup === "not-saved" ? "workbench.agent-review.not-saved" : "Lost response";
   if (lookup !== "saved") {
-    assert.deepEqual(await page.evaluate("decisions"), ["Lost response"]);
+    assert.deepEqual(await page.evaluate("decisions"), [failure]);
+    assert.equal(await page.evaluate("posts.length"), 1);
     await page.evaluate("draw()");
     assert.equal(await page.evaluate("deck('run-a').querySelector('[data-deck-status]').getAttribute('role')"), "alert");
     await press("[data-deck-submit]");
     assert.deepEqual(await page.evaluate("lookups"), [[true,["test","edit"]], [true,["test","edit"]]]);
+    if (lookup === "empty") {
+      await page.evaluate("draw()");
+      await press("[data-deck-submit]");
+      assert.deepEqual(await page.evaluate("lookups"), Array.from({ length: 3 }, () => [true, ["test", "edit"]]));
+    }
   }
-  assert.deepEqual(await page.evaluate("decisions"), [...(lookup === "saved" ? [] : ["Lost response"]), "test","edit"]);
-  assert.deepEqual(await page.evaluate("posts"),[{items:[
+  assert.deepEqual(await page.evaluate("decisions"), [...(lookup === "saved" ? [] : [failure]),
+    ...(lookup === "empty" ? ["common.error.outcome-unknown"] : []), "test","edit"]);
+  const writes = lookup === "not-saved" ? 2 : 1;
+  assert.equal(await page.evaluate("new Set(keys).size"), writes);
+  assert.deepEqual(await page.evaluate("posts"),Array.from({ length: writes }, () => ({items:[
     {review_id:"test",version:"shown-version",decision:"reject",note:note.trim()},
     {review_id:"edit",version:"shown-version",decision:"reject"}
-  ]}]);
+  ]})));
   await page.evaluate(`(async()=>{deck('run-a').querySelector('[data-deck-fold]').focus(); await draw(${JSON.stringify(htmlFor([rows[3]!]))});})()`);
   assert.equal(await page.evaluate("focused() ?? null"),null);
 });

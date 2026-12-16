@@ -226,6 +226,10 @@ test("the protected review door uses one web key, the Host's person and the same
   assert.equal(save.mock.callCount(), 0); assert.deepEqual(delivered, []);
   const first = post();
   await Promise.race([entered.promise, first.then(response => { throw new Error(`owner not reached: ${response.status}`); })]);
+  const whileSaving = await f.request("/api/agent/reviews?submission_key=" + key + "&review_id=first&review_id=later");
+  assert.equal(whileSaving.status, 200);
+  assert.deepEqual(await whileSaving.json(), { results: [], not_saved: [{ review_id: "later", version: "proposal-1" }] },
+    "only an idle, still-open proposal without a stored decision is known to be unsaved");
   const duplicate = await post();
   assert.equal(duplicate.status, 409); assert.equal((await duplicate.json() as { code: string }).code, "request.in_flight");
   assert.equal(save.mock.callCount(), 0); assert.deepEqual(delivered, []);

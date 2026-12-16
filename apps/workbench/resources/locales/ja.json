@@ -1769,6 +1769,7 @@
     "workbench.agent-review.deck-sum-none": "すべて「あとで」のため、送信するものはありません。",
     "workbench.agent-review.deck-sum-delete": "削除を含む",
     "workbench.agent-review.deck-back": "戻る",
+    "workbench.agent-review.not-saved": "判断は保存されていません。内容を確認してから、もう一度送信してください。",
     "workbench.agent-review.deck-check-submission": "前回の送信を確認",
     "workbench.agent-review.deck-submit": "{n} 件を送信",
     "workbench.agent-review.deck-confirm": "この {n} 件の判断を送信しますか？",

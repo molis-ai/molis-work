@@ -223,13 +223,18 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       catch(failure){if(failure?.name==='AbortError')throw failure;throw error;}
       if(!Array.isArray(saved?.results))throw error;
       const byId=new Map(saved.results.map(row=>[row.review_id,row]));
+      const missing=new Map((saved.not_saved || []).map(row=>[row.review_id,row.version]));
       const results=selected.map(item=>{
         const row=byId.get(item.review_id),matched=row?.receipt && row.version===item.version;
-        // An immediate empty lookup can race a save. Keep its id for a later explicit check.
-        if((matched || previous) && pendingKey(item)===key)saveDraft(submissionKey(item),null);
-        return matched?row:{review_id:item.review_id,code:error.code,reason:error.message};
+        // Empty lookups can race a save. Only a receipt or a positive absence check ends the lookup.
+        const absent=missing.has(item.review_id) && missing.get(item.review_id)===item.version;
+        if((matched || absent) && pendingKey(item)===key)saveDraft(submissionKey(item),null);
+        return matched?row:{review_id:item.review_id,code:error.code,reason:absent?deckT("workbench.agent-review.not-saved"):error.message};
       });
-      if(!results.some(row=>row.receipt))throw error;
+      if(!results.some(row=>row.receipt)){
+        if(selected.some(pendingKey))throw error;
+        throw new Error(deckT("workbench.agent-review.not-saved"));
+      }
       return body.items?{results}:results[0];
     };
     let data;
@@ -304,6 +309,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         let saved=0;const returned=[];
         for(const result of results){
           const input=sending.find(item=>item.review_id===result.review_id),card=cardOf(result.review_id);if(!input || !card)continue;
+          if(!result.receipt && pendingKey(input))continue;
           saveChoice(result.review_id,null);
           if(result.receipt){saved++;deckReturned.delete(result.review_id);if(!result.receipt.delivery_error)saveFeedback(result.review_id,'');}
           else{returned.push(result.review_id);deckReturned.set(result.review_id,{version:input.version,label:labelOf(card),code:result.code,reason:reasonText(result.reason)});}

@@ -244,12 +244,15 @@ test("101-1 problem actions follow the failure's recovery even when the develope
   const nodes: { href?: string }[] = [];
   const { problemAction, problemOf } = assistantModule("render", { document: { createElement: () => ({ ...listener }) } });
   const box = { append: (node: object) => nodes.push(node) };
-  problemAction(box, { action: "打开设置" }, t.text, noop);
-  assert.equal(nodes[0]?.href, undefined);
-  problemAction(box, problemOf({ body: { recovery: "open_model_settings" } }), t.text, noop);
-  assert.equal(nodes[1]?.href, "/settings/models");
-  problemAction(box, problemOf({ body: { recovery: "reconnect" } }), t.text, noop);
-  assert.equal(nodes[2]?.href, "/settings/connectors", "a lost connection offers its own fix");
+  problemAction(box, { action: "打开设置" });
+  assert.equal(nodes.length, 1); assert.equal(nodes[0]?.href, undefined);
+  // The failure's recovery stays on the problem for the shared failure view, which draws its one settings link; the island adds none.
+  for (const recovery of ["open_model_settings", "reconnect"]) {
+    const shown = problemOf({ body: { recovery } });
+    assert.equal(shown.recovery, recovery);
+    problemAction(box, shown);
+  }
+  assert.equal(nodes.length, 1, "no second link beside the failure view's own");
   assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
   assert.equal(pageText("en")("common.recovery.open-model-settings"), "Open model settings");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");

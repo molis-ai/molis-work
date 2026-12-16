@@ -293,7 +293,7 @@ export function createAssistant(host: Host) {
     surroundings: { paint: work => materials.surroundings.paint(work) },
     sideContext: { paint: () => materials.sideContext.paint() }, results,
     usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects, empty, showError, eventHint,
-    receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation,
+    receipts, kit, api, adoptView, showWorkError, readText, paintAim, paintList, info, conversation,
     thread, session, heading,
   });
   const listing = createWorks({

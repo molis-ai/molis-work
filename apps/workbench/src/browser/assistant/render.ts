@@ -20,15 +20,12 @@ export const problemOf = (error: unknown) => {
 /** A failure whose fix is elsewhere (`ACTION_RECOVERY_SETTINGS`): the model settings, or the service connections. */
 const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
 
-export function problemAction(box: HTMLElement, shown: Pick<Problem, "action" | "recovery">, readText: ReadText, setPanel: (open: boolean) => void) {
-  if (linkedRecovery(shown.recovery) || shown.action) {
-    if (linkedRecovery(shown.recovery)) {
-      const words = shown.recovery === "reconnect" ? readText("common.recovery.reconnect") : readText("common.recovery.open-model-settings");
-      const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", words); link.href = ACTION_RECOVERY_SETTINGS[shown.recovery];
-      link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link);
-    }
-    else if (shown.action) box.append(el("p", "assistant-muted", shown.action));
-  }
+/**
+ * What the island adds below a failure: the step its details name, as words. The failure's own recovery (a settings link, a retry) is
+ * the shared failure view's (`molisWorkRequest.show`), drawn once with the failure's words and diagnostic ID.
+ */
+export function problemAction(box: HTMLElement, shown: Pick<Problem, "action">) {
+  if (shown.action) box.append(el("p", "assistant-muted", shown.action));
 }
 
 interface Options {
@@ -50,7 +47,6 @@ interface Options {
   adoptView: (id: string, view: View) => boolean;
   showWorkError: (id: string, error: unknown) => void;
   readText: ReadText;
-  setPanel: (open: boolean) => void;
   paintAim: (sync?: boolean) => void;
   paintList: () => void;
   info: ReturnType<typeof createInfo>;
@@ -62,7 +58,7 @@ interface Options {
 
 export function createRender({
   panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
-  showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
+  showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, paintAim, paintList,
   info, conversation, thread, session, heading,
 }: Options) {
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
@@ -213,7 +209,7 @@ export function createRender({
         });
         box.append(check);
       }
-      problemAction(box, shown, readText, setPanel);
+      problemAction(box, shown);
       thread.append(box);
     }
     info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work);

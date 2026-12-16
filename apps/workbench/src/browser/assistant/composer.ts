@@ -4,6 +4,7 @@ import type {
 } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
 import { createAttachments } from "./attachments.js";
 import type { createCatalog } from "./catalog.js";
@@ -313,6 +314,11 @@ export function createComposer({
     if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
   }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.elsewhere ? { elsewhere: true } : {}),...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
+  // The failure's own next step (a settings link, nothing for an unknown outcome) replaces the composer's "send again" (`failedStatus`).
+  const recoveryOf = (error: SendError): { recovery?: ActionRecovery } => {
+    const recovery = error.recovery ?? error.body?.recovery;
+    return isActionRecovery(recovery) ? { recovery } : {};
+  };
   async function submit(sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> {
     const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fills.get(into.pending_id);
     if (fill && sent.materials.length) return { state: "failed", message: readText("workbench.assistant-composer.this-questionnaire-field-accepts-text-only-remove-the") };
@@ -322,7 +328,8 @@ export function createComposer({
     const asked = { projectOnce, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
     const outcome = (error: SendError): ComposerOutcome => ["ui_host.outcome_unknown", "assistant.pending_request"].includes(error.code!) ? { state: "unknown", check: () => { editorState.sending += 1;
       return error.checkSend().finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } }
-      : { state: "failed", message: error.message, unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
+      : { state: "failed", message: error.message, ...recoveryOf(error),
+        unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
     return sender.post(text, asked).then((res) => asOutcome(res, sent.request_id), outcome);
   }
   /** Words sent for the person by a page or by search, not typed in the box: what the person is writing stays where it is. */

@@ -343,6 +343,8 @@ export interface UiStageDataDeclaration {
    * key. Omitted means the stage reads nothing from the request.
    */
   readonly input?: readonly string[];
+  /** Additional parameters for readData, never forwarded from a URL opened by a person. */
+  readonly read_input?: readonly string[];
 }
 
 /**

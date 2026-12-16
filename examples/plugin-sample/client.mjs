@@ -2,6 +2,7 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export default function mount(host) {
   const page = host.root;
+  page.style.overflow = "auto";
   if (host.mount?.surface === "detail") return mountDetail(host, page);
   mountList(host, page, host.mount?.surface === "checklist");
 }

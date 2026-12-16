@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { MolisWorkWebView, WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
-import { stageObjectAction, stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
+import { stageObjectAction, stageDataAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { readRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { LOCAL_PAGE_CSP, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
@@ -69,7 +69,8 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
       throw new ActionError("actions.input_invalid", "表面必须由同一舞台贡献声明，且属于主区");
     }
     const input: Record<string, string> = {};
-    const allowed = new Set(stageDataInput(owner.entry.manifest) ?? []);
+    const query = stageOpeningView(owner.entry.manifest)?.stage_data;
+    const allowed = new Set([...(query?.input ?? []), ...(query?.read_input ?? [])]);
     for (const [key, value] of url.searchParams) {
       if (target.object && key === "surface") continue;
       if (!allowed.has(key) || (target.object && key === "object_id") || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "舞台参数未声明或无效");

@@ -44,7 +44,7 @@ test("91B-0a the sample ignores late replies after returning to the same note", 
   const reads = ["A", "B", "A"].map(() => Promise.withResolvers<unknown>());
   const signal = new AbortController().signal;
   const page = {
-    ownerDocument: { createElement: () => ({}) }, textContent: "",
+    ownerDocument: { createElement: () => ({}) }, style: {}, textContent: "",
     replaceChildren(title: { textContent: string }) { this.textContent = title.textContent; },
   };
   let context!: (message: unknown) => void;
@@ -99,6 +99,19 @@ test("129-2 the installed sample keeps all notes across the first cursor, creati
     await page.command("Page.navigate", { url: h.origin + "/projects/" + project.project_id + "/?openPlugin=" + pluginId });
     const stage = await pluginFrameBrowser(t, driver, pluginId);
     const ids = "[...document.querySelectorAll('li input')].map(input => input.value)";
+    const reachLast = async (view: typeof stage) => {
+      await view.clientReady();
+      const reached = await view.evaluate<{ focused: boolean; top: number; bottom: number; height: number; scrollTop: number; overflow: string }>(`(() => {
+        const page = document.querySelector('[data-ui-client-root]');
+        const last = document.querySelector('li:last-child input');
+        last.focus();
+        const bounds = last.getBoundingClientRect();
+        return { focused: document.activeElement === last, top: bounds.top, bottom: bounds.bottom, height: innerHeight,
+          scrollTop: page.scrollTop, overflow: getComputedStyle(page).overflowY };
+      })()`, undefined, "person");
+      assert.ok(reached.focused && reached.top >= 0 && reached.bottom <= reached.height && reached.scrollTop > 0
+        && ["scroll", "auto"].includes(reached.overflow), JSON.stringify(reached));
+    };
     await stage.waitFor("document.querySelectorAll('li input').length === 51");
     assert.deepEqual((await stage.evaluate<string[]>(ids)).sort(), created.sort());
     await stage.click("[data-create]");
@@ -106,10 +119,13 @@ test("129-2 the installed sample keeps all notes across the first cursor, creati
     const refreshed = await stage.evaluate<string[]>(ids);
     assert.equal(new Set(refreshed).size, 52);
     assert.ok(created.every(id => refreshed.includes(id)));
+    await reachLast(stage);
+    await stage.evaluate("document.querySelector('[data-open]').focus()");
     await stage.click("[data-open]");
     const tool = await pluginFrameBrowser(t, driver, pluginId, '[data-side-body="plugin:' + pluginId + '/checklist"] iframe');
     await tool.waitFor("document.querySelectorAll('li input').length === 52");
     assert.deepEqual(await tool.evaluate(ids), refreshed);
+    await reachLast(tool);
   } finally {
     await browser.close();
   }

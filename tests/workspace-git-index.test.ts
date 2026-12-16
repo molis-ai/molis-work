@@ -81,13 +81,15 @@ test("Git index preparation writes nothing, stages exact bytes/modes and refuses
     await staged.execute(); assert.equal((await git("show", ":note")).stdout, body); assert.match((await git("ls-files", "--stage", "note")).stdout, /^100755/);
     const unstaged = await prepare("note", "unstage"); await unstaged.execute(); assert.equal((await git("show", ":note")).stdout, "base\n"); assert.equal(await readFile(path.join(root, "note"), "utf8"), body);
     const stale = await prepare("note", "stage"); await writeFile(path.join(root, "note"), "later\n");
-    await assert.rejects(stale.execute(), { code: "git.changed" }); assert.equal((await git("show", ":note")).stdout, "base\n");
+    await assert.rejects(stale.execute(), { code: "git.changed", text_key: "git.error.index.changed-during-review" }); assert.equal((await git("show", ":note")).stdout, "base\n");
     const diffBeforeEdit = await readStatusOrDiff(context, { workspace_id: "w", path: ["note"], kind: "diff", side: "worktree" });
     assert.equal(diffBeforeEdit.outcome, "diff");
-    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: "stale-revision" }), { code: "git.changed" });
+    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: "stale-revision" }), { code: "git.changed", text_key: "git.error.index.revision-changed" });
+    await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["gone"], action: "stage", revision: "gone" }),
+      { code: "git.read_failed", text_key: "git.error.diff.selection-gone", details: { outcome: "missing" } });
     await git("config", "core.autocrlf", "true");
     if (diffBeforeEdit.outcome === "diff") {
-      await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: diffBeforeEdit.revision }), { code: "git.invalid" });
+      await assert.rejects(prepareGitIndex(context, { workspace_id: "w", path: ["note"], action: "stage", revision: diffBeforeEdit.revision }), { code: "git.invalid", text_key: "git.error.index.eol" });
     }
     await git("config", "core.autocrlf", "false");
     const locked = await prepare("note", "stage"); await writeFile(index + ".lock", "other writer");

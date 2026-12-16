@@ -10,6 +10,7 @@ import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/plat
 import type { PluginReviewRecord, PluginReviewRequest, PluginReviewsClient } from "@molis-ai/molis-work-contracts/platform/plugin-reviews";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sourceRunKey, testReadContext, testVcs } from "./fixtures/test-vcs.js";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installGitWordsZh } from "./fixtures/git-words.js";
 
 // Git words its refusals and uncertain outcomes by key (batch 109-2); these assertions read them as a Chinese reader does.
@@ -33,7 +34,7 @@ async function fixture(base = "original\n") {
   const read = () => readWriterIntegration(context, selection);
   const prepare = async (names: string[]) => {
     const view = await read();
-    return prepareWriterIntegration(context, { ...selection, files: names.map(name => { const f = view.files.find(f => f.path.join("/") === name)!; return { path: f.path, revision: f.revision! }; }) });
+    return prepareWriterIntegration(context, { ...selection, files: names.map(name => { const f = view.files.find(f => f.path.join("/") === name)!; return { path: [...f.path], revision: f.revision! }; }) });
   };
   return { home, root, child, tree, git, selection, context, vcs, read, prepare, revoke: () => { delete folders.parent; },
     close: async () => { vcs.close(); await rm(home, { recursive: true, force: true }); } };
@@ -43,11 +44,14 @@ test("APR-08: writer integration rechecks the original review after asynchronous
   const f = await fixture(); t.after(f.close);
   await writeFile(path.join(f.child, "modify.txt"), "proposed\n");
   const prepared = await f.prepare(["modify.txt"]), index = await readFile(path.join(f.root, ".git/index"));
+  const revoked = new Error("original approval revoked");
   let current = true;
   // The platform checks the review again before the execution writes; here the reviewed write asks.
   const writer = f.vcs.writer({ workspace_id: "parent", document: prepared.document });
-  const executing = prepared.execute({ ...writer, writeReviewedFiles: async input => { assert.ok(current, "original approval revoked"); return writer.writeReviewedFiles(input); } }); current = false;
-  await assert.rejects(executing, /original approval revoked/);
+  const executing = prepared.execute({ ...writer, writeReviewedFiles: async input => { if (!current) throw revoked; return writer.writeReviewedFiles(input); } }); current = false;
+  await assert.rejects(executing, (error: unknown) => error instanceof Error && "code" in error && error.code === "EFFECT_RECONCILE_REQUIRED"
+    && "text_key" in error && error.text_key === "git.error.uncertain-integration"
+    && error.cause === revoked);
   assert.equal(await readFile(path.join(f.root, "modify.txt"), "utf8"), "original\n");
   assert.equal(await readFile(path.join(f.child, "modify.txt"), "utf8"), "proposed\n");
   assert.deepEqual(await readFile(path.join(f.root, ".git/index")), index);
@@ -72,7 +76,7 @@ test("selected child changes integrate exact text, modes and deletions while pre
     await assert.rejects(readFile(path.join(f.root,"unselected.txt")),{code:"ENOENT"});
     assert.equal(await readFile(path.join(f.child,"unselected.txt"),"utf8"),"leave here\n");
     assert.deepEqual(await readFile(path.join(f.root,".git/index")),index);
-    await assert.rejects(prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document })),/相同内容|改变|冲突/);
+    await assert.rejects(prepared.execute(f.vcs.writer({ workspace_id: "parent", document: prepared.document })), { code: "git.changed", text_key: "git.error.integration-same" });
     assert.equal((await createGitWorktreePort(f.vcs, "parent").list()).length,1);
   } finally { await f.close(); }
 });
@@ -90,7 +94,7 @@ test("an integration reviews and writes a large conflict resolution together wit
   const view = await f.read();
   const conflict = view.files.find(file => file.path.join("/") === "modify.txt")?.conflict;
   assert.ok(conflict?.base_text === base && conflict.merged_text.endsWith(shared), "the complete base and marked merge exceed the subprocess buffer");
-  const files = view.files.map(file => ({ path: file.path, revision: file.revision!, ...(file.conflict ? { resolution } : {}) }));
+  const files = view.files.map(file => ({ path: [...file.path], revision: file.revision!, ...(file.conflict ? { resolution } : {}) }));
   const prepared = await prepareWriterIntegration(f.context, { ...f.selection, files });
   assert.equal(prepared.document.files.find(file => file.path === "modify.txt")!.after_text, resolution);
   assert.equal(prepared.document.files.find(file => file.path === "large.txt")!.after_text, included);
@@ -117,8 +121,8 @@ test("conflicted, staged, binary and symlink entries remain visible but cannot b
   await writeFile(path.join(f.child,"modify.txt"),"child\n");await writeFile(path.join(f.root,"modify.txt"),"staged\n");await f.git(["add","modify.txt"]);await writeFile(path.join(f.root,"modify.txt"),"original\n");
   await writeFile(path.join(f.child,"binary.bin"),Buffer.from([0,1,2]));await symlink("modify.txt",path.join(f.child,"link.txt"));
   const view=await f.read();assert.equal(view.files.length,3);assert.ok(view.files.every(file=>!file.selectable&&file.reason));
-  assert.match(view.files.find(file=>file.path[0]==="modify.txt")!.reason!,/暂存区/);
-  await assert.rejects(f.prepare(["modify.txt"]),/冲突/);
+  assert.equal(view.files.find(file=>file.path[0]==="modify.txt")!.reason, uiText.text("git.error.integration-staged-conflict"));
+  await assert.rejects(f.prepare(["modify.txt"]), { code: "git.changed", text_key: "git.error.integration-staged-conflict" });
   await assert.rejects(prepareWriterIntegration(f.context,{...f.selection,files:[{path:["..","outside"],revision:"fake"}]}), { code: "work.workspace.invalid_path" });
  }finally{await f.close();}
 });
@@ -130,9 +134,9 @@ test("content conversion is refused before filters can run, and other worktree p
   await f.git(["config","filter.probe.clean",filter]);
   await writeFile(path.join(f.root,".gitattributes"),"modify.txt filter=probe\n");
   await writeFile(path.join(f.child,"modify.txt"),"child\n");
-  const view=await f.read();assert.equal(view.files[0]!.selectable,false);assert.match(view.files[0]!.reason!,/转换/);
+  const view=await f.read();assert.equal(view.files[0]!.selectable,false);assert.equal(view.files[0]!.reason, uiText.text("git.error.integration-filtered"));
   await assert.rejects(readFile(marker),{code:"ENOENT"});
-  await assert.rejects(readWriterIntegration(f.context,{workspace_id:"parent",source_run:{session_id:"session",run_id:"forged"}}),/不属于/);
+  await assert.rejects(readWriterIntegration(f.context,{workspace_id:"parent",source_run:{session_id:"session",run_id:"forged"}}), { code: "git.worktree.not_owned", text_key: "git.error.worktree-branch-mismatch" });
  }finally{await f.close();}
 });
 

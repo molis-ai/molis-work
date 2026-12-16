@@ -73,12 +73,20 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   let queue = new AgentReviewQueue({ permissions: testPermissionService() }), adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, modelConfiguration: noModel, app, storageRoot: join(root, "sdk"), reviewQueue: queue });
   t.after(async () => { await adapter.close(); queue.close(); worktrees.vcs.close(); await rm(root, { recursive: true, force: true }); });
   let executions = 0;
+  let refusal: unknown;
   const review = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "project", workspace_id: "workspace", operation_id: "partial-worktree", kind: "git-worktree",
     proposal_fingerprint: reviewProposalVersion({ repo, proposed }), summary: directory }), { authority: gitAuthority("git-worktree", "original", () => !existsSync(join(directory, ".git")), "plugin"), check: async () => {},
-    execute: async assertCurrent => { executions++; await worktrees.create("reviewed", proposed.base_commit, gatedWriter(worktrees.vcs.writer({ workspace_id: "out" }), assertCurrent)); } });
+    execute: async assertCurrent => {
+      executions++;
+      try { await worktrees.create("reviewed", proposed.base_commit, gatedWriter(worktrees.vcs.writer({ workspace_id: "out" }), assertCurrent)); }
+      catch (error) { refusal = error; throw error; }
+    } });
   const receipt = await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: "person", decision: "approve" });
   assert.ok(receipt.effect_uncertain); assert.equal(receipt.effect_settled, false); assert.equal(receipt.effect_error, null);
-  assert.match(receipt.effect_uncertain, /工作树已建立.*来源登记未完成/);
+  assert.ok(refusal instanceof Error);
+  assert.partialDeepStrictEqual({ ...refusal }, { code: "EFFECT_RECONCILE_REQUIRED", recovery: "check_result",
+    text_key: "git.error.uncertain-worktree", text_args: { directory: "reviewed", branch: proposed.branch } });
+  assert.ok(refusal.message && receipt.effect_uncertain.includes(refusal.message));
   // The authority ended before the plugin could read the worktree's real path (every run after it is refused), so the record names the
   // worktree by its id in the installation's derived area, with its branch (batch 109-2: the plugin does not compute absolute paths).
   assert.ok(receipt.effect_uncertain.includes("reviewed")); assert.ok(receipt.effect_uncertain.includes(proposed.branch));

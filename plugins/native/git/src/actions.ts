@@ -9,7 +9,7 @@ import type { GitResultsInput } from "./action-schema.js";
 import { parseFilePath, workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { pageGitChanges, projectGit } from "./projection.js";
-import { gitErrors, gitRefusal } from "./errors.js";
+import { gitErrors, gitFailureText, gitRefusal } from "./errors.js";
 import { gitSays } from "./review-text.js";
 import { GIT_RESULT_SCHEMA_VERSION, GIT_RESULT_TYPE } from "./result.js";
 import { gitPlatform, inspectRepository, prepareIndexReview, prepareOperationReview, readIndexResults, readOperations, reconcileIndex } from "./reviewed-actions.js";
@@ -37,7 +37,7 @@ function commitDraft(summary: WorkspaceGitSummary): string {
 }
 function gitOperation(input: GitOperation): GitOperation {
   const limited = (value: string, max: number) => {
-    if (value.length > max) throw gitRefusal("git.error.request-invalid");
+    if (value.length > max) throw gitErrors.invalid("Git operation argument exceeds its length limit", { key: "git.error.request-invalid", args: { limit: max } }, { text: "git.error.request-invalid" });
     return value;
   };
   switch (input.action) {
@@ -68,14 +68,14 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     const named = asked ? all.directories.find(item => item.workspace_id === asked) : undefined;
     const selected = named ?? (!asked || fallback ? all.directories.find(item => item.default) : undefined);
     // A folder that has left the project is unavailable, in Git's words, as a review's folder is (`reviewed-actions.ts`).
-    if (!selected && asked && !fallback) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), undefined, { text: "git.error.workspace-revoked" });
-    if (!selected) throw gitRefusal("git.error.no-default-folder");
+    if (!selected && asked && !fallback) throw gitRefusal("Workspace is no longer in the project", { key: "git.error.workspace-revoked" }, gitErrors.workspace_unavailable);
+    if (!selected) throw gitRefusal("Project has no default folder", { key: "git.error.no-default-folder" });
     return { workspace_id: selected.workspace_id, name: selected.display_name, handle: selected.workspace_id };
   };
   const read = async (query: WorkspaceGitQuery) => {
     const current = await workspace(query.workspace_id);
     const result = await inspectRepository(platform, query);
-    if ((await workspace(query.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("git.error.workspace-revoked");
+    if ((await workspace(query.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
     return { workspace: current, result };
   };
   const savedResults = () => {
@@ -86,16 +86,16 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
   const results = async (input: GitResultsInput) => {
     const current = await workspace(input.workspace_id);
     const page = await readIndexResults(platform, current.workspace_id, input);
-    if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("git.error.workspace-revoked");
+    if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
     return { workspace: current, ...page };
   };
   const readSaved = (result: GitReviewedResult, references = savedResults()) => {
     const reference = references[key(result)];
     if (!reference) return null;
     const artifact = services.outputs!.read(reference);
-    if (!artifact || artifact.artifact_type_id !== GIT_RESULT_TYPE || artifact.schema_version !== GIT_RESULT_SCHEMA_VERSION) throw gitRefusal("git.error.result-unreadable");
+    if (!artifact || artifact.artifact_type_id !== GIT_RESULT_TYPE || artifact.schema_version !== GIT_RESULT_SCHEMA_VERSION) throw gitRefusal("Saved Git result is missing or unreadable", { key: "git.error.result-unreadable" });
     const payload = artifact.payload as unknown as GitReviewedResult;
-    if (payload.workspace_id !== result.workspace_id || payload.operation_id !== result.operation_id || payload.review?.review_id !== result.review.review_id) throw gitRefusal("git.error.result-mismatch");
+    if (payload.workspace_id !== result.workspace_id || payload.operation_id !== result.operation_id || payload.review?.review_id !== result.review.review_id) throw gitRefusal("Saved Git result does not match its review", { key: "git.error.result-mismatch" });
     return { reference, version: artifact.version, result: payload, saved_at: artifact.created_at };
   };
   return [
@@ -106,13 +106,16 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const value = await results(input), references = savedResults();
       return { ...value, items: value.items.map(result => {
         try { return { result, saved: readSaved(result, references) }; }
-        catch (error) { return { result, saved: null, unavailable: error instanceof Error ? error.message : gitSays("git.error.result-unreadable") }; }
+        catch (error) {
+          const text = gitFailureText(error, "git.error.result-unreadable");
+          return { result, saved: null, unavailable: gitSays(text.text_key, text.text_args) };
+        }
       }) };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.saveResult, async (input, beforeWrite) => {
       const value = await results({ workspace_id: input.workspace_id, review_id: input.review_id });
       const result = value.items[0];
-      if (!result) throw gitRefusal("git.error.result-not-settled");
+      if (!result) throw gitRefusal("No settled index result for this review", { key: "git.error.result-not-settled" });
       const existing = readSaved(result);
       if (existing) return existing;
       await beforeWrite();
@@ -149,7 +152,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
     bindOwnerPluginAction(context, gitActions.operations, async input => {
       const current = await workspace(input.workspace_id);
       const page = await readOperations(platform, current.workspace_id, input);
-      if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("git.error.workspace-revoked");
+      if ((await workspace(current.workspace_id)).workspace_id !== current.workspace_id) throw gitRefusal("Workspace changed during the read", { key: "git.error.workspace-revoked" });
       return { workspace: current, ...page };
     }, browsing),
     bindOwnerPluginAction(context, gitActions.prepareOperation, async (input, beforeWrite) => {
@@ -177,7 +180,7 @@ export function gitActionHandlers(context: PluginStartContext): ActionHandlerBin
       const { workspace: current, result } = await read({ kind: "diff", workspace_id: input.workspace_id, path, side: input.side });
       if (result.outcome !== "diff") return { result };
       await beforeWrite();
-      if (sequence !== selectionSequence) throw gitRefusal("git.error.diff-switched");
+      if (sequence !== selectionSequence) throw gitRefusal("Diff selection was superseded", { key: "git.error.diff-switched" });
       const published = services.outputs!.publish({ port: "changeset", content: { kind: "inline", payload: {
         workspace: { workspace_id: current.workspace_id, name: current.name }, path,
         before_exists: result.before_exists, after_exists: result.after_exists, before: result.before, after: result.after,

@@ -11,11 +11,14 @@ import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { changeProjectDirectories, directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
+import { GIT_CLIENT_FACTORY_SCRIPT, prepareGitIndex } from "@molis-ai/molis-work-plugin-git";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { pageText } from "./fixtures/page-text.js";
+import { workspaceContext } from "./fixtures/test-vcs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 const exec = promisify(execFile);
 
-test("Git formal routes select the current grant, publish exact staged/worktree diffs and retain fixed history across restart", async () => {
+test("Git formal routes select the current grant, publish exact staged/worktree diffs and retain fixed history across restart", async t => {
   new Function("return (" + GIT_CLIENT_FACTORY_SCRIPT + ")");
   const root = await mkdtemp(path.join(tmpdir(), "git-product-")), directory = path.join(root, "repo");
   await new MolisWorkLocalHost({ homeDirectory: root, completeText: null }).close();
@@ -33,9 +36,10 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
   const refused = (response: { status: number; body: { code?: string } }, code: string, message?: string) => assert.deepEqual([response.status, response.body.code], [400, code], message ?? JSON.stringify(response.body));
   // A folder the project does not have (another project's, or one that left this project) is unavailable in Git's own words (batch 109:
   // `git.workspace_unavailable`, as a review's folder is), and the refusal says the folder is no longer in the project.
-  const leftProject = (response: { status: number; body: { code?: string; error?: string } }, message?: string) => {
+  const leftProject = (response: { status: number; body: { code?: string; error?: string; text_key?: string } }, message?: string) => {
     assert.deepEqual([response.status, response.body.code], [503, "git.workspace_unavailable"], message ?? JSON.stringify(response.body));
-    assert.match(response.body.error ?? "", /已不在当前项目里/, "the refusal says the folder has left the project");
+    assert.equal(response.body.text_key, "git.error.workspace-revoked");
+    assert.equal(response.body.error, pageText("zh", "git")("git.error.workspace-revoked"), "the refusal says the folder has left the project");
   };
   try {
     await git("init", "-b", "main"); await git("config", "user.name", "Fixture"); await git("config", "user.email", "fixture@example.invalid");
@@ -102,16 +106,29 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal(observation.body.view.observation.matches_before, true); assert.equal(observation.body.view.can_confirm_not_happened, false, "active wait cannot be resolved as not happened");
     assert.equal((await request(reviews("/recovery"), "POST", { review_id: staleReview, action: "not-happened", confirmed: true, revision: observation.body.view.observation.revision, reason: "cannot confirm an active wait" })).status, 409);
     const saveResult = (review_id: string, extra = {}) => request(api("git", "/results"), "POST", { workspace_id: ws, review_id, ...extra });
-    refused(await saveResult(staleReview), "git.invalid", "pending is not a fixed execution result");
+    const pendingResult = await saveResult(staleReview);
+    refused(pendingResult, "git.invalid", "pending is not a fixed execution result");
+    assert.equal(pendingResult.body.text_key, "git.error.result-not-settled");
     assert.equal((await request(api("git", "/results"))).body.items.length, 0);
     const pendingRows = await request(reviews("?workspace_id=" + ws));
     assert.equal(pendingRows.body.reviews.length, 1); assert.equal(pendingRows.body.reviews[0].request.run, null); assert.match(pendingRows.body.html, /批准后的暂存内容/);
     assert.equal((await request(reviews("/decide", projects[1]), "POST", { review_id: staleReview, version: versions.get(staleReview)!, decision: "approve" })).status, 404);
     assert.equal((await request(reviews("?session_id=unrelated"))).body.reviews.length, 0);
+    // The receipt keeps only a string. Compare it with the same review check's actual refusal, identified by code and key.
+    const context = workspaceContext({ workspace_id: ws, canonical_path: directory });
+    t.after(() => context.vcs.close());
+    const { revision } = (await request(api("git", "/state"))).body.selected;
+    const review = await prepareGitIndex(context, { workspace_id: ws, path: input.path, action: "stage", revision });
     await writeFile(path.join(directory, "note"), "changed after review\n");
     const staleResult = await decide(staleReview); assert.equal(staleResult.status, 200); assert.equal(staleResult.body.receipt.effect_settled, false);
     const zh = pageText("zh");
     assert.equal(staleResult.body.receipt.effect_error, zh("workbench.prologue.error.not-run-reason", { reason: zh("common.error.conflict") }));
+    await assert.rejects(review.check(), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "git.changed");
+      assert.equal(error.text_key, "git.error.index.changed-during-review");
+      return true;
+    });
     assert.equal((await git("show", ":note")).stdout, "staged\n");
     const lockedReview = await prepare("stage");
     const indexLock = path.join(directory, ".git", "index.lock");

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { directoryReadOnly, projectDirectoryActions, type ProjectDirectory } from "@molis-ai/molis-work-contracts/modules/projects";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
@@ -8,7 +9,7 @@ import type { GitIndexInput, GitOperationInput, GitOperationsInput, GitResultsIn
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageByKey } from "./pagination.js";
-import { gitErrors, gitPlatformRefusal, gitRefusal } from "./errors.js";
+import { gitErrors, gitFailureText, gitRefusal, vcsUnavailable } from "./errors.js";
 import { indexDocument, inspectGitIndex, prepareGitIndex } from "./index-review.js";
 import { prepareGitOperation, readConflictFile, readGitSummary, readPullRequestSupport } from "./operations.js";
 import { readStatusOrDiff } from "./repository.js";
@@ -46,7 +47,8 @@ export function gitPlatform(context: PluginStartContext) {
   const vcs = (): PluginVcsClient | undefined => services.vcs;
   const readContext = (client: PluginVcsClient): GitReadContext => ({ vcs: client, files: query => services.actions!.invoke(workspaceReadActions.file, query) });
   const reviews = (): PluginReviewsClient => {
-    if (!services.reviews) throw gitPlatformRefusal("actions.connection_required", "git.error.reviews-unconnected");
+    if (!services.reviews) throw new ActionError("actions.connection_required", "Git review service is unavailable",
+      { text_key: "common.error.unavailable", details: { text: "git.error.reviews-unconnected" } });
     return services.reviews;
   };
   /**
@@ -56,12 +58,12 @@ export function gitPlatform(context: PluginStartContext) {
    */
   const writableFolder = async (workspaceId: string, given?: PluginVcsClient) => {
     const row = await folderOf(workspaceId);
-    if (!row) throw gitErrors.workspace_unavailable(gitSays("git.error.workspace-revoked"), undefined, { text: "git.error.workspace-revoked" });
+    if (!row) throw gitRefusal("Workspace is no longer in the project", { key: "git.error.workspace-revoked" }, gitErrors.workspace_unavailable);
     if (row.access !== "read_write") throw directoryReadOnly(workspaceId);
     // A default location not made yet holds no repository: answered before git runs, and nothing makes it (§3 「碰磁盘的调用方」).
-    if (row.state !== "ok") throw gitErrors.not_a_repository(gitSays("git.error.not-made"), undefined, { text: "git.error.not-made" });
+    if (row.state !== "ok") throw gitRefusal("Workspace directory does not exist yet", { key: "git.error.not-made" }, gitErrors.not_a_repository);
     const client = given ?? vcs();
-    if (!client || !await client.available("git")) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), undefined, { text: "git.error.not-repository" });
+    if (!client || !await client.available("git")) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
     return { row, client };
   };
   const storage = () => services.storage!;
@@ -94,7 +96,8 @@ export async function inspectRepository(platform: GitPlatform, query: WorkspaceG
       : await readPullRequestSupport(context, query.workspace_id);
   } catch (error) {
     if (notRepository(error)) return answerNotRepository();
-    return { outcome: "error", message: error instanceof Error ? error.message : gitSays("git.error.read-failed") };
+    const text = gitFailureText(error, "git.error.read-failed");
+    return { outcome: "error", message: gitSays(text.text_key, text.text_args) };
   }
 }
 
@@ -111,7 +114,7 @@ export async function prepareIndexReview(platform: GitPlatform, input: GitIndexI
       await prepared.check(client);
     },
     async execute({ vcs }) {
-      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+      if (!vcs) throw vcsUnavailable();
       await platform.writableFolder(input.workspace_id);
       await prepared.execute(vcs);
     },
@@ -138,7 +141,7 @@ export async function prepareOperationReview(platform: GitPlatform, input: GitOp
       await prepared.check(client);
     },
     async execute({ vcs }) {
-      if (!vcs) throw gitPlatformRefusal("actions.connection_required", "git.error.vcs-unconnected");
+      if (!vcs) throw vcsUnavailable();
       await platform.writableFolder(input.workspace_id);
       const detail = await prepared.execute(vcs);
       try { platform.remember(DETAILS, metaKey, detail); } catch { /* the operation happened; only its description is missing */ }
@@ -192,9 +195,9 @@ export async function readIndexResults(platform: GitPlatform, workspaceId: strin
 /** What an uncertain staging review left in the index now: evidence for a person, never proof of who wrote it. */
 export async function reconcileIndex(platform: GitPlatform, reviewId: string) {
   const record = (await platform.reviews().list({ kind: "git-index" })).find(item => item.review_id === reviewId);
-  if (!record || record.document.shape !== "file-changes") throw gitRefusal("git.error.not-index-review");
+  if (!record || record.document.shape !== "file-changes") throw gitRefusal("Index review not found or has the wrong shape", { key: "git.error.not-index-review" });
   const client = platform.vcs();
-  if (!client) throw gitErrors.not_a_repository(gitSays("git.error.not-repository"), undefined, { text: "git.error.not-repository" });
+  if (!client) throw gitRefusal("Git is unavailable for this workspace", { key: "git.error.not-repository" }, gitErrors.not_a_repository);
   return inspectGitIndex(platform.readContext(client), record.workspace_id, { files: record.document.files });
 }
 

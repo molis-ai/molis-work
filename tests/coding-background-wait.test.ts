@@ -47,7 +47,9 @@ test("a round leaves a long command running in the background and parks on it: n
         : response("在等完整测试。"),
       // The command has ended by the time it would park: it is told so and goes on.
       QUICK: n => n === 1 ? takeUp("quick") : n === 2 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "echo quick"] } })
-        : n === 3 ? new Promise(resolve => setTimeout(() => resolve(response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等它" } })), 500))
+        // It asks to wait only once the command has ended, however long the sandbox took to start it.
+        : n === 3 ? until("the quick command ended", async () => (await adapter.background!.read("b")).some(task => task.task_id === handleIn(messages) && task.state !== "running"))
+          .then(() => response("", { name: "await-commands", input: { handles: [handleIn(messages)], park: true, reason: "等它" } }))
         : response("接着做完了。"),
       // Waits in place, without a model call in between.
       BLOCK: n => n === 1 ? response("", { name: "start-command", input: { executable: "sh", argv: ["-c", "sleep 0.5; echo built"] } })

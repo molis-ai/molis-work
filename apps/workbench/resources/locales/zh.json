@@ -4119,6 +4119,7 @@
     "workbench.home.write-link": "找能写简报的插件",
     "workbench.host-complete-text.connect-text-model-settings-models-first": "请先在「{page}」里连接文字模型",
     "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose": "请先在「{page}」里连接文字模型，再{purpose}",
+    "workbench.host-complete-text.model-cannot-read-images": "当前模型在模型设置里标为不能看图，图片没有发出去。到「设置 › 模型」换一个能看图的模型后再试。",
     "workbench.http.action-already-being-submitted": "这次操作正在提交",
     "workbench.http.action-was-already-submitted-will-not-run-again": "这次操作已经提交，不会重复执行",
     "workbench.http.local-control-request-was-rejected": "本地控制请求校验失败",

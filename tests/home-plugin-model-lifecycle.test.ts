@@ -44,7 +44,7 @@ test("W3-06-F-03 Home model actions use the shared instruction registry and loca
 
 test("W3-06-F-03 an explicitly unconfigured Home model is refused through the real Home action", async t => {
   const { probe, client, as } = await served(t, { completeText: null });
-  await assert.rejects(client.invoke(as(probe.permissions), probe.ask, {}), { code: "actions.connection_required" });
+  await assert.rejects(client.invoke(as(probe.permissions), probe.ask, {}), { code: "actions.model_required" });
   assert.equal(probe.contexts.at(-1)!.services!.storage!.get("draft"), null);
 });
 

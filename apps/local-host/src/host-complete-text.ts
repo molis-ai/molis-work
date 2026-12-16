@@ -3,7 +3,6 @@ import { platformPrompt, promptRequest } from "./agent-definitions/instructions.
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
@@ -66,7 +65,7 @@ export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "str
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number }
-const unavailable = () => new ActionError("actions.connection_required", "所选文字模型或连接已不可用，请检查模型设置和服务连接");
+const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is the
 // navigation row's own word (platform-settings-registry.ts), passed in, so the two cannot drift apart.
@@ -75,27 +74,33 @@ const TEXT_MODEL_MISSING = "workbench.host-complete-text.connect-text-model-sett
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
 const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
-/** Why the work cannot start without a text model, in the person's language; `purpose` is what it was for, already translated. */
-export function textModelMissing(purpose?: string): string {
+/** The words for a call with no usable text model, read at the exit in the person's language; `purpose` is what it was for, already in words. */
+function textModelMissingWords(purpose?: string): { text_key: string; text_args: Record<string, string> } {
   const page = readWorkbenchText(MODEL_SETTINGS_PAGE);
-  return purpose
-    ? readWorkbenchText(TEXT_MODEL_MISSING_FOR, undefined, textArgs({ page, purpose }))
-    : readWorkbenchText(TEXT_MODEL_MISSING, undefined, textArgs({ page }));
+  return purpose ? { text_key: TEXT_MODEL_MISSING_FOR, text_args: { page, purpose } } : { text_key: TEXT_MODEL_MISSING, text_args: { page } };
 }
 
-/** The same, thrown when the work starts anyway (the model went away after the action was offered). */
+/** No usable text model now (none set up, or it went away after the action was offered): the platform's `actions.model_required`. */
+export function textModelUnavailable(purpose?: string): Extract<ActionAvailability, { available: false }> {
+  return { available: false, code: "actions.model_required", reason: "No usable text model", ...textModelMissingWords(purpose) };
+}
+
+/** The same, thrown when the work starts anyway. */
 export function textModelRequired(purpose?: string): ActionError {
-  return new ActionError("actions.connection_required", textModelMissing(purpose));
+  return new ActionError("actions.model_required", "No usable text model", textModelMissingWords(purpose));
 }
 
 /**
- * Whether an action that needs the text model can run now. No model is `actions.connection_required` with the reason above,
- * so the person knows where to set one up. Model settings that cannot be read are another fact, with the failure's own code
- * (`actions.configuration_unavailable` when it has none), so nobody is sent to set up a model they already have.
+ * Whether an action that needs the text model can run now. No model is `actions.model_required`, which offers the model settings.
+ * Model settings that cannot be read are another fact, with the failure's own code (`actions.configuration_unavailable` when it has
+ * none), so nobody is sent to set up a model they already have.
  */
 export function textModelAvailability(model: () => unknown, purpose?: string): ActionAvailability {
-  try { return model() ? { available: true } : { available: false, code: "actions.connection_required", reason: textModelMissing(purpose) }; }
-  catch (error) { return { available: false, code: error instanceof ActionError ? error.code : "actions.configuration_unavailable", reason: "文字模型的设置读不了，请检查模型设置" }; }
+  try { return model() ? { available: true } : textModelUnavailable(purpose); }
+  catch (error) {
+    return { available: false, code: error instanceof ActionError ? error.code : "actions.configuration_unavailable", reason: "Text model settings are unreadable",
+      text_key: "common.error.unavailable" };
+  }
 }
 
 /** Discovery uses metadata; a returned completion rechecks its fixed selection before every request. */
@@ -326,7 +331,10 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
 
 /** One rule with an Agent round's (decision 51 ③): only a model marked as not seeing images is refused; an unmarked one is sent the pictures. */
 function assertVisionInput(request: HostTextRequestOptions | undefined, vision: boolean | undefined): void {
-  if (request?.images?.length && vision === false) throw new ActionError("actions.connection_required", "当前模型在模型设置里标为不能看图，原图未发送；请换一个能看图的模型");
+  if (request?.images?.length && vision === false) {
+    throw new ActionError("actions.model_required", "The chosen model is marked as unable to read images; the images were not sent",
+      { text_key: "workbench.host-complete-text.model-cannot-read-images" });
+  }
 }
 
 /** An unmarked model sent pictures is told, as an Agent round's is, to say so if it cannot see them rather than guess. */

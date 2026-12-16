@@ -4,19 +4,20 @@ import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { platformSettingsAt } from "@molis-ai/molis-work-app-workbench";
-import { hostCompleteText, installHostUiText, runWithLocale, textModelAvailability, textModelMissing } from "@molis-ai/molis-work-app-local-host";
+import { hostCompleteText, installHostUiText, runWithLocale, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { pageText } from "./fixtures/page-text.js";
 
 /**
  * D4-b, D4-c: an action that needs the text model says why it cannot run. "No model" sends the person to set one up
- * (`actions.connection_required`, saying where: the one reason the Host writes); model settings that exist but cannot be read are another fact,
+ * (`actions.model_required`, saying where, in the reader's language at the exit); model settings that exist but cannot be read are another fact,
  * with the failure's own code, so nobody goes looking for a model they already have. The eight model-backed Host actions
  * (information, workflows, todo, dataset, pages, ppt, lingguang, plugin `services.model`) all answer through this one function.
  */
-const SETTINGS_UNREADABLE = "文字模型的设置读不了，请检查模型设置";
-const NO_MODEL = "请先在「模型设置」里连接文字模型";
+const SETTINGS_UNREADABLE = { reason: "Text model settings are unreadable", text_key: "common.error.unavailable" };
+const NO_MODEL = { code: "actions.model_required", reason: "No usable text model", text_key: "workbench.host-complete-text.connect-text-model-settings-models-first" };
 
 test("no text model asks for one; model settings that cannot be read say so with their own code (D4-b, D4-c)", async t => {
   installHostUiText();
@@ -26,9 +27,10 @@ test("no text model asks for one; model settings that cannot be read say so with
   const model = () => hostCompleteText({ homeDirectory: home });
 
   assert.deepEqual(textModelAvailability(model),
-    { available: false, code: "actions.connection_required", reason: NO_MODEL }, "nothing set up: where to set one up");
-  assert.deepEqual(textModelAvailability(model, "继续对话"),
-    { available: false, code: "actions.connection_required", reason: `${NO_MODEL}，再继续对话` }, "a caller adds only what it was for");
+    { available: false, ...NO_MODEL, text_args: { page: "模型设置" } }, "nothing set up: where to set one up");
+  assert.deepEqual(textModelAvailability(model, "继续对话"), { available: false, ...NO_MODEL,
+    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "模型设置", purpose: "继续对话" } },
+    "a caller adds only what it was for");
 
   // A catalog this Host did not write: the model settings are there but cannot be read.
   await mkdir(join(home, "projects"), { recursive: true });
@@ -36,10 +38,10 @@ test("no text model asks for one; model settings that cannot be read say so with
   db.exec("CREATE TABLE notes (id TEXT)"); db.close();
   assert.throws(model, (error: unknown) => error instanceof ActionError && error.code === "catalog.unknown_database");
   assert.deepEqual(textModelAvailability(model),
-    { available: false, code: "catalog.unknown_database", reason: SETTINGS_UNREADABLE }, "unreadable settings are not reported as no model");
+    { available: false, code: "catalog.unknown_database", ...SETTINGS_UNREADABLE }, "unreadable settings are not reported as no model");
 
   assert.deepEqual(textModelAvailability(() => { throw new Error("disk full"); }),
-    { available: false, code: "actions.configuration_unavailable", reason: SETTINGS_UNREADABLE }, "a failure without a code of its own");
+    { available: false, code: "actions.configuration_unavailable", ...SETTINGS_UNREADABLE }, "a failure without a code of its own");
   assert.deepEqual(textModelAvailability(() => async () => "ok"), { available: true });
 });
 
@@ -52,7 +54,13 @@ test("the reason names the model settings page exactly as the settings navigatio
   assert.equal(label, "模型设置");
   installHostUiText();
   runWithLocale("zh", () => {
-    assert.equal(textModelMissing(), `请先在「${label}」里连接文字模型`);
-    assert.equal(textModelMissing("使用写作助手"), `请先在「${label}」里连接文字模型，再使用写作助手`);
+    // What the person reads at the exit, with the step to the model settings.
+    const answer = (purpose?: string) => {
+      const state = textModelAvailability(() => null, purpose);
+      assert.equal(state.available, false);
+      return localizeActionErrorResponse(actionErrorFromAvailability(state as Extract<typeof state, { available: false }>), "zh").body;
+    };
+    assert.deepEqual([answer().error, answer().recovery], [`请先在「${label}」里连接文字模型`, "open_model_settings"]);
+    assert.equal(answer("使用写作助手").error, `请先在「${label}」里连接文字模型，再使用写作助手`);
   });
 });

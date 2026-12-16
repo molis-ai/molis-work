@@ -161,7 +161,7 @@ for (const path of ["plain", "reader tools"] as const) {
       });
       models.confirm(models.backup.origin);
       await assert.rejects(models.generate()("say hello", options), (error: Error & { code?: string }) => {
-        assert.match(String(error.code), /configuration_changed|credential_changed|connection_required/);
+        assert.match(String(error.code), /configuration_changed|credential_changed|model_required/);
         return true;
       });
       assert.ok(changed);

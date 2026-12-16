@@ -414,13 +414,14 @@ test("availability is the model's: with no model set up it says so and complete 
         await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
         const client = plugin.model();
         // null says the Host was given no model.
-        assert.deepEqual(client.availability(), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-        await assert.rejects(item.invoke(plugin.ask), { code: "actions.connection_required" });
+        assert.deepEqual(client.availability(), { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "workbench.host-complete-text.connect-text-model-settings-models-first", text_args: { page: "模型设置" } });
+        await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // Nothing injected, nothing configured in this Home, no environment key: the Host's own check finds no model either.
         injection.current = undefined;
         assert.equal(client.availability().available, false);
-        assert.equal((client.availability() as { code: string }).code, "actions.connection_required");
-        await assert.rejects(item.invoke(plugin.ask), { code: "actions.connection_required" });
+        assert.equal((client.availability() as { code: string }).code, "actions.model_required");
+        await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // A model, read when the call needs it, not when the plugin started.
         injection.current = model.complete;
         assert.deepEqual(client.availability(), { available: true, vision: true }, "a model the Host was given for a test takes images as they are");
@@ -777,7 +778,7 @@ test("production path: a fixture the Host is given reaches the model the Host wa
     // A Host given no model says there is none.
     const noModel = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [plugin.definition] } });
     try {
-      await assert.rejects(noModel.actionClient(reference).invoke(asUser, plugin.ask, {}), { code: "actions.connection_required" });
+      await assert.rejects(noModel.actionClient(reference).invoke(asUser, plugin.ask, {}), { code: "actions.model_required" });
     } finally { await noModel.close(); }
   }));
 

@@ -482,7 +482,7 @@ for (const mode of ["missing", "failure", "empty", "cancel"] as const) {
       const { conversation } = await bound.invoke(actions.openConversation, { spark_ids: [spark.id] });
       const controller = new AbortController();
       const pending = client.invoke({ ...caller, signal: controller.signal }, actions.message, { id: conversation.id, body: "Question" });
-      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" }
+      const rejection = assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
         : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? { code: "lingguang.empty_reply" }
         : { name: "AbortError" });
       if (mode === "cancel") { await entered; controller.abort(); release(); }
@@ -558,11 +558,11 @@ test("RAC-31 real Runtime HTTP shares Host actions, rejects project tampering an
     // Only the project's own URL reaches 灵光; there is no unscoped one that picks a project from the request.
     assert.notEqual((await fetch(origin + `/api/plugins/1664eed4-14e6-4a1d-816d-0583cff24bab/sparks?project_id=${project.project_id}`)).status, 200);
     const state = await http(`${path}/conversations`, { spark_ids: [spark.id] });
-    // W3-02-D: no model is `actions.connection_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
+    // No model is the platform's `actions.model_required`, whose kind (unavailable) is 503 at every plugin; 灵光 answered 400 through its own mapper.
     const stream = await fetch(origin + `${path}/conversations/${state.conversation.id}/messages`, { method: "POST", body: JSON.stringify({ body: "No model" }),
       headers: { origin, "content-type": "application/json", "x-molis-work-control-token": token, "x-molis-work-idempotency-key": crypto.randomUUID() } });
     const refusedReply = (await stream.text()).trim().split("\n").map(line => JSON.parse(line)).at(-1);
-    assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.connection_required"]);
+    assert.deepEqual([refusedReply.type, refusedReply.status, refusedReply.code], ["error", 503, "actions.model_required"]);
     for (const old of ["/api/lingguang", "/api/plugins/lingguang"]) assert.equal((await fetch(origin + `/projects/${project.project_id}` + old)).status, 404);
     assert.equal((await bound.invoke(actions.getConversation, { id: state.conversation.id })).messages.length, 0);
     assert.equal((await bound.invoke(actions.list, {})).items.length, 1);

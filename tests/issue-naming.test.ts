@@ -145,8 +145,8 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
   }
   // A model that is not there at all is still reported as that, not as the screenshots.
   const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.connection_required" });
+  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.model_required", reason: "请先在「模型设置」里连接文字模型" });
+  await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.model_required" });
   assert.equal(count(), 0);
 });
 
@@ -156,9 +156,9 @@ test("ISSUE-50 too little to go on, no model, a refused write or a draft retired
   // Too little: the one question comes back and the draft is kept for the person to add to.
   const asks = model(() => ({ status: "needs_input", question: ISSUE_ASK }));
   assert.deepEqual(await drafts.name(draft_id, caller, asks.client), { status: "needs_input", question: ISSUE_ASK }); assert.equal(count(), 0);
-  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.connection_required" });
+  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.model_required", reason: "请先在「模型设置」里连接文字模型" });
+  await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.model_required", message: "请先在「模型设置」里连接文字模型" });
+  await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.model_required" });
   const named = () => model(() => ({ status: "named", title: "点保存没有反应", type: "bug" }));
   // Revoked or cancelled after the model answered, and a model binding that changed under the call.
   await assert.rejects(drafts.name(draft_id, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }, named().client), /revoked/);
@@ -268,7 +268,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   const post = (path: string, body: unknown) => bare.request(`/projects/${bareSpace.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
   assert.equal((await post("prepare", { draft_id: unnamed, description: "点保存没反应" })).status, 200);
   const refused = await post("name-draft", { draft_id: unnamed });
-  assert.notEqual(refused.status, 200); assert.equal((await refused.json() as { code: string }).code, "actions.connection_required");
+  assert.notEqual(refused.status, 200); assert.equal((await refused.json() as { code: string }).code, "actions.model_required");
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 

@@ -254,7 +254,7 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, added);
     return;
   }
-  const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.connection_required" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
+  const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
     : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found" });
   if (mode === "edit") {
     // B-D1: the column name is paid for; a table edited while the model answered still gets it, on its latest version.

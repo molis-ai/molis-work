@@ -119,7 +119,9 @@ async function click(page: CogniaPage, event: MouseEvent): Promise<void> {
     const handler = action && Object.hasOwn(HANDLERS, action) ? HANDLERS[action] : undefined;
     if (handler && actionElement) await handler(page, actionElement);
   } catch (error) {
-    if (page.dialog.open) failure(page, error); else noticeFailure(page, error);
+    // A write whose outcome is not known is checked by reading the library again.
+    const steps = { check_result: () => void reload(page) };
+    if (page.dialog.open) failure(page, error, undefined, steps); else noticeFailure(page, error, steps);
   }
 }
 

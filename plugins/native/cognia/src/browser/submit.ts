@@ -1,6 +1,6 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { entryTable, setBusy, setStep, showDraft } from "./dialog.js";
+import { entryTable, setBusy, setStep, showDraft, showDrafts } from "./dialog.js";
 import { STATUS_KEY } from "./labels.js";
 import { load, reload } from "./list.js";
 import { fail, failure as showFailure, filterValue, tx, type CogniaPage } from "./page.js";
@@ -125,8 +125,12 @@ export function installSubmit(page: CogniaPage): void {
       const truncated = details?.truncated === true;
       const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
       if (truncated) fail(page, uiText.text("common.model.answer-truncated"), reply);
-      // Whether the write was done is not known: reading the library again shows what is there.
-      else showFailure(page, error, reply, { check_result: () => void reload(page) });
+      // Whether the write was done is not known: reading the library again shows what is there, and for an asked question the
+      // drafts, where its answer would be. Once the person has looked, the next ask is a new one.
+      else showFailure(page, error, reply, { check_result: () => {
+        page.askAttempt = null;
+        void reload(page).then(() => { if (previousFlow === "ai") showDrafts(page); });
+      } });
     } finally {
       setBusy(page, false);
       if (page.flow === previousFlow) page.submit.textContent = previousLabel;

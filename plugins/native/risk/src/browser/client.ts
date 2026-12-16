@@ -127,7 +127,7 @@ async function write<O>(page: RiskPage, capability: string, input: unknown): Pro
   page.render();
   try { return await page.call<O>(capability, input); }
   catch (error) {
-    if (isPermission(error)) { page.toast(error instanceof Error && error.message ? error.message : globalThis.t.text("risk.error.failed"), true); return null; }
+    if (isPermission(error)) { page.failure(error); return null; }
     throw error;
   } finally { page.state.busy = false; }
 }
@@ -266,7 +266,7 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
       } else if (!list.childElementCount) list.textContent = globalThis.t.text(filter ? "risk.filter.no-object" : "risk.record.nothing-found");
     } catch (error) {
       if (!current()) return;
-      if (button) { button.disabled = false; page.toast(error instanceof Error ? error.message : globalThis.t.text("risk.error.failed"), true); }
+      if (button) { button.disabled = false; page.failure(error); }
       else list.textContent = error instanceof Error ? error.message : globalThis.t.text("risk.error.failed");
     }
   };
@@ -396,6 +396,7 @@ export function mountRisk(host: RiskHost): void {
   const page = riskPage(host, draw);
   if (!page) return;
   const { scope, root, body } = page;
+  page.recheck = () => onAct(page, page.state.view === "record" ? "reload-record" : "reload", "", body);
   scope.listen(body, "click", event => {
     const target = event.target as Element;
     const button = target.closest<HTMLElement>("[data-rk-act]");

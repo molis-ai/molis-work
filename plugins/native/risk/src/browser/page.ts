@@ -1,4 +1,4 @@
-import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiFailureSteps, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RiskHost, RiskPage, RiskPageState } from "./types.js";
@@ -82,11 +82,21 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
       clearTimeout(timer);
       timer = setTimeout(() => { if (scope.alive) toasts.innerHTML = ""; }, failed ? 6000 : 2600);
     },
+    failure(error: unknown, steps?: UiFailureSteps) {
+      if (!scope.alive) return;
+      toasts.innerHTML = renderToast({ message: "", tone: "danger" });
+      const words = toasts.querySelector<HTMLElement>("[data-slot=toast] > span");
+      if (words) molisWorkRequest.show(words, error, uiText.text("risk.error.failed"), steps);
+      clearTimeout(timer);
+      timer = setTimeout(() => { if (scope.alive) toasts.innerHTML = ""; }, 8000);
+    },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {
         if (!scope.alive || isAbort(error)) return;
         page.state.busy = false;
-        page.toast(error instanceof Error && error.message ? error.message : uiText.text("risk.error.failed"), true);
+        // A write whose outcome is not known is checked by reading the page again, never by doing it again.
+        const recheck = page.recheck;
+        page.failure(error, recheck ? { check_result: () => page.run(recheck) } : undefined);
         page.render();
       });
     },

@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { createServer } from "node:http";
+import { mcpToolsHttp } from "./fixtures/mcp-tools-http.js";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -171,7 +171,6 @@ test("D-22 a read-only agent reaches only trusted project reads through the real
   const local = await openTestHome(t, { catalogPolicy: false });
   const project = await local.createProject("Trusted MCP");
   const owner = { project_id: project.project_id, plugin_id: builtinPluginUuid("coding") };
-  const calls: string[] = [];
   const tools = [
     { name: "delete_preview", annotations: { readOnlyHint: true, futureHint: true } },
     { name: "read_everything" },
@@ -179,25 +178,10 @@ test("D-22 a read-only agent reaches only trusted project reads through the real
     { name: "mixed", annotations: { readOnlyHint: true, destructiveHint: true } },
     { name: "send", annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true } },
   ].map(tool => ({ ...tool, description: tool.name, inputSchema: { type: "object", properties: {} } }));
-  const server = createServer(async (request, response) => {
-    if (request.method !== "POST") { response.writeHead(405).end(); return; }
-    const parts: Buffer[] = [];
-    for await (const part of request) parts.push(Buffer.from(part));
-    const message = JSON.parse(Buffer.concat(parts).toString());
-    if (message.id === undefined) { response.writeHead(202).end(); return; }
-    if (message.method === "tools/call") calls.push(message.params.name);
-    const result = message.method === "initialize" ? { protocolVersion: message.params.protocolVersion,
-      capabilities: { tools: {} }, serverInfo: { name: "reader", version: "1" } }
-      : message.method === "tools/list" ? { tools } : { content: [{ type: "text", text: "actual reply" }] };
-    response.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify({ jsonrpc: "2.0", id: message.id, result }));
-  });
-  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => { server.closeAllConnections(); server.close(); });
-  const address = server.address();
-  assert.ok(address && typeof address === "object");
+  const { calls, endpoint } = await mcpToolsHttp(t, tools);
   const library = (await local.host.projectMcp.library())!;
   const config = { label: "External notes", transport: "http" as const, enabled: true, timeout_ms: 5000,
-    endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" as const } };
+    endpoint, auth: { kind: "none" as const } };
   const saved = await library.save(owner, { ...config, expected_version: 0 });
   await library.control(owner, saved.id, "connect");
   await local.host.projectMcp.refresh(owner);

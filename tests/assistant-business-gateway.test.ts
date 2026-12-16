@@ -1,4 +1,4 @@
-import { compactionAnswer } from "./fixtures/compaction.js";
+import { assistantGateway as fixture, count, until, write } from "./fixtures/assistant-gateway.js";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -6,7 +6,7 @@ import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
-import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { personalPartition } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
@@ -27,7 +27,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -47,68 +47,7 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-
-async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
-  for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error(`Expected ${what} not reached`);
-}
-
-/** One Anthropic-style streamed reply: a tool call, or text. */
-
-
-const write: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: {
-  title: "Save a note", description: "Store a note in the project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
-  permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" },
-    remind_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }], title: "提醒时间" } }, required: ["text"] } } };
-const count: ActionDefinition = { capability_id: "fixture.notes.count", operation: "query", action: {
-  title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
-  permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
-
-async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
-  const notes = new DatabaseSync(":memory:");
-  notes.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, audit TEXT)");
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const project = { project_id: "project", storage_key: "memory:project" };
-  const seen: unknown[] = [];
-  /** The call number each action handler was given, in the order the tools ran. */
-  const calls: Array<string | undefined> = [];
-  const unregister = local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [write, count],
-    handlers: [{ ...write, handle(context, input) { seen.push(input); calls.push(context.call_id); notes.prepare("INSERT INTO notes VALUES (?, ?, ?, ?)").run((input as { text: string }).text, context.project_id, context.actor_id, context.audit_actor_id ?? null); return { saved: true }; } },
-      { ...count, handle(context) { calls.push(context.call_id); return Number(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
-  const requests: any[] = [];
-  let turn = 0;
-  const modelEndpoint = options.model === false ? null : await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
-    const review = options.review ? undefined : endingReviewAnswer(body, () => []);
-    if (review) return reply(undefined, review);
-    // A working snapshot is a side call of the round, not one of the scripted turns.
-    const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined) return reply(undefined, snapshot);
-    requests.push(body);
-    const next = script[turn++] ?? (() => reply());
-    return next(body, init);
-  }, options.chatCompletions ? "/v1/chat/completions" : undefined);
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
-  const adapter = await createPrologueNodeAdapter({
-    ...(options.eagerToolSchemas ? { budgets: { ...DEFAULT_ASSISTANT_BUDGETS, eagerToolSchemas: options.eagerToolSchemas } } : {}),
-    permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
-    // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
-    resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
-  host.register(adapter);
-  const store = new AssistantStore(options.database ?? new DatabaseSync(":memory:"));
-  const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
-      (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
-      (view, call) => service.dispatcher.trackUnsettled(work, view, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
-    projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };
-  const service: AssistantService = new AssistantService(store, ports, "web-user", options.now);
-  return { home, service, ports, store, host, adapter, queue, notes, seen, calls, requests, project, local, unregister, async close() { service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); } };
-}
 
 test("APR-07/12: a real business review restores its saved person source without a root or the old decision projection", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [

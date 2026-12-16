@@ -1,9 +1,12 @@
 import { PLUGIN_STUDIO_AGENT, PLUGIN_STUDIO_AGENT_OWNER, PLUGIN_STUDIO_INSTALL_ID, PLUGIN_STUDIO_PROMPTS, PLUGIN_STUDIO_ROLE_ID } from "@molis-ai/molis-work-plugin-studio";
-import { compactionPath, userBlocks } from "./fixtures/compaction.js";
+import { compactionAnswer, compactionPath, userBlocks } from "./fixtures/compaction.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { currentMemoryOptions } from "./fixtures/current-memory.js";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
-import { declaredPrompts, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { agentPrompt, declaredPrompts, offeredAction, resolvedPrompt } from "./fixtures/agent-prompts.js";
+import { homePrompts } from "@molis-ai/molis-work-app-local-host";
+import { until, write } from "./fixtures/assistant-gateway.js";
+import { ActionService } from "@molis-ai/molis-work-kernel";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -206,7 +209,7 @@ function readAfterProgress(nth: number, path = "sample.txt") {
   return new Response(events.join(""), { headers: { "content-type": "text/event-stream" } });
 }
 
-type Wire = { model: string; tools?: unknown[]; system?: unknown; messages: { role: string; content: unknown }[]; max_tokens?: number; tool_choice?: unknown };
+type Wire = { model: string; tools?: { name: string; description?: string }[]; system?: unknown; messages: { role: string; content: unknown }[]; max_tokens?: number; tool_choice?: unknown };
 
 function snapshots(body: Wire) {
   return userBlocks(body).flatMap(({ text }) => {
@@ -256,7 +259,7 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
     resolveCredential: ref => "test-" + ref });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Correction" });
+    const session = await adapter.createSession({ ...owner, title: "Correction" });
     const handle = await adapter.start({ ...owner, session, directory, role_id: "reader", task,
       model_selection: { provider_id: "p", model_id: "first" },
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"], prompts: [],
@@ -311,6 +314,95 @@ test("a switched round fuses successive snapshots, preserves the task, live stee
     }
     assert.equal(origins.size, sides.length);
   } finally { release.resolve(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
+});
+
+test("ACC-11 Live correction survives replacement snapshots and a later write still needs review", { timeout: 45_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-steered-review-"));
+  await writeFile(join(root, "sample.txt"), "Check this finding.\n");
+  const task = "Check the finding and update the note.", steer = "先只查，别改";
+  const provider_id = "275520b8-8f92-47ed-aaed-d26e37dbd5b3";
+  const reference = { provider_id, capability_id: write.capability_id };
+  const service = new ActionService(), writes: unknown[] = [];
+  service.registerProvider({ provider: { kind: "plugin", provider_id, title: "Notes" }, definitions: [write],
+    handlers: [{ ...write, handle(_caller, input) { writes.push(input); return { saved: true }; } }] });
+  const caller = { project_id: owner.project_id, actor_id: "agent:prologue", audience: "agent", principal: { kind: "assistant" },
+    permissions: ["notes:write"] } as const;
+  const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+  const business: Wire[] = [], sides: { request: Wire; after: number; answer: string }[] = [];
+  const endpoint = await loopbackModel(t, async (_url, init) => {
+    const request: Wire = JSON.parse(init.body);
+    const answer = compactionAnswer(request);
+    if (answer !== undefined) {
+      // Each replacement has a distinct marker and deliberately does not repeat the person's correction.
+      const snapshot = answer + " Evidence revision " + (sides.length + 1) + ".";
+      sides.push({ request, after: business.length, answer: snapshot });
+      return cogniaModelResponse(snapshot);
+    }
+    business.push(request);
+    if (business.length === 1) { entered.resolve(); await release.promise; }
+    if (business.length <= 5) return readAfterProgress(business.length);
+    if (business.length === 6) {
+      const tool = offeredAction(request.tools, provider_id, reference.capability_id);
+      assert.ok(tool);
+      return cogniaScriptedResponse({ name: tool.name, input: { text: "Proposed update" } });
+    }
+    return cogniaModelResponse("Checked without editing.");
+  });
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards,
+    app, storageRoot: join(root, "sdk"), reviewQueue: queue,
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint, model: "fixture", credential_ref: "fixture",
+      context_tokens: 64_000, prompt_cache: "best-effort" }), resolveCredential: () => "test-only" });
+  t.after(async () => { release.resolve(); await adapter.close(); queue.close(); await rm(root, { recursive: true, force: true }); });
+  const prompts = [agentPrompt("compact", prompt, { reply_language: "none", layer: "base" })];
+  const register = homePrompts(root);
+  register.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Notes", state: "enabled" }, prompts });
+  const host = new AgentHost({ prompts: register, reviews: queue });
+  host.register(adapter);
+  const session = await adapter.createSession({ ...owner, title: "Check the finding" });
+  const run = await host.start("prologue", { ...owner, session, task, directory: { canonical_path: root, realpath_verified: true },
+    role_id: "writer", action_tools: [reference] }, { prompts, authorizedDirectories: [root],
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", host_tools: ["read-file"], prompts: [] }],
+      compaction: { above_tokens: 1000, prompt_id: "compact" } },
+    actions: async () => ({ discover: async () => service.discover(caller),
+      invoke: (ref, input, signal) => service.invoke({ ...caller, signal }, ref, input) }) });
+  await entered.promise;
+  await adapter.inputs.send(run.ref, { text: steer });
+  release.resolve();
+  const review = await until(() => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id),
+    "post-compaction write review");
+  assert.ok(sides.length >= 2);
+  assert.equal(business.length, 6);
+  assert.deepEqual(writes, []);
+  assert.equal(review.document.kind, "tool-operation");
+  assert.equal(review.document.fields.find(field => field.key === "capability")?.value, reference.capability_id);
+  await queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: owner.actor_id, decision: "reject" });
+  const view = await finished(adapter, run.ref);
+  assert.deepEqual(writes, []);
+  assert.equal(queue.receipt(review.review_id)?.status, "rejected");
+  assert.equal(business.length, 7, "five reads, one write attempt and a final answer");
+  assert.equal(view.activity.filter(step => step.name === "read" && step.state === "completed").length, 5);
+  const reviewedTool = review.document.tool;
+  assert.deepEqual(view.activity.filter(step => step.name === reviewedTool).map(step => [step.state, step.failure_reason]),
+    [["failed", "declined"]]);
+  assert.deepEqual(view.usage.compaction, { recorded_calls: sides.length, incomplete: false });
+  for (const [index, { request, after, answer }] of sides.entries()) {
+    const source = userBlocks(request).map(block => block.text).join("\n");
+    const next = business[after]!;
+    for (const text of [task, steer]) {
+      if (compactionPath(request) === "cold") assert.ok(source.includes('source="user">\n' + text + '\n</current-request-'));
+      else assert.ok(userBlocks(request).some(block => block.text === text), "protected input in the prefix");
+      assert.ok(userBlocks(next).some(block => block.text === text), "protected input outside the generated snapshot");
+    }
+    const kept = snapshots(next);
+    assert.equal(kept.length, 1);
+    assert.ok(kept[0]!.text.endsWith(answer));
+    if (index) {
+      const previous = sides[index - 1]!.answer;
+      assert.ok(source.includes(previous));
+      assert.ok(!JSON.stringify(next.messages).includes(previous));
+    }
+  }
 });
 
 test("a write-enabled SDK role prepares memory before full compaction and selector failure leaves compaction usable", { timeout: 30_000 }, async t => {
@@ -526,7 +618,7 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
       context_tokens: 64_000,
       max_output_tokens: 8_192,
       compact_at_percent: 40,
-      thinking: { mode: "budget" as const, budget_tokens: 16_000 },
+      thinking: { type: "enabled" as const, budget_tokens: 16_000 },
     }),
     resolveCredential: () => "test-only",
   });

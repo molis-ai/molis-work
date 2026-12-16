@@ -1082,9 +1082,11 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
 
 test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a waiting read", { timeout: 30_000 }, async t => {
   const local = await openTestHome(t, { catalogPolicy: false });
+  let requiredType = "string", optionalType = "string";
   const remote = await fixture({ slow: true, token: "initial-token", tools: () => [
     { name: "echo", inputSchema: { type: "object", properties: { message: { type: "string" } } }, annotations: { readOnlyHint: true } },
-    { name: "append", inputSchema: { type: "object", properties: { message: { type: "string" } }, required: ["message"] } },
+    { name: "append", inputSchema: { type: "object", $defs: { text: { type: requiredType }, extra: { type: optionalType } },
+      properties: { message: { $ref: "#/$defs/text" }, extra: { $ref: "#/$defs/extra" } }, required: ["message"] } },
   ] });
   t.after(async () => { remote.releaseCall(); await remote.close(); });
   const input = { service_id: "mcp-bearer", display_name: "Re-login", endpoint: remote.endpoint, authentication: "bearer", transport: "http" };
@@ -1126,6 +1128,13 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   assert.equal(view().action, original.action, "credential freshness does not replace a registration");
   const remembered = await queue.matchRule(await toolPermission(), false);
   assert.equal(remembered?.source.id, granted.grantId, "the same Home UPS rule answers after re-login");
+  const inspect = () => local.web.post(`/api/settings/connectors/connections/${id}/mcp`, { action: "inspect" });
+  optionalType = "number";
+  await inspect();
+  assert.equal((await queue.matchRule(await toolPermission(), false))?.source.id, granted.grantId, "an optional definition can change");
+  requiredType = "number";
+  await inspect();
+  assert.equal(await queue.matchRule(await toolPermission(), false), undefined, "the required type changed behind the same reference");
   const waiting = local.host.homeActionClient().invoke(user, target, { message: "before withdrawal" });
   const stopped = assert.rejects(waiting, { code: "actions.outcome_unknown" });
   await remote.called;

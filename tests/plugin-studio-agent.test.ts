@@ -28,7 +28,7 @@ test("SLIM-17 the Studio's Agent block is a valid Agent declaration", () => {
   assert.equal(builder.execution, "operate");
   // Checks run in the sandbox through the Studio's actions, never as shell commands.
   assert.ok(!builder.host_tools?.includes("run-command"));
-  // P1-22: pure JSON compaction prompt does not ask the model to localize its reply language.
+  // P1-22: the internal working snapshot does not ask the model to localize its reply language.
   const compaction = PLUGIN_STUDIO_PROMPTS.find(prompt => prompt.prompt_id === "plugin-studio-compaction")!;
   assert.equal(compaction.reply_language, "none");
 });

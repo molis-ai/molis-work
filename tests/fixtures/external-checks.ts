@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./compaction.js";
 import { codingPrompts, registeredCodingPrompts } from "./shipped-prompts.js";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -124,7 +125,10 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
     requests.push(messages);
     const tools: { name: string; description?: string; input_schema?: unknown }[] = body.tools ?? [];
     const offered = offeredTools(tools);
-    if (!live) return sse(script(requests.length, messages, offered));
+    if (!live) {
+      const snapshot = compactionAnswer(body);
+      return sse(snapshot === undefined ? script(requests.length, messages, offered) : { text: snapshot });
+    }
     // Only the request's messages and the reply's tool calls are kept; headers (the key) are not.
     const passed = Object.fromEntries(Object.entries(init.headers).filter(([name]) => !["host", "connection", "content-length", "transfer-encoding"].includes(name)));
     const response = await fetch(live.endpoint, { method: init.method, headers: passed, body: init.body });

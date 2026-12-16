@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -60,11 +61,8 @@ async function fixture(t: TestContext, plugins: readonly PluginDefinition[] = []
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(Buffer.from(chunk));
     const raw = Buffer.concat(chunks).toString("utf8");
-    const review = asideReply(raw);
-    // Long tool arguments can trigger a tool-free history compaction between scripted action calls.
-    const modelRequest = JSON.parse(raw) as { tools?: unknown[] };
-    const answer = modelRequest.tools?.length && !review ? await (steps.shift()?.() ?? reply())
-      : reply(undefined, review ?? JSON.stringify({ selections: [] }));
+    const aside = compactionAnswer(JSON.parse(raw)) ?? asideReply(raw);
+    const answer = aside === undefined ? await (steps.shift()?.() ?? reply()) : reply(undefined, aside);
     response.writeHead(answer.status, Object.fromEntries(answer.headers));
     response.end(Buffer.from(await answer.arrayBuffer()));
   });

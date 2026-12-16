@@ -1,4 +1,5 @@
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { reviewAnswer } from "./fixtures/ending-review.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
@@ -48,7 +49,8 @@ test("only step-progress from the current holder changes confirmed-plan progress
   let turn = 0, boardVersion: number | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
     const ref = await run.promise;
     const board = (await adapter.read(ref)).step_board!;
     const [first, second] = board.nodes;
@@ -147,7 +149,8 @@ test("after compaction a held step still requires an explicit version, and a fre
   let beforeStale: AgentStepBoard, afterStale: AgentStepBoard;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) { compactions++; return response('{"selections":[]}'); }
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) { compactions++; return response(snapshot); }
     const board = (await adapter.read(await run.promise)).step_board!;
     const cell = `plan-${board.plan}.${board.nodes[0]!.id}`;
     const messages = JSON.stringify(body.messages);
@@ -211,8 +214,8 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   let stage='success',turn=0,asked=0,calls=0,firstBoard='',currentBoard='',firstPrefix='';
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     calls++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
-    // A history selection may run before any board turn, including the first plan's later steps.
-    if (!body.tools?.length && Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older)) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
     turn++;
     const system=JSON.stringify(body.system),messages=JSON.stringify(body.messages);
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,

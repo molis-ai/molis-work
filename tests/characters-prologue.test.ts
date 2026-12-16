@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { newCallId } from "@molis-ai/molis-work-kernel";
 import { homePrompts } from "@molis-ai/molis-work-app-local-host";
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
@@ -155,7 +156,8 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
   const requests: any[] = [];
   const modelEndpoint = await loopbackModel(t, answeringEndingReviews(text => completionResponse(text), async (_url: unknown, init: RequestInit) => {
     const request = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    if (JSON.stringify(request.system).includes(codingPrompts.find(prompt => prompt.prompt_id === "coding-compaction")!.body.split("\n")[0]!)) return completionResponse(JSON.stringify({ selections: [] }));
+    const snapshot = compactionAnswer(request);
+    if (snapshot !== undefined) return completionResponse(snapshot);
     requests.push(request);
     if (fetchProject) {
       fetchProject = false;

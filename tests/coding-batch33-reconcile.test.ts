@@ -1,3 +1,5 @@
+import { reviewAnswer } from "./fixtures/ending-review.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { systemTextOf } from "./fixtures/prompt-body.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -42,7 +44,8 @@ test("BL-222, CHO-12, CHO-35: succeeded step with unknown command outcome deduct
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
-    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
+    const snapshot = compactionAnswer(req);
+    if (snapshot !== undefined || !req.tools?.length) return cogniaModelResponse(snapshot ?? reviewAnswer([]));
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;
@@ -320,7 +323,8 @@ test("BL-222, CHO-35: in-place rerun on non-succeeded step (chain.length === 1) 
 
   const { host, home, project, workspaceId, call } = await codingProductHost(t, (req) => {
     if (phase === "plan") return submitPlan();
-    if (!req.tools?.length) return cogniaModelResponse('{"selections":[]}');
+    const snapshot = compactionAnswer(req);
+    if (snapshot !== undefined || !req.tools?.length) return cogniaModelResponse(snapshot ?? reviewAnswer([]));
     const sys = JSON.stringify((req as { system?: unknown }).system ?? "");
     const msgs = JSON.stringify(req.messages);
     const full = `${sys}\n${msgs}`;

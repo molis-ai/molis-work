@@ -28,8 +28,7 @@ html body[data-side-open=true].immersive-workbench:not(.arrival-page){--stage-en
 ${PAGE} [data-directory="open"]{--stage-start:var(--tree-width,228px)}
 ${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--page)}
 ${TOP}{grid-column:1/-1;grid-row:1;position:relative;z-index:30;display:flex;align-items:center;gap:0;width:auto;height:auto;min-width:0;padding:0 14px 0 var(--strip-safe);border:0;background:none;box-shadow:none}
-${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--stage-end) 0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;transition:margin var(--dur-move) var(--ease-quint)}
-body.is-side-resizing .immersive-plugin-stage{transition:none!important}
+${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--stage-end) 0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible}
 
 /* The top strip: the directory's switch and the way back, the tabs, ＋, and the split at the far end. */
 ${TOP}{
@@ -100,7 +99,7 @@ ${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{backg
 
 /* The directory: words in the margin, no ground and no edge of their own. */
 ${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:calc(var(--bar-h) - 20px);background:none}
-${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;mask-image:linear-gradient(transparent,#000 12px,#000 calc(100% - 40px),transparent)}
+${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
 ${PAGE} .workbench-directory>[hidden]{display:none}
 ${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
 ${PAGE} [data-directory="open"]>.immersive-plugin-stage{margin-left:0}
@@ -120,12 +119,11 @@ ${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
 ${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected){font-weight:var(--weight-control,500)}
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
-/* Where it does not fit it floats over the page, which blurs and waits; its lines come clear one after another. */
+/* Where it does not fit it floats over the page, which steps back under the scrim; its lines arrive one after another. */
 ${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
-${PAGE} [data-directory="over"] :is(${SHEET_BODY}>*,.mw-side-column){filter:blur(14px);opacity:.22;pointer-events:none;transition:filter var(--dur-move) ease-out,opacity var(--dur-move) ease-out}
-${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-clear var(--dur-arrive) var(--ease-quint) backwards}
-@keyframes directory-clear{from{filter:blur(6px);opacity:0;transform:translateY(5px)}}
-${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
+${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-arrive var(--dur-arrive) var(--ease-quint) backwards}
+@keyframes directory-arrive{from{opacity:0;transform:translateY(5px)}}
+${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:var(--scrim);cursor:default}
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
@@ -135,7 +133,7 @@ ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px
 ${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
 ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
 ${BAR} .mw-bar-tool:is([hidden],[data-tucked]){display:none}
-.mw-bar-tool__count{position:absolute;top:0;right:0;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:10px;font-weight:600;line-height:15px;text-align:center}
+.mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
 .side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
@@ -155,7 +153,7 @@ ${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
 ${BAR} .work-pop{position:absolute;z-index:45;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
 ${BAR} .work-pop[hidden]{display:none}
 ${BAR} .work-pop .work-stack[hidden]{display:none}
-.work-pop-all{display:flex;align-items:center;gap:4px;align-self:flex-start;min-height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
+.work-pop-all{display:flex;align-items:center;gap:4px;align-self:flex-start;min-height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12px;cursor:pointer}
 .work-pop-all:hover{background:var(--nav-hover);color:var(--ink)}
 .work-pop-all>svg{width:12px;height:12px}
 .work-pop-group>h3{display:flex;align-items:baseline;gap:6px;margin:8px 10px 2px;color:var(--muted);font-size:12px;font-weight:500}
@@ -168,7 +166,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel[hidden]{display:none}
 .bar-panel hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}
 .bar-panel__label{margin:5px 10px 3px;color:var(--muted);font-size:12px}
-.bar-panel .mw-menu__item{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;text-align:start;text-decoration:none;cursor:pointer}
+.bar-panel .mw-menu__item{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13px;font-weight:500;text-align:start;text-decoration:none;cursor:pointer}
 .bar-panel .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}
 .bar-panel .mw-menu__item>span{flex:1;min-width:0;${ELLIPSIS}}
 .bar-panel .mw-menu__item:is(:hover,:focus-visible,[aria-current]){background:var(--nav-hover)}
@@ -194,7 +192,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel--plugins .plugin-rail-item{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;width:100%;height:auto;min-width:0;padding:11px 4px 9px;border:0;border-radius:12px;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}
 .bar-panel--plugins .plugin-rail-item>:is(svg,img){box-sizing:border-box;flex:none;width:40px;height:40px;padding:10.5px;border-radius:11px;background:var(--control-fill);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
 .bar-panel--plugins .plugin-rail-item>img{padding:0;object-fit:cover}
-.bar-panel--plugins .plugin-rail-item>span:not(.nav-warn-dot){max-width:100%;${ELLIPSIS};font-size:12.5px;font-weight:500}
+.bar-panel--plugins .plugin-rail-item>span:not(.nav-warn-dot){max-width:100%;${ELLIPSIS};font-size:12px;font-weight:500}
 .bar-panel--plugins .plugin-rail-item:is(:hover,:focus-visible){background:var(--nav-hover);color:var(--ink)}
 .bar-panel--plugins .plugin-rail-item .nav-warn-dot{position:absolute;top:9px;right:calc(50% - 22px)}
 .bar-panel--plugins :is(.plugin-rail-ops,.plugin-rail-hint,.plugin-rail-confirm){display:none}
@@ -246,7 +244,6 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${PAGE}{--strip-keys:144px}
 }
 @media (prefers-reduced-motion:reduce){
-  ${STAGE}{transition:none}
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
 }
 `;

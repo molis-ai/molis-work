@@ -32,10 +32,10 @@ export const WORKSPACE_FRAME_STYLES = `
     &[data-fill] > header { padding-inline-start: 26px; }
   }
   .mw-side-block__title { min-width: 0; min-height: 30px; margin: 0; padding: 0; overflow: hidden; border: 0; border-radius: 6px; background: none; color: var(--ink); font: inherit; font-size: 13px; font-weight: var(--weight-title, 600); text-align: start; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; &:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; } }
-  .mw-side-block__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 18px 20px; font-size: 13px; mask-image: linear-gradient(#000 calc(100% - 20px), transparent); }
+  .mw-side-block__body { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 18px 20px; font-size: 13px; }
   .mw-side-block[data-fill] > .mw-side-block__body { padding-inline-start: 26px; }
   /* A body that brings its own edges and scrolling (a plugin's view, the browser) starts right under the name. */
-  .mw-side-block[data-flush] { > header { padding-inline-start: 18px; } > .mw-side-block__body { display: flex; flex-direction: column; overflow: hidden; padding: 0; mask-image: none; } }
+  .mw-side-block[data-flush] { > header { padding-inline-start: 18px; } > .mw-side-block__body { display: flex; flex-direction: column; overflow: hidden; padding: 0; } }
   .mw-side-block__tools { display: flex; align-items: center; gap: 2px; margin-inline-start: auto; }
 
   .mw-bar-circles { display: flex; gap: 8px; }

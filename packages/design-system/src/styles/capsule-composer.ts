@@ -26,7 +26,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }
   ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; scrollbar-width: none; }
-  ${DOCK} > .assistant-next-row .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12.5px; }
+  ${DOCK} > .assistant-next-row .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
   ${DOCK} > .assistant-next-row .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
   .assistant-composer { position: relative; }
   ${IN} { --composer-row: 1; width: 100%; }

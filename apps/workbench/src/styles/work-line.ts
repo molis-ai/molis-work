@@ -40,7 +40,7 @@ button.work-stack-more:hover{background:var(--amber-soft)}
 .work-stack-more>svg,.work-stack-open>svg{width:12px;height:12px}
 .work-stack-dot{flex:none;width:8px;height:8px;margin:0 5px;border-radius:50%;background:var(--amber)}
 .work-stack-body{flex-wrap:wrap}
-.work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-width:0;margin:0;color:var(--ink);font-size:14px;line-height:1.6}
+.work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden;min-width:0;margin:0;color:var(--ink);font-size:13px;line-height:1.6}
 .work-stack-body>.mw-btn{flex:none}
 .work-stack-open{flex:none;display:inline-flex;align-items:center;gap:1px;padding:0 2px;border:0;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:12px;white-space:nowrap;cursor:pointer;transition:color ${HOVER}}
 .work-stack-card:hover .work-stack-open,.work-stack-open:hover{color:var(--accent)}

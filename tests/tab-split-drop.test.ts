@@ -15,6 +15,7 @@ import {
   splitRatioRange,
   splitTreeFits,
   TAB_SPLIT_EDGE_X,
+  TAB_SASH_GUTTER,
   TAB_SPLIT_EDGE_X_CSS,
   TAB_SPLIT_EDGE_Y,
   TAB_SPLIT_RATIO,
@@ -59,7 +60,7 @@ test("split preview uses the same half-pane ratio as the real split", () => {
   assert.equal(typeof drag.paintDropPreview, "function");
   assert.equal(typeof drag.dropTarget, "function");
   assert.equal(typeof browserModule("shell/tab-sash").bindSash, "function");
-  assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-gutter: 8px;/);
+  assert.match(TAB_WORKSPACE_STYLES, new RegExp(`--tab-sash-gutter: ${TAB_SASH_GUTTER}px;`));
   assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 12px;/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-sash-handle \{/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-split\[data-direction="row"\] > \.tab-sash::before \{[\s\S]*width: 1px;/);

@@ -156,7 +156,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 `openItem` 和 `openBeside` 的第三个参数是可选的标签页名称，长度上限为 1000 个 UTF-16 码元。原文很长时，可以省略这个参数，或像成果卡片那样用版本标识作标签名。页面和详情仍显示完整原文。
 
-`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 [Pages 按文件夹分组](../../plugins/native/pages/src/actions.ts)和 [Feed 按来源分组](../../plugins/native/feed/src/content-actions.ts)。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
+`select` 仅用于当前窗格已打开的本插件页面。让宿主选择窗格和安装实例。可对照 [Pages 按文件夹分组](../../plugins/native/pages/src/actions.ts)、[Feed 按来源分组](../../plugins/native/feed/src/content-actions.ts)和 [Git 按冲突、已暂存、改动分组](../../plugins/native/git/src/projection.ts)。内置、创作台生成与外装插件共用这条路径。目录只提供导航。插件可以只产生成果。要发布，还须在 `artifacts.produces` 声明要固定的成果类型，并用 `push.kinds` 声明可发布的对象和动作。JSON 对象可以用 [`definePublishedKind`](../../skills/molis-plugin-dev/elements.md#example-a-note-with-an-editable-copy) 一次生成这些声明。
 
 **走一遍。** 关目录，筛选草稿、打开文章再回去，检查筛选词、滚动位置和焦点行。在分屏里再试一次。声明了目录时，从目录打开同一篇文章，确认定位正确、重复点击不产生重复对象标签；改名、删除后目录跟着变。没声明的跳过这一步。
 

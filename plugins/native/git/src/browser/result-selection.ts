@@ -15,6 +15,8 @@ export type ResultSelection = (ResultContent & ResultContext) | { readonly kind:
 
 /** One user selection owns the result region. Directory refreshes do not change that selection. */
 export function selectResult<T extends ResultContent>(page: GitPage, content: T, source: HTMLElement | null): T & ResultContext {
+  page.directoryItem = undefined;
+  page.host.root.removeAttribute("data-assistant-context");
   const selected = { ...content, workspace: page.workspace, signal: page.viewSignal };
   page.resultSelection = selected;
   page.conflictDraft = null;
@@ -43,6 +45,7 @@ export const shownDiff = (page: GitPage): Selected | null => page.resultSelectio
 /** Returning or changing the workspace ends display ownership, never an accepted operation or its saved draft. */
 export function clearResultSelection(page: GitPage): void {
   const wasOpen = !page.result.hidden;
+  page.host.root.removeAttribute("data-assistant-context");
   page.resultSelection = { kind: "directory" };
   page.conflictDraft = null;
   page.conflictEditor.hidden = true;

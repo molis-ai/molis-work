@@ -87,6 +87,20 @@ const PLATFORM: ReadonlyArray<readonly [string, number]> = [
   ["actions.cancelled", 499], ["actions.execution_failed", 500], ["actions.connection_required", 503], ["actions.unredeemed", 503],
 ];
 
+/** The shared words the Host's edge gives a refusal that names none of its own: the dictionary sentence of its code or, for an owner's code, of its status. */
+const words = (key: string): string => pagePack("workbench", "zh").messages[key]!;
+const STATUS_WORDS: Readonly<Record<number, string>> = {
+  400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict", 413: "common.error.too-large",
+  429: "common.error.rate-limited", 499: "common.error.cancelled", 502: "common.error.upstream", 503: "common.error.unavailable", 500: "common.error.internal",
+};
+const PLATFORM_WORDS: Readonly<Record<string, string>> = {
+  "actions.input_invalid": "common.error.invalid", "actions.forbidden": "common.error.forbidden", "actions.scope_mismatch": "common.error.forbidden",
+  "actions.owner_mismatch": "common.error.forbidden", "actions.plugin_disabled": "common.error.plugin-disabled", "actions.missing": "common.error.not-found",
+  "actions.subject_changed": "common.error.conflict", "actions.binding_changed": "common.error.conflict", "actions.provider_changed": "common.error.conflict",
+  "actions.input_too_large": "common.error.too-large", "actions.cancelled": "common.error.cancelled", "actions.execution_failed": "common.error.internal",
+  "actions.connection_required": "common.error.connection-required", "actions.unredeemed": "common.error.unavailable",
+};
+
 // ---- a loopback server around one Host edge, failing with whatever the test sets ---------------------------------------------------------------------------
 interface Answer { readonly status: number; readonly body: Record<string, unknown>; readonly text: string }
 
@@ -211,7 +225,8 @@ test("every owner code answers, through the Host's real edge, its status with th
         const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 }));
         assert.equal(answer.status, status, `${owner}.${reason}`);
         assert.equal(answer.body.code, `${owner}.${reason}`, `${owner}.${reason} keeps its code`);
-        assert.equal(answer.body.error, `${owner} ${reason}`);
+        // The raise's message ("shelf busy") is for developers: the person reads the sentence the dictionary gives that status.
+        assert.equal(answer.body.error, words(STATUS_WORDS[status]!), `${owner}.${reason} is read in the shared words, not its message`);
         assert.deepEqual(answer.body.details, { n: 1 }, `${owner}.${reason} keeps its details`);
       }
     } finally { await edge.close(); }
@@ -226,7 +241,7 @@ test("a platform code answers the status of its kind at every owner's edge", asy
     try {
       for (const [code, status] of PLATFORM) {
         const answer = await edge.fail(new ActionError(code, `平台 ${code}`));
-        if (answer.status !== status || answer.body.code !== code || answer.body.error !== `平台 ${code}`) disagreements.push(`${owner}: ${code} answered ${answer.status} ${String(answer.body.code)}, not ${status}`);
+        if (answer.status !== status || answer.body.code !== code || answer.body.error !== words(PLATFORM_WORDS[code]!)) disagreements.push(`${owner}: ${code} answered ${answer.status} ${String(answer.body.code)}, not ${status}`);
       }
     } finally { await edge.close(); }
   }

@@ -346,7 +346,11 @@ test("replay maps user stop intent only after an actual SDK cancellation, never 
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
     const view = await adapter.readSession({ session_id: ref.session_id, runtime_id: "prologue" });
     assert.equal(view.latest_run?.phase, terminal === "cancelled" ? "stopped" : terminal === "unknown" ? "reconcile-required" : terminal);
-    if (terminal === "cancelled") assert.equal(view.latest_run?.stop_reason, "已停止");
+    if (terminal === "cancelled") {
+      // The person's own stop: the page reads the category, and the developer words only say so.
+      assert.equal(view.latest_run?.stop_category, "stopped");
+      assert.equal(view.latest_run?.stop_reason, "Stopped");
+    }
   }
 });
 
@@ -473,7 +477,7 @@ for (const persistence of ["delayed", "failed"] as const) {
     assert.equal(final.turns[1]?.at, holding.turns[1]?.at);
     assert.deepEqual(timing?.turns, final.turns.map(({ turn_id, at }) => ({ turn_id, at })));
     if (persistence === "failed") {
-      assert.match(final.stop_reason!, /显示时间未能保存/);
+      assert.match(final.stop_reason!, /Display timing was not saved/);
       assert.doesNotMatch(final.stop_reason!, /private storage/);
     }
     await adapter.close();

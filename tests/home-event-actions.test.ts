@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
@@ -174,7 +175,7 @@ test("Home says nothing about plugins turned off in the project, but still repor
   source("down.notes.events", "服务中断事项", { available: false, code: "actions.service_unavailable", reason: "笔记服务未启动" });
   const result = await service.invoke(caller, homeEventActions.events, window) as HomeEventsResult;
   assert.equal(result.events.length, 0);
-  assert.deepEqual(result.issues, ["服务中断事项：笔记服务未启动"]);
+  assert.deepEqual(result.issues, [`服务中断事项：${pageText("zh")("common.error.unavailable")}`]);
 });
 
 test("a recommendation read that fails never hides the events and leaves its code, not its content, in the Host log (D4-a)", async () => {
@@ -218,7 +219,7 @@ test("RAC-2438 an unavailable source the project's plugin manifest lists is repo
   const unlisted = await read("manifest-without", async () => () => false);
   const listed = await read("manifest-with", async () => (pluginId: string) => pluginId === disabledPluginId);
   assert.deepEqual(unlisted, { events: [], issues: [] }, "a project that does not list the plugin hears nothing about it");
-  assert.deepEqual(listed.issues, ["停用插件事项：此项目未启用该插件"], "a listed plugin that cannot answer is shown");
+  assert.deepEqual(listed.issues, [`停用插件事项：${pageText("zh")("common.error.plugin-disabled")}`], "a listed plugin that cannot answer is shown");
   // A manifest lookup that fails is not "no manifest given": the person sees that the Home could not ask, instead of a plugin silently off.
   const failed = await read("manifest-failed", async () => { throw new ActionError("host.catalog_unavailable", "项目目录尚未就绪，请稍后重试"); });
   assert.deepEqual(failed.events, []);
@@ -268,7 +269,7 @@ test("RAC-2783/RAC-2784 real Host event reads use the project's actual plugin ca
     assert.equal(calls[bare.project_id], 0);
     t.diagnostic("RAC-2784 bare read and silence/handler assertions passed before listed assertions");
     assert.equal(calls[listed.project_id], 0);
-    assert.deepEqual(ownIssues(listedResult), ["事项目录接线证据：测试策略拒绝"], "RAC-2783 listed refusal is shown through real Host wiring");
+    assert.deepEqual(ownIssues(listedResult), [`事项目录接线证据：${pageText("zh")("common.error.plugin-disabled")}`], "RAC-2783 listed refusal is shown through real Host wiring");
   } finally {
     try { for (const stop of stops) stop(); }
     finally { try { await host.close(); } finally { await rm(home, { recursive: true, force: true }); } }

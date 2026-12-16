@@ -60,7 +60,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.doesNotMatch(html, /id="molis-work-data"/u, "the failure response has no Goals snapshot");
   assert.match(html, /data-home-plugin-unavailable/u);
   assert.match(html, /查看插件状态/u);
-  assert.ok(html.includes(pageText("zh")("workbench.home-plugin-recovery.home-plugin-store-unavailable")));
+  assert.ok(html.includes(pageText("zh")("workbench.plugin-store-unavailable.home-plugin-store-unavailable")));
   const settings = await request(`/settings/${builtinPluginUuid("coding")}`, { headers: { accept: "text/html" } });
   assert.equal(settings.status, 200);
   assert.match(settings.headers.get("content-type") ?? "", /^text\/html\b/iu);

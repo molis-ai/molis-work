@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -192,7 +193,7 @@ test("Web settings guidance obeys live read/write policy", async () => {
     const savedWithoutRefresh = await request("/api/project-guidance", { ...input, content: "保留恢复记录。", idempotency_key: "saved-without-refresh" });
     assert.equal(savedWithoutRefresh.status, 200);
     const receipt = await savedWithoutRefresh.json() as { created: boolean; project_guidance: unknown; project_guidance_error: string };
-    assert.equal(receipt.created, true); assert.equal(receipt.project_guidance, null); assert.match(receipt.project_guidance_error, /说明停用/);
+    assert.equal(receipt.created, true); assert.equal(receipt.project_guidance, null); assert.equal(receipt.project_guidance_error, pageText("zh")("common.error.plugin-disabled"), "the person sees the shared words for the refusal's code, not the refusal's reason");
     assert.equal(await host.withProject(ref, runtime => createProjectGuidance({ db: runtime.store.db, journal: new LocalSqliteJournal(runtime.store.db),
       requestHash: () => "" }).read(project.project_id).entries[0]?.content), "保留恢复记录。");
     // The person accepts the Assistant's proposal from the page; the write is theirs.

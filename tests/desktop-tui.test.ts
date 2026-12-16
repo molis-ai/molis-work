@@ -1,5 +1,6 @@
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
+import { pageText } from "./fixtures/page-text.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -1135,7 +1136,7 @@ test("local PTY socket auths with the page token and attaches to a terminal the 
     });
     const denied = waitForPtyMessage(unauthed, (value) => value.type === "error", "unauthed-error");
     unauthed.send(JSON.stringify({ type: "spawn", panelId: "denied", attachOnly: true }));
-    assert.match(String((await denied).message), /本地终端通道校验失败/);
+    assert.equal((await denied).message, pageText("zh")("common.error.forbidden"), "the refusal shows the dictionary words for a forbidden request, not the diagnostic");
 
     const socket = await served.open();
     // The output reaches the channel live, or as the replay of the attach when it came first.
@@ -1157,14 +1158,14 @@ test("a spawn without a panel or without attachOnly is refused, and a command no
   try {
     const socket = await served.open();
 
-    const missingPanel = waitForPtyMessage(socket, (value) => value.type === "error" && /终端请求无效/.test(String(value.message ?? "")), "missing-panel");
+    const missingPanel = waitForPtyMessage(socket, (value) => value.type === "error" && value.message === pageText("zh")("common.error.invalid"), "missing-panel");
     socket.send(JSON.stringify({ type: "spawn", attachOnly: true }));
     await missingPanel;
 
     // The socket only attaches (S-103 ⑦): a page that names a command starts nothing.
     const startRefused = waitForPtyMessage(socket, (value) => value.type === "error" && value.panelId === "page-start", "page-start");
     socket.send(JSON.stringify({ type: "spawn", panelId: "page-start", command: "/bin/sh" }));
-    assert.match(String((await startRefused).message), /只能连接已经创建的终端/);
+    assert.equal((await startRefused).message, pageText("zh")("common.error.invalid"), "a page that names a command is refused in the invalid-request words");
     assert.equal(served.pty.alive("page-start"), false);
 
     // The Host looks a name up on its PATH before anything is started (S-103 ⑤).
@@ -1380,7 +1381,7 @@ test("RAC-2707/RAC-2709 the Feed start route is gone and no advance-prompt route
       body: "{}",
     });
     assert.equal(start.status, 400, "the start route is not an item action any more");
-    assert.match(await start.text(), /Feed 动作不存在/);
+    assert.deepEqual(await start.json(), { error: pageText("zh")("common.error.invalid"), code: "feed.request_invalid", text_key: "common.error.invalid" }, "an unknown item action is refused as an invalid request");
 
     const promoted = await webFetch(`${origin}${prefix}/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/items/feed-item-chain/promote`, {
       method: "POST",

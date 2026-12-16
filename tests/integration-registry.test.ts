@@ -21,7 +21,7 @@ import { packageAuthor, payloadOf } from "./fixtures/code-package.js";
 import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
 import { integrationKeyOf } from "@molis-ai/molis-work-plugin-feed";
-import { pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { assertPluginLocales, pluginTextOwner, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definePlugin, parsePluginManifest, pollingSource } from "@molis-ai/molis-work-plugin-sdk";
 import { githubIntegrationManifest, gmailIntegrationManifest, gmailSourcePresentation, rssIntegrationManifest, rssSourcePresentation } from "@molis-ai/molis-work-integration-catalog";
 import { registration } from "@molis-ai/molis-work-integration-catalog/registration";
@@ -626,8 +626,13 @@ test("G1 an installed OAuth code method without PKCE is refused and holds nothin
   assert.ok(parsePluginManifest(carrying), "the Manifest itself is well formed");
   const registry = new IntegrationRegistry();
   let asked = 0;
-  assert.throws(() => registry.assertFree(carrying), { code: "plugin.declaration_invalid", message: /asana.*S256/u });
-  assert.throws(() => registry.attach(serviceInstance(carrying, "install-carrier", { contribution: () => { asked += 1; return null; } })), { code: "plugin.declaration_invalid", message: /asana.*S256/u });
+  // The refusal carries no service or rule in its words (the message is for developers): the same flow with the PKCE it lacked is the one thing that changes.
+  const restriction = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "OAuth method violates installed service restrictions" };
+  assert.throws(() => registry.assertFree(carrying), restriction);
+  assert.throws(() => registry.attach(serviceInstance(carrying, "install-carrier", { contribution: () => { asked += 1; return null; } })), restriction);
+  const pinned = manifestOf("0a3b7c48-b02c-4d5c-b8f6-92402af3b221", [service("pkce-control", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "token", label: "token" }, { ...flow, pkce: "S256" }] } })],
+    [{ integration_id: "pkce-carrier", kind: "source", service_id: "pkce-control" }]);
+  assert.doesNotThrow(() => registry.assertFree(pinned), "the same flow with S256 PKCE is not refused");
   assert.equal(asked, 0, "the package's instance is never asked for a contribution");
   assert.equal(registry.connectionServices().some(entry => entry.declaration.service_id === "asana"), false);
   assert.equal(registry.integration("oauth-carrier"), undefined);
@@ -749,7 +754,7 @@ test("RAC-2615-REG reattaching the same installation replaces declarations atomi
   assert.equal(registry.connectionService("new")?.owner, id);
   const oauth = manifestOf(id, [service("asana", { origins: ["https://app.asana.com"], auth: { methods: [{ kind: "oauth", grant: "authorization_code", authorize_url: "https://app.asana.com/-/oauth_authorize", token_url: "https://app.asana.com/-/oauth_token", scopes: [], identity: { url: "https://app.asana.com/api/1.0/users/me", account_id: [[], ["identity:/data/gid"]], label: ["identity:/data/name"] } }] } })], []);
   assert.ok(parsePluginManifest(oauth));
-  assert.throws(() => registry.attach(serviceInstance(oauth, "same-install")), { code: "plugin.declaration_invalid", message: /S256/u });
+  assert.throws(() => registry.attach(serviceInstance(oauth, "same-install")), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "OAuth method violates installed service restrictions" });
   assert.deepEqual(registry.connectionServices().filter(entry => entry.owner === id), snapshot);
   assert.equal(await registry.attach(serviceInstance(first, "same-install", { live: () => false })), false);
   assert.equal(registry.integration("new-source")?.plugin_id, id, "a stopped queued attachment cannot restore old declarations");
@@ -790,14 +795,22 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   const publisher = packageAuthor(), original = integrationPackage(publisher);
   const manifest = original.payload.manifest as PluginManifest;
   const service = manifest.connection_services![0]!, prefix = pluginTextOwner(manifest).prefix, key = prefix + ".card.title";
-  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
+  const bundleOf = (words: Partial<Record<"zh" | "en", unknown>>, title: PluginConnectionServiceDeclaration["title"] = { key }) => {
     const changed: PluginManifest = { ...manifest, ui: { ...manifest.ui, locales: { default: "en", available: ["en", "zh"], text_prefix: prefix } },
       connection_services: [{ ...service, title }] };
     const file = (path: string, body: unknown) => ({ path, content_base64: Buffer.from(JSON.stringify(body)).toString("base64") });
     const files = original.payload.files.map(entry => entry.path === "manifest.json" ? file(entry.path, changed) : entry);
     for (const locale of ["zh", "en"] as const) files.push(file(`locales/${locale}.json`, { format_version: 1, owner: changed.plugin_uuid, locale, messages: words[locale] }));
     const bundle = { payload: { ...original.payload, manifest: changed, files } };
-    return readCodePackage(parsePluginPackage(bundle).payload);
+    return bundle;
+  };
+  const localized = (words: Partial<Record<"zh" | "en", unknown>>, title?: PluginConnectionServiceDeclaration["title"]) => readCodePackage(parsePluginPackage(bundleOf(words, title)).payload);
+  // The refusal of a locale set is told by its code and key; which file or word was wrong is asserted on the SDK's own check of the same files, the check it runs.
+  const invalidLocales = { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: "Invalid locale files" };
+  const localeCause = (words: Partial<Record<"zh" | "en", unknown>>, title?: PluginConnectionServiceDeclaration["title"]): string => {
+    const { payload } = bundleOf(words, title), read = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, "base64").toString("utf8")]));
+    try { assertPluginLocales(payload.manifest as PluginManifest, name => read.get(name) ?? null); } catch (error) { return error instanceof Error ? error.message : String(error); }
+    return "";
   };
   const words = (zh: string, en: string) => ({ zh: { [key]: zh }, en: { [key]: en } });
   const homeA = new IntegrationRegistry(), homeB = new IntegrationRegistry();
@@ -811,9 +824,12 @@ test("FSS-36 a signed connection service projects only its exact Home and curren
   assert.deepEqual(titles("en"), ["A’s connection", "B’s connection"]);
   assert.deepEqual(titles("zh"), ["甲的连接", "乙的连接"]);
   assert.deepEqual(old.declaration, first.manifest.connection_services![0], "projecting words did not write to the declaration");
-  assert.throws(() => localized({ en: {}, zh: {} }), { code: "plugin.declaration_invalid", message: /默认语言/ });
-  assert.throws(() => localized(words("错误 {value}", "Bad {value}")), { code: "plugin.declaration_invalid", message: /无参/ });
-  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), /本插件|文字/u);
+  assert.throws(() => localized({ en: {}, zh: {} }), invalidLocales);
+  assert.match(localeCause({ en: {}, zh: {} }), /默认语言/);
+  assert.throws(() => localized(words("错误 {value}", "Bad {value}")), invalidLocales);
+  assert.match(localeCause(words("错误 {value}", "Bad {value}")), /无参/);
+  // A title naming another plugin's key, or a key with arguments, is the Manifest's own check, before any locale file is read.
+  assert.throws(() => localized(words("错误", "Bad"), { key: "other.card.title" }), { code: "plugin.declaration_invalid", message: /本插件|文字/u });
   assert.throws(() => localized(words("错误", "Bad"), { key, args: [{ name: "value", kind: "text", text: "x" }] }), { code: "plugin.declaration_invalid", message: /无参键/ });
   const next = localized(words("新的连接", "New connection"));
   const bad = pluginLocaleReader(next.manifest, () => null);

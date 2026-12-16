@@ -310,7 +310,9 @@ test("Dataset AI availability follows all required grants and the caller capabil
     { ...f.caller, permissions: ["dataset:read", "model:invoke"] },
     { ...f.caller, allowed_actions: [{ capability_id: listed.capability_id, provider_id: listed.provider.provider_id }] },
   ]) {
-    const result = await f.client.invoke(caller, actions.list, {});
+    // The reason is the dictionary words of the refusal's key in the page's language; with no language in scope it is only a diagnostic.
+    installHostUiText();
+    const result = await runWithLocale("zh", () => f.client.invoke(caller, actions.list, {}));
     assert.equal(result.ai_available, false);
     assert.equal(result.ai_unavailable_reason, pageTextForPacks("zh", chinesePagePacks())("common.error.forbidden"));
     await assert.rejects(f.client.invoke(caller, actions.generateAi, { id: "irrelevant", prompt: "日期" }), { code: "actions.forbidden" });

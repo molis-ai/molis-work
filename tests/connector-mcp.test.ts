@@ -479,7 +479,8 @@ for (const stage of ["before_callback", "token", "discovery"] as const) test(`S-
     if (stage === "before_callback") finishConnectorAuthorization(temp, state, "cancelled");
     // A replacement Host reads the persisted cancellation, rather than an in-memory flag.
     const completion = createConnectorMcpHost(options).completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin });
-    const rejected = assert.rejects(completion, { code: "connector.mcp.authorization", text_key: "workbench.connectors.error.authorization-ended" });
+    // A cancellation seen before the callback is consumed finds no session; one that lands mid-flight ends a pending authorization.
+    const rejected = assert.rejects(completion, { code: "connector.mcp.authorization", text_key: stage === "before_callback" ? "workbench.connectors.error.mcp-session" : "workbench.connectors.error.authorization-ended" });
     if (stage !== "before_callback") { await entered; finishConnectorAuthorization(temp, state, "cancelled"); release(); }
     await rejected;
     assert.equal(connectorAuthorizationStatus(temp, started.authorizationId)?.status, "cancelled");
@@ -559,7 +560,7 @@ test("MCP authorization expires after ten minutes and rejected grants reveal no 
   let clock = Date.now();
   const host = createConnectorMcpHost({ testServers: { slack: { endpoint: remote.endpoint, auth: "oauth", registration: "manual" } }, now: () => clock });
   try {
-    await assert.rejects(host.startMcpConnection(temp, { serviceId: "slack", displayName: "Slack", origin: callbackOrigin }), /Client ID/);
+    await assert.rejects(host.startMcpConnection(temp, { serviceId: "slack", displayName: "Slack", origin: callbackOrigin }), { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.client-id" });
     const input = { serviceId: "slack", displayName: "Slack", origin: callbackOrigin, clientId: "registered-client", clientSecret: "registered-client-secret" };
     const started = await host.startMcpConnection(temp, input);
     const state = remote.authorize(started.authorizationUrl!);

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -197,7 +198,11 @@ test("Web lifecycle routes obey live policy and the user's confirmation", async 
     const trash = { trashed: true };
     for (const [path, action, body] of [["/active", goalsActions.active, {}], ["/archive", goalsActions.archive, { archived: true }], ["/trash", goalsActions.trash, trash]] as const) {
       denied.add(action.capability_id);
-      const response = await request(path, body); assert.equal(response.status, 403); assert.match(await response.text(), /Lifecycle disabled/);
+      const response = await request(path, body); assert.equal(response.status, 403);
+      // The refusal's own reason never reaches the person: the body carries the shared words for the code.
+      const refusal = await response.json() as { error: string; code: string };
+      assert.equal(refusal.code, "actions.plugin_disabled");
+      assert.equal(refusal.error, pageText("zh")("common.error.plugin-disabled"));
     }
     denied.clear();
     const saved = await request("/trash", trash); assert.equal(saved.status, 200);

@@ -145,13 +145,17 @@ test("RAC-31 RAC-33 Lingguang Runtime stream keeps failure code/details; rejecte
   const { spark } = await f.http<{ spark: { id: string } }>("", { title: "Error test" });
   const { conversation } = await f.http<{ conversation: { id: string } }>("/conversations", { spark_ids: [spark.id] });
   const reply = `/conversations/${conversation.id}/messages`;
-  for (const error of [new ActionError("material.output_too_large", "提取正文超过容量上限", { kind: "invalid", details: { max_characters: 2_000_000, unit: "characters" } }),
-    new ActionError("actions.connection_required", "请先配置文字模型")]) {
+  // The raise's message is for developers; the stream line carries the dictionary words for the code (its own sentence, else its kind's).
+  for (const [error, words] of [
+    [new ActionError("material.output_too_large", "Extracted text is over the size limit", { kind: "invalid", details: { max_characters: 2_000_000, unit: "characters" } }), pageText("zh")("common.error.invalid")],
+    [new ActionError("actions.connection_required", "No text model is configured"), pageText("zh")("common.error.connection-required")],
+  ] as const) {
     failure = error;
     const response = await f.request(reply, { body: "继续" });
     const last = lines(await response.text()).at(-1)!;
     const expected = actionErrorResponse(error);
-    assert.deepEqual([last.type, last.status, last.error, last.code, last.details], ["error", expected.status, expected.body.error, expected.body.code, expected.body.details]);
+    assert.notEqual(words, expected.body.error, "the words are not the raise's message");
+    assert.deepEqual([last.type, last.status, last.error, last.code, last.details], ["error", expected.status, words, expected.body.code, expected.body.details]);
     assert.equal(typeof last.call_id, "string", "a dispatched failure carries its diagnostic id");
   }
   for (const suffix of ["", "/material", "/source", reply]) {

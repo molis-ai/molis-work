@@ -265,7 +265,8 @@ test("RAC-2537: Notion's product client comes from MOLIS_WORK_CONNECTOR_NOTION_O
   runWithMolisWorkHome(home, () => { const store = createFileSecretStore(); store.put("connector:notion:client_id", "settings-app"); store.put("connector:notion:client_secret", "settings-secret"); });
   process.env.MOLIS_WORK_NOTION_CLIENT_ID = "old-name-app"; process.env.MOLIS_WORK_NOTION_CLIENT_SECRET = "old-name-secret";
   assert.equal(await connectorLoginReady(home, "notion"), false, "neither the old names nor the saved client make it ready");
-  await assert.rejects(startApiOAuth(home, { serviceId: "notion", displayName: "Notion", clientId: "", origin: "http://127.0.0.1:19358" }), /Client ID/u);
+  await assert.rejects(startApiOAuth(home, { serviceId: "notion", displayName: "Notion", clientId: "", origin: "http://127.0.0.1:19358" }),
+    { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-id" });
   process.env.MOLIS_WORK_CONNECTOR_NOTION_OAUTH_CLIENT_ID = "product-app"; process.env.MOLIS_WORK_CONNECTOR_NOTION_OAUTH_CLIENT_SECRET = "product-secret";
   assert.equal(await connectorLoginReady(home, "notion"), true);
   const started = await startApiOAuth(home, { serviceId: "notion", displayName: "Notion", clientId: "", origin: "http://127.0.0.1:19358" });

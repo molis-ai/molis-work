@@ -27,7 +27,7 @@ test("closing an unused or initializing service cannot leave a runtime alive or 
       const service = ensureSystemAgentService(host, home, withCatalog);
       const starting = initialize ? service.ready : Promise.resolve();
       await host.close(); await starting;
-      await assert.rejects(service.ready, /已关闭/);
+      await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
       if (!initialize) {
         assert.deepEqual(runtimeBusinessEntries(join(home, "agent-runtime")), []);
         await assert.rejects(access(join(home, "agent-runtime/storage.key")), { code: "ENOENT" });
@@ -118,7 +118,7 @@ test("MCP composes a lazy Host-owned review service before Web; later Web approv
     const abandoned = await prepare();
     const close = host.close(); assert.equal(host.close(), close); await close;
     assert.equal(service.agentHost.reviews.receipt(abandoned.review_id)?.status, "cancelled");
-    await assert.rejects(service.ready, /已关闭/);
+    await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
     assert.throws(() => ensureSystemAgentService(host, home, withCatalog), { code: "host.closed" });
     const reopened = new MolisWorkLocalHost({ homeDirectory: home });
     try {

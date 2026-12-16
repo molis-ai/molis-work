@@ -1,4 +1,5 @@
 import {ensureStorageSpace,personalStorageSpace} from '@molis-ai/molis-work-storage';
+import { pageText } from "./fixtures/page-text.js";
 import assert from "node:assert/strict";
 import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { once } from "node:events";
@@ -453,13 +454,15 @@ test("W3-02-G1-01 RAC-105-A-GW-01 real context deletion HTTP and its forwarding 
       protocol: { runtimeSessionId: null, runtimeSessionIdSource: null }, call_id: randomUUID(),
       tool: { name: "molis_work_v1_project_delete", arguments: { project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-http" } } }) });
     assert.equal(reply.status, 409);
-    assert.deepEqual(await reply.json(), { error: "运行环境尚未释放", code: "example.runtime_busy", details, instance_id: localHost.instanceId, cache: { kind: "none" } });
+    // The raise's message never reaches the person: the answer carries the shared words for the refusal's kind (conflict).
+    const conflictWords = pageText("zh")("common.error.conflict");
+    assert.deepEqual(await reply.json(), { error: conflictWords, code: "example.runtime_busy", details, instance_id: localHost.instanceId, cache: { kind: "none" } });
     const forwarded = await callTool(mcp, "molis_work_v1_project_delete", {
       project_id: project.project_id, delete_confirmed: true, idempotency_key: "owner-refusal-mcp",
     });
     assert.equal(forwarded.isError, true);
     const text = forwarded.content[0]!.text;
-    assert.deepEqual(JSON.parse(text), { error: "运行环境尚未释放", code: "example.runtime_busy", details });
+    assert.deepEqual(JSON.parse(text), { error: conflictWords, code: "example.runtime_busy", details });
     assert.deepEqual((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjectDeletions())), []);
     assert.equal(existsSync(project.database_path), true);
   } finally { localHost.closeProject = original; }

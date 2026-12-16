@@ -215,7 +215,8 @@ test("客户端使用当前插件路径", () => {
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
   // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04).
   assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
+  // Forms also hands the shared request the one-time key of a repeated write, so its call takes one argument more than Pages'.
+  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+,\w+\)/);
   assert.ok(datasetManifest.routes?.some(route => route.method === "GET" && route.path === "/datasets"), "and the Manifest declares that collection route");
   assert.ok(pptManifest.routes?.some(route => route.method === "GET" && route.path === "/ppt"), "and the Manifest declares that collection route");
   assert.ok(lingguangManifest.routes?.some(route => route.method === "GET" && route.path === "/sparks"), "and the Manifest declares that collection route");

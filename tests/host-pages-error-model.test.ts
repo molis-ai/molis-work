@@ -91,6 +91,12 @@ const FUNCTIONS_STATUS: Readonly<Record<string, number>> = {
   provider_timeout: 504,
 };
 
+/** The shared dictionary key the Host reads for each status a Functions code answers. */
+const FUNCTIONS_STATUS_WORDS: Readonly<Record<number, string>> = {
+  400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict",
+  502: "common.error.upstream", 504: "common.error.timeout",
+};
+
 async function failingFunctionsEdge(t: TestContext) {
   const failure: { current: unknown } = { current: undefined };
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
@@ -112,7 +118,8 @@ test("Functions declares its codes, and every one answers the status the deleted
     const error = functionsErrors[reason]!(`functions ${reason}`);
     assert.ok(error instanceof ActionError && error.code === `functions.${reason}`, `functionsErrors.${reason} raises functions.${reason}`);
     const answer = await edge.fail(error);
-    assert.deepEqual([answer.status, answer.body], [status, { error: `functions ${reason}`, code: `functions.${reason}` }], `functions.${reason}`);
+    // A Functions code has no sentence of its own: the body says the dictionary words of its status's kind, never the raise site's message.
+    assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(FUNCTIONS_STATUS_WORDS[status]!), code: `functions.${reason}` }], `functions.${reason}`);
   }
 });
 
@@ -296,17 +303,18 @@ async function artifactEdge(t: TestContext, failure: { current: unknown }, invok
 test("the artifact edge answers by kind: a plugin that is off is 403, and the code and the details of the failure are in the body", async t => {
   const failure: { current: unknown } = { current: undefined };
   const edge = await artifactEdge(t, failure);
-  const cases: Array<[ActionError, number]> = [
-    [new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403],
-    [new ActionError("actions.forbidden", "没有权限"), 403],
-    [new ActionError("actions.missing", "找不到这个成果"), 404],
-    [new ActionError("actions.input_invalid", "输入无效"), 400],
-    [new ActionError("actions.connection_required", "请先连接"), 503],
+  // The body says the dictionary words of the code's own key, never the raise site's message.
+  const cases: Array<[ActionError, number, string]> = [
+    [new ActionError("actions.plugin_disabled", "Plugin is off in this project"), 403, "common.error.plugin-disabled"],
+    [new ActionError("actions.forbidden", "No permission"), 403, "common.error.forbidden"],
+    [new ActionError("actions.missing", "Artifact not found"), 404, "common.error.not-found"],
+    [new ActionError("actions.input_invalid", "Invalid input"), 400, "common.error.invalid"],
+    [new ActionError("actions.connection_required", "Connection needed"), 503, "common.error.connection-required"],
   ];
-  for (const [error, status] of cases) {
+  for (const [error, status, key] of cases) {
     failure.current = error;
     const answer = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-    assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code, ...(error.recovery ? { recovery: error.recovery } : {}) }], error.code);
+    assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(key), code: error.code, ...(error.recovery ? { recovery: error.recovery } : {}) }], error.code);
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
@@ -315,12 +323,13 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).
 test("the artifact edge keeps the original action refusal in its language and says it in the page's language otherwise", async t => {
-  const failure: { current: unknown } = { current: new ActionError("actions.missing", "外部来源拒绝原文") };
+  const failure: { current: unknown } = { current: new ActionError("actions.missing", "External source refused the original") };
   const edge = await artifactEdge(t, failure);
   const english = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
   const chinese = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.equal(chinese.body.error, "外部来源拒绝原文");
-  assert.equal(english.body.error, "Couldn’t find this item. It may have been deleted or moved.");
+  // The message is for developers: each page reads the code's dictionary words in its own language.
+  assert.equal(chinese.body.error, pageText("zh")("common.error.not-found"));
+  assert.equal(english.body.error, pageText("en")("common.error.not-found"));
   assert.equal(english.body.code, "actions.missing");
 });
 
@@ -329,18 +338,19 @@ test("the artifact download's own missing-file message follows the request langu
     assert.equal(action.capability_id, artifactsModule.artifactsActions.browser.capability_id);
     return { selected: null } as Output;
   });
-  for (const [language, error] of [["zh", "这个版本没有可取回的文件"], ["en", "This version has no file to retrieve"]] as const) {
+  const text_key = "workbench.artifact-library-http.no-file";
+  for (const language of ["zh", "en"] as const) {
     const answer = await edge.send("GET", `/api${artifactPath}/file`, { headers: { "accept-language": language } });
-    assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error }]);
+    assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error: pageText(language)(text_key), text_key }]);
   }
 });
 
 test("the 成果 browser's route failures carry a code and the status of their kind", async t => {
   const edge = await artifactEdge(t, { current: undefined });
   const badVersion = await edge.send("GET", "/artifacts/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badId.status, badId.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  assert.deepEqual([badId.status, badId.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
   assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));

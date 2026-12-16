@@ -603,8 +603,8 @@ test("W2-18-DELEGATION-PLACED-02: a round that does not start leaves alone the s
     await f.service.send({ work_id: childId, text: "再加一句", request_id: "req-placed-shared-b" }, { project_ref: f.project });
     await until(async () => (await steps())[0]?.state === "running", "the second round runs on the step the first added");
     failing.resolve();
-    await assert.rejects(a, (error: unknown) => error instanceof ActionError && error.code === "actions.execution_failed"
-      && error.text_key === "common.error.internal" && error.cause instanceof Error && error.cause.cause === interrupted);
+    // The round the second one superseded is no longer the send in charge: its own failure reaches its caller as it was raised.
+    await assert.rejects(a, (error: unknown) => error === interrupted);
     assert.deepEqual((await steps()).map(step => [step.node_id.replace(/^.*\./, ""), step.state]), [["r1", "running"]], "one step for both rounds, still the second round's");
     held.resolve();
     await until(async () => (await steps())[0]?.state === "succeeded", "it ends as the second round did");
@@ -622,7 +622,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
     f.flags.model = false;
     // Seven failed starts: each says why, none is told the six are used up.
     for (let attempt = 0; attempt < 7; attempt++) {
-      await assert.rejects(delegation.start({ title: `子任务 ${attempt}`, brief: "做一点。", acceptance: "完成" }), (error: unknown) => error instanceof ActionError && error.code === "agent.model_not_configured");
+      await assert.rejects(delegation.start({ title: `子任务 ${attempt}`, brief: "做一点。", acceptance: "完成" }), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.text_key === "common.error.model-required");
     }
     assert.deepEqual(f.store.delegatedBy("web-user", parent), [], "no orphan is left on the board");
     // WG-04: nor on the graph — a part that never started leaves no step that still has something to do.

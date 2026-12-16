@@ -86,7 +86,7 @@ test('Host exposes and transfers all registered creative collections through the
   const received=openWorkflowsStore(f.homes[1], project.project_id);try{
     assert.equal(received.get(workflow.id).title,'跨设备流程');
     assert.equal(received.instance(workflow.instance).title,'资料');
-    assert.throws(()=>received.assertExecutableInstance(workflow.instance),/仅可查看/);
+    assert.throws(()=>received.assertExecutableInstance(workflow.instance),{code:'workflows.invalid',text_key:'workflows.error.run-other-device'});
   }finally{received.close();}
   const receivedJelly=openJellyStore(f.homes[1],project.project_id);try{
     assert.equal(receivedJelly.read(store=>store.get('note',jelly))?.title,'跨设备笔记');

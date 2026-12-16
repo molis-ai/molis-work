@@ -620,7 +620,7 @@ test("the control surface owns the run state, not the event stream", async () =>
   assert.deepEqual(rig.stops, ["stopped"]);
   assert.equal((await adapter.read(handle.ref)).phase, "running", "停止请求不能冒充已落账的终态");
   assert.equal((await adapter.read(handle.ref)).ended_at, null);
-  assert.match((await adapter.read(handle.ref)).stop_reason ?? "", /正在收尾/);
+  assert.match((await adapter.read(handle.ref)).stop_reason ?? "", /Stop requested; saving the execution record/);
 
   // A late `completed` on the stream must not turn a stopped run into a success.
   rig.emit({ type: "completed" });
@@ -689,7 +689,8 @@ test("Plugins reach the Agent Host only through registered Capabilities", async 
     await registry.invoke(context, agentHostCapabilities.availableRoles, ["fixture-read-only", PLUGIN]),
     [
       { role_id: "reader", available: true },
-      { role_id: "builder", available: false, reason: "fixture-read-only 不支持 text-edit、command" },
+      // The refusal is named by its code and text_key; with no language in scope its reason is the code, never the developer diagnostic.
+      { role_id: "builder", available: false, code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.role-unsupported", reason: "agent.capability_unavailable" },
     ],
   );
 

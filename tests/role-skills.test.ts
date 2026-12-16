@@ -96,7 +96,9 @@ test("an instruction that follows a Skill sends its body after the instructions 
     assert.ok(at("Do the requested thing.") >= 0 && at("Do the requested thing.") < at("The method."), system);
     assert.ok(at("The method.") < at(replyLanguageLine(replyLanguage("en").name)), "the reply language stays last");
     assert.ok(!system.includes("name: method"), "the Skill's frontmatter is not sent");
-    assert.throws(() => preparePrompt(home, { owner_id: owner, prompt_id: "example.missing", data: "", locale: "en" }), /missing/);
+    assert.throws(() => preparePrompt(home, { owner_id: owner, prompt_id: "example.missing", data: "", locale: "en" }),
+      (error: { code?: string; text_key?: string; details?: { reason?: string } }) => error.code === "skills.read_refused" && error.text_key === "workbench.skill-catalog.error.unreadable" && error.details?.reason === "not_current",
+      "a Skill that is gone refuses with its own reason, not the one for another plugin's Skill");
     assert.throws(() => preparePrompt(home, { owner_id: owner, prompt_id: "example.private", data: "", locale: "en" }),
       (error: { details?: { reason?: string } }) => error.details?.reason === "not_named", "another plugin's Skill is read through the catalog, never followed");
     assert.ok(preparePrompt(home, { owner_id: owner, prompt_id: "example.project-materials", data: "", locale: "en" }).system.length > "Do the requested thing.".length,

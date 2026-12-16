@@ -128,7 +128,7 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     const tampered=structuredClone(personalBundle);tampered.artifacts[0].content.payload={content:'tampered'};
     await assert.rejects(()=>restoreWorkAssets(tampered,join(directory,'bad-device')),{ code: "artifacts.artifact.hash_mismatch", kind: "invalid", text_key: "common.error.invalid" });
     const foreign=structuredClone(personalBundle);foreign.artifacts[0].content={kind:'reference',content_ref:'../../private-home',digest:'x',size_bytes:3,available:true};
-    await assert.rejects(()=>restoreWorkAssets(foreign,join(directory,'bad-reference')),/引用/);
+    await assert.rejects(()=>restoreWorkAssets(foreign,join(directory,'bad-reference')),{ code: "assets.external_reference", kind: "invalid", text_key: "workbench.work-assets.error.external" });
   } finally {await running.close();storage.close();await host.close();await rm(directory,{recursive:true,force:true});}
 });
 

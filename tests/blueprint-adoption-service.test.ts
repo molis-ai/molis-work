@@ -434,7 +434,7 @@ test("P1-10: the scene library pages drafts and adoptions by cursor, so every re
       const add = db.prepare(`INSERT INTO adoptions (preview_id, actor_id, origin_project, project_id, preview_json, title_json, adoption_id, apply_request, selection_json)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`);
       for (let index = 0; index < count; index++) {
-        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" } }),
+        add.run("preview-" + index, caller.actor_id, caller.project_id, caller.project_id, JSON.stringify({ target: { kind: "current_project" }, parts: [] }),
           JSON.stringify({ literal: "Adoption " + index }), "adoption-" + index, "request-" + index, "[]");
       }
     } finally { db.close(); }

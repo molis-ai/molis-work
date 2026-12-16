@@ -511,7 +511,7 @@ test("RAC-2546: GitHub's product client comes from MOLIS_WORK_CONNECTOR_GITHUB_O
   process.env.MOLIS_WORK_GITHUB_CLIENT_ID = "old-name-app"; process.env.GITHUB_CLIENT_ID = "older-name-app";
   const input = { serviceId: "github", displayName: "GitHub", origin: ORIGIN };
   assert.equal(await deviceLoginReady(), false);
-  await assert.rejects(startDeviceOAuth(home, input), /Client ID/u, "neither the old names nor the saved client make it ready");
+  await assert.rejects(startDeviceOAuth(home, input), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-id" }, "neither the old names nor the saved client make it ready");
   assert.equal(remote.sent.length, 0);
   process.env.MOLIS_WORK_CONNECTOR_GITHUB_OAUTH_CLIENT_ID = "product-app";
   assert.equal(await deviceLoginReady(), true, "a device client needs no secret");

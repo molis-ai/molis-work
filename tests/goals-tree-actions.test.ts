@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -229,7 +230,11 @@ test("Web tree approval reaches action policy, preserves trusted provenance and 
     const command = await prepare(decision);
     assert.equal((await request("decide", command, false)).status, 403);
     denied = true;
-    const blocked = await request("decide", command); assert.equal(blocked.status, 403); assert.match(await blocked.text(), /Tree disabled/);
+    const blocked = await request("decide", command); assert.equal(blocked.status, 403);
+    // The refusal's own reason never reaches the person: the body carries the shared words for the code.
+    const refusal = await blocked.json() as { error: string; code: string };
+    assert.equal(refusal.code, "actions.plugin_disabled");
+    assert.equal(refusal.error, pageText("zh")("common.error.plugin-disabled"));
     assert.deepEqual(await snapshot(), before);
     denied = false;
     // W1-b: an authority or Runtime actor beside the approved command is dropped, so the decision is the person's own from the Web entry

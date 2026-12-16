@@ -903,7 +903,7 @@ test("S-98: a read-only call can neither hold nor give back, an action that does
       if (inside === "undeclared" && name === "hold") continue;
       const answer = await run(inside, use);
       assert.equal(answer.outcome, "actions.forbidden", `${inside} ${name}: ${JSON.stringify(answer)}`);
-      assert.match(answer.message!, inside === "query" ? /只读调用/ : /evidence:collect/, `${inside} ${name}`);
+      assert.match(answer.message!, inside === "query" ? /^Read-only call cannot/ : /evidence:collect/, `${inside} ${name}`);
     }
   }
   assert.deepEqual([bodies.has(body), bodies.has(loose)], [true, true], "the refused calls deleted nothing");

@@ -134,12 +134,12 @@ test("RAC-2920 a batch exceeding the UTF-8 byte budget leaves no sent round", as
   const text_materials = Array.from({ length: 2250 }, (_, i) => ({ material_id: `m-${i}`, title: "文", text }));
   await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials,
     role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } },
-    { handing: () => assert.fail("an oversized batch was marked as sent") }), { code: "agent.material_batch_too_large" });
+    { handing: () => assert.fail("an oversized batch was marked as sent") }), { code: "agent.material_batch_too_large", text_key: "common.error.agent-materials-too-large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
   // P1AH4-03: the UTF-8 envelope of each entry fits easily, but each creates a separate resource file and record.
   const tiny = Array.from({ length: 32_769 }, (_, i) => ({ material_id: String(i), title: "t", text: "x" }));
   await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: tiny,
     role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } },
-    { handing: () => assert.fail("tiny resources over budget were marked as sent") }), { code: "agent.material_batch_too_large", kind: "too_large" });
+    { handing: () => assert.fail("tiny resources over budget were marked as sent") }), { code: "agent.material_batch_too_large", text_key: "common.error.agent-materials-too-large", kind: "too_large" });
   assert.equal((await adapter.readSession(session)).latest_run, null);
 });

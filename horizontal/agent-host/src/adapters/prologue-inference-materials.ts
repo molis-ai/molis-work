@@ -1,4 +1,4 @@
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SelectPrompt } from "../model-dispatch.js";
 import { TOOL_PROMPTS, toolReply } from "../tool-prompts.js";
 import { TEXT_MATERIAL_READER } from "../run-prompts.js";
@@ -9,7 +9,14 @@ import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { addMaterialBytes } from "./prologue-frozen.js";
 import { isAbsolute } from "node:path";
 import type { DynamicTool, ResourceBinding, Runtime } from "@prologue/sdk";
-import { PrologueInferenceError, type PrologueInputImage } from "../inference.js";
+import { PrologueInferenceError, type PrologueExecutionReceipt, type PrologueInputImage } from "../inference.js";
+
+/** Keep the adapter code and execution receipt on local failures. Provider failures get their words from PrologueInferenceError itself. */
+export function inferenceRefusal(code: string, message: string, text: ActionErrorText, execution?: PrologueExecutionReceipt) {
+  return Object.assign(new PrologueInferenceError(code, message, undefined, execution), {
+    text_key: text.key, ...(text.args ? { text_args: text.args } : {}),
+  });
+}
 
 /**
  * Original bytes stay in Node Host intake; no file tools or workspace roots enter the model session. How many pictures and how large is
@@ -21,7 +28,7 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
   if (!images?.length) return operation();
   const groups = new Map<string, (PrologueInputImage & { index: number })[]>();
   for (const [index, image] of images.entries()) {
-    if (!isAbsolute(image.root_path)) throw new PrologueInferenceError("agent.inference.image_path", "图片来源目录无效");
+    if (!isAbsolute(image.root_path)) throw inferenceRefusal("agent.inference.image_path", "Image root path is not absolute", { key: "common.error.invalid" });
     const group = groups.get(image.root_path) ?? []; group.push({ ...image, index }); groups.set(image.root_path, group);
   }
   const batches: ReturnType<Runtime["beginIntake"]>[] = [];
@@ -36,7 +43,7 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
         await check();
         const item = await batch.add(image.relative_path, image.label);
         if (!["image/png", "image/jpeg", "image/gif", "image/webp"].includes(item.mediaType)) {
-          throw new PrologueInferenceError("agent.inference.image_format", "模型原图输入支持 PNG、JPEG、GIF 和 WebP；这份材料的实际格式不受支持");
+          throw inferenceRefusal("agent.inference.image_format", "Unsupported image media type", { key: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
         }
         attachments[image.index] = { ref: item.ref, as: "original" };
       }
@@ -47,7 +54,7 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
     return await operation(attachments);
   } catch (error) {
     if (typeof error === "object" && error !== null && "code" in error && (error.code === "RESOURCE_LIMIT_EXCEEDED" || error.code === "RESOURCE_CAPACITY_FULL")) {
-      throw new PrologueInferenceError("agent.inference.image_limit", "图片超出单图 32 MiB、批次或当前共享资源限额，请减少材料后重试");
+      throw inferenceRefusal("agent.inference.image_limit", "Image intake exceeded the resource limit", { key: "workbench.agent-host.error.image-input-limit" });
     }
     throw error;
   } finally {
@@ -57,7 +64,7 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
       else await batch.cancel();
     }));
     const errors = cleanup.filter((result): result is PromiseRejectedResult => result.status === "rejected");
-    if (errors.length) throw new AggregateError(errors.map(result => result.reason), "图片暂存清理失败");
+    if (errors.length) throw new AggregateError(errors.map(result => result.reason), "Failed to release staged images");
   }
 }
 
@@ -90,7 +97,7 @@ export function inferenceMaterialReader(materials: readonly AgentOnDemandTextMat
       if (typeof args.page_size !== "number" || (args.cursor !== undefined && typeof args.cursor !== "string")) throw new Error(toolReply(TOOL_PROMPTS.materialShape, selectPrompt));
       const cursor = pageCursor(["integer"], session, ["text_material", material.material_id]);
       const start = cursor.decode(args.cursor,
-        () => new ActionError("actions.input_invalid", toolReply(TOOL_PROMPTS.materialCursor, selectPrompt)))?.[0] ?? 0;
+        () => new ActionError("actions.input_invalid", toolReply(TOOL_PROMPTS.materialCursor, selectPrompt), { text_key: "common.error.invalid" }))?.[0] ?? 0;
       const { page, end } = pageForModel(material.text, start, args.page_size,
         (text, next) => JSON.stringify({ next_cursor: next === null ? null : cursor.encode(next), text }));
       if (end > start) select?.(material.material_id, start, end);

@@ -39,15 +39,15 @@ const safePath = (path: unknown): path is string => typeof path === "string" && 
 
 /** The full preview a person approves a rewind on, read back from the SDK's review resource and checked against the intent. */
 async function rewindDocument(readResource: Ports["readResource"], effect: Effect, intent: PrologueRewindIntent, sessionId: string): Promise<AgentRewindReviewDocument> {
-  if (!effect.proposal.reviewRef || effect.proposal.origin?.session !== sessionId || effect.proposal.origin.run !== undefined) throw new Error("手动回退归属不一致");
+  if (!effect.proposal.reviewRef || effect.proposal.origin?.session !== sessionId || effect.proposal.origin.run !== undefined) throw new Error("Rewind effect does not belong to this session");
   const value = await readResource(effect.proposal.reviewRef) as Record<string, unknown>;
   if (!value || value.kind !== WORKSPACE_REWIND_KIND || value.version !== 1 || value.operationKey !== intent.operation_id
     || value.checkpointId !== intent.checkpoint_id || value.sessionId !== sessionId || !sameRef(value.rootRef, intent.root_ref)
-    || typeof value.previewFingerprint !== "string" || !Array.isArray(value.files) || value.files.length === 0) throw new Error("检查点完整预览不可用，不能批准");
+    || typeof value.previewFingerprint !== "string" || !Array.isArray(value.files) || value.files.length === 0) throw agentErrors.review_unreadable("Full checkpoint preview is unavailable", { key: "workbench.agent-review.change-unavailable" });
   const files = value.files.map((item: unknown) => {
     const file = item as { path?: unknown; current?: { exists?: unknown; text?: unknown }; restored?: { exists?: unknown; text?: unknown } };
     if (!safePath(file?.path) || typeof file.current?.exists !== "boolean" || typeof file.current.text !== "string"
-      || typeof file.restored?.exists !== "boolean" || typeof file.restored.text !== "string") throw new Error("回退预览缺少完整正文，不能批准");
+      || typeof file.restored?.exists !== "boolean" || typeof file.restored.text !== "string") throw agentErrors.review_unreadable("Rewind preview is missing file contents", { key: "workbench.agent-review.change-unavailable" });
     return { path: file.path, change: !file.restored.exists ? "delete" as const : !file.current.exists ? "create" as const : "restore" as const,
       before_text: file.current.exists ? file.current.text : null, after_text: file.restored.exists ? file.restored.text : null };
   });
@@ -130,15 +130,15 @@ async function sessionCheckpoints(runtime: Runtime, queue: AgentReviewQueue, ind
 async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, request: AgentReviewRequest, effect: Effect, currentPending: () => ReturnType<Runtime["effects"]["pendings"]["get"]>, commit: ReviewDecisionCommit): Promise<AgentReviewReceipt> {
   const { runtime, queue } = ports;
   const pending = currentPending();
-  if (!pending) throw agentErrors.pending_not_open("这次回退已结束或原执行者不在，不能通过旧批准重新执行");
+  if (!pending) throw agentErrors.pending_not_open("The original rewind is no longer pending", { key: "workbench.agent-host.error.rewind-ended" });
   await commit();
-  const assertCurrent = () => { commit.assertCurrent(); if (!currentPending()) throw agentErrors.pending_not_open("原回退等待已结束，决定不会送达"); };
+  const assertCurrent = () => { commit.assertCurrent(); if (!currentPending()) throw agentErrors.pending_not_open("The rewind waiter has ended", { key: "workbench.agent-review.no-waiter" }); };
   try {
     assertCurrent();
     if (decision.decision === "approve") queue.consumeApproval(request.review_id);
     const answered = await commit.effect(async () => runtime.effects.answer(pending.ref,
       { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, { assertBeforeAnswer: assertCurrent }));
-    if (!answered.authorized && decision.decision === "approve") throw agentErrors.review_not_approved("执行方未接受本次批准，文件没有因此被确认回退");
+    if (!answered.authorized && decision.decision === "approve") throw agentErrors.review_not_approved("The rewind approval was not accepted", { key: "workbench.agent-host.error.rewind-not-approved" });
     return queue.receipt(request.review_id)!;
   } catch (error) {
     queue.deliveryFailed(request.review_id, error instanceof Error ? error.message : "决定未送达执行方");
@@ -163,12 +163,12 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
   const deciding = new Map<string, Promise<AgentReviewReceipt>>();
   const requireIndex = async (id: string) => {
     const index = await ports.readIndex(id);
-    if (!index) throw new Error("检查点缺少原会话归属，不能回退");
+    if (!index) throw agentErrors.checkpoint_unknown("Checkpoint has no owning session", { key: "workbench.agent-host.error.checkpoint-missing" });
     return index;
   };
   const requestOf = async (sessionId: string, effect: Effect, intent: PrologueRewindIntent): Promise<AgentReviewRequest> => {
     const index = await requireIndex(sessionId);
-    if (!effect.pending) throw new Error("回退没有待审引用，不能批准");
+    if (!effect.pending) throw new Error("Rewind effect lacks a pending reference");
     const reviewId = `prologue:${effect.pending.ref.id}`;
     return { review_id: reviewId, reference: prologueReviewReference(index.owner, reviewId, effect, {
       session_id: sessionId, operation_id: intent.operation_id, checkpoint_id: intent.checkpoint_id, root_ref: intent.root_ref, directory: intent.directory.canonical_path,
@@ -187,7 +187,7 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
       const index = await requireIndex(sessionId);
       if (!index.rewinds?.length) return;
       const recovery = await runtime.effects.readRecovery();
-      if (recovery.unavailable.length) throw agentErrors.review_unreadable("回退执行账暂不可读，不能猜测结果");
+      if (recovery.unavailable.length) throw agentErrors.review_unreadable("Rewind history is unavailable", { key: "workbench.agent-host.error.rewind-unreadable" });
       for (const effect of recovery.effects) {
         if (effect.proposal.origin?.session !== sessionId || effect.proposal.origin.run !== undefined || !effect.pending || !effect.proposal.reviewRef) continue;
         const resource = await ports.readResource(effect.proposal.reviewRef) as { operationKey?: string };
@@ -210,11 +210,11 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
     restoring.set(sessionId, work);
     return work;
   };
-  const restore = (sessionId: string): Promise<void> => closed ? Promise.reject(agentErrors.runtime_closed("执行引擎正在关闭")) : restoreHistory(sessionId);
+  const restore = (sessionId: string): Promise<void> => closed ? Promise.reject(agentErrors.runtime_closed("The runtime is closing", { key: "common.error.service-stopping" })) : restoreHistory(sessionId);
   const refresh = async (projectId: string) => {
     if (!settledBoards.has(projectId)) {
       const report = await runtime.effects.readRecovery();
-      if (report.unavailable.length) throw agentErrors.review_unreadable("执行账暂不可读");
+      if (report.unavailable.length) throw agentErrors.review_unreadable("The execution ledger is unavailable", { key: "common.error.unavailable" });
       const sessions = new Set(report.effects.flatMap(effect => effect.proposal.origin?.session ? [effect.proposal.origin.session] : []));
       for (const id of sessions) if ((await ports.readIndex(id))?.owner.project_id === projectId) await restoreHistory(id);
       settledBoards.add(projectId);
@@ -245,8 +245,8 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
       return sessionCheckpoints(runtime, queue, index, session.session_id);
     },
     async prepareRewind(session, checkpointId) {
-      if (closed) throw agentErrors.runtime_closed("执行引擎正在关闭");
-      if (capability.busy!(session)) throw agentErrors.session_busy("这个会话已有回退在准备或等待审查");
+      if (closed) throw agentErrors.runtime_closed("The runtime is closing", { key: "common.error.service-stopping" });
+      if (capability.busy!(session)) throw agentErrors.session_busy("A rewind is already pending in this session", { key: "workbench.agent-host.error.rewind-pending" });
       const operationId = randomUUID();
       const held: { operationId: string; effect?: Effect; work?: Promise<void> } = { operationId };
       active.set(session.session_id, held);
@@ -257,9 +257,9 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
         try {
           const checkpoints = await capability.list(session);
           const item = checkpoints.find(entry => entry.checkpoint_id === checkpointId);
-          if (!item?.directory) throw agentErrors.checkpoint_unknown("当前会话没有这个检查点");
+          if (!item?.directory) throw agentErrors.checkpoint_unknown("Checkpoint not found in this session", { key: "workbench.agent-host.error.checkpoint-missing" });
           const open = await runtime.listOpenWork();
-          if (open.unavailable.length || open.items.some(work => work.origin.session === session.session_id)) throw agentErrors.session_busy("会话有未结束或未知操作，核对后才能回退");
+          if (open.unavailable.length || open.items.some(work => work.origin.session === session.session_id)) throw agentErrors.session_busy("Rewind blocked by unfinished or unknown operations", { key: "workbench.agent-host.error.rewind-busy" });
           const root = await runtime.workspace.authorize({ path: item.directory.canonical_path });
           const now = await runtime.readClock();
           const intent: PrologueRewindIntent = { operation_id: operationId, checkpoint_id: checkpointId, directory: item.directory, root_ref: root.ref, requested_at: new Date(now.wallTimeMs).toISOString() };
@@ -269,8 +269,8 @@ export function createPrologueCheckpoints(ports: Ports): AgentCheckpointsCapabil
             restrict: "ask",
             awaitApproval: async (effect) => {
               held.effect = effect;
-              if (closed) { await runtime.effects.cancel(effect.ref); throw agentErrors.runtime_closed("应用正在关闭，回退已撤回"); }
-              if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("回退没有活动审查等待");
+              if (closed) { await runtime.effects.cancel(effect.ref); throw agentErrors.runtime_closed("Rewind withdrawn during shutdown", { key: "workbench.agent-host.error.rewind-cancelled" }); }
+              if (!effect.pending || effect.state !== "awaiting-approval") throw new Error("Rewind has no active approval waiter");
               const request = await requestOf(session.session_id, effect, intent);
               reviewId = request.review_id;
               queue.request(request);

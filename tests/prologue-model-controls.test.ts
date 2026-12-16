@@ -91,8 +91,8 @@ test("PA-24: a reasoning effort reaches every model call of the round and is rec
   assert.deepEqual(f.requests[0]!.body.output_config, { effort: "high" }, "the Anthropic-format request carries the effort");
   assert.equal(view.frozen.reasoning_effort, "high", "the round records what it was sent with");
   const before = f.requests.length;
-  await assert.rejects(f.start({ reasoning_effort: "high", model_selection: { provider_id: "p", model_id: "plain" } }), /没有标注「plain」可调思考力度/);
-  await assert.rejects(f.start({ reasoning_effort: "extreme" }), /快速、平衡或深入/);
+  await assert.rejects(f.start({ reasoning_effort: "high", model_selection: { provider_id: "p", model_id: "plain" } }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.effort-unsupported", text_args: { model: "plain" } });
+  await assert.rejects(f.start({ reasoning_effort: "extreme" }), { code: "actions.input_invalid", text_key: "workbench.agent-host.error.effort-invalid" });
   assert.equal(f.requests.length, before, "a refused effort sends nothing");
   const none = await f.settle((await f.start()).ref);
   assert.equal("output_config" in f.requests.at(-1)!.body, false, "no effort chosen, no field");
@@ -110,7 +110,7 @@ test("PA-24: a running round switches to another model from its next call, with 
   const handle = await f.start();
   for (let i = 0; i < 200 && f.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
   // Refused, nothing changes: a model with a smaller window than the round was packed against.
-  await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "tiny" }), /上下文窗口比这一轮整理上下文所按的窗口小/);
+  await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "tiny" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-context", text_args: { model: "tiny" } });
   assert.equal((await f.adapter.read(handle.ref)).model_switch, undefined);
   await f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "large" });
   assert.deepEqual((await f.adapter.read(handle.ref)).model_switch, { requested: "large", requested_provider_id: "p" }, "asked for, not yet in effect");
@@ -125,7 +125,7 @@ test("PA-24: a running round switches to another model from its next call, with 
   assert.equal(view.frozen.provider_id, "p");
   assert.equal(view.frozen.model_id, "small", "the round still records what it started with");
   assert.ok(view.activity.some(item => item.name === "model-switch" && item.target === "small → large"));
-  await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /已经结束/);
+  await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-ended" });
 });
 
 test("PA-24: a round that thinks cannot be switched to a format without thinking; nothing changes", { timeout: 30_000 }, async t => {
@@ -134,7 +134,7 @@ test("PA-24: a round that thinks cannot be switched to a format without thinking
     async () => { await answered.promise; return sse("done"); });
   const handle = await f.start();
   for (let i = 0; i < 200 && f.requests.length < 1; i++) await new Promise(resolve => setTimeout(resolve, 10));
-  await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /开着思考/);
+  await assert.rejects(f.adapter.control(handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-thinking", text_args: { model: "chat" } });
   answered.resolve();
   const view = await f.settle(handle.ref);
   assert.equal(view.model_switch, undefined);
@@ -153,8 +153,8 @@ async function heldRound(t: import("node:test").TestContext, models: Record<stri
 test("PA-24: a switch the round cannot carry is refused and changes nothing — required prompt cache across formats, an effort the target is not marked for, a model that is not available; best-effort degrades across formats (D-53)", { timeout: 30_000 }, async t => {
   const chat = model("chat", { protocol: "openai-compatible", endpoint: "https://1.1.1.3/v1/chat/completions" });
   const required = await heldRound(t, { small: model("small", { prompt_cache: "required" }), chat });
-  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), /开着提示缓存，只能换同一种接口格式/);
-  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "missing" }), /所选模型不可用/);
+  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "chat" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-cache" });
+  await assert.rejects(required.adapter.control(required.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "missing" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-missing" });
   assert.equal((await required.adapter.read(required.handle.ref)).model_switch, undefined);
   required.release();
   assert.equal((await required.settle(required.handle.ref)).phase, "completed");
@@ -168,7 +168,7 @@ test("PA-24: a switch the round cannot carry is refused and changes nothing — 
   await bestEffort.settle(bestEffort.handle.ref);
 
   const effort = await heldRound(t, { small: model("small", { reasoning_effort: true }), plain: model("plain") }, { reasoning_effort: "medium" });
-  await assert.rejects(effort.adapter.control(effort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "plain" }), /没有标注「plain」可调思考力度/);
+  await assert.rejects(effort.adapter.control(effort.handle.ref, { kind: "switch-model", provider_id: "p", model_id: "plain" }), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.switch-effort", text_args: { model: "plain" } });
   assert.equal((await effort.adapter.read(effort.handle.ref)).model_switch, undefined);
   effort.release();
   await effort.settle(effort.handle.ref);

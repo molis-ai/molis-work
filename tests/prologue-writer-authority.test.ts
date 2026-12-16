@@ -221,7 +221,7 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
       await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), /独立的已授权目录/u);
       await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), /指向主工作区/u);
       await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), /重复/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), /互不包含/u);
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
     }
     assert.equal(calls, 0);
     const handle = await host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees });

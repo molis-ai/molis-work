@@ -1184,11 +1184,19 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     registry.detach(source.plugin_id);
     new HomeServices(temp).uninstall(source.plugin_id);
     await startService(temp, "notion");
-    await assert.rejects(library.validate(owner, tools), /已改变|断开|不可用/);
+    // The account change can be observed before or after its cached connection closes.
+    const stale = (error: unknown) => {
+      if (!(error instanceof ActionError)) return false;
+      if (error.code === "connector.request.changed") return error.kind === "conflict";
+      return error.code === "agent.mcp_refused" && error.kind === "invalid"
+        && (error.text_key === "workbench.agent-host.error.service-account-changed" || error.text_key === "workbench.agent-host.error.service-selection"
+          || error.text_key === "workbench.agent-host.error.service-disconnected" || error.text_key === "common.service.reauth-required");
+    };
+    await assert.rejects(library.validate(owner, tools), stale);
     await library.control(owner, saved.id, "connect");
     await library.validate(owner, (await library.list(owner))[0]!.tools);
     withConnectorConnections(temp, store => store.disconnect(started.connectionId));
-    await assert.rejects(library.validate(owner, tools), /已改变|断开|不可用/);
+    await assert.rejects(library.validate(owner, tools), stale);
     assert.notEqual((await library.list(owner))[0]!.health, "connected");
   } finally { await adapter?.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });

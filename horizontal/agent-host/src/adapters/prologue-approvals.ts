@@ -103,10 +103,10 @@ export class PrologueApprovalBridge {
   readonly #working = new Set<Promise<unknown>>();
   #closed = false;
 
-  #assertOpen(): void { if (this.#closed) throw agentErrors.pending_not_open("审查执行方正在关闭"); }
+  #assertOpen(): void { if (this.#closed) throw agentErrors.pending_not_open("The approval bridge is closing", { key: "common.error.service-stopping" }); }
 
   #track<T>(operation: () => Promise<T>): Promise<T> {
-    if (this.#closed) return Promise.reject(agentErrors.pending_not_open("审查执行方正在关闭"));
+    if (this.#closed) return Promise.reject(agentErrors.pending_not_open("The approval bridge is closing", { key: "common.error.service-stopping" }));
     const work = operation(); this.#working.add(work);
     return work.finally(() => this.#working.delete(work));
   }
@@ -138,16 +138,16 @@ export class PrologueApprovalBridge {
   mirror(input: MirrorPendingInput): AgentReviewRequest {
     this.#assertOpen();
     if (input.pending.state !== "open") {
-      throw agentErrors.pending_not_open("这笔待批已经结束，不能再放到审查面上");
+      throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     }
     if (input.pending.kind !== "effect-approval" || input.pending.origin?.session !== input.run.session_id
       || input.pending.origin?.run !== input.run.run_id || !input.owner.project_id || !input.owner.plugin_id) {
-      throw agentErrors.pending_unknown("待批来源与执行归属不一致，不能替用户批准");
+      throw agentErrors.pending_unknown("Approval origin does not match the execution", { key: "common.error.invalid" });
     }
     const reviewId = `prologue:${input.pending.ref.id}`;
     const previousRef = this.#pendingByReview.get(reviewId);
     if (previousRef && (previousRef.kind !== input.pending.ref.kind || previousRef.revision !== input.pending.ref.revision)) {
-      throw agentErrors.pending_unknown("同一审查不能换成另一版本的待批引用");
+      throw agentErrors.pending_unknown("Cannot rebind a review to another pending revision", { key: "common.error.invalid" });
     }
     const request = this.#queue.request({
       review_id: reviewId,
@@ -197,7 +197,7 @@ export class PrologueApprovalBridge {
     return this.#track(async () => {
       const pending = await this.#pendings.read(input.pendingRef);
       if (!pending) {
-        throw agentErrors.pending_unknown("执行主人那边找不到这笔待批");
+        throw agentErrors.pending_unknown("The pending approval was not found", { key: "workbench.agent-review.review-missing" });
       }
       const document = await this.#pendings.document(pending);
       const reference = await this.#pendings.reference(pending);
@@ -209,7 +209,7 @@ export class PrologueApprovalBridge {
       if (!this.#pendings.canAnswer(pending.ref)) {
         const reviewId = `prologue:${pending.ref.id}`;
         if (this.#queue.get(reviewId)) this.#queue.cancel(reviewId, "原执行等待已结束");
-        throw agentErrors.pending_not_open("原执行等待已结束，不能重新展示待批");
+        throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
       }
       const request = this.mirror({
         pending,
@@ -244,34 +244,34 @@ export class PrologueApprovalBridge {
     if (!commit) return this.#queue.respond(input);
     const pendingRef = this.#pendingByReview.get(input.review_id);
     if (!pendingRef) {
-      throw agentErrors.review_unknown("找不到这条待审操作");
+      throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
     }
     const pending = await this.#pendings.read(pendingRef);
     if (!pending) {
-      throw agentErrors.pending_unknown("执行主人那边找不到这笔待批");
+      throw agentErrors.pending_unknown("The pending approval was not found", { key: "workbench.agent-review.review-missing" });
     }
 
     const request = this.#queue.get(input.review_id);
     if (!request || !request.run || pending.ref.kind !== pendingRef.kind || pending.ref.revision !== pendingRef.revision || pending.ref.id !== pendingRef.id
       || pending.kind !== "effect-approval" || pending.origin?.session !== request?.run.session_id || pending.origin?.run !== request?.run.run_id) {
-      throw agentErrors.pending_unknown("执行方返回的待批与原审查不一致");
+      throw agentErrors.pending_unknown("Returned approval does not match the original review", { key: "common.error.invalid" });
     }
     if (pending.state !== "open") {
       // The execution owner already closed it. Our queue must not pretend the
       // user can still decide, and must not invent an approval.
       this.#queue.cancel(input.review_id, "执行主人已经结束了这笔待批");
       // The owner's refresh records cancellation; this late page request may already have lost its authority.
-      throw agentErrors.pending_not_open("这笔待批已经结束，请刷新后按当前状态处理");
+      throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     }
     if (!this.#pendings.canAnswer(pendingRef)) {
       this.#queue.cancel(input.review_id, "执行已中断，原待批没有活动等待方；需核对后继续");
-      throw agentErrors.pending_not_open("原执行已中断，不能通过批准旧待批恢复它");
+      throw agentErrors.pending_not_open("The original execution no longer waits for approval", { key: "workbench.agent-host.error.review-interrupted" });
     }
     // Whether a lasting allow may be kept was the queue's to refuse, from the same original permission target, before this handler ran.
     const source = commit.source;
     const standing = source?.kind === "policy" && ["agent.command-rule", "agent.workspace-tier", "agent.folder-write", "agent.desktop-app"].includes(source.owner);
     const hold = standing ? this.#useRule?.(request, source, approval?.permission) : undefined;
-    if (standing && !hold) throw agentErrors.review_not_permitted("原轮次不能继续使用这份许可");
+    if (standing && !hold) throw agentErrors.review_not_permitted("The round can no longer use the standing permission", { key: "workbench.agent-review.authority-ended" });
     let receipt: AgentReviewReceipt;
     try { receipt = await commit(() => { this.#assertOpen(); hold?.assertCurrent(); }); }
     catch (error) { hold?.release(); throw error; }
@@ -279,7 +279,7 @@ export class PrologueApprovalBridge {
     const assertCurrent = () => {
       this.#assertOpen();
       commit.assertCurrent(); hold?.assertCurrent();
-      if (!this.#pendings.canAnswer(pendingRef)) throw agentErrors.pending_not_open("原执行等待已结束，决定不会送达");
+      if (!this.#pendings.canAnswer(pendingRef)) throw agentErrors.pending_not_open("The original approval waiter has ended", { key: "workbench.agent-review.no-waiter" });
     };
 
     try {
@@ -295,14 +295,14 @@ export class PrologueApprovalBridge {
           requireSynchronous(approval?.beforeAnswer?.());
           if (hold) { hold.activate(); activated = true; }
           else if (receipt.source?.kind === "delegation" || receipt.source?.kind === "policy" && receipt.source.owner === "agent.assistant-reversible") {
-            if (!approval?.automatic) throw agentErrors.review_not_permitted("原自动许可不可读取");
+            if (!approval?.automatic) throw agentErrors.review_not_permitted("The original automatic permission is unavailable", { key: "workbench.agent-review.authority-ended" });
             approval.automatic.activate();
           }
         }
       }));
       if (input.decision === "approve" && result.authorized && input.remember === "permanent" && request.document.kind === "tool-operation" && receipt.source?.kind === "person") {
         try {
-          if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("原应用许可不可读取");
+          if (!approval || !this.#rememberDesktopApp) throw agentErrors.review_not_permitted("The original app permission is unavailable", { key: "workbench.agent-review.authority-ended" });
           this.#assertOpen(); commit.assertCurrent();
           await approval.beforeEffect();
           this.#assertOpen(); commit.assertCurrent();
@@ -337,10 +337,10 @@ export class PrologueApprovalBridge {
     return this.#track(async () => {
       const pendingRef = this.#pendingByReview.get(reviewId);
       if (!pendingRef) {
-        throw agentErrors.review_unknown("找不到这条待审操作");
+        throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
       }
       const pending = await this.#pendings.read(pendingRef);
-      if (!pending || pending.state !== "open") throw agentErrors.pending_not_open("这笔待批已结束");
+      if (!pending || pending.state !== "open") throw agentErrors.pending_not_open("The pending approval is closed", { key: "workbench.agent-review.cannot-decide" });
     });
   }
 }

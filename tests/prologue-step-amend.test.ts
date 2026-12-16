@@ -68,8 +68,8 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     // A change applies to the graph as it is now (decision 88 D6); the step's own state still guards it.
     current = await adapter.collaboration!.revise(started.ref, { kind: "estimate", node: "step-2", story_points: 2, reason: "核对工作量" }, "user");
     assert.equal(current.nodes.find(node => node.id === "step-2")?.story_points, 2);
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-1", reason: "x" }, "user"), /正在执行/, "a running step is not skipped from under the model");
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "unblock", node: "step-2", note: "x" }, "user"), /没有受阻/);
+    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "step-1", reason: "x" }, "user"), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-running" }, "a running step is not skipped from under the model");
+    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "unblock", node: "step-2", note: "x" }, "user"), { code: "agent.plan_step_refused", text_key: "workbench.agent-host.error.step-not-blocked" });
 
     current = await adapter.collaboration!.revise(started.ref, { kind: "insert", after: "step-1", title: "补一条回归测试", acceptance: "新测试通过" }, "user");
     assert.deepEqual(current.nodes.map(node => node.id), ["step-1", "user-1", "step-2", "step-3"]);

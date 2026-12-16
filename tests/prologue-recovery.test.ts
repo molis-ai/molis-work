@@ -571,10 +571,10 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
     assert.equal((await adapter.readSession(session)).latest_run?.phase, "reconcile-required");
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.answerable, false);
     assert.equal((await adapter.read(ref)).awaiting_input[0]?.prompt, "是否执行测试？");
-    await assert.rejects(adapter.recovery!.close(session, "another-run", 1), /不属于/);
+    await assert.rejects(adapter.recovery!.close(session, "another-run", 1), { code: "agent.run_unknown", text_key: "workbench.agent-host.error.round-wrong-session" });
     const closing = adapter.recovery!.close(session, ref.run_id, 1);
     await atClose;
-    await assert.rejects(adapter.recovery!.close(session, ref.run_id, 1), /仍在执行/);
+    await assert.rejects(adapter.recovery!.close(session, ref.run_id, 1), { code: "agent.session_busy", text_key: "workbench.agent-host.error.round-still-busy" });
     await assert.rejects(adapter.start({ session } as AgentStartRequest), /需要核对/);
     release(); await closing;
     const view = await adapter.readSession(session);

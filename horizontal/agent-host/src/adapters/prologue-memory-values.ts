@@ -25,7 +25,7 @@ export const dimensionTags = (dimensions: { readonly plugins?: readonly string[]
 });
 const objectOf = (text: string) => {
   const triple: unknown = JSON.parse(text);
-  if (!Array.isArray(triple) || triple.length !== 3 || !triple.every(part => typeof part === "string")) throw new Error("记忆的适用对象不是现行形状");
+  if (!Array.isArray(triple) || triple.length !== 3 || !triple.every(part => typeof part === "string")) throw new Error("Invalid stored memory audience tuple");
   return { plugin_id: triple[0] as string, kind: triple[1] as string, id: triple[2] as string };
 };
 export const tagDimensions = (tags: Readonly<Record<string, readonly string[]>> | undefined): Dimensions => ({

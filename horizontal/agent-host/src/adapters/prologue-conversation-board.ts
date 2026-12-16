@@ -126,7 +126,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
   };
   const indexOf = async (session: string) => {
     const saved = await index.read(session);
-    if (!saved) throw agentErrors.session_unknown("这段对话读不到，不能打开它的任务板");
+    if (!saved) throw agentErrors.session_unknown("Cannot load the session for its task board", { key: "workbench.agent-host.error.board-unavailable" });
     return saved;
   };
   const conversation = async (session: string) => open(conversationBoardKey(session), CONVERSATION_KEEP_FINISHED,
@@ -247,10 +247,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
     async queueCell(session: string, input: { after: string; task: string; directory: string; paths: string[]; person: string }): Promise<{ board: ExactRef<"task-board">; cell: string; target: { board: string; node: string; title: string } }> {
       const saved = await indexOf(session), projectId = saved.owner.project_id, projectRef = await projectBoard(projectId);
       const other = await index.read(input.after).catch(() => undefined);
-      if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("要等的那段对话不在这个项目里");
+      if (!other || other.owner.project_id !== projectId || input.after === session) throw agentErrors.session_unknown("Wait target is not another session in this project", { key: "workbench.agent-host.error.wait-other-session" });
       await project.sync(projectId, input.after, true);
       const theirs = await conversation(input.after), target = runtime.boards.get(projectRef).nodes.find(node => node.id === theirs.id);
-      if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
+      if (!target || ENDED_CELL.includes(target.state)) throw agentErrors.collaboration_conflict("Wait target has no active work", { key: "workbench.agent-host.error.wait-finished" });
       const ref = await conversation(session), cell = `queue-${randomUUID().slice(0, 12)}`;
       await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id: cell,
         title: `等「${target.title}」办完后再开始`, dependsOn: [], onFailure: "block-for-human", assignee: saved.ref }] });
@@ -410,7 +410,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         owners.set(ref.id, { kind: "conversation", session, project: saved.owner.project_id });
         opening.set(key, Promise.resolve(ref));
         try { await project.sync(saved.owner.project_id, session); }
-        catch (error) { failures.push({ board: ref.id, error: error instanceof Error ? error.message : String(error) }); }
+        catch (error) {
+          const code = codeOf(error);
+          failures.push({ board: ref.id, error: typeof code === "string" ? code : "Board resync failed" });
+        }
       }
       return failures;
     },

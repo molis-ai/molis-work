@@ -232,7 +232,7 @@ test("a stale pending cancels only its own review, and a mismatched origin never
   await assert.rejects(bridge.decide({ review_id: first.review_id, version: first.reference.version, decision: "approve", actor_id: "user" }), { code: "agent.review_already_decided" });
   assert.equal(queue.receipt("sibling")?.status, "pending");
   ledger.pending.state = "open";
-  assert.throws(() => bridge.mirror({ ...input, run: { ...RUN, session_id: "another-session" } }), /来源与执行归属不一致/);
+  assert.throws(() => bridge.mirror({ ...input, run: { ...RUN, session_id: "another-session" } }), { code: "agent.pending_unknown", text_key: "common.error.invalid" });
 });
 
 test("failed deny delivery remains visible and cannot be mistaken for an SDK denial", async () => {

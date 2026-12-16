@@ -2,6 +2,9 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "common.input-receipts.check": "核对送达",
+    "common.input-receipts.pending": "还没确认更正是否送达，请先核对。",
+    "common.input-receipts.not-sent": "更正未送达，可以再发。",
     "workbench.assistant-source.attachment": "附件 {n}",
     "workbench.assistant-source.loading": "正在读取原文…",
     "workbench.assistant-source.open": "打开原件",

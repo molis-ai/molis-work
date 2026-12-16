@@ -2,6 +2,9 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "common.input-receipts.check": "Check delivery",
+    "common.input-receipts.pending": "Delivery of the correction is unconfirmed. Check it first.",
+    "common.input-receipts.not-sent": "The correction didn’t arrive. You can send it again.",
     "workbench.assistant-source.attachment": "Attachment {n}",
     "workbench.assistant-source.loading": "Reading the source…",
     "workbench.assistant-source.open": "Open original",

@@ -3,6 +3,7 @@ import type { AgentFrozenStart } from "@molis-ai/molis-work-contracts/services/a
 import { SUBMIT_RESULT_TOOL } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
+import { tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
 import type { PrologueUsageReceipt } from "../inference.js";
 import { closeInputs, noteInputEvent, steerOf } from "./prologue-inputs.js";
@@ -709,8 +710,10 @@ function applyCompactionStarted(state: PrologueStreamState, _event: PrologueEven
   updateUsage(state);
   closeStreaming(state);
   const sequence = state.next_sequence++;
-  state.activity.push({ call_id: `context-compaction-${sequence}`, name: "compaction", target: "保留历史原文",
-    state: "started", summary: "正在选择继续任务所需的原文片段", output: "正在整理较早上下文；原始会话与执行记录保留。", at, sequence });
+  state.activity.push({ call_id: `context-compaction-${sequence}`, name: "compaction", state: "started", at, sequence,
+    target: tryUiText("common.agent.compaction.target") ?? UI_TEXT_UNAVAILABLE,
+    summary: tryUiText("common.agent.compaction.started") ?? UI_TEXT_UNAVAILABLE,
+    output: tryUiText("common.agent.compaction.working") });
   state.phase = "compacting";
   return true;
 }
@@ -721,9 +724,11 @@ function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, 
   const skipped = event.type === "compaction-skipped";
   if (activity && (succeeded || skipped) && event.usageRecorded === true) state.compaction_unaccounted = Math.max(0, state.compaction_unaccounted - 1);
   updateUsage(state);
-  const replaced = (event as { replaced?: number }).replaced;
+  const replaced = succeeded ? event.replaced : undefined;
   const message = succeeded
-    ? `已整理较早上下文${Number.isSafeInteger(replaced) ? `（替换 ${replaced} 条模型可见记录）` : ""}；当前要求与保留原文继续生效，原始会话未删除。`
+    ? (typeof replaced === "number" && Number.isSafeInteger(replaced)
+      ? tryUiText("common.agent.compaction.replaced", { count: replaced }) ?? String(replaced)
+      : tryUiText("common.agent.compaction.updated") ?? UI_TEXT_UNAVAILABLE)
     : skipped ? "整理结果未缩短上下文，原上下文继续保留。" : event.type === "compaction-cancelled" ? "上下文整理已取消，原上下文未被替换。" : "上下文整理失败，原上下文未被替换；窗口还放得下就接着用它，放不下这一轮会停下。";
   if (activity) replaceActivity(state.activity, activity, { state: succeeded || skipped ? "completed" : "failed", summary: message, output: message, at });
   state.phase = "running";

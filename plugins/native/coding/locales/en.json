@@ -631,7 +631,7 @@
     "coding.facts.actions": "Abilities this turn",
     "coding.facts.character": "Character this turn",
     "coding.facts.compaction": "Context tidying",
-    "coding.facts.compaction-value": "Automatic · picks earlier text when the estimate passes {tokens} tokens · v{version}",
+    "coding.facts.compaction-value": "Automatic · updates the working snapshot above an estimated {tokens} tokens · v{version}",
     "coding.facts.configuration": "settings {version}",
     "coding.facts.empty": "This turn’s results, checks and run record show here.",
     "coding.facts.host-tools": "Built-in tools this turn",

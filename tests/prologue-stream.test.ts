@@ -1,6 +1,7 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
 import assert from "node:assert/strict";
 import test from "node:test";
+import { chinesePagePacks, withPagePacks } from "./fixtures/page-text-packs.js";
 import {
   applyRunEvent,
   closeInterruptedPrologueStream,
@@ -495,7 +496,9 @@ test("compaction evidence survives event replay and does not replace task or com
     { type: "compaction-started" }, { type: "compaction-cancelled" }, { type: "cancelled" },
   ];
   const live = emptyPrologueStreamState(), replay = emptyPrologueStreamState();
-  for (const event of events) { applyRunEvent(live, event, null); applyRunEvent(replay, event, null); }
+  withPagePacks("zh", chinesePagePacks(), () => {
+    for (const event of events) { applyRunEvent(live, event, null); applyRunEvent(replay, event, null); }
+  });
   assert.deepEqual(live, replay);
   assert.equal(live.turns[0]?.text, "原建议不是已修改");
   assert.equal(live.activity[0]?.state, "completed"); assert.match(live.activity[0]?.output ?? "", /7 条/);

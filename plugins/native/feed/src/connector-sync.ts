@@ -143,7 +143,8 @@ export class FeedConnectorSync {
         this.recordActionableSourceFault(latest, listenerResult.error_code!, completedAt);
       });
       await this.feed.flushPendingJudgments();
-      throw feedErrors.connector_failed("Account source pull failed", connectorFailureText(failure, source.name), { error_code: listenerResult.error_code! });
+      throw feedErrors.connector_failed("Account source pull failed", connectorFailureText(failure, source.name), { error_code: listenerResult.error_code! },
+        failure === "needs_auth" ? "reconnect" : undefined);
     }
     const mode = connectorReceipt.mode === "fixture" ? "fixture" : "live";
     const cursor = listener.checkpoint().cursor;

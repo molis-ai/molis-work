@@ -589,6 +589,7 @@ test("Connector service persists cursor only after success and safely replays or
         assert.ok(providerFailure(error, "connector.needs_auth"));
         assert.equal(error.text_key, "feed.error.source-reauthorize");
         assert.deepEqual(error.text_args, { name });
+        assert.equal(error.recovery, "reconnect", "a source whose account needs signing in again offers the connection settings");
         assert.ok(!error.message.includes(name));
         return true;
       },

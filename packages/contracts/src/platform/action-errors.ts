@@ -167,6 +167,8 @@ export type ErrorCodeRaisers<Reasons extends Readonly<Record<string, ActionError
     message: string,
     text?: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
+    /** This one failure's next step, when it differs from the code's: one code an owner raises for several underlying causes. */
+    recovery?: ActionRecovery,
   ) => ActionError;
 };
 
@@ -188,11 +190,12 @@ export function defineErrorCodes<const Reasons extends Readonly<Record<string, A
   recoveries?: Readonly<{ [Reason in keyof Reasons]?: ActionRecovery }>): ErrorCodeRaisers<Reasons> {
   if (!OWNER_PREFIX.test(prefix)) throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：写主人的名字，小写字母开头，可含数字和下划线，用点接子段（prefix）`);
   if (prefix.split(".")[0] === "actions") throw new TypeError(`错误码前缀 ${JSON.stringify(prefix)} 不合规：actions 是平台自己的，主人要用自己的名字开头`);
-  const raise = (code: string, kind: ActionErrorKind, recovery: ActionRecovery | undefined) => (
+  const raise = (code: string, kind: ActionErrorKind, declared: ActionRecovery | undefined) => (
     message: string,
     text?: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
-  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery });
+    recovery?: ActionRecovery,
+  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery: recovery ?? declared });
   const declared: Readonly<Record<string, unknown>> = recoveries ?? {};
   for (const [reason, recovery] of Object.entries(declared)) {
     if (!Object.hasOwn(reasons, reason)) throw new TypeError(`Recovery for ${prefix}.${reason} names a reason that is not declared`);

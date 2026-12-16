@@ -1,5 +1,4 @@
 import { isIP } from "node:net";
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { oauthTenantSiteOrigin } from "@molis-ai/molis-work-plugin-sdk/oauth";
 import { publicAddress } from "../public-https.js";
 import type { ConnectorRequestCredential, ConnectorRequestTenant } from "@molis-ai/molis-work-contracts/services/connector-host";
@@ -28,48 +27,24 @@ import { platformChanged } from "../platform-changes.js";
 import { type PublicHttpsTestServer, type PublicLookup, sendPublicHttps } from "../public-https.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "../ui-text-provider.js";
 import { currentLocale, htmlLang } from "../web-locale.js";
+import {
+  type ConnectorAuthorizationPresentation,
+  bindConnectorAuthorizationProtocol,
+  clearConnectorAuthorizationPresentation,
+  readConnectorAuthorizationPresentation,
+  saveConnectorAuthorizationPresentation,
+} from "./authorization-presentation.js";
 import { assertConnectorCredentialVault, OAUTH_CALLBACK } from "./install-auth.js";
 import type { LocalMcpLaunch, LocalMcpSetup, McpSourceCheck } from "./mcp-transport.js";
 import { type ConnectorAuthorizationSession, type ConnectorProtocolConfiguration, type ConnectorWordReader, connectorProtocolSecrets, hasConnectorsStore, inConnectorTransaction, invalidateConnectorRequests, literalConnectorWord, normalizeConnectorTokenInput, readConnectorsStore, rememberVerifiedAccount, tokenEndpointRefused, withConnectorConnections, withConnectorProtocols, withConnectorRequest, withConnectorsStore } from "./store.js";
 
-// ---------------------------------------------------------------------------
-// connector-authorization-presentation.ts
-// ---------------------------------------------------------------------------
-
-/** Protocol UI state is never part of the model-facing status. Codes stay inside the protected form. */
-interface ConnectorAuthorizationPresentation { authorization_url?: string; user_code?: string; device_state?: string; origin?: string; cli_job?: string }
-interface StoredPresentation extends ConnectorAuthorizationPresentation { protocol?: { state: string; service: string } }
-const reference = (id: string) => {
-  if (!isUuid(id)) throw connectorErrors["connector.connection.invalid"]("接入请求标识无效");
-  return `connector-authorization:${id}:presentation`;
+export {
+  type ConnectorAuthorizationPresentation,
+  bindConnectorAuthorizationProtocol,
+  clearConnectorAuthorizationPresentation,
+  readConnectorAuthorizationPresentation,
+  saveConnectorAuthorizationPresentation,
 };
-export function saveConnectorAuthorizationPresentation(home: string, id: string, value: ConnectorAuthorizationPresentation): void {
-  if (value.authorization_url) {
-    const url = new URL(value.authorization_url);
-    if ((url.protocol !== "https:" && !isLoopbackHttpUrl(url)) || url.username || url.password) throw connectorErrors["connector.connection.invalid"]("服务返回的授权地址无效");
-  }
-  runWithMolisWorkHome(home, () => createFileSecretStore().put(reference(id), JSON.stringify({ ...readStored(home, id), ...value })));
-}
-function readStored(home: string, id: string): StoredPresentation | undefined {
-  const value = runWithMolisWorkHome(home, () => createFileSecretStore().get(reference(id)));
-  return value ? JSON.parse(value) as StoredPresentation : undefined;
-}
-export function bindConnectorAuthorizationProtocol(home: string, id: string, state: string, service: string): void {
-  runWithMolisWorkHome(home, () => createFileSecretStore().put(reference(id), JSON.stringify({ ...readStored(home, id), protocol: { state, service } })));
-}
-export function readConnectorAuthorizationPresentation(home: string, id: string): ConnectorAuthorizationPresentation | undefined {
-  const value = readStored(home, id);
-  if (!value) return undefined;
-  const { protocol, ...presentation } = value;
-  return presentation;
-}
-export function clearConnectorAuthorizationPresentation(home: string, id: string): void {
-  const protocol = readStored(home, id)?.protocol;
-  if (protocol) {
-    withConnectorProtocols(home, store => store.discard(protocol.state));
-  }
-  runWithMolisWorkHome(home, () => createFileSecretStore().delete(reference(id)));
-}
 
 // ---------------------------------------------------------------------------
 // connector-authorization-status.ts

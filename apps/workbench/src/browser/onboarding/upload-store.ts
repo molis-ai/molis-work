@@ -1,7 +1,10 @@
 import { accountCachePrefix, pageSessionScope } from "../../account-cache-key.js";
-import type { Scan } from "./files.js";
+import type { Scan, UploadFile } from "./files.js";
 import type { Selection, Progress } from "./state.js";
 import type { SourceKind } from "./types.js";
+
+const uploadList = (value: unknown): value is UploadFile[] =>
+  Array.isArray(value) && value.every((entry) => typeof entry?.path === "string" && entry.file instanceof File);
 
 function onboardingUploadsDbName() {
   const scope = pageSessionScope(document.querySelector<HTMLMetaElement>('meta[name="molis-work-page-session"]')?.content);
@@ -48,8 +51,8 @@ export function createUploadStore(selection: Selection, progress: Progress) {
   const { partialRestoredKinds, pausedUploads } = progress;
   async function saveUploadFiles(
     kind: SourceKind,
-    list: File[],
-    chosen: File[],
+    list: UploadFile[],
+    chosen: UploadFile[],
     partial: boolean,
     state: Omit<Scan, "kind" | "list" | "chosen"> & { total: number },
   ) {
@@ -110,21 +113,23 @@ export function createUploadStore(selection: Selection, progress: Progress) {
           const k = String(c.key);
           if (k.startsWith(p)) {
             const sk = k.slice(p.length) as SourceKind;
-            if (Array.isArray(c.value?.files) && c.value.files.length) uploads.set(sk, c.value.files);
-            if (c.value?.partial) {
-              partialRestoredKinds.add(sk);
-              if (Array.isArray(c.value.all))
+            const { files, partial, all } = c.value;
+            if (uploadList(files) && (!partial || uploadList(all))) {
+              if (files.length) uploads.set(sk, files);
+              if (partial) {
+                partialRestoredKinds.add(sk);
                 pausedUploads.set(sk, {
                   kind: sk,
-                  list: c.value.all,
+                  list: all,
                   index: c.value.index || 0,
-                  chosen: c.value.files || [],
+                  chosen: files,
                   bytes: c.value.bytes || 0,
                   reasons: c.value.reasons || { ignored: 0, secret: 0, unreadable: 0 },
                   rules: c.value.rules || [],
                   baseEntries: c.value.baseEntries || 0,
                   dupEntries: c.value.dupEntries || 0,
                 });
+              }
             }
           } else if (!resumePrefix || !k.startsWith(resumePrefix)) {
             c.delete();

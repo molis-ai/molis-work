@@ -188,6 +188,7 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     budget: "budget",
     refused: "refused",
     "output-truncated": "truncated",
+    "request-refused": "provider",
     "model-error": "provider",
   };
   const GENERAL_ERROR_CODE: Readonly<Record<string, FailureKind>> = {

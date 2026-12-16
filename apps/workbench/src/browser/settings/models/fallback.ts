@@ -9,7 +9,9 @@ interface Preference {
 
 // 备用模型 (104-1): read from and written through the assistant preferences. Choosing one is confirmed on one screen first; the
 // origin confirmed is stored with it, and a model since moved to another address shows as not in use until chosen again.
-export function bindFallback(fallback: HTMLElement) {
+export function bindFallback(root: HTMLElement) {
+  const fallback = root.querySelector<HTMLElement>("[data-model-fallback]");
+  if (!fallback) return;
   const path = "/api/assistant/preferences";
   const choice = fallback.querySelector<HTMLSelectElement>("[data-model-fallback-choice]")!,
     note = fallback.querySelector<HTMLElement>("[data-model-fallback-note]")!;

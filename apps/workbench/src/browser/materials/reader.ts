@@ -213,7 +213,8 @@ export function materialsReader({ name, esc, body, tools, held, problem, post, r
       ...(range.end !== undefined ? { start: range.start, end: range.end } : {}),
       ...(port ? { port } : {}),
     };
-    button.disabled = true;
+    // Native disabled would blur the trigger just focused by the passage list. Block activation in act instead.
+    button.setAttribute("aria-disabled", "true");
     try {
       const result = await post<MaterialsCaptureResult>("/api/materials/capture", input);
       return state === target ? result : null;
@@ -221,7 +222,7 @@ export function materialsReader({ name, esc, body, tools, held, problem, post, r
       if (state === target) say(error);
       return null;
     } finally {
-      button.disabled = false;
+      button.removeAttribute("aria-disabled");
     }
   };
   const quote = async (range: Passage, button: HTMLButtonElement) => {
@@ -382,7 +383,7 @@ export function materialsReader({ name, esc, body, tools, held, problem, post, r
     menu.querySelector<HTMLButtonElement>("[role=menuitem]")?.focus();
   };
   const act = async (action: string | null, button: HTMLButtonElement) => {
-    if (!state) return;
+    if (!state || button.getAttribute("aria-disabled") === "true") return;
     say(null);
     if (action === "next") {
       await next(button);

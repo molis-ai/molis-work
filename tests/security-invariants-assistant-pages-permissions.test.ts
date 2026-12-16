@@ -582,35 +582,49 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
     (await current.service.read(work.work_id)).work.state === "completed" ? true : undefined);
   await send(f);
   const original = await pending(f);
-  const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/permission`;
-  const reference = { review_id: original.review_id, version: original.version, lifetime: "work" };
-  const { automatic } = await web.web.get<{ automatic: { storage_version: number; candidate_digest: string; candidates: Array<{ state: string; exact_parameters?: string }> } }>(
-    path + "?" + new URLSearchParams(reference));
-  assert.equal(automatic.candidates[0]?.state, "ready");
-  assert.equal(automatic.candidates[0]!.exact_parameters, JSON.stringify({ note: originalNote }));
-  const saved = await web.web.post<{ selection: { id: string; mode: string } }>(path, {
-    ...reference, mode: "automatic", expected_version: automatic.storage_version, candidate_digest: automatic.candidate_digest,
-  });
-  assert.equal(saved.selection.mode, "automatic");
-  assert.deepEqual(writes, [], "saving future scope sends no business request");
-  await until("original work stopped after selection", async () => !(await f.service.read(work.work_id)).reviews.length ? true : undefined);
-  await send(f); await complete(f);
-  await until("delegation review settled", async () => {
-    await f.agents.agentHost.reviews.refresh(f.projectId);
-    return f.reviews().find(row => row.source?.kind === "delegation" && row.source.delegation.id === saved.selection.id && row.effect_settled);
-  });
+  const path = `/projects/${f.projectId}/api/assistant/works/${work.work_id}/reviews/`;
+  assert.equal(original.remember_tool, true);
+  assert.equal(original.permission_available, undefined);
+  assert.ok(original.fields.some(field => field.value === JSON.stringify({ note: originalNote }, null, 2)));
+  assert.deepEqual(writes, [], "preview sends no business request");
+  await web.web.post(path + original.review_id, { version: original.version, decision: "approve" });
+  await complete(f);
+  const allowed = [{ account: "/personal", note: originalNote }];
+  assert.deepEqual(writes, allowed);
+  await send(f, first.action, originalNote + "!");
+  const changed = await pending(f);
+  assert.ok(changed.fields.some(field => field.value === JSON.stringify({ note: originalNote + "!" }, null, 2)));
+  await assert.rejects(web.web.post(path + original.review_id, { version: original.version, decision: "approve", remember: "permanent" }),
+    { code: "agent.review_already_decided" });
+  assert.deepEqual(writes, allowed, "a once-only decision cannot authorize a different final character");
+  await f.service.outcomes.decide(work.work_id, { review_id: changed.review_id, version: changed.version, decision: "reject" });
+  await complete(f);
+  await send(f);
+  const keep = await pending(f);
+  await web.web.post(path + keep.review_id, { version: keep.version, decision: "approve", remember: "permanent" });
+  await complete(f);
+  allowed.push(allowed[0]!);
+  assert.deepEqual(writes, allowed);
+  const grants = await f.host.permissions!.service.listGrants(f.caller, { scopeKey: "home", subjectKey: "assistant", capabilityPrefix: `mcp-tool:${first.id}:` });
+  assert.equal(grants.items.length, 1);
+  const grant = grants.items[0]!;
+  assert.equal(grant.source, "approval_card");
+  assert.ok(grant.capability.startsWith(`mcp-tool:${first.id}:record_note#`));
+  assert.ok(!JSON.stringify(grant).includes("<final>"));
   await web.close();
   const next = await f.reopen();
   await send(next); await complete(next);
-  const allowed = [{ account: "/personal", note: originalNote }, { account: "/personal", note: originalNote }];
+  allowed.push(allowed[0]!);
   assert.deepEqual(writes, allowed);
-  for (const [target, note] of [[other.action, originalNote], [first.action, originalNote + "!"]] as const) {
-    await send(next, target, note);
-    const review = await pending(next);
-    assert.deepEqual(writes, allowed, "new account or arguments still require a decision");
-    await next.service.outcomes.decide(work.work_id, { review_id: review.review_id, version: review.version, decision: "reject" });
-    await complete(next);
-  }
+  await until("original UPS grant answered after restart", async () => {
+    await next.agents.agentHost.reviews.refresh(f.projectId);
+    return next.reviews().find(row => row.source?.kind === "policy" && row.source.owner === "agent.mcp-tool" && row.source.id === grant.grantId && row.effect_settled);
+  });
+  await send(next, other.action);
+  const otherAccount = await pending(next);
+  assert.deepEqual(writes, allowed, "a different account still requires a decision");
+  await next.service.outcomes.decide(work.work_id, { review_id: otherAccount.review_id, version: otherAccount.version, decision: "reject" });
+  await complete(next);
   const gate = { entered: Promise.withResolvers<void>(), release: Promise.withResolvers<void>() };
   pause = gate;
   try {
@@ -622,9 +636,10 @@ test("APR-07/08/11 ASC-51/52: Assistant reuses one real connector MCP tool acros
     await complete(next);
     assert.deepEqual(writes, allowed, "changing the account generation during real tool discovery leaves no remote write");
   } finally { gate.release.resolve(); }
+  await next.host.permissions!.service.revoke(next.caller, grant.grantId);
   await send(next);
   const expired = await pending(next);
-  assert.deepEqual(writes, allowed, "the prior account revision cannot become automatic again");
+  assert.deepEqual(writes, allowed, "even the identical note cannot use the withdrawn grant");
   await next.service.outcomes.decide(work.work_id, { review_id: expired.review_id, version: expired.version, decision: "reject" });
   await complete(next);
   // A real request that reached the server and lost its response settles on the original SDK effect as unknown.

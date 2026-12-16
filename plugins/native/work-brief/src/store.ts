@@ -2,7 +2,7 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import type { PluginDatabaseReader, PluginDatabaseTransaction, PluginSqlRow } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageSize as validatePageSize, type Page, type PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { searchRevisionOf } from "@molis-ai/molis-work-contracts/platform/actions";
-import { finishCursorPage, overviewRows, type ActionCard, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
+import { finishCursorPage, overviewRows, type OverviewRowsWriter } from "@molis-ai/molis-work-plugin-sdk";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_KIND } from "./identity.js";
 import { briefFixed, type BriefBody, type BriefEdit, type BriefFixed, type BriefProposal, type BriefRecord, type BriefScope, type BriefVersion, type BriefVersionHead,
@@ -21,7 +21,7 @@ function briefPosition(cursor: string): [BriefScope, string, string] {
   try { value = JSON.parse(cursor); } catch { /* Invalid cursors use the same action error. */ }
   if (Array.isArray(value) && value.length === 3 && (value[0] === "home" || value[0] === "topic")
     && typeof value[1] === "string" && typeof value[2] === "string") return [value[0], value[1], value[2]];
-  throw workBriefErrors.invalid("简报列表的游标无效");
+  throw workBriefErrors.invalid("Invalid brief list cursor", { key: "common.error.invalid" });
 }
 
 /**
@@ -55,7 +55,7 @@ export class BriefStore {
   constructor(private readonly db: PluginDatabaseReader | PluginDatabaseTransaction, private readonly partitionId: string, private readonly fixed?: PluginFixedVersionsClient) {}
 
   private get tx(): PluginDatabaseTransaction {
-    if (!("run" in this.db)) throw workBriefErrors.unavailable("简报的读取不写入");
+    if (!("run" in this.db)) throw workBriefErrors.unavailable("Cannot write through a brief reader", { key: "common.error.conflict" });
     return this.db;
   }
 
@@ -106,7 +106,7 @@ export class BriefStore {
   }
   get(briefId: string): BriefRecord {
     const brief = this.find(briefId);
-    if (!brief) throw workBriefErrors.not_found("这份简报已不存在", undefined, { brief_id: briefId });
+    if (!brief) throw workBriefErrors.not_found("Brief not found", { key: "work-brief.error.not-found" }, { brief_id: briefId });
     return brief;
   }
   home(): BriefRecord | null {
@@ -122,7 +122,7 @@ export class BriefStore {
 
   versions(brief: BriefRecord, request: PageRequest): Page<BriefVersionHead> {
     const size = pageSize(request), before = request.cursor == null ? null : Number(request.cursor);
-    if (before !== null && (!Number.isSafeInteger(before) || before < 1)) throw workBriefErrors.invalid("简报版本列表的游标无效");
+    if (before !== null && (!Number.isSafeInteger(before) || before < 1)) throw workBriefErrors.invalid("Invalid brief version cursor", { key: "common.error.invalid" });
     const rows = this.db.all(`SELECT version, base_version, as_of, created_at, produced_by_json FROM brief_versions
       WHERE brief_id = ? ${before === null ? "" : "AND version < ?"} ORDER BY version DESC LIMIT ?`,
       before === null ? [brief.brief_id, size + 1] : [brief.brief_id, before, size + 1]);
@@ -141,7 +141,7 @@ export class BriefStore {
     const version = Number(this.db.get("SELECT COALESCE(MAX(version), 0) AS top FROM brief_versions WHERE brief_id = ?", [brief.brief_id])?.top ?? 0) + 1;
     const moved = this.tx.run("UPDATE briefs SET current_version = ?, version = version + 1, updated_at = ?, title = ? WHERE id = ? AND version = ?",
       [version, at, title ?? brief.title, brief.brief_id, expectedRevision]);
-    if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", undefined, { brief_id: brief.brief_id });
+    if (Number(moved.changes) !== 1) throw workBriefErrors.conflict("Brief revision changed before append", { key: "work-brief.error.changed" }, { brief_id: brief.brief_id });
     this.tx.run("INSERT INTO brief_versions (brief_id, version, edition_id, base_version, as_of, created_at, produced_by_json, body_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
       [brief.brief_id, version, crypto.randomUUID(), brief.current_version || null, at, at, JSON.stringify(producedBy), JSON.stringify(body)]);
     const now = this.get(brief.brief_id);
@@ -181,7 +181,7 @@ export class BriefStore {
 
   marks(briefId: string): NextMark[] {
     return this.db.all("SELECT * FROM brief_next_marks WHERE brief_id = ? ORDER BY at, option_id", [briefId]).map(row => ({ option_id: text(row.option_id),
-      state: text(row.state) as NextMarkState, ...(row.card_json ? { card: parse<ActionCard | undefined>(row.card_json, undefined) } : {}), actor_id: text(row.actor_id), at: text(row.at) }));
+      state: text(row.state) as NextMarkState, ...(row.card_json ? { card: parse<NextMark["card"]>(row.card_json, undefined) } : {}), actor_id: text(row.actor_id), at: text(row.at) }));
   }
   mark(briefId: string, mark: NextMark | { option_id: string; state: null }): void {
     this.tx.run("DELETE FROM brief_next_marks WHERE brief_id = ? AND option_id = ?", [briefId, mark.option_id]);
@@ -194,7 +194,7 @@ export class BriefStore {
   answered<T>(actorId: string, requestId: string, hash: string): T | null {
     const row = this.db.get("SELECT request_hash, result_json FROM brief_requests WHERE actor_id = ? AND request_id = ?", [actorId, requestId]);
     if (!row) return null;
-    if (text(row.request_hash) !== hash) throw workBriefErrors.conflict("这个 request_id 已用于另一份草稿", undefined, { request_id: requestId });
+    if (text(row.request_hash) !== hash) throw workBriefErrors.conflict("Request ID already used for another draft", { key: "common.error.conflict" }, { request_id: requestId });
     return parse<T | null>(row.result_json, null);
   }
   answer(actorId: string, requestId: string, hash: string, result: unknown, at: string): void {

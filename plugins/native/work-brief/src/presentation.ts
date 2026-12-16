@@ -103,7 +103,7 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
     bindActionHandler(subject, async (input, caller) => {
       const stored = read(store => {
         const brief = store.find(input.subject_id);
-        if (!brief) throw workBriefErrors.not_found("这份简报已不存在", undefined, { brief_id: input.subject_id });
+        if (!brief) throw workBriefErrors.not_found("Brief not found", { key: "work-brief.error.not-found" }, { brief_id: input.subject_id });
         return { brief, version: store.version(brief) };
       });
       const visible = stored.version ? (await briefReader(ports.directory(), stored.version))(stored.version) : null;

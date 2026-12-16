@@ -60,7 +60,7 @@ class Unavailable extends Error {}
 async function checkedDraft(draft: Draft, current: BriefVersion | null, views: readonly ActionView[], ports: BriefPorts, at: string): Promise<Omit<BriefBody, "sources">> {
   const directory = ports.directory();
   for (const [index, claim] of draft.claims.entries()) {
-    if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("本人口述的句子不带依据", undefined, { claim: index });
+    if (claim.supplied_by === "owner" && claim.cites?.length) throw workBriefErrors.invalid("An owner-supplied claim cannot have citations", { key: "work-brief.error.owner-citations" }, { claim: index });
   }
   const subjects = [...draft.claims.flatMap(claim => claim.cites ?? []), ...(draft.attention ?? []).map(item => item.subject)];
   const reads = await readBriefSubjects(directory, views, subjects);
@@ -216,7 +216,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const brief = target(store, brief_id);
         if (!brief) return null;
         const shown = store.version(brief, version ?? brief.current_version), compared = compare_with ? store.version(brief, compare_with) : null;
-        if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("这一版已不存在", undefined, { brief_id: brief.brief_id, version: shown ? compare_with : version });
+        if (version && !shown || compare_with && !compared) throw workBriefErrors.not_found("Brief version not found", { key: "work-brief.error.version-not-found" }, { brief_id: brief.brief_id, version: shown ? compare_with : version });
         return { brief, shown, compared, proposal: store.proposal(brief.brief_id), edits: store.edits(brief.brief_id), marks: settledMarks(brief.brief_id, store.marks(brief.brief_id)) };
       });
       if (!stored) return { brief: null, version: null, proposal: null, edits: [], marks: [] };
@@ -234,7 +234,7 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
         const answered = store.answered<BriefSaved>(caller.actor_id, input.request_id, hash);
         if (answered) return { answered };
         const brief = input.new_topic ? null : target(store, input.brief_id);
-        if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("新建专题简报要给标题，不带 brief_id");
+        if (input.new_topic && (input.brief_id || !input.title)) throw workBriefErrors.invalid("A new topic needs a title and no brief_id", { key: "work-brief.error.new-topic" });
         return { brief, current: brief && store.version(brief) };
       });
       if ("answered" in before) return before.answered!;
@@ -307,13 +307,13 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
     }),
 
     bindActionHandler(workBriefActions.edit, ({ brief_id, claim_id, text }, caller) => {
-      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以直接修改简报");
+      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Editing a brief requires a direct human caller", { text_key: "work-brief.error.edit-person-only" });
       return writeBrief(caller, store => {
       const brief = store.get(brief_id), at = ports.now();
       // The change lands on the current version: a sentence a refresh or a draft took out meanwhile comes back as the person's own words.
       const current = store.version(brief) ?? { ...EMPTY };
       const existing = claim_id ? current.claims.find(claim => claim.claim_id === claim_id) : undefined;
-      if (!claim_id && text === null) throw workBriefErrors.invalid("要补的句子不能为空");
+      if (!claim_id && text === null) throw workBriefErrors.invalid("A new claim needs text", { key: "work-brief.claim.empty" });
       if (claim_id && !existing && text === null) return { result: saved(store, brief) };
       const id = claim_id ?? ports.newId("c");
       const claims = !existing ? [...current.claims, { claim_id: id, text: text!, cites: [], supplied_by: "owner" as const, edited: true as const }]
@@ -327,20 +327,20 @@ export function createBriefHandlers(ports: BriefPorts): ActionHandlerBinding[] {
     }); }),
 
     bindActionHandler(workBriefActions.resolve, ({ brief_id, proposal_id, discard, choices }, caller) => {
-      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "只有本人可以处理简报提案");
+      if (!isDirectBriefHuman(caller)) throw new ActionError("actions.forbidden", "Resolving a brief proposal requires a direct human caller", { text_key: "work-brief.error.proposal-person-only" });
       return writeBrief(caller, store => {
       const brief = store.get(brief_id), proposal = store.proposal(brief_id), at = ports.now();
-      if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("这份提案已不存在", undefined, { proposal_id });
+      if (!proposal || proposal.proposal_id !== proposal_id) throw workBriefErrors.not_found("Brief proposal not found", { key: "work-brief.error.proposal-not-found" }, { proposal_id });
       // Every change of the person since the draft is in `conflicts` (an edit re-measures the proposal); one that is not would be lost, so it is refused.
       const open = conflictsOf(store, brief_id, proposal.body.claims);
-      if (JSON.stringify(open.conflicts) !== JSON.stringify(proposal.conflicts)) throw workBriefErrors.conflict("简报刚被别处更新，请重新读取后再试", undefined, { brief_id });
+      if (JSON.stringify(open.conflicts) !== JSON.stringify(proposal.conflicts)) throw workBriefErrors.conflict("Brief edits changed since the proposal was prepared", { key: "work-brief.error.changed" }, { brief_id });
       if (discard) {
         store.dropProposal(brief_id);
         return { result: saved(store, brief), change: "proposal" };
       }
       const taken = new Map((choices ?? []).map(choice => [choice.claim_id, choice.take]));
       if (taken.size !== proposal.conflicts.length || proposal.conflicts.some(conflict => !taken.has(conflict.claim_id)))
-        throw workBriefErrors.invalid("每一处冲突都要选保留哪一种写法", undefined, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
+        throw workBriefErrors.invalid("Choices must cover exactly the proposal conflicts", { key: "work-brief.proposal.pick-all" }, { conflicts: proposal.conflicts.map(conflict => conflict.claim_id) });
       const current = store.version(brief) ?? { ...EMPTY };
       let claims = proposal.body.claims;
       for (const conflict of proposal.conflicts) {

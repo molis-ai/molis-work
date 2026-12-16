@@ -26,6 +26,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* What the next Send carries, and the next steps: rows over the words that give way as soon as there is none. */
   ${DOCK} > ${ROWS} { padding: 10px 12px 0; overflow: hidden; }
   ${DOCK} > ${ROWS}[hidden] { display: none; }
+  ${DOCK} > ${ROWS}[data-leaving] { position: absolute; pointer-events: none; }
   ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 27px; gap: 7px; overflow-x: auto; scrollbar-width: none; }
   ${DOCK} > .assistant-next-row .mw-ix-step { padding: 0 10px; border-radius: 99px; background: var(--control-fill-hover); box-shadow: none; color: var(--ink-soft); font-size: 12px; }
   ${DOCK} > .assistant-next-row .mw-ix-step:hover { background: var(--nav-press); color: var(--ink); }
@@ -50,7 +51,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 24px; max-height: 24px; overflow: hidden; resize: none; }
   ${IN} .mw-composer__input::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The foot: each part keeps its column in both. */
-  ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; }
+  ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; padding: 0; }
   ${IN} .mw-composer__to .mw-tag { max-width: 12em; cursor: pointer; }
   ${REST} .mw-composer__to .mw-tag { max-width: 9em; }
   ${IN} .work-item-pill { grid-area: 7 / 3; margin-inline: 6px 0; }
@@ -61,7 +62,8 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }
   /* What is placed beside ＋ (the workbench's key that opens the conversation) finds it by this name. */
   @supports (anchor-name: --x) { ${IN} .mw-composer__start > .mw-compose__anchor { anchor-name: --composer-add; } }
-  ${IN} .mw-composer__end { grid-area: 7 / 8; gap: 1px; }
+  /* The generic one-row composer has its own trailing inset. The capsule already has padding in both states. */
+  ${IN} .mw-composer__end { grid-area: 7 / 8; gap: 1px; margin-inline: 0; }
   ${IN} .mw-composer__foot .mw-btn--icon-only { width: 32px; min-width: 32px; height: var(--capsule-h); min-height: var(--capsule-h); border-radius: 10px; color: var(--muted); }
   ${IN} .mw-composer__foot .mw-btn--icon-only:hover:not(:disabled) { color: var(--ink); }
   ${IN} .mw-composer__end [data-composer-send].mw-btn--icon-only { width: var(--capsule-h); min-width: var(--capsule-h); margin-inline-start: 4px; border-radius: 50%; background: var(--action); color: var(--action-ink); }
@@ -91,22 +93,19 @@ export const CAPSULE_COMPOSER_STYLES = `
     ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
     ${IN} .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
     /* The receiver and its reset are two distinct touch targets. Neither may reach into the words. */
-    ${REST} .mw-composer__to .mw-tag { max-width: 9em; }
-    ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]) { min-width: calc(2 * var(--capsule-h)); }
+    ${IN} .mw-composer__to .mw-tag:has([data-composer-receiver]):has([data-tag-remove]) { min-width: calc(2 * var(--capsule-h)); }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
   }
-  /* With a recipient or a split send button, a phone needs the two rows even before typing.
-     Keep the circle, conversation key, attachment and send on the bottom row, in the same places. */
-  @media (max-width: 440px) {
-    ${PHONE} { grid-template-columns: repeat(3, var(--capsule-h)) minmax(0, 1fr) auto; row-gap: 4px; }
-    ${PHONE} > .mw-composer__text { grid-area: 5 / 1 / 6 / -2; padding: 0 8px; }
-    ${PHONE}:has(.mw-composer__to) > .mw-composer__text { grid-column-start: 3; }
-    ${PHONE} .mw-composer__to { grid-area: 5 / 1 / 6 / 3; margin: 0; }
-    ${PHONE} .mw-composer__to .mw-tag > svg { display: none; }
-    ${PHONE} .work-item-pill { grid-area: 2 / 1 / 3 / -1; justify-self: start; }
-    ${PHONE} .mw-composer__more { grid-area: 5 / -2 / 6 / -1; }
-    ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 3; }
-    ${PHONE} .mw-composer__end { grid-area: 7 / 4 / 8 / -1; justify-content: flex-end; }
+  /* Leave the whole line for a draft. The receiver and More sit together above the bottom row,
+     where the circle, conversation key, attachment and split send keep their own touch targets. */
+  @media (max-width: 600px) {
+    ${PHONE} { grid-template-columns: repeat(3, var(--capsule-h)) minmax(0, 1fr) var(--capsule-h); }
+    ${PHONE} > .mw-composer__text { grid-area: 5 / 1 / 6 / -1; padding: 0 8px 4px; }
+    ${PHONE} .mw-composer__to { grid-area: 7 / 1 / 8 / 4; margin: 0; }
+    ${PHONE} .work-item-pill { grid-area: 7 / 4; min-width: 0; }
+    ${PHONE} .mw-composer__more { grid-area: 7 / 5; }
+    ${PHONE} .mw-composer__start > .mw-compose__anchor { grid-area: 8 / 3; }
+    ${PHONE} .mw-composer__end { grid-area: 8 / 4 / 9 / -1; justify-content: flex-end; }
     ${PHONE} .mw-composer__end :is(.mw-btn--sm, .mw-btn-group > .mw-btn) { padding-inline: 4px; min-width: var(--capsule-h); }
   }
   /* A phone's one line keeps its words: the scene's choices come once the person is in it. */

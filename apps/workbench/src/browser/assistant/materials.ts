@@ -54,6 +54,7 @@ export function createMaterials({
   let active: Draft | undefined;
   const bindDraft = (draft: Draft) => {
     if (active === draft) return;
+    contextStrip?.dismiss();
     if (active) {
       picks.set(active, { files: tray.files, joined: new Set(tray.joined), removed: tray.removed });
       const kept = picks.get(draft);
@@ -147,11 +148,11 @@ export function createMaterials({
     // The page's object is named once; the sentence around it is the translation's own, so it keeps its own colon.
     // Not added, it is offered — unless something handed over from it already brings it along.
     const name = page && (page.object.title || page.object.id), label = page ? readText("workbench.assistant-materials.viewing-title", { title: name! }) : "";
-    if (page && page.included) items.push({ key: "object", label, object: page.object, auto: !tray.joined.has(objectKey(page.object)), put: page.externalSession,
+    if (page && page.included) items.push({ key: "object", label, source: ctx?.surface_title, object: page.object, auto: !tray.joined.has(objectKey(page.object)), put: page.externalSession,
       inlineNote: page.externalSession ? (live ? runningWhy : untrustedOnce) : "", note: page.externalSession ? (live ? runningWhy : untrustedOnce) : page.related ? readText("workbench.assistant-materials.objects-work") : "" });
     else if (page && !tray.files.some((file) => file.object && objectKey(file.object) === objectKey(page.object))) items.push({ key: "object", label, optional: true,
       ...(page.externalSession && live ? { addDisabled: true, disabledReason: runningWhy } : {}) });
-    if (page && page.included && !page.externalSession && ctx!.unsaved && ctx!.draft_text && !tray.removed.has("draft")) items.push({ key: "draft", label: readText("workbench.assistant-materials.unsaved-edits"), auto: true });
+    if (page && page.included && !page.externalSession && ctx?.unsaved && ctx.draft_text && !tray.removed.has("draft")) items.push({ key: "draft", excerpt: ctx.draft_text, source: ctx.surface_title, label: readText("workbench.assistant-materials.unsaved-edits"), auto: true });
     if (page && !page.externalSession) relatedWorks(page.object).filter((row) => row.work_id !== session.curId).slice(0, 2)
       .forEach((row) => items.push({ key: "work:" + row.work_id, label: readText("workbench.assistant-materials.belongs-work-named", { title: row.title }), optional: true, work: row }));
     if (tray.sel && !tray.removed.has("selection")) {
@@ -159,11 +160,11 @@ export function createMaterials({
       if (tray.sel.externalSession) {
         if (tray.joined.has("selection")) items.push({ key: "selection", label: selLabel, auto: false, put: true, inlineNote: live ? runningWhy : untrustedOnce, note: live ? runningWhy : untrustedOnce });
         else items.push({ key: "selection", label: selLabel, optional: true, ...(live ? { addDisabled: true, disabledReason: runningWhy } : {}) });
-      } else items.push({ key: "selection", label: selLabel, auto: true });
+      } else items.push({ key: "selection", excerpt: tray.sel.text, label: selLabel, auto: true });
     }
     tray.files.forEach((file) => {
       const extRef = isExternalSessionObj(file.object);
-      items.push({ key: "file:" + file.material_id, label: (file.reference ? readText("workbench.assistant-materials.quote-named", { title: file.title }) : conversation.materialTitle(file)), auto: false, put: true,
+      items.push({ key: "file:" + file.material_id, source: file.source?.title, excerpt: extRef ? undefined : file.text, label: (file.reference ? readText("workbench.assistant-materials.quote-named", { title: file.title }) : conversation.materialTitle(file)), auto: false, put: true,
         ...(extRef ? { inlineNote: live ? runningWhy : summaryOnce, note: live ? runningWhy : summaryHint } : {}) });
     });
     externalMentions().forEach((mention) => {
@@ -201,7 +202,7 @@ export function createMaterials({
     box: () => usageBox,
     current: () => (session.view && session.view.work.work_id === session.curId ? session.view : null),
   });
-  contextStrip = stripNode && createContextStrip({ signal: session.signal, strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
+  contextStrip = stripNode && createContextStrip({ signal: session.signal, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => { if (item && item.addDisabled) return; if (item && item.key === "selection") tray.joined.add("selection"); else { const page = pageObject(); if (page) tray.joined.add(objectKey(page.object)); } paintMats(); },
     drop: (item) => { dropMaterial(item); paintMats(); },
     go: (work) => { void switchTo(work.work_id); input.focus(); } });
@@ -228,7 +229,7 @@ export function createMaterials({
       list.push({ material_id: "object", kind: "object", title: page.object.title || page.object.id, explicit: true, object: page.object,
         source: { surface: ctx!.plugin_id || "page", ...(ctx!.plugin_id ? { plugin_id: ctx!.plugin_id } : {}) } });
     }
-    if (page && page.included && ctx!.unsaved && ctx!.draft_text && !tray.removed.has("draft")) {
+    if (page && page.included && ctx?.unsaved && ctx.draft_text && !tray.removed.has("draft")) {
       list.unshift({ material_id: "draft", kind: "text", title: readText("workbench.assistant-materials.unsaved-edits-named", { title: (ctx!.object && ctx!.object.title) || "" }), text: ctx!.draft_text,
         explicit: false, draft: true, source: { surface: ctx!.plugin_id, plugin_id: ctx!.plugin_id }, object: ctx!.object });
     }

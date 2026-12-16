@@ -65,15 +65,16 @@ export function createStrip({
   // Something in this work waits on the person; what to press is in the row above the input.
   const waitsOn = (work: AssistantWork | null) => Boolean(work && session.view && session.view.work.work_id === work.work_id && session.view.next_html && (WAITING.has(work.state) || session.view.has_waiting_step));
   const strip = island.querySelector<HTMLElement>("[data-assistant-strip]");
-  /* With the side pane out of sight (a narrow panel's closed drawer, or folded away), the conversation's top line
-     carries what the summary would when there is something to do: the state, the one next step, pause, resume or stop. */
+  /* Plain progress already belongs to the thread. Keep the compact top line
+     for decisions and controls that the editor cannot offer. */
   function paintStrip() {
     if (!strip || !panel) return;
     const work = session.view && session.view.work.work_id === session.curId ? session.view.work : getWork();
     display.stepRow?.paint();
     const state = work ? work.state : "idle", next = waitsOn(work);
     const liveChildren = work && session.view && session.view.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
-    strip.hidden = !work || panel.hidden || layout.sideOpen() || !(next || state === "running" || state === "paused" || liveChildren);
+    strip.hidden = !work || panel.hidden || layout.sideOpen() || !(next || state === "paused"
+      || handback.browserHeld.has(work.work_id) || (liveChildren && !isLive(state)));
     if (strip.hidden) return;
     strip.dataset.tone = WAITING.has(state) ? "waiting" : state === "running" ? "running" : "";
     const stateNode = strip.querySelector<HTMLElement>("[data-assistant-strip-state]")!, nowNode = strip.querySelector<HTMLElement>("[data-assistant-strip-now]")!;

@@ -1,11 +1,13 @@
 import type {
   AssistantRelatedWork, AssistantObjectRef, AssistantLanding,
 } from "@molis-ai/molis-work-contracts/services/assistant";
+import { sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { el } from "./stage.js";
 import type { ReadText } from "./types.js";
 
 export interface StripItem {
   key: string; label: string; work?: AssistantRelatedWork; object?: AssistantObjectRef; auto?: boolean;
+  source?: string; excerpt?: string;
   landing?: boolean; put?: boolean; note?: string; inlineNote?: string; optional?: boolean;
   addDisabled?: boolean; disabledReason?: string; infoOnly?: boolean;
 }
@@ -13,12 +15,18 @@ interface Landing extends Pick<AssistantLanding, "plugin_id" | "position" | "obj
   targets?: { text: string }[]; surroundings?: { heading_path?: string[]; before?: string };
 }
 
-export const createContextStrip = (input: { signal: AbortSignal; strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
+export const createContextStrip = (input: { signal: AbortSignal; field: HTMLTextAreaElement; onReading(): void; strip: HTMLElement; el: typeof el; readText: ReadText; items(): StripItem[]; open(): boolean; focused(): boolean; go(work: AssistantRelatedWork): void; add(item: StripItem): void; drop(item: StripItem): void }) => {
   const { strip, readText, el } = input;
   let signature = "";
   const row = el("div", "assistant-strip-row");
   row.dataset.overflowFade = "";
   strip.append(row);
+  const previews = sourcePreviews(strip, {
+    loading: readText("workbench.assistant-source.loading"), close: readText("workbench.assistant-source.close"),
+    open: readText("workbench.assistant-source.open"), failed: () => readText("workbench.assistant-source.failed"),
+    onReading: input.onReading,
+  });
+  input.signal.addEventListener("abort", previews.dispose, { once: true });
   row.addEventListener("focusin", (event) => (event.target as Element).scrollIntoView({ block: "nearest", inline: "nearest" }));
   row.addEventListener("wheel", (event) => {
     if (row.scrollWidth <= row.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
@@ -38,8 +46,22 @@ export const createContextStrip = (input: { signal: AbortSignal; strip: HTMLElem
       return go;
     }
     const node = el("span", "assistant-strip-chip" + (item.optional ? " is-optional" : "") + (item.landing ? " is-landing" : ""));
-    node.title = item.disabledReason || item.note || (item.optional ? readText("workbench.assistant-context-strip.not-added-assistant-can-t-see-work-won") : item.auto ? readText("workbench.assistant-context-strip.page") : readText("workbench.assistant-context-strip.added"));
-    const label = el("span", "assistant-strip-label", item.label);
+    const hint = item.disabledReason || item.note || (item.optional ? readText("workbench.assistant-context-strip.not-added-assistant-can-t-see-work-won") : item.auto ? readText("workbench.assistant-context-strip.page") : readText("workbench.assistant-context-strip.added"));
+    const label = el(item.landing ? "span" : "button", "assistant-strip-label", item.label);
+    if (label instanceof HTMLButtonElement) {
+      label.type = "button";
+      previews.bind(label, { title: item.label, read() {
+        // Resolve on demand: a selection or page draft may have changed since the
+        // strip was drawn. Optional objects have not been handed over for reading.
+        const all = input.items();
+        const current = all.find(one => one.key === item.key);
+        if (!current) return { problem: readText("workbench.assistant-source.unavailable") };
+        const place = current.source ?? (current.key.startsWith("file:") ? readText("workbench.assistant-source.attachment", {
+          n: all.filter(one => one.key.startsWith("file:")).indexOf(current) + 1,
+        }) : undefined);
+        return { location: place, excerpt: current.optional ? hint : current.excerpt || hint };
+      } });
+    } else node.title = hint;
     // The arrow and the short name are for the eye; a screen reader hears the whole sentence (「放进去的位置：…」).
     if (item.landing) { const arrow = el("span", "", "→"); arrow.setAttribute("aria-hidden", "true"); label.setAttribute("aria-hidden", "true"); node.append(arrow, el("span", "mw-sr-only", item.note)); }
     node.append(label);
@@ -83,14 +105,26 @@ export const createContextStrip = (input: { signal: AbortSignal; strip: HTMLElem
   const paint = () => {
     const items = input.items(), there = landingItem(items);
     if (there) items.push(there);
-    const shown = items.length > 0 && (input.open() || strip.contains(document.activeElement) || input.focused() || items.some((item) => item.put));
+    const held = strip.contains(document.activeElement);
+    const shown = items.length > 0 && (input.open() || previews.pinned || held || input.focused() || items.some((item) => item.put));
     strip.hidden = !shown;
-    if (!shown) return;
+    if (!shown) {
+      previews.dismiss();
+      if (!items.length) {
+        signature = "";
+        row.replaceChildren();
+        if (held) input.field.focus({ preventScroll: true });
+      }
+      return;
+    }
     const look = (item: StripItem) => JSON.stringify([item.label, item.optional, item.note, item.inlineNote, item.addDisabled, item.disabledReason, item.infoOnly]);
     const next = JSON.stringify(items.map((item) => [item.key, look(item)]));
     if (next === signature) return;
     signature = next;
     const focused = strip.contains(document.activeElement) ? document.activeElement : null, had = focused?.closest<HTMLElement>("[data-strip-key]")?.dataset.stripKey;
+    const previous = focused?.closest<HTMLElement>("[data-strip-key]");
+    const index = previous ? [...row.children].indexOf(previous) : -1;
+    const action = focused?.matches(".assistant-strip-act");
     const old = new Map(([...row.children] as HTMLElement[]).map((node) => [node.dataset.stripKey, node]));
     const nodes = items.map((item: StripItem) => {
       const kept = old.get(item.key), seen = look(item);
@@ -105,14 +139,12 @@ export const createContextStrip = (input: { signal: AbortSignal; strip: HTMLElem
     const place = () => { nodes.forEach((node, index) => { if (row.children[index] !== node) row.insertBefore(node, row.children[index] || null); }); while (row.children.length > nodes.length) row.lastElementChild!.remove(); };
     if (window.molisReflow) window.molisReflow(row, place); else place();
     if (had && !strip.contains(document.activeElement)) {
-      // Which button inside the chip had the focus, by its place in the chip: nothing is read back out of a label.
-      const oldChip = focused?.closest<HTMLElement>("[data-strip-key]"), focusedButton = focused?.closest("button");
-      const buttonIndex = oldChip && focusedButton ? [...oldChip.querySelectorAll("button")].indexOf(focusedButton) : -1;
-      const same = row.querySelector<HTMLElement>('[data-strip-key="' + CSS.escape(had) + '"]');
-      const buttons = same ? (same.matches("button") ? [same] : [...same.querySelectorAll("button")]) : [];
-      (buttons[buttonIndex >= 0 ? buttonIndex : 0] || row.querySelector("button"))?.focus();
+      const same = nodes.find(node => node.dataset.stripKey === had);
+      const next = same ?? nodes[index] ?? nodes[index - 1];
+      const focus = same && action && same.querySelector<HTMLElement>(".assistant-strip-act:not(:disabled)");
+      (focus || (next?.matches("button") ? next : next?.querySelector<HTMLElement>("button:not(:disabled)")) || input.field).focus({ preventScroll: true });
     }
   };
   strip.setAttribute("aria-label", readText("workbench.assistant-context-strip.going-send"));
-  return { paint, carried };
+  return { paint, carried, dismiss: previews.dismiss };
 };

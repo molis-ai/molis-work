@@ -598,6 +598,9 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-strip-chip.is-work{padding:0 8px;color:var(--muted);cursor:pointer}
   ${ASSIST} .assistant-strip-chip.is-landing{background:var(--accent-soft);box-shadow:none}
   ${ASSIST} .assistant-strip-label{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  ${ASSIST} button.assistant-strip-label { height: 100%; padding: 0; border: 0; border-radius: 6px; color: inherit; background: transparent; font: inherit; cursor: pointer; }
+  ${ASSIST} button.assistant-strip-label:is(:hover,[aria-expanded=true]) { color: var(--accent-strong); }
+  ${ASSIST} button.assistant-strip-label:focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset,-1px); }
   ${ASSIST} .assistant-strip-note{color:var(--faint);white-space:nowrap}
   ${ASSIST} .assistant-strip-act{flex:none;width:32px;height:32px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--muted);font:inherit;cursor:pointer}
   ${ASSIST} :is(.assistant-strip-act,.is-work):hover{background:var(--nav-hover);color:var(--ink)}

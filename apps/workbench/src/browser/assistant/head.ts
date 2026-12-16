@@ -138,7 +138,7 @@ export function createHead({
     if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setMore(false, true); return; }
     if (event.key === "Tab") { setMore(false); return; }
     if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = [...moreMenu.querySelectorAll<HTMLElement>("[role=menuitem]")], at = items.indexOf(document.activeElement as HTMLElement);
+    const items = [...moreMenu.querySelectorAll<HTMLElement>("[role=menuitem]:not([hidden]):not(:disabled)")], at = items.indexOf(document.activeElement as HTMLElement);
     event.preventDefault(); items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
   });
   document.addEventListener("pointerdown", (event) => { if (moreMenu && !moreMenu.hidden && event.target instanceof Element && !moreMenu.contains(event.target) && !moreKey.contains(event.target)) setMore(false); }, { capture: true, signal: session.signal });

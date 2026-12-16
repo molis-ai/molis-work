@@ -4,6 +4,9 @@ import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
+import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
+import { pageText } from "./fixtures/page-text.js";
+import { replayWork } from "./fixtures/assistant-stream-replay.js";
 import { putInput } from "./fixtures/assistant-send-journey.js";
 
 const thread = "[data-assistant-thread]";
@@ -68,6 +71,19 @@ test("CUI-11/19: two identically named originals remain distinct, return to the 
   })()`);
   assert.ok(copied.includes("本周全量订单为 120 笔。") && copied.includes("回归尚未通过，计划周五上线。"));
   assert.ok(copied.includes("退款暂未核实。") && !copied.includes("#ref-"));
+  await putInput(browser, "保留正在编辑的补充");
+  const hover = await evaluate<{ x: number; y: number }>(`(() => {
+    const input = ${look(input)};
+    input.focus(); input.setSelectionRange(2, 5, "backward");
+    selected.scrollIntoView({ block: "center", behavior: "instant" });
+    const { left, width, top, height } = selected.getBoundingClientRect();
+    return { x: left + width / 2, y: top + height / 2 };
+  })()`);
+  await command("Input.dispatchMouseEvent", { type: "mouseMoved", ...hover }, sessionId);
+  await waitFor(`document.querySelector('.mw-source-preview[role=tooltip] p')?.textContent === ${JSON.stringify(line)}`);
+  await key("Escape");
+  assert.deepEqual(await evaluate(`[document.activeElement === ${look(input)}, ${look(input)}.selectionStart, ${look(input)}.selectionEnd,
+    ${look(input)}.selectionDirection, Boolean(document.querySelector('.mw-source-preview'))]`), [true, 2, 5, "backward", false]);
   await click(list + " summary");
   await click(list + " > button");
   await waitFor("document.activeElement === markers[0]");
@@ -111,6 +127,36 @@ test("CUI-11/19: two identically named originals remain distinct, return to the 
     } else await key("Escape");
     await waitFor(`document.activeElement === selected && selected.getClientRects().length && !${look(passage)}`);
     assert.ok(Math.abs(await evaluate<number>("selected.getBoundingClientRect().top") - before) < 2);
+  }
+  await browser.setViewport(1440, 960);
+  const files = "[data-side-block=files]", discussion = "[data-side-block=discussion]";
+  await evaluate(`for (const tab of ["discussion","files"]) document.dispatchEvent(new CustomEvent("molis:side-open",{ detail:{tab} }))`);
+  await waitFor(`${look(files)}?.checkVisibility() && ${look(discussion)}?.checkVisibility()`);
+  await click(files + " [data-side-fold]");
+  const folded = `${look(files)}.checkVisibility() && ${look(files)}.hasAttribute("data-folded") && ${look(discussion)}.checkVisibility()`;
+  await waitFor(folded);
+  // POLISH-21 puts the conversation away after a press on the side block, once the click has landed.
+  await waitFor("document.querySelector('[data-assistant-panel]').hidden");
+  await click("button[data-dialog-open]");
+  await waitFor("selected.checkVisibility()");
+  const toggleSide = () => evaluate(String.raw`window.dispatchEvent(new KeyboardEvent("keydown",{key:"\\",metaKey:true,ctrlKey:true}))`);
+  for (const hidden of [false, true]) {
+    if (hidden) {
+      await toggleSide();
+      await waitFor("document.body.dataset.sideOpen==='false'");
+    }
+    await evaluate('selected.scrollIntoView({block:"center",behavior:"instant"}); selected.focus({preventScroll:true})');
+    await key("Enter");
+    await waitFor(`${look(dialog + " p")}?.textContent === ${JSON.stringify(line)}`);
+    await click(dialog + " button:last-child");
+    await waitFor(`${look(passage)}?.textContent === ${JSON.stringify(line)} && document.activeElement === ${look(back)}`);
+    await click(back);
+    await waitFor("document.activeElement === selected && !document.body.hasAttribute('data-side-reading')");
+    if (hidden) {
+      assert.equal(await evaluate("document.body.dataset.sideOpen"), "false", "return restores the hidden column");
+      await toggleSide();
+    }
+    await waitFor(folded);
   }
   assert.equal(answered, 2);
 });
@@ -208,4 +254,49 @@ for (const outcome of ["completed", "failed"]) test(`CUI-11/19: short work holds
     await waitFor("row.hidden");
     assert.deepEqual(await evaluate("window.leaving"), [true, false, false], "an exiting row releases space and actions before it fades");
   }
+});
+
+test("CUI-11: equal visible versions and changing access keep source links on the displayed edition", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t, "project");
+  if (!browser) return;
+  const { evaluate, waitFor, click } = browser;
+  const text = "[周四](#previous-L1) → [周五](#next-L1)";
+  const update = async (versions: Array<number | string>) => {
+    const materials = versions.map((version, i) => ({
+      kind: "object" as const, explicit: true, title: "排期", material_id: "source-" + i,
+      object: { kind: "document", id: "doc-" + i, version },
+      citation: { anchor: i ? "#next" : "#previous", lines: 1 },
+    }));
+    const html = assistantTextHtml(text, [], pageText("zh"), materials);
+    await evaluate(`(() => {
+      const round = sample.rounds.at(-1);
+      round.materials = ${JSON.stringify(materials)};
+      round.turns = [round.turns[0], ${JSON.stringify({ turn_id: "evidence", kind: "assistant", text, html, sequence: 2 })}];
+      snapshot();
+    })()`);
+  };
+  await evaluate(`(() => {
+    const transport = window.molisWorkUiTransport;
+    window.molisWorkUiTransport = (url, init) => new URL(url, location.href).pathname.endsWith("/materials/source-1")
+      ? Promise.resolve(Response.json({ material: { text: "周五这一版的正文" } })) : transport(url, init);
+  })()`);
+  await update([1, "1"]);
+  const names = `[...document.querySelectorAll('${list} > button')].map(button => button.textContent)`;
+  await waitFor(`(${names}).length === 2`);
+  assert.deepEqual(await evaluate(names), ["排期 · 附件 1", "排期 · 附件 2"]);
+  await click(list + " summary");
+  await update([2, "3"]);
+  await waitFor(`(${names})[1] === "排期 · 版本 3"`);
+  await click(list + " > button:last-child");
+  await waitFor(`document.activeElement === document.querySelectorAll('${marker}')[1]`);
+  assert.match(await evaluate<string>("document.activeElement.ariaLabel"), /版本 3/u);
+  await evaluate("document.activeElement.click()");
+  await waitFor(`document.querySelector('${dialog} p')?.textContent === '周五这一版的正文'`);
+  await click(dialog + " button:last-child");
+  await waitFor(`document.querySelector('${passage}')?.textContent === '周五这一版的正文'`);
+  await update([]);
+  await waitFor(`!document.querySelector('${marker}')`);
+  assert.equal(await evaluate(`document.querySelector('${list}') === null`), true, "no stale source links after access changes");
+  assert.equal(await evaluate(`document.querySelector('[data-side-files-body]').textContent.includes('周五这一版的正文')`), false,
+    "a source removed from the authorized view disappears from the open reader too");
 });

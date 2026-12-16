@@ -183,6 +183,7 @@ export function createRender({
     heading.placedRows(work, rounds, -1); heading.waitingRows(work, rounds); heading.waitingRows(work, rounds, -1, put);
     rounds.forEach((round, at) => { putPageCards(round.started_at); put(conversation.renderRound(work!, round)); heading.placedRows(work, rounds, at, put); heading.waitingRows(work, rounds, at, put); });
     putPageCards(null);
+    conversation.refreshSources();
     conversationSurface(work, rounds, put);
     receipts.after(thread, put, work && session.view);
     const reviews = work ? session.view!.reviews : [];

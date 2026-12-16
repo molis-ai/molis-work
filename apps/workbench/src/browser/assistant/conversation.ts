@@ -213,7 +213,7 @@ export function createConversation({
     const readable = !material.expired && material.kind !== "method" && material.kind !== "capability" && (!named || !!material.citation);
     const chip = el(readable || named ? "button" : "span", "assistant-attachment" + (material.draft ? " is-draft" : ""));
     if (readable || named) (chip as HTMLButtonElement).type = "button";
-    if (readable) sources.bind(chip, material, round.run_id, round.materials.indexOf(material));
+    if (readable) sources.bind(chip, round, round.materials.indexOf(material));
     else if (named) {
       chip.addEventListener("click", () => showObject(named));
       chip.setAttribute("aria-label", globalThis.t.text("workbench.assistant-conversation.open-named", { title }));
@@ -244,13 +244,14 @@ export function createConversation({
     const html = turn.html ?? "";
     const same = displayed.get(bubble) === html;
     lastBubble = { node: bubble, id: turn.turn_id };
-    if (bubble.dataset.text === turn.text && same) return;
+    if (bubble.dataset.text === turn.text && same) return false;
     bubble.dataset.text = turn.text;
     if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable });
     else bubble.innerHTML = html;
     bindText(bubble);
     if (round.materials.length) sources.markers(bubble, round);
     displayed.set(bubble, html);
+    return true;
   };
   const appendReply = (work: AssistantWork, round: Round, stable: import("./types.js").StableReply) => {
     const last = round.turns.at(-1);
@@ -290,7 +291,7 @@ export function createConversation({
     // matching controls as well, before placing the retained nodes in order.
     for (const child of [...node.children] as HTMLElement[]) {
       const key = child.dataset.entry;
-      if (key === "materials" && !round.materials?.length) child.remove();
+      if ((key === "materials" || key?.startsWith("sources:")) && !round.materials?.length) child.remove();
       if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("sources:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
     }
     const stepsShown = Boolean(round.steps && round.steps.length);
@@ -300,13 +301,14 @@ export function createConversation({
     if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
     else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
     // What this round carried reads as a line under the person's own message; the side pane keeps the full list.
-    let carried: HTMLElement | null = null;
+    let carried: HTMLElement | null = null, sourcesChanged = false;
     if (round.materials && round.materials.length) {
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
       const compositionHere = host.positions && work.scope.project_id === session.project?.id;
       const shown = round.materials.filter(material => !material.object || !compositionHere);
-      const signature = JSON.stringify(shown.map((material) => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired]));
+      const signature = JSON.stringify([compositionHere, round.materials.map(material => [material.material_id, material.title, material.draft, material.citation, material.object?.version, material.expired])]);
       if (carried.dataset.signature !== signature) {
+        sourcesChanged = carried.hasAttribute("data-signature");
         carried.dataset.signature = signature;
         carried.setAttribute("aria-label", readText("workbench.assistant-source.attached"));
         carried.replaceChildren(...shown.map(material => attachmentChip(material, round)));
@@ -343,8 +345,11 @@ export function createConversation({
           const reply = JSON.stringify({ plugin_id: "assistant", object: { kind: ASSISTANT_REPLY_KIND, id: replyId, title: work.title } });
           if (bubble.getAttribute("data-assistant-context") !== reply) bubble.setAttribute("data-assistant-context", reply);
         }
-        if (kind === "assistant") drawReply(bubble, round, turn, live && work.state === "running");
-        else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
+        let changed = false;
+        if (kind === "assistant") {
+          changed = drawReply(bubble, round, turn, live && work.state === "running");
+          if (sourcesChanged) sources.markers(bubble, round, true);
+        } else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
         put(bubble); receipts.line(thread, node, put, turn, round);
         // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
         if (kind === "assistant" && !run.length && round.skills_html && !skillsPut) {
@@ -355,7 +360,7 @@ export function createConversation({
         }
         if (kind === "assistant") {
           if (round.materials.length) {
-            const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1));
+            const list = sources.list(bubble, round, "sources:" + turn.turn_id, live && work.state === "running" && turn === round.turns.at(-1), changed || sourcesChanged);
             if (list) put(list);
           }
           const copy = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
@@ -418,5 +423,5 @@ export function createConversation({
 
   const reset = () => { connection.reset(); sources.reset(); lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
-  return { reset, dispose, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
+  return { reset, dispose, refreshSources: sources.refresh, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
 }

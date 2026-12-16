@@ -188,7 +188,7 @@ export function mountFiles(host: FilesHost) {
   const showCard = bindCard(cardBox, { get, post, current: () => current, stateOf, stateText: (item) => cardStatus(item)?.text ?? "", paint });
   const wordsAt = (at: string) =>
     globalThis.t.text("common.generated.formatted", { value: { kind: "date", at, style: "datetime-with-seconds" } });
-  let origin: Preview["origin"];
+  let origin: (NonNullable<Preview["origin"]> & { restore?: () => void }) | undefined;
   const back = $<HTMLButtonElement>('[data-side-files-action="back"]');
   const stopReading = (restore = false) => {
     const from = origin;
@@ -206,6 +206,7 @@ export function mountFiles(host: FilesHost) {
     paintHandlers(null);
     setOpen(null);
     show(false);
+    if (restore || from.signal.aborted) from.restore?.();
     if (restore && !from.signal.aborted) from.back();
   };
   const drop = () => stopReading();
@@ -283,11 +284,11 @@ export function mountFiles(host: FilesHost) {
     }
   };
   // A preview another surface hands over (the Assistant's attachment, a result it made): shown as given.
-  const openGiven = (given: Preview) => {
+  const openGiven = (given: Preview, restore?: () => void) => {
     drop();
     if (given.origin?.signal instanceof AbortSignal && typeof given.origin.back === "function") {
       if (given.origin.signal.aborted) return;
-      origin = given.origin;
+      origin = { ...given.origin, restore };
       origin.signal.addEventListener("abort", drop, { once: true });
       preview.dataset.returnable = "";
       document.body.dataset.sideReading = "";
@@ -457,7 +458,7 @@ export function mountFiles(host: FilesHost) {
     }
     const target = detail.target;
     if (target?.preview) {
-      openGiven(target.preview);
+      openGiven(target.preview, detail.restore);
       void load();
       return;
     }

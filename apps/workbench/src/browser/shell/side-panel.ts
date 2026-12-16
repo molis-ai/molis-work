@@ -142,11 +142,11 @@ export const createSidePane = ({
     if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-craft-still")) return;
     stage.animate([{ marginRight: from }, { marginRight: to }], { duration: motionDuration(), easing: motionCurve(), id: GIVE_WAY });
   };
-  const say = (key: string, open: boolean, target: unknown = null) =>
-    document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open } }));
+  const say = (key: string, open: boolean, target: unknown = null, restore?: () => void) =>
+    document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open, restore } }));
 
   /** Make the page say what the state says. `asked` is the view just asked for, with what to show in it. */
-  const draw = (asked?: { key: string; target?: unknown }, moved = false) => {
+  const draw = (asked?: { key: string; target?: unknown; restore?: () => void }, moved = false) => {
     const blocks = inSight();
     const stage = document.querySelector<HTMLElement>("[data-plugin-stage]"), wasOpen = document.body.dataset.sideOpen === "true";
     const from = stage && !phone.matches && wasOpen !== blocks.length > 0 ? getComputedStyle(stage).marginRight : "";
@@ -198,7 +198,7 @@ export const createSidePane = ({
       if (key === asked?.key) {
         const frame = asked.target ? frameOf(key) : null;
         if (frame) whenLoaded(frame, () => frame.contentWindow?.postMessage({ type: "molis:side-target", target: asked.target }, location.origin));
-        say(key, true, asked.target);
+        say(key, true, asked.target, asked.restore);
       } else if (!before.has(key)) say(key, true);
     }
   };
@@ -232,8 +232,23 @@ export const createSidePane = ({
   const open = (key: string, target?: unknown, focus: boolean | "content" = false) => {
     if (blockOf(key)?.kind !== "pane" && !offered(key)) return false;
     if (!panel.contains(document.activeElement)) trigger = document.activeElement as HTMLElement | null;
-    ops.openSide(getState(), key, offeredViews());
-    draw({ key, target }, true);
+    const before = blockOf(key), folded = before?.folded, visible = side().open, front = ops.sideFront(getState());
+    const opened = ops.openSide(getState(), key, offeredViews());
+    // A target with a Back action can undo its own opening. A newer block or
+    // a deliberate change of focus stays put. Don't add temporary views to Recently closed.
+    const restore = () => {
+      if (!opened || blockOf(key) !== opened || !shows(key)) return;
+      const stillFront = ops.sideFront(getState()) === opened;
+      if (!before) ops.closeSide(getState(), opened.id);
+      else if (folded) ops.foldSide(getState(), key, true);
+      if (stillFront) {
+        if (front?.itemId) ops.touchSide(getState(), front.itemId);
+        if (!visible) ops.setSideOpen(getState(), false);
+      }
+      draw(undefined, true);
+      save();
+    };
+    draw({ key, target, restore: target ? restore : undefined }, true);
     if (focus) focusBlock(key, focus === "content");
     save();
     return true;

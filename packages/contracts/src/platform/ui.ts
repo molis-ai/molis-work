@@ -16,6 +16,7 @@ export * from "./ui-selection.js";
 export * from "./ui-files.js";
 export * from "./ui-text.js";
 export * from "./ui-state-rings.js";
+export * from "./ui-interaction.js";
 export * from "./ui-views.js";
 export * from "./ui-slots.js";
 export * from "./ui-help.js";

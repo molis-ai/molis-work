@@ -43,6 +43,7 @@ test("the account menu counts notifications separately from attention objects, i
     hidden = true;
     textContent = "";
     querySelector() { return null; }
+    querySelectorAll() { return []; }
     contains() { return false; }
     replaceChildren() {}
     append() {}

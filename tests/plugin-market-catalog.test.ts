@@ -81,10 +81,12 @@ test("the switcher shows available updates and the market can retry a failed upd
   const turn = () => new Promise<void>(resolve => setImmediate(resolve));
   const identity = (value: string) => value;
   const status = { textContent: "" }, retry = { hidden: true };
-  const picker = new Map<string, boolean>();
-  const badge = { hidden: true, textContent: "", closest: (selector: string) => selector === ".plugin-picker"
-    ? { toggleAttribute: (name: string, active: boolean) => picker.set(name, active) } : null };
-  const marketLink = { setAttribute() {}, querySelector: (selector: string) => selector === "[data-market-update-count]" ? badge : null };
+  const badge = { hidden: true, textContent: "", closest: () => null };
+  const labels = new Map<string, string>();
+  const marketLink = {
+    setAttribute: (name: string, value: string) => labels.set(name, value),
+    querySelector: (selector: string) => selector === "[data-market-update-count]" ? badge : null,
+  };
   const field = { value: "", options: [], selectedOptions: [], dataset: {}, replaceChildren() {}, addEventListener() {}, matches: () => false, querySelectorAll: () => [] };
   let click: (event: { target: { closest(selector: string): object | null } }) => void;
   const market = { querySelectorAll: () => [], querySelector: (selector: string) =>
@@ -102,19 +104,24 @@ test("the switcher shows available updates and the market can retry a failed upd
   const mount = runInNewContext("(" + PLUGIN_WORKBENCH_FACTORY_SCRIPT + ")", { document, molisWorkRequest: request, t: { text: identity }, addEventListener() {} });
   const client = mount({ projectId: "project", route: identity, translate: identity, mountPluginClient: () => null });
   await turn();
-  assert.equal(picker.get("data-market-updates"), true);
+  assert.equal(badge.textContent, "1");
   assert.equal(badge.hidden, false);
+  assert.equal(labels.get("aria-label"), "workbench.plugin-workbench.plugin-market-updates");
   available = false;
   client.open("market");
   await turn();
   assert.equal(status.textContent, "offline");
   assert.equal(retry.hidden, false);
-  assert.equal(picker.get("data-market-updates"), false);
+  assert.equal(badge.hidden, true);
+  assert.equal(badge.textContent, "");
+  assert.equal(labels.get("aria-label"), "workbench.plugin-workbench.plugin-market");
   available = true;
   click!({ target: { closest: selector => selector === "[data-market-retry]" ? retry : null } });
   await turn();
   assert.equal(retry.hidden, true);
-  assert.equal(picker.get("data-market-updates"), true);
+  assert.equal(badge.textContent, "1");
+  assert.equal(badge.hidden, false);
+  assert.equal(labels.get("aria-label"), "workbench.plugin-workbench.plugin-market-updates");
 });
 
 test("an artifact edit writes once and refreshes only its originating pane while it still shows that version", async () => {

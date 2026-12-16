@@ -183,7 +183,8 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   // The capture shortcut opens the personal space's Issues even from a project.
   await enablePersonalPlugin(browser.web, issues);
   await browser.setViewport(1680, 960);
-  // Read the public host each real factory receives, including factories whose mount is null.
+  // Read the public host each real page receives, including pages whose mount is null.
+  browser.observePageClient(issues, "window.pageHost = host;");
   await pluginFrameInitScript(t, browser, observePageHost);
   const pane = (index: number) => pluginFrameBrowser(t, browser, plugin, undefined,
     `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);

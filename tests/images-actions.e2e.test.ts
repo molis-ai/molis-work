@@ -17,6 +17,35 @@ import { holdImageCardStill, httpsImageProvider, pickImageAccountOnCard } from "
 // SYS-15-B1 / SYS-15-V2: accepted background generation, visible pixels and a real browser download.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 
+test("Images returns focus to New after leaving the composer with Enter", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, origin, projectId, sessionId, navigate } = browser;
+  const plugin = builtinPluginUuid("images");
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, plugin);
+  await browser.setViewport(390, 844);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${plugin}` }, sessionId));
+  await click("[data-images-new]");
+  await waitFor("document.hasFocus() && document.activeElement.matches('[data-images-prompt]')");
+  await command("Input.insertText", { text: "Unsent idea" }, sessionId);
+  const key = async (name: "Tab" | "Enter", shift = false) => {
+    const event = { key: name, code: name, windowsVirtualKeyCode: name === "Tab" ? 9 : 13, modifiers: shift ? 8 : 0 };
+    await command("Input.dispatchKeyEvent", { ...event, ...(name === "Tab" ? { type: "rawKeyDown" } : { type: "keyDown", text: "\r" }) }, sessionId);
+    await command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, sessionId);
+  };
+  const onBack = "document.hasFocus() && document.activeElement.matches('[data-images-back]')";
+  for (let step = 0; step < 7 && !await evaluate(onBack); step++) await key("Tab", true);
+  assert.equal(await evaluate(onBack), true);
+  await key("Enter");
+  await waitFor("document.querySelector('[data-images-new]').checkVisibility() && !document.querySelector('[data-images-prompt]').checkVisibility()");
+  assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images-new]:focus-visible')"), true);
+  await key("Tab");
+  assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images=directory] [data-images-refresh]')"), true);
+  await key("Tab", true);
+  await key("Enter");
+  await waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
+});
+
 for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "en"]] as const) test(`RAC-58 Images ${locale} ${width}px: revoked and missing selections stay explicit, then user chooses and generates`, { timeout: 90_000 }, async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
@@ -122,6 +151,10 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     const caller = await browser.localHost.localPersonContext(ref);
     const { items: [job] } = await api("GET", "/jobs");
     assert.ok(job);
+    await click("[data-images-back]");
+    assert.equal(await evaluate("document.activeElement.matches('[data-images-new]')"), true, "generating a result keeps New as the return target");
+    await click('[data-images-job="' + job.id + '"]');
+    await waitFor("document.querySelector('[data-images-result]')?.checkVisibility()");
     for (const [kind, subject_id, label] of [
       ["image_job", job.id, "修改后的提示词"], ["generated_image", job.id + "/" + job.images[0]!.id, "图册封面"],
     ] as const) {
@@ -211,6 +244,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
       await click("[data-images-workspace] [data-images-refresh]");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");
+      await click("[data-images-back]");
+      assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
       await reopen("另一处保存的描述");
     }
     assert.equal(calls, 1, "saving or editing a local copy never generates again");

@@ -61,6 +61,8 @@ export interface ImagesState {
   selectedJob: ImageJob | null;
   cid: string;
   jobId: string;
+  /** The history row that opened the workspace, even if a draft or a new result replaces the selection. */
+  openerJobId?: string;
   editingId: string;
   creatingId?: string;
   editingFormat: ImageApiFormat;

@@ -47,7 +47,8 @@ export function addRow(page: DatasetPage, open: Dataset): void {
 export function openPaste(page: DatasetPage): void {
   const panel = page.el.bench.querySelector<HTMLDetailsElement>(".dataset-panel");
   if (panel) panel.open = true;
-  page.el.csvInput.focus();
+  // The command releases the workspace's inert state before the next frame.
+  page.scope.frame(() => page.el.csvInput.focus());
 }
 
 export function removeColumn(page: DatasetPage, open: Dataset, button: Element): void {

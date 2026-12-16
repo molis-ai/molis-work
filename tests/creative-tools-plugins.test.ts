@@ -101,45 +101,27 @@ test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label �
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
   assert.match(html, /data-form="workbench"/);
-  assert.match(html, /data-dataset="workbench"/);
   assert.match(html, /data-ppt="workbench"/);
   assert.match(html, /data-ppt-swatch/);
   assert.doesNotMatch(html, /type="color"/);
   assert.match(html, /data-project-id="project-creative-tools"/);
   assert.match(html, /data-form-confirm/);
-  assert.match(html, /data-dataset-confirm/);
   assert.match(html, /data-ppt-confirm/);
   assert.match(html, /data-form-result-list/);
   assert.match(html, /class="mw-textarea"/);
   assert.match(html, /class="mw-select"/);
-  // An empty table shows the shape of a table (ghost grid) and the two ways to fill it, not a sentence (plugin-e2e-review §3.5).
-  assert.match(html, /data-dataset-table-empty[\s\S]*class="dataset-ghost"[\s\S]*data-dataset-add-column[\s\S]*data-dataset-import-file[\s\S]*data-dataset-paste-open/);
-  assert.doesNotMatch(html, /data-dataset-column-name|data-dataset-column-type/);
-  assert.match(html, /data-dataset-filter-empty/);
-  // The filter is a passing query, not text the page keeps: a reload or a language switch never asks about it.
-  assert.match(html, /<input(?=[^>]*\stype="search")(?=[^>]*\sdata-dataset-filter[\s=>])[^>]*>/, "the filter box is a search field, whatever order its attributes are in");
-  assert.match(html, /没有匹配的格子/);
   assert.match(html, /placeholder="可选"/);
   assert.match(html, /讲者备注/);
   assert.match(html, /class="form-prompt"/);
-  assert.match(html, /class="dataset-prompt"/);
-  // Importing replaces the table; the button says so before anyone clicks it.
-  assert.match(html, /导入 CSV（会覆盖当前表）/);
   assert.match(html, /<div class="form-prompt">[\s\S]*data-form-ai-prompt[\s\S]*<\/label>[\s\S]*data-form-generate/);
-  assert.match(html, /<div class="dataset-prompt">[\s\S]*data-dataset-ai-prompt[\s\S]*<\/label>[\s\S]*data-dataset-generate/);
   assert.doesNotMatch(html, /data-form-ai-prompt"[^>]*>\s*<button[^>]*data-form-generate/);
-  assert.doesNotMatch(html, /data-dataset-ai-prompt"[^>]*>\s*<button[^>]*data-dataset-generate/);
   assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory"/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory"/);
   assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory"/);
   assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-form-new/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-dataset-new/);
   assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-ppt-new/);
   assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-form-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-dataset-new/);
   assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-ppt-new/);
   assert.match(html, /class="form-identity"/);
-  assert.match(html, /class="dataset-identity"/);
   assert.match(html, /class="ppt-meta"/);
   assert.match(html, /role="tab"/);
   assert.match(html, /data-ppt-editor-status/);

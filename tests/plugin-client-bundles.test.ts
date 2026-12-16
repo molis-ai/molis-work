@@ -13,7 +13,6 @@ import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
-import { DATASET_CLIENT_FACTORY_SCRIPT, renderDatasetWorkbench } from "@molis-ai/molis-work-plugin-dataset";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
 import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
@@ -75,15 +74,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-150 RAC-151",
     owner: "dataset",
     dir: "plugins/native/dataset",
-    script: DATASET_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/dataset/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis:placement-changed", "molis-work:model-ready", "onRefresh", "dataset.save.saved", "dataset.conflict"],
     forbiddenBundle: /molisWorkControlHeaders|2c190cf4-acdf-4090-b805-ddfbc6327da3/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["dataset"], () => renderDatasetWorkbench({ primitives: { escape: String, text: pageText("en", "dataset") } })),
-      expectedKey: "dataset.action.new",
-    }),
   },
   {
     id: "RAC-169",

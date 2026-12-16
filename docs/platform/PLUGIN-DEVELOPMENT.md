@@ -151,7 +151,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 把已经打开的对象移到右栏再移回，沿用原来的主视图和标签。需要单独打开、收起的工具才声明右栏视图。两条路径见[右栏视图](../system/CALL-CHAINS.md#右栏视图)和[对象移位与嵌入](../system/CALL-CHAINS.md#对象移位与嵌入)。
 
-在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。工作台负责页签、排序和打开位置。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
+在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。工作台负责页签、排序和打开位置。插件可用 `host.side` 区分右栏和主区，在同一入口选择布局。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
 
 用 [`host.scope` 和 `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle) 管理显示期间的读取，按 `host.placeKey` 区分位置上的偏好和草稿。处理过的行直接加 `data-dimmed` 即可。照[便笺样例](../../examples/plugin-sample/README.md#试用两个右栏视图)外装后，检查切换对象、刷新恢复、停用、重新启用和卸载。[宿主生命周期](UI-PLATFORM.md#原生客户端生命周期)说明了隐藏与销毁的区别。
 
@@ -391,6 +391,8 @@ The person’s project page can collect a full `source_context` from each visibl
 插件用同一份 `…_PLUGIN_ID` 常量填写 `manifest.plugin_uuid`、指向自己的 `open.surface`、搜索和文件来源、工作事件与同步位置。打开另一个插件时，从声明或目标对象取其 UUID。插件样式用自己的类或数据属性选择元素。
 
 打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
+
+列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 
 用 `await host.view.readData({ input, signal })` 刷新，`input` 只传 `stage_data.input` 允许的字符串参数。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 

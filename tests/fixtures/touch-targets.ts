@@ -33,49 +33,32 @@ const KINDS: Record<string, string> = {
   "[data-assistant-composer] [data-composer-add]": "assistant attach",
   "[data-assistant-composer] [data-composer-send]": "assistant send",
   "[data-assistant-composer] [data-composer-receiver]": "assistant receiver",
-  "[data-plugin-picker-toggle]": "plugin switcher",
-  // §4「底栏第十三版」第 1 条: ⌂ is in the first place, 「项目 › 项目主页」, and its list holds the projects and their pages.
-  ".top-corner-cell": "first place",
-  // 07-1 S4b: the bar's side button and the titlebar's Home tools are gone; the side's glyphs (Issue's among them) are tabs.
-  ".navigator-project-selector": "project",
-  ".immersive-show-directory, .navigator-directory-toggle": "directory toggle",
-  ".workspace-history-button": "history",
+  "[data-bar-menu=plugins]": "plugin switcher",
+  "[data-bar-menu=projects]": "project",
+  "[data-directory-toggle]": "directory toggle",
+  "[data-workspace-history]": "history",
   ".tab-item-trigger": "tab",
   ".tab-item-close": "tab close",
-  // specs/screen-polish §3 方案 C (POLISH-05, POLISH-07): the side's switch at the right end takes the place of 主区｜右侧 and of
-  // the side's row of glyphs; at 760px and under the strip is one row.
-  "[data-side-toggle]": "side switch",
+  "[data-side-more]": "more tools",
+  "[data-side-tool]": "side tool",
+  "[data-tab-add]": "add tab",
   "[data-tab-all]": "all tabs",
   "[data-layout-open]": "layout", // 07-S2: the titlebar's one layout button replaces each strip's
   ".tab-view-chip-close": "cover close",
   "[data-assistant-composer] .mw-composer__to [data-tag-remove]": "work chip clear",
   ".assistant-strip-act, .assistant-strip-chip.is-work": "strip chip",
-  ".assistant-attention": "attention chip",
   "[data-assistant-composer] [data-composer-more]": "composer more",
   // A select control is drawn by the platform's select picker: the native select is hidden and its trigger is what is pressed.
   "[data-assistant-composer] .mw-composer__controls :is([data-composer-control], .mw-select-picker__trigger)": "composer control",
   "[data-assistant-composer] [data-compose-menu-toggle]": "delivery toggle",
   "[data-assistant-composer] [data-composer-stop]": "stop",
-  // The foot (specs/screen-polish §4「底栏第十三版」第 2、3、5 条; the line's head, wings and paging are gone): the account bar's
-  // name and its keys; inside the input's top right while the dialog is closed, 办完 · 在办 · 接下来 (and 该你 N under 960px), an
-  // event a reply belongs to and the button that opens the conversation; the answers on the card in front.
-  ".bar-account-me": "account",
-  ".bar-account-key": "account key",
-  ".work-count": "line count",
-  ".work-event": "line event",
+  "[data-bar-you]": "account",
+  "[data-work-state]": "work state",
   "[data-dialog-open]": "open conversation",
-  "[data-work-stack] button": "stack card",
 };
 /** The parts of the Assistant's composer that exist only in some states; the base screens do not show them. */
-const LINE_KINDS = ["work chip clear", "strip chip", "attention chip", "composer more", "composer control", "delivery toggle", "stop", "line event", "stack card"];
+const LINE_KINDS = ["work chip clear", "strip chip", "composer more", "composer control", "delivery toggle", "stop"];
 
-/** Shows the bell of the Assistant's composer as the island paints it when a notice waits (it hides it otherwise). */
-const OPTIONAL_CHIPS = ["[data-assistant-attention]"];
-const showChips = (selectors: string[]) => `(() => {
-  for (const selector of ${JSON.stringify(OPTIONAL_CHIPS)}) document.querySelector(selector).hidden = true;
-  for (const selector of ${JSON.stringify(selectors)}) document.querySelector(selector).hidden = false;
-  const count = document.querySelector("[data-assistant-attention-count]"); if (count && !count.closest("[hidden]")) count.textContent = "3";
-})()`;
 /** A page object on show, with a passage of it selected: the strip above the line offers the object as a dashed chip with + and
  * carries the passage as a chip with ×, so both of its buttons are measured. */
 const PAGE_TITLE = "本周需求说明文档";
@@ -91,7 +74,6 @@ const lookAtPage = (on: boolean) => `(() => {
   const range = document.createRange(); range.selectNodeContents(page);
   getSelection().removeAllRanges(); getSelection().addRange(range);
 })()`;
-const chipsShown = (selectors: string[]) => `${JSON.stringify(selectors)}.every(selector => document.querySelector(selector)?.hidden === false)`;
 
 /** Every shown control of the strip and of the bar (not what opens from them), with its kind and box. */
 const SHELL_CONTROLS = `(() => {
@@ -100,7 +82,7 @@ const SHELL_CONTROLS = `(() => {
   const roots = [["bar", ".workbench-bar"], ["strip", "nav.tab-strip"], ["strip", ".immersive-titlebar"]];
   for (const [area, root] of roots) {
     for (const el of document.querySelectorAll(root + " :is(button, summary, input, textarea, select, [role=tab], a[href])")) {
-      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest("[hidden], [inert], .assistant-panel, .assistant-popover, .plugin-picker-popover, .top-corner-list, .navigator-project-menu-popover, [data-compose-menu], [data-work-lists]")) continue;
+      if (!el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) || el.closest("[hidden], [inert], .assistant-panel, .assistant-popover, [data-bar-panel], [data-work-pop], [data-compose-menu], [data-work-lists]")) continue;
       const box = el.getBoundingClientRect();
       if (box.width < 2 || box.height < 2) continue;
       const kind = Object.entries(kinds).find(([selector]) => el.matches(selector))?.[1];
@@ -135,10 +117,8 @@ const LINE_FIT = `(() => {
  * one another, so the room it needs is an exact sum of them. */
 const ROW_FIT = `(() => {
   const vw = document.documentElement.clientWidth;
-  // The strip's targets (specs/screen-polish §3 方案 C): 项目主页, ＋, the side's switch, the layout button and the project. The tab strip and the side's glyph row scroll inside their own boxes and are measured by the
-  // layout audit, so they are left out here.
-  const boxes = [...document.querySelectorAll(".workbench-header[data-dock] :is(button, summary, input, textarea, [role=tab], a[href])")]
-    .filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest("[hidden], [inert], .plugin-picker-popover, .top-corner-list, .navigator-project-menu-popover, [data-titlebar-tabs], .side-strip"))
+  const boxes = [...document.querySelectorAll(".workbench-header :is(button, summary, input, textarea, [role=tab], a[href])")]
+    .filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest("[hidden], [inert], [data-bar-panel], [data-work-pop], [data-titlebar-tabs]"))
     .map(el => ({ name: el.getAttribute("aria-label") || el.textContent.trim().slice(0, 12), box: el.getBoundingClientRect() }))
     .filter(item => item.box.width >= 2)
     .sort((a, b) => Math.round(a.box.top / 20) - Math.round(b.box.top / 20) || a.box.left - b.box.left);
@@ -152,11 +132,6 @@ const ROW_FIT = `(() => {
   return { count: boxes.length, vw, overlap: Math.round(overlap * 10) / 10, where, outside: Math.round(outside * 10) / 10, width: boxes.reduce((sum, item) => sum + item.box.width, 0) };
 })()`;
 
-/** What is fixed at the top's start: the first place alone (§4「底栏第十三版」第 1 条, ⌂ inside it; no plugin is kept there since
- * the user's 2026-11-18「按最新设计为准」), every plugin reached from ＋. */
-const TOP_PINS = `(() => { const pins = [...document.querySelectorAll("[data-dock-pins] > *")];
-  return { all: pins.map(pin => pin.className), shown: pins.filter(pin => pin.querySelector("[data-top-corner-toggle]")?.getClientRects().length).map(pin => pin.className) }; })()`;
-
 /** Every popover the bar opens, with the controls inside it that are shorter or narrower than 44px. The notices are the island's own rows,
  * fed by an answer to its read of them; the strip has a page object to offer. `present` names what must be in the list, so a
  * list that did not open (or lost its buttons) cannot pass by having nothing to measure. */
@@ -164,19 +139,21 @@ const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
   // K3: who does it, the mode and the Character are the composer's selects now (measured on the bar); the ＋ menu lists files and the `/` commands.
   ["the + menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]", ["[data-composer-files]", "[data-composer-command]"]],
   ["the strip", "[data-assistant-composer] .mw-composer__input", "[data-assistant-context-strip]", [".assistant-strip-act[aria-label^='加入']", ".assistant-strip-act[aria-label^='不带上']"]],
-  ["the notices", "[data-assistant-attention]", "[data-assistant-notices]", ["[data-notice-action=open]", "[data-notice-action=dismiss]", "summary"]],
-  ["the plugin switcher", "[data-plugin-picker-toggle]", "[data-plugin-picker-popover]", ["[data-plugin-toggle]"]],
-  ["the first place's list", "[data-top-corner-toggle]", "[data-top-corner-list]", ["[data-corner-project]", "[data-corner-home]", ".top-corner-manage"]],
-  // Under 960px the project's mark ends the strip and its menu holds the projects; from 960px the mark is not shown (POLISH-05 as
-  // rewritten, POLISH-71): the projects are in the first place's list and who you are opens from the foot's account bar.
-  ["the project menu", ".navigator-project-selector", ".navigator-project-menu-popover", [".navigator-project-option", ".navigator-project-manage"]],
-  ["the account menu", ".bar-account [data-account-link]", "#mw-account-menu", ["[data-personal-action]", "[data-unified-account-link]"]],
+  ["the notices", "[data-bar-notices]", "[data-assistant-notices]", ["[data-notice-action=open]", "[data-notice-action=dismiss]", "summary"]],
+  ["the plugin switcher", "[data-bar-menu=plugins]", "[data-plugin-panel]", ["[data-plugin-toggle]", "[data-plugin-find]"]],
+  ["the project menu", "[data-bar-menu=projects]", "[data-project-panel]", ["[data-project-home]", "[data-directory-open=project-settings]"]],
+  ["the account menu", "[data-bar-you]", "#mw-account-menu", ["[data-personal-action]", "[data-unified-account-link]", "[data-bar-notices]"]],
+  ["work overview", "[data-work-state]", "[data-work-pop]", []],
   ["a suggestion", "", "[data-assistant-next-row]", ["[data-step-offer]"]],
 ];
-/** What a list holds for a touch pointer that a fine pointer shows only under the cursor or on focus. */
-const HOVER_ONLY = ["[data-plugin-toggle]"];
-/** The lists a window of this width opens: the project's menu under 960px, the account menu from 960px. */
-const listsAt = (width: number) => POPOVER_CONTENTS.filter(([name]) => name !== (width >= 960 ? "the project menu" : "the account menu"));
+/** Search exposes the tile's membership and open-beside actions on both pointer types. */
+const findOwnedPlugin = `(() => {
+  const panel = document.querySelector("[data-plugin-panel]");
+  const tile = panel.querySelector("[data-plugin-tile]:not([hidden]):has([data-plugin-toggle]:enabled)");
+  const input = panel.querySelector("[data-plugin-find]");
+  input.value = tile.querySelector(".plugin-rail-item > span").textContent.trim();
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+})()`;
 /** A new work a plugin carries, chosen the way a person chooses it: in the opened panel's 「谁来做」 (a new work's who and mode are
  * chosen there), Coding. The composer then shows who does it and the mode beside ＋; the panel is closed again, so the bar is what
  * is measured. */
@@ -217,13 +194,13 @@ const popoversScript = (floor: number) => `(async () => {
     // A suggestion has no button: a plugin's page hands one over and it waits above the bar.
     const opener = button ? document.querySelector(button) : { isConnected: true, click() {}, hidden: false };
     if (!opener || !opener.isConnected) { out[name] = null; continue; }
-    // The project's menu and the account menu are each drawn at one side of 960px only (listsAt).
-    if ((name === "the project menu" || name === "the account menu") && !opener.checkVisibility()) { out[name] = null; continue; }
-    opener.hidden = false;
+    if (name === "the notices") document.querySelector("[data-bar-you]").click();
+    if (button && !opener.checkVisibility()) { out[name] = null; continue; }
     // The strip shows while the input has focus.
     if (button) { if (opener.matches("input, textarea")) opener.focus(); else opener.click(); }
     else window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail: { message_id: "touch-offer", purpose: "suggest", source: { surface: "${builtinPluginUuid("todo")}", title: "待办" }, text: "整理本周的待办" } }));
     await wait(300);
+    if (name === "the plugin switcher") ${findOwnedPlugin};
     const pop = document.querySelector(popover);
     const shown = !!pop && !pop.hidden && pop.checkVisibility();
     const controls = shown ? [...pop.querySelectorAll("button, summary, a[href], input, select, textarea, [role=menuitem], [role=option]")].filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) : [];
@@ -231,7 +208,8 @@ const popoversScript = (floor: number) => `(async () => {
       shown, missing: present.filter(selector => !controls.some(el => el.matches(selector))),
       small: controls.map(el => { const box = el.getBoundingClientRect(); return { cls: String(el.className).split(" ")[0] || el.tagName.toLowerCase(), label: (el.getAttribute("aria-label") || el.textContent || "").trim().slice(0, 16), w: Math.round(box.width), h: Math.round(box.height) }; }).filter(item => Math.min(item.w, item.h) < ${floor}),
     };
-    if (!pop.hidden && button) { if (opener.matches("input, textarea")) opener.blur(); else opener.click(); }
+    if (name === "the notices") document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+    else if (shown && button) { if (opener.matches("input, textarea")) opener.blur(); else opener.click(); }
     await wait(120);
   }
   window.fetch = real;
@@ -283,7 +261,7 @@ const STRIP_MENUS = `(async () => {
   out["the open-plugin menu"] = read(plus, ["[data-tab-menu-action^=open-]", "input"]); await close();
   document.querySelector("[data-layout-open]").click(); await wait(300);
   out["the layout menu"] = read(layout, ["[data-layout-split=right]", "[data-layout-action=equal]"]); await close();
-  document.querySelector(".tab-item-trigger").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); await wait(300);
+  document.querySelector("[data-tab-id] .tab-item-trigger").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); await wait(300);
   out["a tab's menu"] = read(tabMenu, ["[data-tab-menu-action=pin]", "[data-tab-menu-action=new-group]", "[data-tab-menu-action=close]"]);
   tabMenu.querySelector("[data-tab-menu-action=new-group]")?.click(); await wait(300); await close();
   document.querySelector("[data-tab-group-toggle]")?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); await wait(300);
@@ -295,7 +273,7 @@ const STRIP_MENUS = `(async () => {
 type PanelHeader = { shown: boolean; height: number; title: number; whole: boolean; controls: Array<{ label: string; w: number; h: number; inside: boolean }> };
 const PANEL_HEADER = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  document.querySelector("[data-work-counts] [data-dialog-open]")?.click(); await wait(800);
+  document.querySelector("[data-dialog-open]")?.click(); await wait(800);
   const panel = document.querySelector("[data-assistant-panel]"), bar = panel.querySelector("[data-assistant-head]"), box = panel.getBoundingClientRect();
   const controls = [...bar.querySelectorAll(".assistant-head-actions > button")].filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).map(el => {
     const at = el.getBoundingClientRect(), b = at;
@@ -351,7 +329,7 @@ const PANEL_HOST_CONTROLS = assistantTextHtml('[link](https://example.test) 「�
   options: [{ value: 'one', label: '继续整理' }], allows_free_text: true }, text => text);
 const PANEL_BODY = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  document.querySelector("[data-work-counts] [data-dialog-open]")?.click(); await wait(800);
+  document.querySelector("[data-dialog-open]")?.click(); await wait(800);
   const panel = document.querySelector("[data-assistant-panel]");
   const sizes = (root) => [...root.querySelectorAll("button, summary, a[href], input, select, textarea, [role=tab]")]
     .filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest("[data-test-made]"))
@@ -425,7 +403,7 @@ const PANEL_BODY = `(async () => {
 })()`;
 
 /** A finding that is about the strip or the bar (the page behind them has its own audits). */
-const IN_SHELL = /bar-composer|assistant-composer|dock-pin|top-corner|bar-side|bar-chat|plugin-picker|navigator-project|navigator-directory|immersive-show|workbench-bar|bar-start|bar-end|tab-view-chip|tab-item|tab-strip|tab-add|tab-split|workspace-history/;
+const IN_SHELL = /bar-composer|assistant-composer|mw-bar-circle|mw-bar-tool|work-state|bar-panel|workbench-header|workbench-bar|bar-start|bar-end|tab-view-chip|tab-item|tab-strip|tab-add|tab-split|workspace-history/;
 
 type Browser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
 
@@ -439,32 +417,22 @@ type HomeToolPhone = {
   stayed: boolean;
 };
 
-/**
- * ISSUE-30 / 07-AUDIT: a declared Home tool (Issue, a side view with a chord) can be reached and pressed: once the list is open
- * it is inside the window (the list itself scrolls down to it when it holds more views than fit, as any list does). Until specs/screen-polish §3 方案 C it was a glyph in the row at the right end of the titlebar (07-1 S4b), the
- * always-there entry of 10-12. 方案 C leaves three controls there (POLISH-05: the side's switch, layout, project) and puts every
- * side view, the Home tool among them, in the list that opens from the side sheet's own tab; its chord still opens it from
- * anywhere. So this opens the side and that list, and requires the Home tool to be inside the window and to take the press at
- * its top, middle and bottom with nothing above it.
- *
- * BL-phone-home-tools-stay-visible was about a phone's glyph row scrolling the Home tool out of sight. There is no such row any
- * more: on a phone the list runs the window's width and must not scroll sideways, the Home tool is inside it, and the arrow keys
- * walk the views in the order they are drawn, moving the focus only: the view that shows stays until one is chosen (Enter, Space
- * or a press), so passing over a view that loads a page does not open it. The side is put back as it was (closed) before the
- * shell is measured.
- */
+/** ISSUE-30: the Home tools must accept a press at their top, middle and bottom, including in the overflow menu. */
 async function assertHomeToolsReachable(browser: Browser, width: number): Promise<void> {
   const report = await browser.evaluate<{ count: number; blocked: string[]; phone: HomeToolPhone | null; restored: boolean }>(`(async () => {
     const frame = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    const strip = document.querySelector('[data-side-tabs]'), toggle = document.querySelector('[data-side-toggle]'), ear = document.querySelector('[data-side-ear]');
-    const nodes = [...document.querySelectorAll('[data-side-tabs] [data-side-keys]')];
-    const wasOpen = document.body.dataset.sideOpen === 'true';
-    if (!wasOpen) toggle.click();
-    await frame();
-    if (strip.hidden) ear.click();
-    await frame();
-    const shown = strip.querySelector('[data-side-tab][aria-selected="true"]');
-    const blocked = nodes.flatMap(el => {
+    const tools = [...document.querySelectorAll('[data-side-tool][data-side-keys]:not([hidden])')];
+    const before = tools.map(tool => tool.getAttribute("aria-pressed"));
+    const more = document.querySelector('[data-side-more]');
+    const overflow = tools.some(tool => tool.hasAttribute('data-tucked'));
+    if (overflow) { more.click(); await frame(); }
+    const strip = document.querySelector('.side-tools-menu:popover-open');
+    const rows = [...(strip?.querySelectorAll('[role=menuitemcheckbox]') || [])];
+    const nodes = tools.map(tool => tool.hasAttribute('data-tucked')
+      ? rows.find(row => row.textContent.trim() === tool.ariaLabel) : tool);
+    const stayed = () => tools.every((tool,i) => tool.getAttribute("aria-pressed") === before[i]);
+    const blocked = nodes.flatMap((el, i) => {
+      if (!el) return ['Missing ' + tools[i].ariaLabel];
       el.scrollIntoView({ block: 'nearest', behavior: 'instant' });
       const r = el.getBoundingClientRect(), x = r.left + r.width / 2, style = getComputedStyle(el);
       const inside = r.width > 0 && r.height > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;
@@ -478,8 +446,7 @@ async function assertHomeToolsReachable(browser: Browser, width: number): Promis
     let phone = null;
     const button = nodes[0] ?? null;
     if (button && matchMedia('(max-width: 600px)').matches) {
-      // The views the list draws, as its own arrow keys take them (side-panel.ts): a hidden context tab is not one.
-      const ordered = [...strip.querySelectorAll('[data-side-tab]')].filter((tab) => !tab.hidden && tab.getClientRects().length).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top);
+      const ordered = rows;
       const box = button.getBoundingClientRect(), listBox = strip.getBoundingClientRect();
       // The keys are cancelable, as a real press is: the list takes them (preventDefault), so the page's roving focus does not
       // move the focus a second time.
@@ -493,18 +460,17 @@ async function assertHomeToolsReachable(browser: Browser, width: number): Promis
         button.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true }));
         right = document.activeElement === from;
       }
-      phone = { count: ordered.length, left, right, sideways: strip.scrollWidth > strip.clientWidth + 1, stayed: !shown || shown.getAttribute('aria-selected') === 'true',
+      phone = { count: ordered.length, left, right, sideways: strip.scrollWidth > strip.clientWidth + 1, stayed: stayed(),
         inList: box.left >= listBox.left - 0.5 && box.right <= listBox.right + 0.5 && listBox.left >= 0 && listBox.right <= innerWidth };
     }
-    // Back as it was: the view that showed, the list closed, the side closed, nothing focused in the
-    // strip; then a moment for the strip to fit itself again (the Dock folds after its ResizeObserver).
-    if (shown && shown.getAttribute('aria-selected') !== 'true') shown.click();
-    if (!strip.hidden) ear.click();
-    if (!wasOpen && document.body.dataset.sideOpen === 'true') toggle.click();
-    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
-    await frame();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    return { count: nodes.length, blocked, phone, restored: (document.body.dataset.sideOpen === 'true') === wasOpen && strip.hidden && (!shown || shown.getAttribute('aria-selected') === 'true') };
+    let restored = stayed();
+    if (overflow) {
+      document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      await frame();
+      restored = restored && !strip.matches(':popover-open') && document.activeElement === more;
+    }
+    document.activeElement?.blur();
+    return { count: nodes.length, blocked, phone, restored };
   })()`);
   assert.ok(report.count > 0, "the current Home tools are present");
   assert.deepEqual(report.blocked, [], "Home tools, in the side's list, are neither clipped nor covered, including their target's top and bottom");
@@ -534,7 +500,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
   const open = async (width: number, height: number, path: string, ready: string) => {
     await command("Emulation.setDeviceMetricsOverride", { width, height, deviceScaleFactor: 1, mobile: touch }, sessionId);
     await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/${path}` }, sessionId));
-    await waitFor(`${ready} && !!document.querySelector('[data-dock-pins] [data-top-corner-toggle]')`, 20_000);
+    await waitFor(`${ready} && !!document.querySelector('[data-bar-menu=projects]')`, 20_000);
     // Text widths feed the Dock's fold; wait for the fonts, but a slow machine's font load is not what is under test.
     await waitFor("document.fonts.status === 'loaded'", 10_000).catch(() => undefined);
     assert.equal(await evaluate("document.documentElement.dataset.resolvedTheme"), scheme, "the page follows the emulated scheme");
@@ -548,25 +514,23 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
   // whatever the control sizes are; it is not what is measured here.
   const shellFindings = async () => (await layoutFindings(evaluate)).filter(finding => IN_SHELL.test(`${finding.a ?? ""} ${finding.b ?? ""}`) && !/tree-resizer/.test(`${finding.a ?? ""} ${finding.b ?? ""}`));
 
-  /** The Assistant's composer with the bell shown or not: what must be on the bar is `present`, except that a narrow composer folds its
+  /** The Assistant's composer in each work state: what must be on the bar is `present`, except that a narrow composer folds its
    * scene controls behind 更多 (then 更多 is there instead, and what it opens is measured too). Nothing runs past the composer's box or the window. */
-  const line = async (name: string, chips: string[], present: string[], floor: number, chipWidthFree = false, insidePill = true) => {
+  const line = async (name: string, present: string[], floor: number, chipWidthFree = false, insidePill = true) => {
     if (present.includes("work chip clear")) await waitFor("Boolean(document.querySelector('[data-assistant-composer] .mw-composer__to [data-tag-remove]'))", 10_000);
     if (present.includes("composer control")) await waitFor("Boolean(document.querySelector('[data-assistant-composer] [data-composer-control]'))", 10_000);
     await evaluate(lookAtPage(false));
-    // The island repaints the bell when its first answers come back and would hide what was shown; show it again until it stays.
     let bar: Control[] = [];
     let kinds = new Set<string>();
     let fit = await evaluate<LineFit>(LINE_FIT);
     let expected = present;
     for (let attempt = 0; attempt < 5; attempt++) {
-      await evaluate(showChips(chips));
       await settle();
       bar = (await evaluate<Control[]>(SHELL_CONTROLS)).filter(control => control.area === "bar");
       kinds = new Set(bar.map(control => control.kind));
       fit = await evaluate<LineFit>(LINE_FIT);
       expected = fit.folded ? [...present.filter(kind => kind !== "composer control"), ...(present.includes("composer control") ? ["composer more"] : [])] : present;
-      if (expected.every(kind => kinds.has(kind)) && (!chips.length || await evaluate<boolean>(chipsShown(chips)))) break;
+      if (expected.every(kind => kinds.has(kind))) break;
     }
     assert.deepEqual(expected.filter(kind => !kinds.has(kind)), [], `${name}: every part of the state is there to measure (folded: ${fit.folded})`);
     const small = (control: Control) => (chipWidthFree && LINE_KINDS.includes(control.kind) ? control.h : short(control)) < floor;
@@ -634,7 +598,6 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
 
   /** The bar's second row against the window, and the Dock's fold against its list: what a window of this width shows must fit and be reachable. */
   const rowFit = () => evaluate<{ count: number; vw: number; overlap: number; where: string; outside: number; width: number }>(ROW_FIT);
-  const topPins = () => evaluate<{ all: string[]; shown: string[] }>(TOP_PINS);
   /** Opens every popover of the bar and the strip (the page has an object on show for it) and reports what is in each and which controls are under 44px. */
   const popovers = async (floor: number) => {
     await evaluate(lookAtPage(true));
@@ -646,8 +609,8 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
    * with the person and `expired` added, and the page is told the way another tab's check tells it. */
   const expiredLogin = async () => {
     await evaluate(EXPIRED_STATUS);
-    await waitFor("document.querySelector('.bar-account [data-personal-status]')?.textContent === globalThis.t.text('workbench.account-menu.login-expired')", 10_000);
-    await evaluate(`document.querySelector(".bar-account [data-account-link]").click()`);
+    await waitFor("!!document.querySelector('#mw-account-menu [data-account-renew][data-expired]')", 10_000);
+    await evaluate(`document.querySelector("[data-bar-you]").click()`);
     await waitFor("!document.querySelector('#mw-account-menu').hidden");
     await settle();
     return evaluate<{ label: string; primary: boolean; shown: boolean; w: number; h: number }>(`(() => {
@@ -655,16 +618,14 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
       return { label: button.textContent.trim(), primary: button.classList.contains("mw-btn--primary"), shown: button.checkVisibility(), w: Math.round(box.width), h: Math.round(box.height) };
     })()`);
   };
-  /** The switcher's pin and add buttons, as a person with a mouse meets them: they show while a tile is looked at, so the real pointer is put on a
-   * tile and what shows is measured, with the room the tile's text gives up for them. */
+  /** Measure both controls on a search result and ensure its title leaves room for them. */
   const switcherOps = async () => {
-    await evaluate(`(async () => { document.querySelector("[data-plugin-picker-toggle]").click(); await new Promise(resolve => setTimeout(resolve, 400)); })()`);
+    await evaluate(`(async () => { document.querySelector("[data-bar-menu=plugins]").click(); await new Promise(resolve => setTimeout(resolve, 400)); })()`);
+    await evaluate(findOwnedPlugin);
     const out: Record<string, SwitcherOps | null> = {};
-    // The add button of a plugin the project lacks is the same element in its other state (the tile's class and the glyph shown), so one tile with a
-    // usable pin and toggle stands for both; the seeded project has every plugin, and Goals' toggle is disabled and dimmed.
-    for (const [kind, selector] of [["a plugin the project has", `.plugin-rail-tile:has(> .plugin-rail-ops):not([data-plugin-tile="${builtinPluginUuid("goals")}"])`]] as const) {
+    for (const [kind, selector] of [["a plugin the project has", "[data-plugin-tile]:not([hidden]):has([data-plugin-toggle]:enabled)"]] as const) {
       const point = await evaluate<{ x: number; y: number } | null>(`(() => {
-        const tile = document.querySelector(${JSON.stringify(".plugin-picker-popover " + selector)}); if (!tile) return null;
+        const tile = document.querySelector(${JSON.stringify("[data-plugin-panel] " + selector)}); if (!tile) return null;
         tile.scrollIntoView({ block: "center", behavior: "instant" });
         const box = tile.querySelector(":scope > .plugin-rail-item").getBoundingClientRect(); return { x: box.left + box.width / 3, y: box.top + box.height / 2 };
       })()`);
@@ -672,7 +633,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
       await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: point.x, y: point.y }, sessionId);
       await evaluate(`new Promise(resolve => setTimeout(resolve, 500))`);
       out[kind] = await evaluate<SwitcherOps>(`(() => {
-        const tile = document.elementFromPoint(${point.x}, ${point.y})?.closest(".plugin-rail-tile"), popover = document.querySelector(".plugin-picker-popover");
+        const tile = document.elementFromPoint(${point.x}, ${point.y})?.closest(".plugin-rail-tile"), popover = document.querySelector("[data-plugin-panel]");
         const item = tile.querySelector(":scope > .plugin-rail-item"), ops = tile.querySelector(":scope > .plugin-rail-ops"), box = tile.getBoundingClientRect();
         const itemBox = item.getBoundingClientRect(), opsBox = ops.getBoundingClientRect();
         return { floor: parseFloat(getComputedStyle(popover).getPropertyValue("--control-h")), tileHeight: Math.round(box.height),
@@ -683,7 +644,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
       })()`);
     }
     await command("Input.dispatchMouseEvent", { type: "mouseMoved", x: 1, y: 1 }, sessionId);
-    await evaluate(`document.querySelector("[data-plugin-picker-toggle]").click()`);
+    await evaluate(`document.querySelector("[data-bar-menu=plugins]").click()`);
     return out;
   };
   /** The menus the strip opens (open plugin, layout, a tab, a tab group) and the opened Assistant panel's tab bar. */
@@ -714,19 +675,17 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     })`);
   };
 
-  return { start, open, short, settle, shellFindings, rowFit, topPins, popovers, expiredLogin, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, carriedByCoding, evaluate, waitFor };
+  return { start, open, short, settle, shellFindings, rowFit, popovers, expiredLogin, switcherOps, stripMenus, panelHeader, panelBody, menuRows, line, typeAndLeave, moreLabels, makeCurrentWork, carriedByCoding, evaluate, waitFor };
 }
 
 /** A new work a plugin carries: who does it and its mode are the composer's controls (K3, UIV-12). */
 const NEW_WORK_KINDS = ["composer control"];
 const CURRENT_WORK_KINDS = ["work chip clear", "composer control"];
-const WITH_NOTICE = [...CURRENT_WORK_KINDS, "attention chip"];
 /** The windows where a phone's Assistant composer is tight: 320 and 360 are the narrow phones, 390 the common one, and 640, 667 and
  * 740 are phones held sideways (the Dock and residents trays leave the composer 214, 241 and 314px), 852 the one that has room. */
 const LINE_WINDOWS = [[320, 568], [360, 740], [390, 844], [640, 360], [667, 375], [740, 360], [852, 393]] as const;
 const LINE_STATES = [
-  ["a current work", [], CURRENT_WORK_KINDS],
-  ["a current work with a notice", ["[data-assistant-attention]"], WITH_NOTICE],
+  ["a current work", CURRENT_WORK_KINDS],
 ] as const;
 
 export function testTouchTargets(scheme: "light" | "dark") {
@@ -756,18 +715,9 @@ export function testTouchTargets(scheme: "light" | "dark") {
         assert.ok(row.overlap <= 0.5, `${name} · ${width}: no target of the second row sits on its neighbour (${row.overlap}px at ${row.where}; ${JSON.stringify(row)})`);
         assert.equal(row.outside, 0, `${name} · ${width}: and none leaves the window (${JSON.stringify(row)})`);
         assert.deepEqual(await w.shellFindings(), [], `${name} · ${width}: the bar and the strip lay out cleanly with 44px targets`);
-        // POLISH-07: the first place is all that is fixed at the top, no plugin is kept there, and a phone's one row always
-        // holds it (§4「底栏第十三版」第 1 条: it is how the project is changed).
-        assert.deepEqual(await w.topPins(), { all: ["top-corner"], shown: ["top-corner"] }, `${name} · ${width}: the first place is the top's only fixed piece`);
       }
     }
-    // A phone's one row has no layout button (specs/screen-polish §3 方案 C, POLISH-07: one column shows, and the row has no room
-    // for it beside a 98px tab); it is measured in the touch windows wider than a phone, below.
-    assert.equal(seen.has("layout"), false, "a phone's row draws no layout button");
-    // Nor, at 540px and under, the way back (it gives its place to the tab), nor the account bar, which is a foot block from 960px;
-    // all three are measured in the touch windows wider than a phone, below.
-    const WIDER = ["layout", "history", "account", "account key"];
-    assert.deepEqual(WIDER.filter(kind => seen.has(kind)), [], "a phone draws no layout button, way back or account bar");
+    const WIDER = ["layout", "history", "side tool"];
     assert.deepEqual(Object.values(KINDS).filter(kind => !LINE_KINDS.includes(kind) && !WIDER.includes(kind) && !seen.has(kind)), [], "the three screens showed every other kind of control, so none went unmeasured");
 
     // The Assistant's composer stays a 44px input with room to type, and its ＋ and send keep their size while typing.
@@ -787,8 +737,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
         assert.deepEqual(controls.filter(control => control.kind.startsWith("unlisted")).map(control => control.kind), [], `${name} · ${screen}: every control is a known one`);
         assert.ok(controls.some(control => control.kind === "layout"), `${name} · ${screen}: the layout button is on the strip, so it is among the 44px targets measured`);
         assert.ok(controls.some(control => control.kind === "history"), `${name} · ${screen}: the way back is on the strip, so it is among the 44px targets measured`);
-        if (width >= 960) assert.deepEqual(["account", "account key"].filter(kind => !controls.some(control => control.kind === kind)), [], `${name} · ${screen}: the account bar's name and keys are among the 44px targets measured`);
-        assert.deepEqual(await w.topPins(), { all: ["top-corner"], shown: ["top-corner"] }, `${name} · ${screen}: the first place is the top's only fixed piece`);
+        assert.ok(controls.some(control => control.kind === "account"), "the personal menu is reachable");
         assert.deepEqual(await w.shellFindings(), [], `${name} · ${screen} · ${width}×${height}: the bar and the strip lay out cleanly with 44px targets`);
       }
     }
@@ -798,7 +747,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
     for (const [name, width, height] of [["a phone", 390, 844], ["a narrow phone", 360, 740], ["a tablet", 1024, 768]] as const) {
       await w.open(width, height, "", "true");
       const lists = await w.popovers(44);
-      for (const [list] of listsAt(width)) {
+      for (const [list] of POPOVER_CONTENTS) {
         const report = lists[list];
         assert.ok(report, `${name} · ${width}: ${list} has a button that opens it`);
         assert.equal(report.shown, true, `${name} · ${width}: ${list} opens`);
@@ -849,7 +798,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
     for (const [width, height] of [[390, 844], [852, 393]] as const) {
       await w.open(width, height, "", "true");
       await w.carriedByCoding();
-      await w.line(`a new work Coding carries · ${width}`, [], NEW_WORK_KINDS, 44);
+      await w.line(`a new work Coding carries · ${width}`, NEW_WORK_KINDS, 44);
       assert.deepEqual(await w.shellFindings(), [], `a new work · ${width}: the bar lays out cleanly with 44px controls`);
     }
     await w.makeCurrentWork();
@@ -886,8 +835,8 @@ export function testTouchTargets(scheme: "light" | "dark") {
     }
     for (const [width, height] of LINE_WINDOWS) {
       await w.open(width, height, "", "true");
-      for (const [name, chips, kinds] of LINE_STATES) {
-        const { fit } = await w.line(`${name} · ${width}`, [...chips], [...kinds], 44);
+      for (const [name, kinds] of LINE_STATES) {
+        const { fit } = await w.line(`${name} · ${width}`, [...kinds], 44);
         // B36F-04: the current work's role picker is the control measured by line(), also when it folds into More.
         assert.equal(await w.evaluate("!!document.querySelector('[data-assistant-composer] [data-composer-control=character]')"), true);
         assert.equal(fit.folded, width < 480, `${name} · ${width}: the role picker folds on a narrow phone`);
@@ -898,7 +847,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
     }
     // A tablet's composer, with every part a current work shows.
     await w.open(1024, 768, "", "true");
-    await w.line("a current work with a notice · 1024", ["[data-assistant-attention]"], WITH_NOTICE, 44);
+    await w.line("a current work · 1024", CURRENT_WORK_KINDS, 44);
     assert.deepEqual(await w.shellFindings(), [], "a current work with a notice · 1024: the bar lays out cleanly");
   });
 }
@@ -937,17 +886,14 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
     // What the bar opens keeps the desktop floor too (32px, 28px compact): nothing in its lists is smaller.
     await w.open(1280, 800, "", "true");
     const lists = await w.popovers(32);
-    for (const [list] of listsAt(1280)) {
+    for (const [list] of POPOVER_CONTENTS) {
       const report = lists[list];
       assert.ok(report, `1280: ${list} has a button that opens it`);
       assert.equal(report.shown, true, `1280: ${list} opens`);
-      // A fine pointer shows the switcher's add buttons on hover and focus only, so a list at rest does not hold them.
-      assert.deepEqual(report.missing.filter(selector => !HOVER_ONLY.includes(selector)), [], `1280: ${list} holds the controls this test measures`);
+      assert.deepEqual(report.missing, [], `1280: ${list} holds the controls this test measures`);
       assert.deepEqual(report.small.map(item => `${item.cls} 「${item.label}」 ${item.w}×${item.h}`), [], `1280: every control in ${list} is at least 32px`);
     }
 
-    // The switcher's open-beside and add buttons are there only while a tile is looked at, so the lists above did not measure them: put the mouse on a
-    // tile. They are the floor's size (--control-h: 32px), fit inside the row, and the row's text leaves them their room.
     await w.open(1280, 800, "", "true");
     const ops = await w.switcherOps();
     for (const [kind, report] of Object.entries(ops)) {
@@ -977,18 +923,17 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
     const shortWindow = await w.open(1280, 500, "", "true");
     assert.deepEqual(shortWindow.filter(control => w.short(control) < floors[control.area]).map(control => `${control.kind} ${control.w}×${control.h}`), [],
       "a short window · 1280×500: nothing in the strip is under 20px or in the bar under 28px");
-    for (const [area, kind] of [["strip", "first place"], ["strip", "plugin switcher"], ["strip", "side switch"], ["bar", "account"], ["bar", "account key"], ["bar", "assistant input"], ["bar", "assistant send"], ["bar", "line count"]] as const) {
+    for (const [area, kind] of [["strip", "directory toggle"], ["bar", "plugin switcher"], ["bar", "project"], ["bar", "account"], ["bar", "assistant input"], ["bar", "assistant send"], ["bar", "work state"]] as const) {
       assert.ok(shortWindow.some(control => control.area === area && control.kind === kind), `a short window · 1280×500: ${area} renders ${kind} so the floor check covers live controls`);
     }
 
     // The Assistant's composer in the states the seeded project does not start in, on the desktop bar's 28px floor.
     await w.open(1280, 800, "", "true");
     await w.carriedByCoding();
-    await w.line("a new work Coding carries · 1280", [], NEW_WORK_KINDS, floors.bar);
+    await w.line("a new work Coding carries · 1280", NEW_WORK_KINDS, floors.bar);
     await w.makeCurrentWork();
     await w.open(1280, 800, "", "true");
-    await w.line("a current work · 1280", [], ["work chip clear"], floors.bar);
-    await w.line("a current work with a notice · 1280", ["[data-assistant-attention]"], WITH_NOTICE, floors.bar);
+    await w.line("a current work · 1280", ["work chip clear"], floors.bar);
     // The opened panel's body is where the touch rules end: with a fine pointer its details and conversation controls keep the denser
     // sizes they have on a desktop, and what is long or wide enough to read is not stretched. Those sizes are on the compact floor,
     // 28px (BL-127, closed with 36A-3); the copy keys keep their 22px look and take the rest of the 28px around it (their ::after).
@@ -999,20 +944,20 @@ export function testFinePointerTargets(scheme: "light" | "dark") {
     assert.deepEqual(panel.made.filter(item => /assistant-(copy|segment|side-action|code-copy)\b/.test(item.cls) && item.h >= 44).map(item => `${item.cls} ${item.w}×${item.h}`), [], "1280: and so do the conversation's own small buttons");
     assert.ok(panel.real["all works"].filter(item => /assistant-works-new/.test(item.cls)).every(item => item.h < 44), "1280: the list of all works keeps its desktop rows (the one-line row is not 44px)");
     await w.open(1280, 500, "", "true");
-    await w.line("a current work · short window 1280×500", [], CURRENT_WORK_KINDS, floors.bar);
+    await w.line("a current work · short window 1280×500", CURRENT_WORK_KINDS, floors.bar);
 
     // A narrow desktop window (700px, where the Assistant's column is 302px): the composer stays inside its box and keeps its input,
     // ＋ and send at their sizes; its scene controls fold behind 更多 by its own sheet, as everywhere.
     await w.open(700, 800, "", "true");
-    for (const [name, chips, kinds] of LINE_STATES) {
-      const { fit } = await w.line(`${name} · 700`, [...chips], [...kinds], floors.bar, true);
+    for (const [name, kinds] of LINE_STATES) {
+      const { fit } = await w.line(`${name} · 700`, [...kinds], floors.bar, true);
       assert.equal(fit.touchRules, false, "a fine-pointer window of 700px does not take the phone's rules");
     }
 
     // Just wider than a phone (620px, fine pointer) the bar is not a touch window either, and the "+" menu lists its usual rows.
     await w.open(620, 800, "", "true");
-    for (const [name, chips, kinds] of LINE_STATES) {
-      const { fit } = await w.line(`${name} · 620`, [...chips], [...kinds], floors.bar, true, false);
+    for (const [name, kinds] of LINE_STATES) {
+      const { fit } = await w.line(`${name} · 620`, [...kinds], floors.bar, true, false);
       assert.equal(fit.touchRules, false, "a fine-pointer window of 620px does not take the phone's rules");
       // In a project the menu also offers the project-knowledge picker (PMAT-17; specs/project-knowledge/spec.md §9 and §14), as a `/` command.
       const labels = await w.moreLabels();

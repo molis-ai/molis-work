@@ -217,7 +217,7 @@ test("a workflow step runs any registered action — even one the Host never hea
     await assert.rejects(actions.invoke(w.continue, { id: failing.instance_id }), /工单系统超时/);
     await assert.rejects(actions.invoke(w.continue, { id: failing.instance_id }), {
       code: "workflows.uncertain", text_key: "workflows.error.action-failed", recovery: "check_result",
-      text_args: { action: ticketStep.title, place: ticketStep.group, error: "工单系统超时" },
+      text_args: { action: ticketStep.title, place: ticketStep.group },
     });
     const unconfirmed = (await actions.invoke(w.instance, { id: failing.instance_id })).instance;
     assert.ok(unconfirmed.steps[0]!.pending?.attempted_at);

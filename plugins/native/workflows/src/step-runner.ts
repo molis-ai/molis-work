@@ -155,9 +155,8 @@ export async function runActionStep(scope: RunScope, caller: ActionExecutionCont
   retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: WorkflowArrival }> {
   if (pending.attempted_at && !retry) {
     const args = { action: actionLabel(target.action), place: target.action.group ?? tryUiText("workflows.run.the-plugin") ?? "" };
-    throw workflowsErrors.uncertain("Previous action outcome is unconfirmed", pending.attempt_error
-      ? { key: "workflows.error.action-failed", args: { ...args, error: pending.attempt_error } }
-      : { key: "workflows.error.action-unconfirmed", args });
+    // What the action said stays with the attempt for developers and the model; the person is told only that it reported an error.
+    throw workflowsErrors.uncertain("Previous action outcome is unconfirmed", { key: pending.attempt_error ? "workflows.error.action-failed" : "workflows.error.action-unconfirmed", args });
   }
   const choice = await resolveAction(reach, target);
   const mapped = mapActionInput(target.action, pending.output);

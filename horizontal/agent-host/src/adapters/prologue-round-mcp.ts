@@ -53,7 +53,8 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       }
       if (calls.has(key)) throw new Error("原 MCP 调用编号正在使用");
       const held = await library.holdTool(owner, ref, args as Record<string, unknown>);
-      if (input.provenance.frozen.execution !== "workspace-write" && !held.trusted_read) throw new Error("当前角色只允许读取");
+      // A role that may not change anything calls only what the person trusts to read now (D-22), checked at each call.
+      if (input.provenance.frozen.execution !== "operate" && !held.trusted_read) throw new Error("当前角色只允许读取");
       await held.beforeEffect(); held.assertCurrent();
       calls.set(key, { name, origin, held, used: false });
       return held.trusted_read;

@@ -383,9 +383,13 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   let mcp = request.mcp_tools ?? [];
   if (!Array.isArray(mcp) || mcp.length > 100 || new Set(mcp.map(ref => JSON.stringify([ref.server, ref.tool]))).size !== mcp.length) throw agentErrors.capability_unavailable("MCP 选择重复或超过数量限制");
   if (mcp.length) {
-    if (execution !== "operate") throw agentErrors.role_execution_exceeded("MCP 可能产生外部操作，请选择执行方式后使用；调用仍需逐笔审查");
     const { library, owner } = mcpLibrary();
-    mcp = await library.validate(owner, mcp);
+    const validated = await library.validate(owner, mcp);
+    // A role that may not change anything is given only the tools the person trusts to read (D-22);     // dispatch, so turning the trust off stops it there. Every call is still authorized when it runs.
+    if (execution !== "operate" && validated.some(tool => !tool.trusted_read)) {
+      throw agentErrors.role_execution_exceeded("当前执行方式只能使用你信任为只读的 MCP 工具；其他工具可能产生外部操作，请更换执行方式");
+    }
+    mcp = validated.map(({ server, tool, version, configuration_version, server_label }) => ({ server, tool, version, configuration_version, ...(server_label === undefined ? {} : { server_label }) }));
   }
   let sources = request.mcp_sources ?? [];
   if (!Array.isArray(sources) || sources.length > 100 || new Set(sources.map(ref=>ref.server)).size !== sources.length) throw agentErrors.capability_unavailable("MCP 资料来源重复或超过数量限制");

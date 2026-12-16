@@ -14,6 +14,7 @@ import { escapeHtml, format, t as uiText, pluginLocaleReader } from "@molis-ai/m
 import { pluginTextOwnerOfPrefix } from "@molis-ai/molis-work-ui-host";
 import { PLUGIN_INSTALL_PERMISSIONS, PluginInstallService, PluginPackageStore, installHostUiText, runWithLocale, installedPluginViews, pluginInstallActions, pluginInstallProvider } from "@molis-ai/molis-work-app-local-host";
 import { PACKAGE_PLUGIN_ID, packageAuthor, packageManifest, codeBundle } from "./fixtures/code-package.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 
 import { renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 
@@ -323,7 +324,20 @@ test("D-16 plugin settings: no confirm on disable, keep-data uninstall or consen
   assert.doesNotMatch(pluginScript, /plugin-uninstalled-its-data-kept-installing-same-plugin/);
   assert.doesNotMatch(pluginScript, /kind-agreement-plugin-subject-revoking-takes-effect-once/);
   assert.match(pluginScript, /plugin-uninstalled-its-data-deleted-cannot-be-undone/, "C-08 delete-data confirm retained");
-  assert.match(pluginScript, /pluginTrustUndo/, "disable/enable toast offers one-click undo");
+});
+
+test("D-16 plugin settings hand the undo action to the host toast", context => {
+  const undo = context.mock.fn();
+  const molisToast = context.mock.fn<(text: string, options: { undo: () => void }) => void>();
+  const { pluginPage } = browserModule("settings/plugins/page", { window: { molisToast }, t: uiText });
+  const page = pluginPage({ dataset: {}, querySelector: () => null });
+  page.toast("Disabled", undo);
+  assert.equal(molisToast.mock.callCount(), 1);
+  const [message, options] = molisToast.mock.calls[0]!.arguments;
+  assert.equal(message, "Disabled");
+  assert.equal(undo.mock.callCount(), 0);
+  options.undo();
+  assert.equal(undo.mock.callCount(), 1);
 });
 
 test("BL-566 installation explanation comes from consumed artifact/process types and escapes their text", () => {

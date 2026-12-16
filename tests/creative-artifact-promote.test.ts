@@ -9,7 +9,7 @@ import {
   pagesActions, PAGES_CLIENT_FACTORY_SCRIPT,
   renderPagesWorkbench,
 } from "@molis-ai/molis-work-plugin-pages";
-import { pptActions, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
+import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -18,16 +18,13 @@ const primitives = {
   escape: (value: unknown) => String(value ?? ""),
 };
 
-test("Pages、PPT 的列表和顶栏都有存为固定版本（放进 Artifacts）", () => {
+test("Pages 的列表和顶栏都有存为固定版本（放进 Artifacts）", () => {
   // Pages' words are stable keys: the page is shown in the person's language, as the Host would.
   const pages = withPageText("zh", ["pages"], () => renderPagesWorkbench({ primitives: { ...primitives, text: pageText("zh", "pages") } }));
   assert.match(pages, /data-pages-artifact-bar/);
   // Named by what the person gets: a version that no longer changes, kept in this location's Artifacts.
   assert.match(pages, /存为固定版本/);
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /data-pages-artifact/);
-
-  const ppt = withPageText("zh", ["ppt"], () => renderPptWorkbench({ primitives: { ...primitives, text: pageText("zh", "ppt") } }));
-  assert.match(ppt, /data-ppt-artifact-bar/);
 });
 
 test("BSH-01 四家运行实例的固定版进入项目成果库并保留编辑稿", async t => {

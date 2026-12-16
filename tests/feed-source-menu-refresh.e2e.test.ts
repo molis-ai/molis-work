@@ -300,8 +300,9 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
   await b.showGoalStageList();
   await left.click('[data-goal-stage-list] [data-select-goal=CORE]');
   await left.waitFor(work('CORE'));
-  await b.click('[data-layout-open]');
-  await b.click('[data-layout-split=right]');
+  // Open the plugin itself beside CORE so the new view starts without a selected goal.
+  await b.click('[data-titlebar-tabs] .tab-add-button');
+  await b.click(`[data-plus-open="${plugin}"] + .tab-menu-beside`);
   await right.waitFor(board('list'));
   await right.click('[data-board-view-tab=kanban]');
   await right.waitFor(board('kanban'));

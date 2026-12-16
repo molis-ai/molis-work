@@ -167,9 +167,9 @@ test("W2-18-SEND-01: A to B to A before the receipt retains A's later draft on s
   } finally { await barrier.close(); }
 });
 
-// W3-10-4-01 and W2-18-SEND-02: even the chooser's trusted HTTP project route and an unknown result's retry stay fixed at the click.
-// PWA-129: a lost receipt retries the same order exactly once.
-test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope, materials and request_id exactly once", { timeout: 90_000 }, async t => {
+// W3-10-4-01, W2-18-SEND-02 and CUI-18: the selected receiver owns the next click.
+// The old click has its own read-only check, even if the two drafts have identical words.
+test("CUI-18: same words after a chooser change go only to B while A is checked without replay", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const a = await seedWork(browser, "等待草稿的旧工作");
   await openWork(browser, a);
@@ -194,22 +194,15 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     const newId = created.find(work => work.work_id !== a)?.work_id; assert.ok(newId);
     await barrier.drop(first);
     await browser.waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
-    await browser.click("[data-assistant-composer] [data-composer-send]");
-    const retry = await barrier.next();
-    assert.equal(retry.request.url, first.request.url, "retry keeps the original trusted route");
-    assert.deepEqual(JSON.parse(retry.request.postData!), body, "including context, original materials and request_id");
-    await barrier.release(retry);
-    await browser.waitFor("!document.querySelector('[data-assistant-composer] [data-composer-send]').disabled");
     assert.equal(await browser.evaluate("document.querySelector('.chooser').dataset.selected"), "personal");
     assert.equal(await browser.evaluate(CURRENT_WORK), null);
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "项目 A 的新工作");
     assert.match(await browser.evaluate<string>("document.querySelector('[data-assistant-context-strip]:not([hidden])').textContent"), /后来选择的材料/);
     const persisted = await waitWork(browser, newId, view => view.work.state === "completed");
     assert.deepEqual(persisted.work.scope, { kind: "project", project_id: browser.projectId });
-    assert.equal(persisted.rounds.length, 1, "two HTTP attempts produce one stored round");
+    assert.equal(persisted.rounds.length, 1);
     assert.equal(persisted.rounds[0]?.text, "项目 A 的新工作");
-    assert.equal(browser.model!.requests.length, 2, "one seed round and one new round; retry does not run the model again");
-    // The retry never deposits A's request key into B's unsent cache. Sending B now starts B, with B's retained materials.
+    assert.equal(browser.model!.requests.length, 2, "one seed round and one new round");
     await browser.click("[data-assistant-composer] [data-composer-send]");
     const personal = await barrier.next(), personalBody = JSON.parse(personal.request.postData!);
     assert.notEqual(personalBody.request_id, body.request_id);
@@ -218,6 +211,23 @@ test("W2-18-SEND-02: chooser changes and a lost receipt retry the original scope
     assert.deepEqual(personalBody.materials.map((item: { title: string }) => item.title), ["后来选择的材料"]);
     await barrier.release(personal);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
+    await browser.click("[data-assistant-panel-close]");
+    await browser.click(`#row-${browser.projectId}`);
+    await browser.waitFor("document.querySelector('[data-composer-status-action=check]')");
+    const reads: string[] = [];
+    const off = browser.on("Network.requestWillBeSent", event => {
+      const request = event.request as { method: string; url: string };
+      if (request.url.includes("/api/assistant/requests/")) reads.push(request.method + " " + new URL(request.url).pathname);
+    });
+    await browser.command("Network.enable", {}, browser.sessionId);
+    try {
+      await browser.click("[data-composer-status-action=check]");
+      await browser.waitFor(`${CURRENT_WORK} === '${newId}' && !document.querySelector('[data-composer-status-action=check]')`);
+      assert.deepEqual(reads, ["GET /projects/" + browser.projectId + "/api/assistant/requests/" + body.request_id]);
+      assert.equal((await readWork(browser, newId)).rounds.length, 1);
+      assert.deepEqual((await readWork(browser, newId)).rounds[0]!.materials.map(item => item.title), ["项目 A 的材料"]);
+      assert.equal(browser.model!.requests.length, 3, "checking A neither replays it nor submits anything for B");
+    } finally { off(); }
   } finally { await barrier.close(); }
 });
 

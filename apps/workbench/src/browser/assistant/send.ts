@@ -60,12 +60,12 @@ export function createSend({
   host, editorState, remember, setPanel, conversation, store, api, session, reload, renderer, poll,
 }: Options) {
 
-  // A Send whose outcome was lost goes again as it went (W2-18-SEND-02): the same body (key, scope, context, materials) on the
-  // same route, though the chooser or the page has moved on since; one per receiver, until the Host answers or refuses it.
-  const lostSends = new Map<string, Intent>();
+  // Only a read-only receipt proving non-delivery admits a retry. The durable
+  // key arbitrates delayed requests. Equal words on another page never do.
+  const retryable = new Map<string, Intent>();
   const unsent = (key: string): Partial<Stored> => { try { return JSON.parse(store.get(key) || "null") || {}; } catch { return {}; } };
   const forgetIntent = (intent: { body: { request_id: string }; unsentKey: string }) => {
-    lostSends.delete(intent.body.request_id);
+    retryable.delete(intent.body.request_id);
     if (unsent(intent.unsentKey).id === intent.body.request_id) store.set(intent.unsentKey, null);
   };
   const sendTarget = () => session.curId || JSON.stringify([session.project?.id, targeting.nextScope, targeting.nextExec, targeting.nextMode, targeting.nextChar, session.curEvent, session.currentWorkItem?.id || null]);
@@ -115,7 +115,7 @@ export function createSend({
     if (result.state === "sent") {
       if (!ownsReceipt(result.result, intent)) { forgetIntent(intent); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
-    }
+    } else if (result.state === "not-sent") retryable.set(intent.body.request_id, intent);
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   }
   // After refresh only the old key survived, not its attachment snapshot. Reading it never consumes the current draft.
@@ -138,11 +138,8 @@ export function createSend({
   }
   async function post(text: string, extra: Extra = {}): Promise<Result> {
     const target = sendTarget(), route = host.route("/api/assistant/send"), unsentKey = scoped("unsent") + ":" + encodeURIComponent(session.curId || (session.curEvent ? "event:" + session.curEvent : "new")), kept = unsent(unsentKey);
-    const pending = [...lostSends.values()].filter(one => one.body.text === text);
-    let again = extra.named ? undefined : pending.find(one => one.target === target && one.route === route && one.body.submission_id === extra.request_id)
-      || (!session.curId ? pending.find(one => !one.work && (one.target !== target || one.route !== route)) : undefined);
     const submission = extra.named || extra.request_id || crypto.randomUUID();
-    let recovering = !again && !extra.named && kept.id && kept.work === (session.curId || null) && kept.target === target && kept.route === route;
+    const recovering = !extra.named && kept.id && kept.work === (session.curId || null) && kept.target === target && kept.route === route;
     const body: Body = { text, request_id: recovering ? kept.id! : submission, submission_id: submission,
       context: materials.pageContext(), materials: [...materials.sendMaterials(), ...(extra.materials || [])], ...(extra.written_by ? { written_by: extra.written_by } : {}) };
     const character = session.curId ? targeting.pendingChar : targeting.nextChar;
@@ -172,11 +169,11 @@ export function createSend({
     if (delegated) body.origin_material_id = delegated.material_id;
     // Said in an event's tab with no conversation yet: a new work in this project, done for that event (WLN-12).
     if (!extra.projectOnce && !session.curId && session.curEvent && session.project) { body.scope = session.project.id; body.for_event = heading.eventOf()!.subject; }
-    if (!again && !extra.named) again = pending.find(one => one.target === target && one.route === route && contentOf(one.body) === contentOf(body));
-    if (again) recovering = false;
-    const intent: Intent = again?.body.text === text ? again
+    const rejected = recovering && kept.id ? retryable.get(kept.id) : undefined;
+    const again = rejected && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
+    const intent: Intent = again ? again
       : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, materialProject: session.project?.id ?? null, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
-    if (recovering) {
+    if (recovering && !again) {
       if (await recoverSend(kept as Stored, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.
       if (sendTarget() !== target || host.route("/api/assistant/send") !== route) return { consumed: false };
@@ -188,8 +185,8 @@ export function createSend({
     // A refused draft save has not submitted anything and must not discard an older uncertain request key.
     if (extra.before) { const revision = await extra.before; if (!again && !extra.projectOnce && typeof revision === "number") intent.body.draft_revision = revision; }
     session.problem = null; setPanel(true); conversation.scrollOwner()?.toLatest();
-    lostSends.set(intent.body.request_id, intent);
-    store.set(intent.unsentKey, JSON.stringify({ work: intent.work || null, text, id: intent.body.request_id, target: intent.target, route: intent.route }));
+    retryable.delete(intent.body.request_id);
+    store.set(intent.unsentKey, JSON.stringify({ work: intent.work || null, id: intent.body.request_id, target: intent.target, route: intent.route }));
     try {
       const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.route);
       if (!ownsReceipt(res, intent)) { forgetIntent(intent); recoveredWork(res.work); return { consumed: false }; }

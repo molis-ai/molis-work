@@ -1,6 +1,6 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { mountPluginStage, renderToast } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RiskHost, RiskPage, RiskPageState } from "./types.js";
 
 const uiText = globalThis.t;
@@ -42,13 +42,17 @@ function initialState(): RiskPageState {
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
 
-/** The page the parts share, on the root the server drew; null when this view is not on the page. */
+/** The overview and the compact record each own one frame and one draft store. */
 export function riskPage(host: RiskHost, render: (page: RiskPage) => void): RiskPage | null {
-  const root = host.root || document.querySelector<HTMLElement>('[data-risk="workbench"]');
-  const body = root?.querySelector<HTMLElement>("[data-risk-body]");
-  if (!root || !body) return null;
+  const { root, side } = host;
   const scope = host.mountPluginClient(root);
   if (!scope) return null;
+  if (side) root.dataset.riskSide = "";
+  mountPluginStage(root, {
+    dataset: "risk", label: uiText.text("risk.view.overview"),
+    body: `<div class="rk mw-layout-primitives" data-risk-body aria-live="polite"><p class="rk-muted" aria-busy="true">${uiText("risk.overview.loading")}</p></div>`,
+  });
+  const body = root.querySelector<HTMLElement>("[data-risk-body]")!;
   const style = document.createElement("style");
   style.textContent = RISK_CSS;
   root.appendChild(style);
@@ -59,7 +63,7 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
   scope.own(() => { style.remove(); toasts.remove(); });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const page: RiskPage = {
-    host, scope, root, body, side: root.hasAttribute("data-risk-side"), state: initialState(), drafts: new DraftStore(host.drafts), note: null,
+    host, scope, root, body, side, state: initialState(), drafts: new DraftStore(host.drafts), note: null,
     render: () => { if (scope.alive) render(page); },
     async call<O>(capability: string, input: unknown): Promise<O> {
       const version = VERSIONS[capability];

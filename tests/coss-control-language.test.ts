@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { join } from "node:path";
 import { readdirSync, readFileSync } from "node:fs";
 
 import { COSS_CONTROL_STYLES, INTERACTION_QUESTION_STYLES, PRIMITIVE_STYLES, VISUAL_FOUNDATION_STYLES } from "@molis-ai/molis-work-design-system";

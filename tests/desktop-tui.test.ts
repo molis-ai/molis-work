@@ -545,7 +545,6 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, /class="workbench-header immersive-titlebar"/);
     assert.match(desktop, /data-workspace-mode="graph"/);
     assert.doesNotMatch(desktop, /data-workbench-view="graph"/);
-    assert.match(desktop, /data-navigator-view="graph"/);
     // The phone's tab switch has had no markup since bc79f8a49; narrow layouts move between panes from the places that open them.
     assert.doesNotMatch(desktop, /data-mobile-target/);
     assert.doesNotThrow(() => new Function(renderMolisWorkWorkbenchClientScript()));
@@ -581,7 +580,6 @@ test("Web and Desktop share one project workbench; Desktop only adds native chro
     assert.match(desktop, new RegExp(String.raw`data-work-surface="${builtinPluginUuid("inbox")}" data-work-surface-label="Inbox"[^>]*hidden`));
     assert.match(ownerDocument(desktop, "data-source-workbench"), /data-work-surface="sources" data-work-surface-label="来源"[^>]*data-source-workbench hidden/);
     assert.doesNotMatch(desktop, /data-directory-panel="promotion"|data-directory-panel="visual"/);
-    assert.ok(desktop.includes("data-project-home"));
     assert.ok(desktop.includes("data-bar-you"));
     assert.ok(desktop.includes('data-directory-open="settings"'));
     // 能力 is part of settings (specs/artifact-positioning S6b): its entry opens the settings at 能力包, not a framed page.

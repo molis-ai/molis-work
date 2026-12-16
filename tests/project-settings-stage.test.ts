@@ -151,6 +151,7 @@ test("workbench project gear opens a directory of categories and an exclusive se
       out_rules: [],
     },
   } as MolisWorkWebView);
+  assert.ok(html.includes("data-project-home"), "the current project offers a way home");
   const entry = html.split("<a ").find(link => link.split(">")[0]!.includes('data-directory-open="project-settings"'));
   assert.ok(entry?.split(">")[0]!.includes('href="/projects/project-1/settings"'), "the project menu opens settings at its root");
   assert.match(html, /data-directory-panel="project-settings"/);

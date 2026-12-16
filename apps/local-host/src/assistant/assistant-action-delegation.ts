@@ -30,7 +30,7 @@ export async function assistantActionOwners(host: Host, work: StoredWork, catalo
         const current = read();
         if (!current || current.state !== "running" || current.install_id !== installId || current.plugin_id !== original.plugin_id
           || current.installation_generation !== generation || current.manifest_digest !== original.manifest_digest) {
-          throw new ActionError("actions.provider_changed", "原授权目标的安装已停用或替换");
+          throw new ActionError("actions.provider_changed", "Authorized provider was disabled or replaced", { text_key: "workbench.assistant.error.provider-changed" });
         }
       },
     };
@@ -71,7 +71,7 @@ export async function assistantActionDelegation(host: Host, work: StoredWork, vi
   }
   return { confirmationRequired,
     assertProviderCurrent: () => {
-      if (!provider) throw new ActionError("actions.provider_changed", "无法核对原授权动作的安装");
+      if (!provider) throw new ActionError("actions.provider_changed", "Cannot verify the authorized installation", { text_key: "workbench.authorization.candidate.provider-unverified" });
       provider.assertCurrent();
     }, target_owners: targetOwners };
 }

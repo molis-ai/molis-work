@@ -17,7 +17,7 @@ const WORK_TITLE_SCHEMA = { type: "object", properties: { title: { type: "string
  * replaces theirs. A local save, so the last name wins, also while a round is running (Decision 88 / D6): no revision is compared.
  */
 export function renameWork(store: Pick<AssistantStore, "update">, actorId: string, workId: string, title: string): StoredWork {
-  return store.update(actorId, workId, null, { title: checkText(title, "标题").trim(), renamed: true, title_kept: undefined });
+  return store.update(actorId, workId, null, { title: checkText(title, "title").trim(), renamed: true, title_kept: undefined });
 }
 
 /**

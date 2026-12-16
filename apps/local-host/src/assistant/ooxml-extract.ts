@@ -66,21 +66,21 @@ class OutputBudget {
     if (chars <= 0) return;
     this.used += chars;
     if (this.used > this.maxChars) {
-      throw new OoxmlExtractionError("expanded_too_large", "文档提取文本体积超过安全上限");
+      throw new OoxmlExtractionError("expanded_too_large", "Extracted text exceeds the size limit");
     }
   }
 }
 
 function validateEntryPath(rawName: string): string {
   if (!rawName || rawName.includes("\u0000") || rawName.includes("\\") || rawName.startsWith("/")) {
-    throw new OoxmlExtractionError("unsafe_path", `压缩包内包含不安全的路径：${rawName.slice(0, 80)}`);
+    throw new OoxmlExtractionError("unsafe_path", "Unsafe ZIP entry path");
   }
   const trimmed = rawName.endsWith("/") ? rawName.slice(0, -1) : rawName;
   if (!trimmed) return "";
   const segments = trimmed.split("/");
   for (const segment of segments) {
     if (!segment || segment === "." || segment === "..") {
-      throw new OoxmlExtractionError("unsafe_path", `压缩包内包含越界路径：${rawName.slice(0, 80)}`);
+      throw new OoxmlExtractionError("unsafe_path", "ZIP entry path escapes the archive");
     }
   }
   return trimmed;
@@ -89,13 +89,13 @@ function validateEntryPath(rawName: string): string {
 function checkRatio(expanded: number, compressed: number, limits: OfficeArchiveLimits): void {
   if (expanded === 0) return;
   if (compressed <= 0 || expanded > compressed * limits.maxCompressionRatio) {
-    throw new OoxmlExtractionError("compression_bomb", "文档压缩比异常，已拒绝读取以防解压炸弹");
+    throw new OoxmlExtractionError("compression_bomb", "ZIP compression ratio exceeds the limit");
   }
 }
 
 function findEocd(bytes: Buffer): number {
   if (bytes.length < 22) {
-    throw new OoxmlExtractionError("invalid_zip", "文档不是有效的压缩格式（文件过短）");
+    throw new OoxmlExtractionError("invalid_zip", "ZIP archive is too short");
   }
   const earliest = Math.max(0, bytes.length - MAX_EOCD_SEARCH);
   for (let offset = bytes.length - 22; offset >= earliest; offset -= 1) {
@@ -103,7 +103,7 @@ function findEocd(bytes: Buffer): number {
     const commentLen = bytes.readUInt16LE(offset + 20);
     if (offset + 22 + commentLen === bytes.length) return offset;
   }
-  throw new OoxmlExtractionError("invalid_zip", "文档不是有效的 Office Open XML 文件");
+  throw new OoxmlExtractionError("invalid_zip", "Missing OOXML end of central directory");
 }
 
 function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_ARCHIVE_LIMITS, signal?: AbortSignal): Map<string, ZipEntry> {
@@ -117,16 +117,16 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
   const cdOffset = bytes.readUInt32LE(eocd + 16);
 
   if (diskNumber !== 0 || cdDisk !== 0 || diskEntries !== totalEntries) {
-    throw new OoxmlExtractionError("invalid_zip", "不支持分卷或结构不完整的压缩文档");
+    throw new OoxmlExtractionError("invalid_zip", "Split or incomplete ZIP archive");
   }
   if (totalEntries === 0xffff || cdSize === 0xffffffff || cdOffset === 0xffffffff) {
-    throw new OoxmlExtractionError("expanded_too_large", "文档超出允许的大小限制");
+    throw new OoxmlExtractionError("expanded_too_large", "Archive exceeds the size limit");
   }
   if (totalEntries > limits.maxEntries) {
-    throw new OoxmlExtractionError("too_many_entries", `文档内条目数超过安全上限（${limits.maxEntries}）`);
+    throw new OoxmlExtractionError("too_many_entries", "ZIP entry count exceeds the limit");
   }
   if (cdOffset + cdSize > eocd) {
-    throw new OoxmlExtractionError("invalid_zip", "压缩包目录边界无效");
+    throw new OoxmlExtractionError("invalid_zip", "Invalid ZIP directory bounds");
   }
 
   const entries = new Map<string, ZipEntry>();
@@ -139,10 +139,10 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
   for (let index = 0; index < totalEntries; index += 1) {
     if ((index & 63) === 0) signal?.throwIfAborted();
     if (pos + 46 > cdOffset + cdSize) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目被截断");
+      throw new OoxmlExtractionError("invalid_zip", "Truncated ZIP directory entry");
     }
     if (bytes.readUInt32LE(pos) !== CD_SIG) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目签名无效");
+      throw new OoxmlExtractionError("invalid_zip", "Invalid ZIP directory entry signature");
     }
     const flags = bytes.readUInt16LE(pos + 8);
     const method = bytes.readUInt16LE(pos + 10);
@@ -155,24 +155,24 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     const localHeaderOffset = bytes.readUInt32LE(pos + 42);
     const headerEnd = pos + 46 + nameLen + extraLen + commentLen;
     if (headerEnd > cdOffset + cdSize) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目长度越界");
+      throw new OoxmlExtractionError("invalid_zip", "ZIP directory entry exceeds its bounds");
     }
     if (compressedSize === 0xffffffff || uncompressedSize === 0xffffffff || localHeaderOffset === 0xffffffff) {
-      throw new OoxmlExtractionError("expanded_too_large", "文档超出允许的大小限制");
+      throw new OoxmlExtractionError("expanded_too_large", "Archive exceeds the size limit");
     }
     if ((flags & 0x0001) !== 0) {
-      throw new OoxmlExtractionError("encrypted", "文档已加密，无法读取内容");
+      throw new OoxmlExtractionError("encrypted", "Encrypted ZIP entry");
     }
     if (method !== 0 && method !== 8) {
-      throw new OoxmlExtractionError("unsupported_method", `文档包含不支持的压缩算法（method ${method}）`);
+      throw new OoxmlExtractionError("unsupported_method", "Unsupported ZIP compression method");
     }
     if (method === 0 && compressedSize !== uncompressedSize) {
-      throw new OoxmlExtractionError("invalid_zip", "未压缩条目的压缩与解压体积不一致");
+      throw new OoxmlExtractionError("invalid_zip", "Stored ZIP entry sizes differ");
     }
     const rawName = bytes.subarray(pos + 46, pos + 46 + nameLen).toString("utf8");
     pos = headerEnd;
     if (localHeaderOffset + 30 > cdOffset || bytes.readUInt32LE(localHeaderOffset) !== LFH_SIG) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头无效或越界");
+      throw new OoxmlExtractionError("invalid_zip", "Invalid ZIP local header bounds");
     }
     const lfhFlags = bytes.readUInt16LE(localHeaderOffset + 6);
     const lfhMethod = bytes.readUInt16LE(localHeaderOffset + 8);
@@ -184,13 +184,13 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     const dataStart = localHeaderOffset + 30 + lfhNameLen + lfhExtraLen;
     const dataEnd = dataStart + compressedSize;
     if (dataStart > cdOffset || dataEnd > cdOffset) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目数据区间越界");
+      throw new OoxmlExtractionError("invalid_zip", "ZIP entry data exceeds its bounds");
     }
     if ((lfhFlags & 0x0001) !== 0) {
-      throw new OoxmlExtractionError("encrypted", "文档已加密，无法读取内容");
+      throw new OoxmlExtractionError("encrypted", "Encrypted ZIP entry");
     }
     if (lfhMethod !== method) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头与目录压缩方式不一致");
+      throw new OoxmlExtractionError("invalid_zip", "ZIP compression methods differ");
     }
     const hasDataDescriptor = (lfhFlags & 0x0008) !== 0;
     const sizeMatches = (lfhValue: number, cdValue: number) =>
@@ -198,19 +198,19 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     if (!sizeMatches(lfhCompressedSize, compressedSize)
       || !sizeMatches(lfhUncompressedSize, uncompressedSize)
       || !sizeMatches(lfhCrc32, entryCrc32)) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头与目录元数据不一致");
+      throw new OoxmlExtractionError("invalid_zip", "ZIP entry metadata differs between headers");
     }
     const lfhRawName = bytes.subarray(localHeaderOffset + 30, localHeaderOffset + 30 + lfhNameLen).toString("utf8");
     if (rawName.endsWith("/")) {
       const dirName = validateEntryPath(rawName);
       if (!lfhRawName.endsWith("/") || validateEntryPath(lfhRawName) !== dirName) {
-        throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目本地头名称不一致");
+        throw new OoxmlExtractionError("invalid_zip", "ZIP directory names differ between headers");
       }
       if (compressedSize !== 0 || uncompressedSize !== 0) {
-        throw new OoxmlExtractionError("invalid_zip", "压缩包目录条目不应包含数据");
+        throw new OoxmlExtractionError("invalid_zip", "ZIP directory entry contains data");
       }
       if (seenDirectoryNames.has(dirName)) {
-        throw new OoxmlExtractionError("invalid_zip", "压缩包包含重复目录条目");
+        throw new OoxmlExtractionError("invalid_zip", "Duplicate ZIP directory entry");
       }
       seenDirectoryNames.add(dirName);
       spans.push({ start: localHeaderOffset, end: dataEnd });
@@ -218,19 +218,19 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     }
     const name = validateEntryPath(rawName);
     if (lfhRawName.endsWith("/") || validateEntryPath(lfhRawName) !== name) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目本地头与目录路径不一致");
+      throw new OoxmlExtractionError("invalid_zip", "ZIP entry names differ between headers");
     }
     if (entries.has(name)) {
-      throw new OoxmlExtractionError("invalid_zip", `压缩包包含重复条目：${name}`);
+      throw new OoxmlExtractionError("invalid_zip", "Duplicate ZIP file entry");
     }
     if (uncompressedSize > limits.maxExpandedBytes) {
-      throw new OoxmlExtractionError("expanded_too_large", "文档内单个条目解压体积超过安全上限");
+      throw new OoxmlExtractionError("expanded_too_large", "Expanded ZIP entry exceeds the size limit");
     }
     checkRatio(uncompressedSize, compressedSize, limits);
     declaredExpandedTotal += uncompressedSize;
     declaredCompressedTotal += compressedSize;
     if (declaredExpandedTotal > limits.maxExpandedBytes) {
-      throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
+      throw new OoxmlExtractionError("expanded_too_large", "Total expanded ZIP data exceeds the size limit");
     }
     checkRatio(declaredExpandedTotal, declaredCompressedTotal, limits);
     spans.push({ start: localHeaderOffset, end: dataEnd });
@@ -247,12 +247,12 @@ function inspectOfficeZip(bytes: Buffer, limits: OfficeArchiveLimits = OFFICE_AR
     });
   }
   if (pos !== cdOffset + cdSize) {
-    throw new OoxmlExtractionError("invalid_zip", "压缩包目录存在未解析的尾部数据");
+    throw new OoxmlExtractionError("invalid_zip", "Unparsed trailing ZIP directory data");
   }
   spans.sort((a, b) => a.start - b.start || a.end - b.end);
   for (let i = 1; i < spans.length; i += 1) {
     if (spans[i]!.start < spans[i - 1]!.end) {
-      throw new OoxmlExtractionError("invalid_zip", "压缩包条目数据区间重叠");
+      throw new OoxmlExtractionError("invalid_zip", "Overlapping ZIP entry data");
     }
   }
   return entries;
@@ -268,12 +268,12 @@ function readZipEntryBytes(
   signal?.throwIfAborted();
   const { dataStart, dataEnd } = entry;
   if (dataStart > bytes.length || dataEnd > bytes.length) {
-    throw new OoxmlExtractionError("invalid_zip", `压缩包条目数据越界：${entry.name}`);
+    throw new OoxmlExtractionError("invalid_zip", "ZIP entry data exceeds its bounds");
   }
 
   const remainingTotal = limits.maxExpandedBytes - accounting.totalExpandedBytes;
   if (remainingTotal < 0) {
-    throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
+    throw new OoxmlExtractionError("expanded_too_large", "Total expanded ZIP data exceeds the size limit");
   }
 
   const payload = bytes.subarray(dataStart, dataEnd);
@@ -281,12 +281,12 @@ function readZipEntryBytes(
 
   if (entry.method === 0) {
     if (payload.length > limits.maxExpandedBytes || payload.length > remainingTotal) {
-      throw new OoxmlExtractionError("expanded_too_large", "文档解压体积超过安全上限");
+      throw new OoxmlExtractionError("expanded_too_large", "Expanded document exceeds the size limit");
     }
     output = payload;
   } else {
     if (payload.length === 0) {
-      throw new OoxmlExtractionError("invalid_zip", `压缩条目数据为空：${entry.name}`);
+      throw new OoxmlExtractionError("invalid_zip", "Missing compressed ZIP data");
     }
     const sizeLimit = Math.min(limits.maxExpandedBytes, remainingTotal);
     const ratioLimit = payload.length * limits.maxCompressionRatio;
@@ -297,25 +297,25 @@ function readZipEntryBytes(
       const code = (error as { code?: string } | null)?.code;
       if (code === "ERR_BUFFER_TOO_LARGE" || code === "ERR_OUT_OF_RANGE") {
         if (ratioLimit < sizeLimit) {
-          throw new OoxmlExtractionError("compression_bomb", "文档解压比率超过安全上限，已拒绝读取", { cause: error });
+          throw new OoxmlExtractionError("compression_bomb", "ZIP compression ratio exceeds the limit", { cause: error });
         }
-        throw new OoxmlExtractionError("expanded_too_large", "文档解压体积超过安全上限", { cause: error });
+        throw new OoxmlExtractionError("expanded_too_large", "Expanded document exceeds the size limit", { cause: error });
       }
-      throw new OoxmlExtractionError("invalid_zip", `文档压缩数据损坏：${entry.name}`, { cause: error });
+      throw new OoxmlExtractionError("invalid_zip", "Corrupt compressed ZIP data", { cause: error });
     }
   }
 
   checkRatio(output.length, entry.compressedSize, limits);
   if (output.length !== entry.uncompressedSize) {
-    throw new OoxmlExtractionError("invalid_zip", "压缩包条目大小与目录不符");
+    throw new OoxmlExtractionError("invalid_zip", "ZIP entry size mismatch");
   }
   if ((crc32(output) >>> 0) !== entry.crc32) {
-    throw new OoxmlExtractionError("invalid_zip", `压缩包条目校验和不一致：${entry.name}`);
+    throw new OoxmlExtractionError("invalid_zip", "ZIP entry checksum mismatch");
   }
   accounting.totalExpandedBytes += output.length;
   accounting.totalCompressedBytes += entry.compressedSize;
   if (accounting.totalExpandedBytes > limits.maxExpandedBytes) {
-    throw new OoxmlExtractionError("expanded_too_large", "文档解压总体积超过安全上限");
+    throw new OoxmlExtractionError("expanded_too_large", "Expanded document exceeds the size limit");
   }
   checkRatio(accounting.totalExpandedBytes, accounting.totalCompressedBytes, limits);
   return output;
@@ -431,7 +431,7 @@ function scanXml(xml: string, limits: OfficeArchiveLimits, visitor: XmlVisitor, 
     if (xml.startsWith("<!", lt)) {
       const upperHead = xml.slice(lt, lt + 16).toUpperCase();
       if (upperHead.startsWith("<!ENTITY")) {
-        throw new OoxmlExtractionError("xml_entity_forbidden", "文档包含禁止的 XML 实体声明");
+        throw new OoxmlExtractionError("xml_entity_forbidden", "XML entity declarations are forbidden");
       }
       if (upperHead.startsWith("<!DOCTYPE")) {
         // Scan past DOCTYPE while rejecting any internal subset / ENTITY declarations (Billion Laughs / XXE guard).
@@ -444,7 +444,7 @@ function scanXml(xml: string, limits: OfficeArchiveLimits, visitor: XmlVisitor, 
           } else if (ch === '"' || ch === "'") {
             inQuote = ch;
           } else if (ch === "[") {
-            throw new OoxmlExtractionError("xml_entity_forbidden", "文档包含禁止的 XML DOCTYPE 内部实体定义");
+            throw new OoxmlExtractionError("xml_entity_forbidden", "Internal XML entities are forbidden");
           } else if (ch === ">") {
             break;
           }
@@ -496,7 +496,7 @@ function scanXml(xml: string, limits: OfficeArchiveLimits, visitor: XmlVisitor, 
     if (!tag) continue;
 
     if (stack.length + 1 > limits.maxXmlDepth) {
-      throw new OoxmlExtractionError("xml_depth_exceeded", `文档 XML 嵌套层数超过安全上限（${limits.maxXmlDepth}）`);
+      throw new OoxmlExtractionError("xml_depth_exceeded", "XML nesting depth exceeds the limit");
     }
     const attrs = attrSource ? parseXmlAttributes(attrSource) : Object.create(null) as Record<string, string>;
     const local = localName(tag);
@@ -518,7 +518,7 @@ export function checkOfficeArchive(bytes: Buffer): void {
   const accounting: InflateAccounting = { totalExpandedBytes: 0, totalCompressedBytes: 0 };
   for (const entry of inspectOfficeZip(bytes).values()) {
     const content = readZipEntryBytes(bytes, entry, accounting, OFFICE_ARCHIVE_LIMITS);
-    if (content.length !== entry.uncompressedSize) throw new OoxmlExtractionError("invalid_zip", "压缩包条目大小与目录不符");
+    if (content.length !== entry.uncompressedSize) throw new OoxmlExtractionError("invalid_zip", "ZIP entry size mismatch");
     checkOfficeXml(entry.name, content);
   }
 }
@@ -587,7 +587,7 @@ function extractXlsx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     .filter(name => /^xl\/worksheets\/[^/]+\.xml$/iu.test(name))
     .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
   if (!workbookXml && fallbackSheets.length === 0) {
-    throw new OoxmlExtractionError("invalid_zip", "不是有效的 Excel（.xlsx）工作簿");
+    throw new OoxmlExtractionError("invalid_zip", "Invalid XLSX workbook");
   }
 
   // Parse shared strings (if present), pre-normalized so repeated cell references do not re-allocate.
@@ -823,7 +823,7 @@ function extractPptx(bytes: Buffer, entries: Map<string, ZipEntry>, accounting: 
     .filter(name => /^ppt\/slides\/slide\d+\.xml$/iu.test(name))
     .sort((a, b) => numericSuffix(a) - numericSuffix(b) || a.localeCompare(b));
   if (!presentationXml && fallbackSlides.length === 0) {
-    throw new OoxmlExtractionError("invalid_zip", "不是有效的 PowerPoint（.pptx）演示文稿");
+    throw new OoxmlExtractionError("invalid_zip", "Invalid PPTX presentation");
   }
 
   const slidePaths: string[] = [];

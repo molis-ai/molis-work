@@ -7,12 +7,11 @@ import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapabi
 import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow,
   type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-action-schema.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 import { repeatingFailure } from "../host-log.js";
-import { sanitizeErrorForNotice } from "../ui-error-words.js";
 import type { PartitionReminder } from "../partition-reminders.js";
 
 async function inFollowUpWorkEffect<T>(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl, operation: () => Promise<T>): Promise<T> {
@@ -121,24 +120,24 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    */
   async save(input: AddFollowUpInput & { work_id: string; time_zone?: string }, control?: AgentActionReviewControl): Promise<AssistantFollowUp> {
     const { ports } = this, work = ports.work(String(input?.work_id ?? ""));
-    if (work.reply_target || work.archived) throw assistantErrors.state("评论回复或已归档工作不能添加定时");
+    if (work.reply_target || work.archived) throw assistantErrors.state("Cannot schedule an archived work or a thread reply", { key: "workbench.assistant.error.schedule-closed" });
     // Kept as written (decision 91). What the round is asked goes as one Send, so it keeps a Send's own length.
     const text = typeof input.text === "string" ? input.text.trim() : "";
     const label = typeof input.label === "string" ? input.label.trim() : "";
-    if (!text || !label) throw assistantErrors.invalid("定时要写明到时让助理做什么，以及一句说法");
-    if (ports.textLimit !== undefined && text.length > ports.textLimit) throw assistantErrors.invalid(`到时让助理做的事超过 ${ports.textLimit} 字，请缩短后再设定时`);
+    if (!text || !label) throw assistantErrors.invalid("Follow-up needs instructions and a label", { key: "workbench.assistant.error.schedule-fields" });
+    if (ports.textLimit !== undefined && text.length > ports.textLimit) throw assistantErrors.invalid("Follow-up instructions exceed the text limit", { key: "workbench.assistant.error.schedule-limit", args: { limit: ports.textLimit } });
     const at = new Date(String(input.at));
-    if (Number.isNaN(at.getTime()) || at.getTime() <= ports.now().getTime()) throw assistantErrors.invalid("时间要在现在之后，并写明日期和时间");
+    if (Number.isNaN(at.getTime()) || at.getTime() <= ports.now().getTime()) throw assistantErrors.invalid("Follow-up must have a future date and time", { key: "workbench.assistant.error.schedule-time" });
     const repeat = input.repeat ?? "none";
-    if (!["none", "daily", "weekly"].includes(repeat)) throw assistantErrors.invalid("重复只能是一次、每天或每周");
-    if (!work.session_id) throw assistantErrors.state("这项工作还没有开始过：先让助理做一轮，再给它加定时");
+    if (!["none", "daily", "weekly"].includes(repeat)) throw assistantErrors.invalid("Unsupported follow-up recurrence", { key: "workbench.assistant.error.schedule-repeat" });
+    if (!work.session_id) throw assistantErrors.state("Scheduling requires a previous turn", { key: "workbench.assistant.error.schedule-first" });
     const held = await ports.holdWork?.(work);
     try {
       const schedule = await ports.schedule();
       const assertCurrent = () => {
         control?.assertCurrent(); held?.assertCurrent();
         const current = ports.work(work.work_id);
-        if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("原工作已变化，不能继续添加定时");
+        if (current.archived || current.session_id !== work.session_id) throw assistantErrors.state("Work changed before scheduling", { key: "workbench.assistant.error.schedule-changed" });
       };
       await control?.beforeEffect(); assertCurrent();
       const first = at.toISOString();
@@ -221,7 +220,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     const task = followUpTask(followUp, sessionId);
     const assertCurrent = () => {
       original?.assertCurrent();
-      if (!this.#isCurrent(followUp)) throw assistantErrors.state("原定时已变化，不能再加入运行队列");
+      if (!this.#isCurrent(followUp)) throw assistantErrors.state("Follow-up changed before enqueue", { key: "workbench.assistant.error.schedule-updated" });
     };
     await schedule.enqueue(task, { beforeCommit: async () => { assertCurrent(); return assertCurrent; } });
     if (!this.#isCurrent(followUp)) await schedule.cancel(task.key);
@@ -284,7 +283,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
             if (code === "assistant.busy" || code === "assistant.needs_check") {
               outcome = "skipped";
               detail = assistantWords(code === "assistant.busy" ? "workbench.assistant-followup.busy" : "workbench.assistant-followup.needs-check");
-            } else { outcome = "failed"; detail = { original: sanitizeErrorForNotice(error) }; }
+            } else { outcome = "failed"; detail = savedFailure(error); }
           }
         }
       }
@@ -344,7 +343,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (input && input.kind !== "pause" && Array.isArray(input.surfaces)) {
       const named = new Set(ruleId ? this.ports.rules().find(rule => rule.rule_id === ruleId)?.surfaces : []);
       const missing = [...new Set(input.surfaces)].filter((page): page is string => typeof page === "string" && !installed.has(page) && !named.has(page));
-      if (missing.length) throw assistantErrors.invalid(`没有这样的页面：${missing.slice(0, 5).join("、")}。现有的页面：${[...installed].sort().join("、")}`);
+      if (missing.length) throw assistantErrors.invalid("Rule refers to unavailable pages", { key: "workbench.assistant.error.pages-missing", args: { missing: format.list.text(missing), pages: format.list.text([...installed].sort()) } });
     }
     return this.saveRule(input, ruleId);
   }
@@ -356,17 +355,17 @@ export class AssistantFollowUps<W extends FollowUpWork> {
    */
   saveRule(input: AssistantRuleInput, ruleId?: string): AssistantRule[] {
     const kinds: readonly AssistantNoticeKind[] = ["failed", "needs-decision", "completed", "result", "material", "reminder", "connection"];
-    if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("规则只能是“在某处不提醒”或“暂停提醒”");
+    if (!input || !["quiet", "pause"].includes(input.kind)) throw assistantErrors.invalid("Unknown reminder rule", { key: "workbench.assistant.error.rule-kind" });
     const surfaces = Array.isArray(input.surfaces) ? [...new Set(input.surfaces.filter(value => typeof value === "string" && /^(?:[a-z0-9][a-z0-9-]{0,80}|system\.[a-z][a-z0-9-]{0,73})$/.test(value)))] : [];
     const except = Array.isArray(input.except) ? [...new Set(input.except.filter(kind => kinds.includes(kind)))] : [];
     // How the person put it, kept as they wrote it (only the outer blanks go); a rule without one is named from its kind.
     const label = typeof input.label === "string" ? input.label.trim() : "";
     const until = input.until === undefined || input.until === null || input.until === "" ? undefined : new Date(String(input.until));
-    if (until && (Number.isNaN(until.getTime()) || until.getTime() <= this.ports.now().getTime())) throw assistantErrors.invalid("结束时间要在现在之后");
-    if (input.kind === "pause" && !until) throw assistantErrors.invalid("暂停提醒要有结束时间");
+    if (until && (Number.isNaN(until.getTime()) || until.getTime() <= this.ports.now().getTime())) throw assistantErrors.invalid("Reminder pause must end in the future", { key: "workbench.assistant.error.pause-future" });
+    if (input.kind === "pause" && !until) throw assistantErrors.invalid("Missing reminder pause end time", { key: "workbench.assistant.error.pause-until" });
     const rules = this.ports.rules();
     const existing = ruleId ? rules.find(rule => rule.rule_id === ruleId) : undefined;
-    if (ruleId && !existing) throw assistantErrors.not_found("没有这条规则");
+    if (ruleId && !existing) throw assistantErrors.not_found("Reminder rule missing", { key: "workbench.assistant.error.rule-gone" });
     const rule: AssistantRule = { rule_id: existing?.rule_id ?? randomUUID(), kind: input.kind, surfaces: input.kind === "pause" ? [] : surfaces, except, ...(label ? { label } : {}),
       ...(until ? { until: until.toISOString() } : {}), enabled: input.enabled ?? true, created_at: existing?.created_at ?? this.ports.now().toISOString() };
     const next = existing ? rules.map(item => item.rule_id === rule.rule_id ? rule : item) : [...rules, rule];

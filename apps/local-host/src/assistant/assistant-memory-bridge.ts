@@ -29,7 +29,7 @@ export class AssistantMemoryBridge {
   /** The platform memory (specs/archive/memory-system): the Assistant reads and writes it like every other consumer. */
   private memory(): MemoryService {
     const memory = this.ports.memory?.();
-    if (!memory) throw assistantErrors.unsupported("当前没有记忆服务");
+    if (!memory) throw assistantErrors.unsupported("Memory service missing", { key: "common.error.invalid" });
     return memory;
   }
 

@@ -1,3 +1,5 @@
+import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -613,10 +615,11 @@ test("without a model the work and its text are kept, with a next step", { timeo
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "Plan my week", request_id: "req-00000005" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "actions.model_required");
-      assert.equal(error.kind, "unavailable");
+      assert.equal(error.text_key, "common.error.model-required");
       assert.equal(error.recovery, "open_model_settings");
-      assert.ok(error.cause instanceof ActionError && error.cause.cause instanceof ActionError);
-      assert.equal(error.cause.cause.text_key, "common.error.model-required");
+      assert.equal(actionErrorKind(error), "unavailable");
+      assert.equal(error.details?.action, "打开模型设置");
+      assert.equal(error.details?.action_kind, "open_model_settings");
       const kept = error.details?.work;
       assert.ok(kept && typeof kept === "object" && "draft" in kept && "work_id" in kept);
       assert.equal(kept.draft, "Plan my week");
@@ -627,7 +630,7 @@ test("without a model the work and its text are kept, with a next step", { timeo
     assert.equal(work!.draft, "Plan my week");
     assert.equal(work!.work_id, retainedId);
     // The failed Send released its id: trying again is a new attempt, not a replay of the failure.
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: work!.work_id, text: "Plan my week", request_id: "req-00000005" }, {})), { code: "actions.model_required", recovery: "open_model_settings" });
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: work!.work_id, text: "Plan my week", request_id: "req-00000005" }, {})), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   } finally { await f.close(); }
 });
 
@@ -638,8 +641,10 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
     await assert.rejects(inAssistantPage("en", () => f.service.send({ text, request_id: "req-00000011" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "actions.model_required");
+      assert.equal(error.text_key, "common.error.model-required");
+      assert.equal(error.recovery, "open_model_settings");
       const en = pageText("en");
-      assert.equal(error.message, en("common.error.model-required"));
+      assert.equal(localizeActionErrorResponse(error, "en").body.error, en("common.error.model-required"));
       assert.doesNotMatch(error.message, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
       assert.equal(error.recovery, "open_model_settings", "the platform offers the model settings");
       const kept = error.details?.work as { draft?: string } | undefined;
@@ -650,8 +655,9 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ text, request_id: "req-00000012" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "actions.model_required");
-      assert.equal(error.message, pageText("zh")("common.error.model-required"));
-      assert.equal(error.recovery, "open_model_settings");
+      assert.equal(error.text_key, "common.error.model-required");
+      assert.equal(localizeActionErrorResponse(error, "zh").body.error, pageText("zh")("common.error.model-required"));
+      assert.equal(error.details?.action, "打开模型设置");
       return true;
     }, "a Chinese page still reads it in Chinese");
   } finally { await f.close(); }
@@ -1526,8 +1532,8 @@ test("a suggested action becomes a card that runs exactly what it shows, once, a
     assert.equal(again.status, "done", "a second click reports the first outcome");
     assert.deepEqual(JSON.parse(JSON.stringify(f.notes.prepare("SELECT body FROM notes").all())), [{ body: "会后 24 小时内发纪要" }]);
     // Only the declared fields can change, and a missing one must be given.
-    await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision }), /笔记写什么/);
-    await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision, values: { other: "x" } }), /不能在这里修改/);
+    await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-questions", text_args: { questions: "笔记写什么？" } });
+    await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision, values: { other: "x" } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-fields" });
     // Switched off after it was suggested: the card says so and runs nothing else in its place.
     f.store.setActionEnabled("web-user", actionKey({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }), false);
     const stale = await f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision, values: { text: "late" } });
@@ -1549,7 +1555,7 @@ test("a moment on a card is picked, not typed: the field says so, the exact inst
     const card = done.cards[0]!;
     assert.equal(card.status, "needs-input");
     assert.deepEqual(card.fields.find(field => field.key === "remind_at"), { key: "remind_at", label: "提醒时间", value: "", editable: true, input: "datetime" });
-    await assert.rejects(f.service.offers.runCard(sent.work.work_id, card.card_id, { revision: card.revision, values: { remind_at: "" } }), /什么时候提醒你/);
+    await assert.rejects(f.service.offers.runCard(sent.work.work_id, card.card_id, { revision: card.revision, values: { remind_at: "" } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-questions", text_args: { questions: "什么时候提醒你？" } });
     const ran = await f.service.offers.runCard(sent.work.work_id, card.card_id, { revision: card.revision, values: { remind_at: "2026-10-01T01:00:00.000Z" } });
     assert.equal(ran.status, "done");
     assert.deepEqual(f.seen, [{ text: "给财务回邮件", remind_at: "2026-10-01T01:00:00.000Z" }], "the exact instant runs");
@@ -2320,15 +2326,15 @@ test("a capability that cannot run now is found with its owner's reason, after t
   const usable = { capability_id: "fixture.notes.write", operation: "command", provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" },
     action: write.action, availability: { available: true } } as ActionView;
   const waiting = { ...usable, capability_id: "fixture.notes.draft", action: { ...write.action, title: "Draft a note" },
-    availability: { available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" } } as ActionView;
+    availability: { available: false, code: "actions.connection_required", reason: "Connect the drafting service first" } } as ActionView;
   const ran: unknown[] = [];
   const { executors } = prologueActionGateway({ client: { discover: async () => [waiting, usable], invoke: async (...call: unknown[]) => { ran.push(call); return {}; } }, operate: true } as never);
   const found = JSON.parse(await executors["find-capabilities"]!({ args: {} } as never) as string);
   assert.deepEqual(found.capabilities.map((row: { capability_id: string }) => row.capability_id), ["fixture.notes.write", "fixture.notes.draft"], "the usable one first");
   assert.deepEqual(found.capabilities[1], { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff",
-    available: false, reason: "请先在设置里配置文字模型" }, "no tool to use and no input schema for one that cannot run");
+    available: false, reason: "Connect the drafting service first" }, "no tool to use and no input schema for one that cannot run");
   await assert.rejects(executors["change-capability"]!({ args: { capability_id: "fixture.notes.draft", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "x" } } } as never),
-    (error: unknown) => error instanceof Error && /^actions\.connection_required: 请先在设置里配置文字模型$/.test(error.message));
+    (error: unknown) => error instanceof Error && /^actions\.connection_required: Connect the drafting service first$/.test(error.message));
   assert.deepEqual(ran, [], "nothing ran");
 });
 
@@ -2336,16 +2342,16 @@ test("a capability that cannot run now is found with its owner's reason, after t
 // listed among the usable ones.
 test("the round's capability directory names what cannot run now with its owner's reason", { timeout: 60_000 }, async t => {
   const draft: ActionDefinition = { ...write, capability_id: "fixture.writer.draft", action: { ...write.action, title: "Draft a page", permissions: ["writer:write"] } };
-  const f = await fixture(t, [() => reply(undefined, "Writer 现在用不了：要先在设置里配置文字模型。")]);
+  const f = await fixture(t, [() => reply(undefined, "要先连接写作服务。")]);
   const off = f.local.actionRegistry(f.project).registerProvider({ provider: { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", kind: "plugin", title: "Writer" }, definitions: [draft],
-    handlers: [{ ...draft, availability: () => ({ available: false, code: "actions.connection_required", reason: "请先在设置里配置文字模型" }), handle() { throw new Error("must not run"); } }] });
+    handlers: [{ ...draft, availability: () => ({ available: false, code: "actions.connection_required", reason: "Connect the drafting service first" }), handle() { throw new Error("must not run"); } }] });
   try {
     const capabilities = observeRoundCatalog(t, f.host, "capabilities");
     const sent = await f.service.send({ text: "把会议纪要写成一页", request_id: "req-00000071" }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "completion");
     const directory = JSON.parse(capabilities(JSON.stringify(f.requests[0]))!);
     assert.deepEqual(directory.unavailable.find((row: { capability_id: string }) => row.capability_id === "fixture.writer.draft"),
-      { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "请先在设置里配置文字模型" });
+      { provider_id: "733c11de-542b-4007-b9ff-1bc0a61a9c7a", capability_id: "fixture.writer.draft", reason: "Connect the drafting service first" });
     const usable = directory.available.filter((row: { provider_id: string }) => row.provider_id === "51356ef3-5972-4da7-acd6-9636384c01ff");
     assert.deepEqual(Object.fromEntries(usable.flatMap((row: { capability_ids: string[]; effect: string }) => row.capability_ids.map(id => [id, row.effect]))),
       { "fixture.notes.write": "local_write", "fixture.notes.count": "read" });
@@ -2420,7 +2426,7 @@ test("a card a page prepared from the person's selection is checked like the Ass
     // RAC-2675: the card rules' refusal of an action switched off for the Assistant is one by its kind.
     await assert.rejects(f.service.offers.offerFromPage({ message_id: "page-message-0003", source, card }, { project_ref: f.project }), (error: unknown) => error instanceof ActionError && error.code === "assistant.action_revoked" && error.kind === "forbidden");
     f.store.setActionEnabled("web-user", actionKey(card.reference), true);
-    await assert.rejects(f.service.offers.offerFromPage({ message_id: "x", source, card }, { project_ref: f.project }), /页面消息标识无效/);
+    await assert.rejects(f.service.offers.offerFromPage({ message_id: "x", source, card }, { project_ref: f.project }), { code: "assistant.invalid", text_key: "common.error.invalid" });
     // The click runs exactly what the card shows, once.
     const ran = await f.service.offers.runCard(placed.work_id, placed.card.card_id, { revision: placed.card.revision });
     assert.equal(ran.status, "done");
@@ -2543,7 +2549,7 @@ test("RAC-2921 Assistant.send keeps ordinary attachments and internal directorie
       assert.equal(Object.hasOwn(header, "artifact_id"), false);
       assert.equal(Object.hasOwn(header, "version"), false);
     }
-    await assert.rejects(f.service.materialAccess.material(sent.work.work_id, "missing"), /没有这份材料/);
+    await assert.rejects(f.service.materialAccess.material(sent.work.work_id, "missing"), { code: "assistant.not_found", text_key: "workbench.assistant.error.material-missing" });
   } finally { await f.close(); }
 });
 
@@ -2566,7 +2572,7 @@ test("a web page's address is the material's own field in every language; text t
     assert.equal(look.text, pasted);
     await assert.rejects(f.service.send({ text: "x", request_id: "req-00000083", materials: [
       { material_id: "bad", kind: "text", title: "页", explicit: true, text: "x", url: "javascript:alert(1)" }] }, { project_ref: f.project }),
-    /材料格式无效/, "only an http(s) address is a page's address");
+    { code: "assistant.invalid", text_key: "workbench.assistant.error.material-invalid", text_args: { index: 1 } }, "only an http(s) address is a page's address");
   } finally { await f.close(); }
 });
 

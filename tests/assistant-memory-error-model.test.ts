@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -38,8 +39,8 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   const candidate = await answer(home, "/api/assistant/memory-candidates/not-proposed/accept", { expected_version: 1 });
   assert.deepEqual([candidate.status, candidate.body.code], [404, "memory.not_found"]);
   const invalid = await answer(home, "/api/assistant/memories", { action: "unknown" });
-  assert.deepEqual([invalid.status, invalid.body.code, invalid.body.error], [400, "assistant.invalid", "不支持的操作"]);
-  assert.deepEqual(await answer(home, "/api/assistant/related"), { status: 400, body: { error: "需要对象种类与标识", code: "assistant.invalid" } });
+  assert.deepEqual([invalid.status, invalid.body.code, invalid.body.text_key], [400, "assistant.invalid", "common.error.invalid"]);
+  assert.deepEqual(await answer(home, "/api/assistant/related"), { status: 400, body: { error: readWorkbenchText("common.error.invalid"), code: "assistant.invalid", text_key: "common.error.invalid" } });
 
   const saved = await answer(home, "/api/memory/items", { scope: "personal", text: "回答用编号列表" });
   assert.equal(saved.status, 200);
@@ -119,18 +120,17 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
     const input = { text: "保留我发送的原话", request_id: "g3-send-recovery-001" };
     await assert.rejects(service.send(input, {}), error => {
       assert.ok(error instanceof ActionError);
-      assert.deepEqual([error.code, error.kind, error.message], ["actions.execution_failed", "internal", "这次没能完成，请稍后再试。"]);
+      assert.deepEqual([error.code, error.kind, error.text_key], ["actions.execution_failed", "internal", "common.error.internal"]);
       const rootCause = error.cause instanceof Error ? error.cause.cause : undefined;
       assert.ok(rootCause instanceof Error && rootCause.message === "decoder lost its resource", "internal cause is preserved for server diagnostics");
       return true;
     });
     const [work] = store.list(LOCAL_PERSON_ACTOR_ID); assert.ok(work); assert.equal(work.draft, input.text);
-    fault = memoryErrors.conflict("Memory changed after review", { key: "workbench.memory.error.memory-changed" },
-      { owner_fact: 17, action: "主人给出的修复提示", work: { work_id: "forged-work", draft: "forged-draft" } });
+    fault = memoryErrors.conflict("Memory owner refused update", { key: "workbench.assistant.error.session-taken", args: { title: "已占用的会话" } }, { owner_fact: 17, action: "主人给出的修复提示", work: { work_id: "forged-work", draft: "forged-draft" } });
     await assert.rejects(service.send({ ...input, work_id: work.work_id }, {}), error => {
       assert.ok(error instanceof ActionError);
-      assert.deepEqual([error.code, error.kind, error.message, error.details?.owner_fact, error.details?.action],
-        ["memory.conflict", "conflict", workbenchPlatformText.pack(DEFAULT_WEB_LOCALE)!.messages["workbench.memory.error.memory-changed"], 17, "主人给出的修复提示"]);
+      assert.deepEqual([error.code, error.kind, error.text_key, error.text_args, error.details?.owner_fact, error.details?.action],
+        ["memory.conflict", "conflict", "workbench.assistant.error.session-taken", { title: "已占用的会话" }, 17, "主人给出的修复提示"]);
       const kept = error.details?.work; assert.ok(kept && typeof kept === "object" && "work_id" in kept && "draft" in kept);
       assert.deepEqual([kept.work_id, kept.draft], [work.work_id, input.text], "the Store's actual work wins over the injected details");
       return true;
@@ -167,7 +167,8 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
     await service.memory.memoryForRound(work, work.title);
     const tools = service.memory.memoryTools(work); assert.ok(tools?.propose);
     const propose = (text: string) => tools.propose!({ scope: "project", text, applies: "", why: "工作里的偏好" }, memoryToolControl());
-    await assert.rejects(propose("项目周报先列风险"), error => error instanceof ActionError && error.code === "memory.forbidden" && error.kind === "forbidden" && error.details?.reason === "suggestion-off" && error.details.scope === "project");
+    await assert.rejects(propose("项目周报先列风险"), error => error instanceof ActionError && error.code === "memory.forbidden" && error.kind === "forbidden" && error.text_key === "workbench.assistant.error.project-learning-off"
+      && error.details?.reason === "suggestion-off" && error.details?.scope === "project");
     assert.deepEqual(await memory.candidates(person), []);
     memory.savePrefs(person, "project", { learn_from_work: true });
     for (const text of ["周报先列风险", "邮件保持正式语气", "表格金额保留两位小数"]) await propose(text);

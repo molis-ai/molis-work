@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentActionReviewControl } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -22,29 +23,29 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   const current = () => {
     caller?.assertCurrent();
     const now = store.get(actorId, workId);
-    if (starting.has(workId) || now.revision !== expected.revision || now.session_id !== expected.session_id) throw assistantErrors.conflict("这项工作或执行会话已改变，请重新查看");
+    if (starting.has(workId) || now.revision !== expected.revision || now.session_id !== expected.session_id) throw assistantErrors.conflict("Work or session changed", { key: "workbench.assistant.error.work-changed" });
   };
   const beforeEffect = async () => { await caller?.beforeEffect(); current(); };
   const control = { beforeEffect, assertCurrent: current };
   current();
   const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member, true))) : [];
   // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
-  if (states.includes("running")) throw assistantErrors.state("这项工作还有一轮在进行，先停止它再归档");
-  if (states.some(assistantStateUnknown)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再归档");
+  if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
+  if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
   // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
-  if (states.some(assistantUnderWay)) throw assistantErrors.state("这项工作还有一轮暂停着或在等处理，先处理它再归档");
+  if (states.some(assistantUnderWay)) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
   let sessionArchived = false;
   if (adapter) {
-    if (!lifecycle || !adapter.withEffect) throw assistantErrors.unsupported("运行时未接通会话归档与恢复，业务状态未改变");
+    if (!lifecycle || !adapter.withEffect) throw assistantErrors.unsupported("Session lifecycle service missing", { key: "common.error.invalid" });
     const found = await lifecycle.read(sessionRef(expected));
     if (found.owner.actor_id !== actorId || found.owner.plugin_id !== ASSISTANT_PLUGIN_ID || found.owner.install_id !== ASSISTANT_INSTALL_ID
-      || found.owner.project_id !== workPartition(expected)) throw assistantErrors.scope("原执行会话不属于这项助理工作");
+      || found.owner.project_id !== workPartition(expected)) throw assistantErrors.scope("Original session belongs to another work", { key: "common.error.forbidden" });
     sessionArchived = found.view.state === "archived";
     const view = await adapter.readSession(sessionRef(expected));
-    if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) throw assistantErrors.state("原执行会话仍在进行或待核对");
+    if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
   }
   current();
-  if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("原工作仍在归档，请稍后重试");
+  if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("Archive still in progress", { key: "workbench.assistant.error.archiving" });
   try {
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
@@ -63,7 +64,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
       }))).filter(row => row !== undefined);
       if (endings.length && (!sessionArchived || endings.some(row => row.state.ended_reason !== "archived")
         || group.some(member => followUps.list(member.work_id).some(item => item.enabled)))) {
-        throw assistantErrors.state("原工作仍待收口，请重试原操作");
+        throw assistantErrors.state("Previous work transition unfinished", { key: "workbench.assistant.error.transition-retry" });
       }
       for (const pending of endings) {
         assertAssistantSessionSettled(host, pending.member);
@@ -80,7 +81,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     const execution = lifecycle ? await lifecycle.read(sessionRef(expected)).catch(() => null) : null;
     if (adapter && (execution === null || business !== (execution.view.state === "archived"))) {
       const state = { business: business ? "archived" : "active", execution: execution?.view.state ?? null };
-      throw new ActionError("assistant.needs_check", archived ? "归档还没完成，请重试。" : "这项工作已重新显示，但恢复还没完成。请再点一次恢复。", { kind: "conflict", details: { lifecycle: state }, cause: error });
+      throw new ActionError("assistant.needs_check", "Session archive or restore incomplete", { recovery: "check_result", text_key: archived ? "workbench.assistant.error.archive-incomplete" : "workbench.assistant.error.restore-incomplete", kind: "conflict", details: { lifecycle: state }, cause: error });
     }
     throw error;
   }
@@ -92,11 +93,11 @@ export async function assistantSessionLifecycleProblem(ports: AssistantServicePo
   if (!work.session_id) return undefined;
   try {
     const adapter = (await ports.host()).adapter(RUNTIME);
-    if (!adapter.sessionLifecycle) return { message: "暂时无法确认会话状态，请稍后重试。" };
+    if (!adapter.sessionLifecycle) return { message: readWorkbenchText("workbench.assistant.error.session-state") };
     const result = await adapter.sessionLifecycle.read(sessionRef(work)), owner = result.owner;
     if (owner.actor_id !== work.actor_id || owner.plugin_id !== ASSISTANT_PLUGIN_ID || owner.install_id !== ASSISTANT_INSTALL_ID
-      || owner.project_id !== workPartition(work)) return { message: "原执行会话归属无法核实，不能继续任务。" };
-    if (work.archived !== (result.view.state === "archived")) return { message: work.archived ? "归档还没完成，请重试。" : "这项工作已重新显示，但恢复还没完成。请再点一次恢复。" };
-  } catch { return { message: "暂时无法确认会话状态，请稍后重试。" }; }
+      || owner.project_id !== workPartition(work)) return { message: readWorkbenchText("workbench.assistant.error.session-owner") };
+    if (work.archived !== (result.view.state === "archived")) return { message: readWorkbenchText(work.archived ? "workbench.assistant.error.archive-incomplete" : "workbench.assistant.error.restore-incomplete") };
+  } catch { return { message: readWorkbenchText("workbench.assistant.error.session-state") }; }
   return undefined;
 }

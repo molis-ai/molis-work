@@ -1,5 +1,5 @@
 import { ASSISTANT_BUDGET_SETTING, DEFAULT_ASSISTANT_BUDGETS, isAssistantBudget } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
 import { homeSqlitePath, openHomeSqliteDatabase, rollbackPreservingError } from "@molis-ai/molis-work-storage";
 import { existsSync } from "node:fs";
 import { resolveEffectiveSetting, type SettingSnapshot, type SettingsOwnerScope, type SettingsRequestIdentity, type SettingsTransaction, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
@@ -10,12 +10,12 @@ import { LOOKBACK_DEFAULT, LOOKBACK_KEY, lookbackHours, modelIdleMinutes } from 
 import { defaultReportSchedule, REPORT_SCHEDULE_KEY, validateReportSchedule } from "./assistant-report-preference.js";
 
 function checkedBudgets(value: unknown) {
-  if (!isAssistantBudget(value)) throw assistantErrors.setting_invalid(uiText.text("workbench.settings-assistant.budgets-invalid"));
+  if (!isAssistantBudget(value)) throw assistantErrors.setting_invalid("Invalid assistant budget", { key: "workbench.settings-assistant.budgets-invalid" });
   return value;
 }
 
 function checkedFallback(value: unknown) {
-  if (!isModelFallbackSetting(value)) throw assistantErrors.setting_invalid(uiText.text("workbench.settings-models.fallback-invalid"));
+  if (!isModelFallbackSetting(value)) throw assistantErrors.setting_invalid("Invalid fallback model setting", { key: "workbench.settings-models.fallback-invalid" });
   return value;
 }
 
@@ -60,27 +60,27 @@ export class AssistantSettingRecords {
 
   modelIdleMinutes(actor: string): number {
     const effective = resolveEffectiveSetting(this.read(actor, [MODEL_IDLE_SETTING])[0]!);
-    if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
+    if (effective.state !== "ok") throw assistantErrors.state("Cannot read the stored assistant preference", { key: "common.error.conflict" });
     return modelIdleMinutes(effective.value);
   }
 
   /** The person's backup for their default text model, or null when it is off. */
   modelFallback(actor: string): ModelFallbackSelection | null {
     const effective = resolveEffectiveSetting(this.read(actor, [MODEL_FALLBACK_SETTING])[0]!);
-    if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
+    if (effective.state !== "ok") throw assistantErrors.state("Cannot read the stored assistant preference", { key: "common.error.conflict" });
     const value = checkedFallback(effective.value);
     return value.provider_id === undefined ? null : value;
   }
 
   budgets(actor: string) {
     const effective = resolveEffectiveSetting(this.read(actor, [ASSISTANT_BUDGET_SETTING])[0]!);
-    if (effective.state !== "ok") throw assistantErrors.state(effective.reason);
+    if (effective.state !== "ok") throw assistantErrors.state("Cannot read the stored assistant preference", { key: "common.error.conflict" });
     return checkedBudgets(effective.value);
   }
 
   private snapshot(actor: string, key: string): SettingSnapshot {
     const name = names.get(key);
-    if (!name) throw assistantErrors.setting_invalid("助理没有声明这项偏好");
+    if (!name) throw assistantErrors.setting_invalid("Unknown assistant setting", { key: "common.error.invalid" });
     const row = this.row(actor, name), revision = String(row?.revision ?? 0);
     const observed = { key, revision, layer_revisions: { personal: revision } };
     const fallback = key === ASSISTANT_BUDGET_SETTING ? DEFAULT_ASSISTANT_BUDGETS : key === REPORT_SCHEDULE_KEY ? defaultReportSchedule()
@@ -94,7 +94,7 @@ export class AssistantSettingRecords {
       if (key === LOOKBACK_KEY) lookbackHours(value);
       if (key === REPORT_SCHEDULE_KEY) validateReportSchedule(value);
       return { ...observed, state: "ok", layers: { provider_default: fallback, personal: value } };
-    } catch { return { key, revision, state: "unavailable", reason: "助理保存的偏好无法读取" }; }
+    } catch { return { key, revision, state: "unavailable", reason: readWorkbenchText("common.error.conflict") }; }
   }
 
   transaction<R>(scope: SettingsOwnerScope, run: (tx: SettingsTransaction) => R): R {
@@ -103,13 +103,13 @@ export class AssistantSettingRecords {
     return this.atomic(true, () => run({
       readCurrent: key => {
         const current = this.snapshot(actor, key);
-        if (current.state === "unavailable") throw assistantErrors.state(current.reason);
+        if (current.state === "unavailable") throw assistantErrors.state("Cannot read the stored assistant preference", { key: "common.error.conflict" });
         return current;
       },
       readReceipt: identity => { const raw = this.get(actor, receiptKey(identity)); return raw ? JSON.parse(raw) as SettingsWriteReceipt : undefined; },
       writeChange: ({ key, change }) => {
         const name = names.get(key);
-        if (!name) throw assistantErrors.setting_invalid("助理没有声明这项偏好");
+        if (!name) throw assistantErrors.setting_invalid("Unknown assistant setting", { key: "common.error.invalid" });
         const value = "set" in change ? change.set : null;
         let encoded: string;
         if (key === ASSISTANT_BUDGET_SETTING) {

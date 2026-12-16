@@ -50,7 +50,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     setting: key => settings.get(key) ?? null, setSetting: (key, value) => { settings.set(key, value); },
     rules: () => rules, setRules: next => { rules = [...next]; }, pages: async () => ["home"],
     host: async () => ({}) as never, state: async () => workState, executorGone: async () => false,
-    send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", options.failSend); }, // as AssistantService.send refuses: coded
+    send: async (_work, request, requestId) => { sent.push({ request, words: scheduledMessage(request), requestId }); if (options.failSend !== undefined) throw new ActionError("actions.unavailable", "Attachment unavailable", { text_key: "workbench.assistant.error.file-unreadable", text_args: { title: options.failSend } }); }, // as AssistantService.send refuses: coded
     schedule: async () => schedule,
   };
   return { followUps: new AssistantFollowUps(ports), schedule, tasks, sent, notices, changed, settings, works, db, store,
@@ -58,7 +58,7 @@ function harness(start = "2026-10-15T08:00:00.000Z", options: { file?: string; t
     at: (iso: string) => { now = new Date(iso); }, working: (running: boolean) => { workState = running ? "running" : "idle"; }, state: (state: AssistantWorkState) => { workState = state; } };
 }
 
-test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned instants and long original failures after a restart", async t => {
+test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned instants and whole failure arguments after a restart", async t => {
   const directory = await mkdtemp(join(tmpdir(), "molis-assistant-saved-text-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
   const file = join(directory, "assistant.db"), timeZone = "America/Los_Angeles";
@@ -80,9 +80,12 @@ test("FSS-38 FSS-39 nonempty follow-ups and notices retain stable keys, zoned in
   try {
     assert.equal(restarted.db.prepare("PRAGMA user_version").get()?.user_version, 1);
     const [failed, missed] = restarted.followUps.list("w1");
-    assert.deepEqual(failed!.last!.detail, { original });
-    assert.equal(savedText(failed!.last!.detail, "en"), original, "no size limit for the upstream's own words");
-    assert.equal(savedText(failed!.last!.detail, "zh"), original);
+    const detail = failed!.last!.detail;
+    assert.deepEqual(detail, { code: "actions.unavailable", owner: "workbench", key: "workbench.assistant.error.file-unreadable",
+      args: [{ name: "title", kind: "text", text: original }] });
+    const en = savedText(detail, "en")!, zh = savedText(detail, "zh")!;
+    assert.ok(en.includes(original) && zh.includes(original), "both readers get the whole argument after restart");
+    assert.notEqual(en, zh);
     assert.equal(missed!.text, "未改写的安排");
     assert.deepEqual(missed!.last!.detail, { owner: "workbench", key: "workbench.assistant-followup.missed" });
     assert.match(savedText(missed!.last!.detail, "en")!, /Molis Work was not running/u);
@@ -164,7 +167,7 @@ test("W4-05-02 due reminders are told once each occurrence; the same item at a n
 
 test("W4-05-02 attention rules are checked strictly and kept through the rules port", () => {
   const h = harness();
-  assert.throws(() => h.followUps.saveRule({ kind: "pause", label: "开会" } as never), /暂停提醒要有结束时间/);
+  assert.throws(() => h.followUps.saveRule({ kind: "pause", label: "开会" } as never), { code: "assistant.invalid", text_key: "workbench.assistant.error.pause-until" });
   const [rule] = h.followUps.saveRule({ kind: "quiet", surfaces: [PAGES_PLUGIN_ID, "Bad Id"], label: "写作时不打扰" } as never);
   assert.deepEqual(rule?.surfaces, [PAGES_PLUGIN_ID]);
   assert.equal(h.followUps.rules().length, 1);

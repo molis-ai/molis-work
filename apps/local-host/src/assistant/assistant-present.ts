@@ -128,12 +128,12 @@ function memoryActivityResult(item: AgentToolActivity): Partial<Pick<AssistantAc
   if (!result || typeof result !== "object" || Array.isArray(result)) return { state: "unknown" };
   if (item.name === "forget-memory") {
     if ("forgotten" in result && result.forgotten === true) return {};
-    if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有停用。" };
+    if ("forgotten" in result && result.forgotten === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-disabled") };
     return { state: "unknown" };
   }
   if (item.name === "erase-from-memory") {
     if ("erased" in result && result.erased === true) return {};
-    if ("erased" in result && result.erased === false) return { state: "failed", detail: "这条记忆当前不可用或已不存在，没有抹掉。" };
+    if ("erased" in result && result.erased === false) return { state: "failed", detail: readWorkbenchText("workbench.assistant.error.memory-not-erased") };
     return { state: "unknown" };
   }
   const candidate = "candidate_id" in result && typeof result.candidate_id === "string" && result.candidate_id.length > 0;

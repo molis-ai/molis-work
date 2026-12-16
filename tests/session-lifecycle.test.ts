@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { declaredPrompts, offeredAction } from "./fixtures/agent-prompts.js";
 import { memorySelectionAnswer } from "./fixtures/memory-selection-answer.js";
 import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
@@ -254,10 +255,12 @@ test("MEM-V0-A4-L Assistant protected HTTP owns only its own Session and reports
   assert.equal(archived.status, 200, JSON.stringify(archived.body)); assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "archived");
   const restore = adapter.sessionLifecycle!.unarchive.bind(adapter.sessionLifecycle!);
   const failing = t.mock.method(adapter.sessionLifecycle!, "unarchive", async () => { throw new Error("controlled restore unavailable"); });
-  const partial = await f.call<{ error: string }>(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false });
-  assert.equal(partial.status, 409); assert.match(partial.body.error, /恢复还没完成/);
+  const partial = await f.call<{ code: string; text_key: string; recovery: string; error: string }>(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false });
+  assert.equal(partial.status, 409);
+  assert.deepEqual([partial.body.code, partial.body.text_key, partial.body.recovery], ["assistant.needs_check", "workbench.assistant.error.restore-incomplete", "check_result"]);
+  assert.equal(partial.body.error, readWorkbenchText("workbench.assistant.error.restore-incomplete"));
   const read = await f.call<AssistantWorkView>(f.project.project_id, `/api/assistant/works/${id}`);
-  assert.equal(read.body.work.archived, false); assert.match(read.body.problem?.message ?? "", /恢复还没完成/);
+  assert.equal(read.body.work.archived, false); assert.equal(read.body.problem?.message, partial.body.error);
   failing.mock.restore();
   assert.equal((await f.call(f.project.project_id, `/api/assistant/works/${id}/archive`, { archived: false })).status, 200);
   assert.equal((await adapter.sessionLifecycle!.read(ref)).view.state, "active"); assert.equal(f.requests.length, calls);

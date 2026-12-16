@@ -122,7 +122,7 @@ test("a change that can be undone runs when asked without a confirmation, and th
     const undone = await service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id);
     assert.equal(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
     assert.equal(undone.undoable![0]!.state, "undone");
-    await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), /已经撤销过了/);
+    await assert.rejects(service.outcomes.undo(sent.work.work_id, done.undoable![0]!.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
     // The next round of the work hears it was taken back, once.
     await service.send({ text: "好", request_id: "undo-send-1b", work_id: sent.work.work_id }, {});
     await until(async () => { const v = await service.read(sent.work.work_id); return v.rounds.length === 2 && v.work.state === "completed"; }, "second round");
@@ -213,7 +213,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
 
     // The send fails before any round exists (no model): nothing was told.
     f.flags.model = false;
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "继续", request_id: "undo-told-2", work_id: workId }, {})), { code: "actions.model_required", recovery: "open_model_settings" });
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "继续", request_id: "undo-told-2", work_id: workId }, {})), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.deepEqual(untold(), { undos: 1, unsettled: 1 }, "a round that never started told nobody");
     assert.equal((await f.service.read(workId)).rounds.length, 1);
 
@@ -267,7 +267,7 @@ test("two undo requests at once run the owner's undo once and agree on the outco
     // A genuine failure is still a failure, and can be tried again.
     f.service.outcomes.recordResult(work, { ...add, provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, availability: { available: true } } as never, { text: "y" }, { note: { id: "note-gone-2" } });
     const failing = f.store.undos("web-user", workId).find(undo => undo.state === "available")!;
-    await assert.rejects(f.service.outcomes.undo(workId, failing.undo_id), /没能撤销/);
+    await assert.rejects(f.service.outcomes.undo(workId, failing.undo_id), { code: "assistant.failed", text_key: "workbench.assistant.error.undo-failed", text_args: { title: failing.title } });
     assert.equal(f.store.undos("web-user", workId).find(undo => undo.undo_id === failing.undo_id)!.state, "failed");
     f.notes.prepare("INSERT INTO notes VALUES ('note-gone-2', 'back')").run();
     await f.service.outcomes.undo(workId, failing.undo_id);
@@ -310,7 +310,7 @@ test("F-host-subsystems-02 undo still persists undone after external commit even
     });
     assert.equal(undoCalls, 1);
     assert.equal(store.undos("web-user", work.work_id)[0]!.state, "undone", "committed undo must be persisted despite post-commit disconnect");
-    await assert.rejects(service.outcomes.undo(work.work_id, record.undo_id), /已经撤销过了/);
+    await assert.rejects(service.outcomes.undo(work.work_id, record.undo_id), { code: "assistant.state", text_key: "workbench.assistant.error.undone" });
     assert.equal(undoCalls, 1, "retry must not re-run an already committed undo");
   } finally {
     service.continuations.close();

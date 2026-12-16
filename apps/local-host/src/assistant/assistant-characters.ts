@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import { CHARACTER_PLUGIN_ID, characterRoleActions, type CharacterRoleAvailability, type CharacterRoleCatalog, type CharacterRoleResolution, type CharacterTaskSelection } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantCharacter, AssistantCharacterRef, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { PersonActions } from "./assistant-executor.js";
@@ -43,7 +44,7 @@ export function storedCharacter(value: AssistantCharacter | undefined): Assistan
 
 export function assertStoredCharacter(value: AssistantCharacter | undefined): void {
   if (value !== undefined && !storedCharacter(value)) {
-    throw assistantErrors.character_unavailable("这项工作保存的角色选择已失效，请重新选择角色，或选助理本身", undefined, { action: "重新选择角色" });
+    throw assistantErrors.character_unavailable("Stored character selection is unavailable", { key: "workbench.assistant.error.character-unavailable" }, { action: readWorkbenchText("workbench.assistant.error.choose-character") });
   }
 }
 

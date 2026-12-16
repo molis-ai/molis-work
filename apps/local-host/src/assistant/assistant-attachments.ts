@@ -1,7 +1,7 @@
 export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
-import { type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
-import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { materialTypeOf, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { checkHeldImages, checkMaterials } from "./assistant-send-materials.js";
@@ -14,7 +14,6 @@ export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type 
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
 export const ATTACHMENT_CHUNK_CHARS = MATERIAL_PART_UNITS;
-const said = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/^[A-Z_]+:\s*/, "");
 
 /** One ordered chunk of an attachment's extracted text, cut only on whole-character boundaries. */
 export interface AttachmentTextChunk {
@@ -104,13 +103,18 @@ export class AssistantMaterialAccess {
   async readAttachment(input: { name: string; data: string }, control: { signal?: AbortSignal; beforeEffect?: () => void | Promise<void> } = {}): Promise<AssistantMaterial> {
     // The person's file name as they gave it (decision 91); the platform's attachment owner checks it.
     const name = typeof input?.name === "string" ? input.name.trim() : "";
-    if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("没有收到文件");
+    if (!name || typeof input.data !== "string" || !input.data) throw assistantErrors.invalid("No attachment received", { key: "workbench.assistant.error.file-missing" });
     const attachments = this.attachments;
-    if (!attachments) throw assistantErrors.unsupported("当前环境不能保存附件");
+    if (!attachments) throw assistantErrors.unsupported("Attachment storage is unavailable", { key: "common.error.invalid" });
     let kept: KeptAttachment;
     try { kept = await attachments.attach({ file_name: name, data_base64: input.data }, control); }
     catch (error) {
-      throw (error as { code?: string }).code === "material.attachment.unsupported" ? assistantErrors.unsupported(said(error)) : assistantErrors.invalid(said(error));
+      const code = (error as { code?: string })?.code;
+      if (code === "material.locked_pdf") throw assistantErrors.invalid("Encrypted PDF", { key: "workbench.material-native.error.locked-pdf" });
+      if (code === "material.invalid_pdf" || code === "material.extraction_failed" && materialTypeOf(name) === "pdf") throw assistantErrors.invalid("Invalid PDF", { key: "workbench.material-native.error.invalid-pdf" });
+      if (code === "material.attachment.unsupported") throw assistantErrors.unsupported("Unsupported attachment format", { key: "workbench.assistant.error.file-unsupported" });
+      if (code === "material.attachment.too_large") throw assistantErrors.invalid("Attachment exceeds size limits", { key: "workbench.assistant.error.file-large", args: { title: name } });
+      throw assistantErrors.invalid("Attachment upload failed", { key: "workbench.assistant.error.file-unreadable", args: { title: name } });
     }
     try { return await this.useAttachment(name, kept, control.signal); }
     finally { kept.keep(); }
@@ -128,17 +132,18 @@ export class AssistantMaterialAccess {
     const letGo = async () => {
       if (!(this.store.referencesAttachment?.(attached.ref.subject.id) ?? false)) await kept.letGo().catch(() => undefined);
     };
-    const read = await attachments.read(attached.ref, { as: "text", signal }).catch(async error => {
+    const read = await attachments.read(attached.ref, { as: "text", signal }).catch(async () => {
       await letGo();
-      throw assistantErrors.invalid(said(error));
+      throw assistantErrors.invalid("Attachment is unreadable", { key: "workbench.assistant.error.attachment-unreadable" });
     });
     const whole = read.text ?? "";
     if (!whole.trim()) {
       await letGo();
       const issues = attached.text?.issues.slice(0, 2);
-      const details = issues?.length ? uiText.text("common.punctuation.in-parens", { value: listArg(issues) }) : "";
-      const title = uiText.text("common.punctuation.quoted", { value: name });
-      throw assistantErrors.invalid(`${title}里没有读到文字${details}`);
+      if (issues?.length) throw assistantErrors.invalid("Attachment extraction reported issues", {
+        key: "workbench.assistant.error.file-issues", args: { title: name, issues: format.list.text(issues) },
+      });
+      throw assistantErrors.invalid("No text extracted from attachment", { key: "workbench.assistant.error.file-empty", args: { title: name } });
     }
     return { material_id: `file-${randomUUID()}`, kind: "file", title: name, explicit: true,
       file_attachment: attached.ref, ...documentContent(whole, attached.text) };
@@ -151,13 +156,13 @@ export class AssistantMaterialAccess {
   ): Promise<{ total_chars: number; chunks: AttachmentTextChunk[]; chunk?: AttachmentTextChunk; truncated?: true }> {
     const read = await this.attachments?.read(ref, { as: "text", ...(options.signal ? { signal: options.signal } : {}) }).catch(() => null);
     if (read?.attachment.kind !== "document" || !read.text?.trim()) {
-      throw assistantErrors.invalid("附件已读不到，请重新添加");
+      throw assistantErrors.invalid("Attachment is unreadable", { key: "workbench.assistant.error.attachment-unreadable" });
     }
     const chunks = splitAttachmentChunks(read.text, options.chunkSize);
     const upstreamTruncated = read.attachment.text?.truncated === true;
     if (options.index !== undefined) {
       if (!Number.isInteger(options.index) || options.index < 1 || options.index > chunks.length) {
-        throw assistantErrors.invalid(`附件分段编号超出范围（共 ${chunks.length} 段）`);
+        throw assistantErrors.invalid("Attachment chunk index out of range", { key: "workbench.assistant.error.chunk-range", args: { count: chunks.length } });
       }
       return {
         total_chars: read.text.length,
@@ -188,7 +193,7 @@ export class AssistantMaterialAccess {
         let stored = textById.get(key);
         if (!stored) {
           const read = await this.attachments?.read(ref, { as: "text" }).catch(() => null);
-          if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid(`文件「${item.title}」已读不到，请重新添加`);
+          if (read?.attachment.kind !== "document" || !read.text?.trim()) throw assistantErrors.invalid("Stored file is unreadable", { key: "workbench.assistant.error.file-unreadable", args: { title: item.title } });
           stored = documentContent(read.text, read.attachment.text);
           textById.set(key, stored);
         }
@@ -203,7 +208,7 @@ export class AssistantMaterialAccess {
   private sentMaterial(workId: string, materialId: string): AssistantMaterial {
     const work = this.store.get(this.actorId, workId);
     const found = this.store.rounds(work.work_id).flatMap(round => round.materials).find(item => item.material_id === materialId);
-    if (!found) throw assistantErrors.not_found("这项工作里没有这份材料");
+    if (!found) throw assistantErrors.not_found("Material does not belong to this work", { key: "workbench.assistant.error.material-missing" });
     return found;
   }
 
@@ -220,7 +225,7 @@ export class AssistantMaterialAccess {
       const requestedChunk = options.chunk;
       const chosen = requestedChunk !== undefined ? chunks[requestedChunk - 1] : undefined;
       if (requestedChunk !== undefined && !chosen) {
-        throw assistantErrors.invalid(`附件分段编号超出范围（共 ${chunks.length} 段）`);
+        throw assistantErrors.invalid("Attachment chunk index out of range", { key: "workbench.assistant.error.chunk-range", args: { count: chunks.length } });
       }
       const upstreamTruncated = read.attachment.text?.truncated === true;
       return {
@@ -246,10 +251,10 @@ export class AssistantMaterialAccess {
   /** Only a document carried by one of this person's rounds may be downloaded. */
   async materialOriginal(workId: string, materialId: string, signal: AbortSignal): Promise<{ filename: string; bytes: Uint8Array }> {
     const found = this.sentMaterial(workId, materialId);
-    if (!found.file_attachment) throw assistantErrors.not_found("这项工作里没有这份原件");
+    if (!found.file_attachment) throw assistantErrors.not_found("Original file not found in work", { key: "workbench.assistant.error.original-missing" });
     const read = await this.attachments?.read(found.file_attachment, { as: "original", signal });
     this.store.get(this.actorId, workId);
-    if (read?.attachment.kind !== "document" || !read.original) throw assistantErrors.expired("这份原件已读不到，请重新添加");
+    if (read?.attachment.kind !== "document" || !read.original) throw assistantErrors.expired("Original file is unreadable", { key: "workbench.assistant.error.original-unreadable" });
     return { filename: read.attachment.title, bytes: read.original };
   }
 
@@ -257,8 +262,8 @@ export class AssistantMaterialAccess {
   async materialImage(workId: string, materialId: string): Promise<{ media_type: string; data: string }> {
     const work = this.store.get(this.actorId, workId);
     const found = this.store.rounds(work.work_id).flatMap(round => round.materials).find(item => item.material_id === materialId && item.kind === "image" && item.image);
-    if (!found?.image) throw assistantErrors.not_found("这项工作里没有这张图片");
-    const gone = assistantErrors.expired("这张图片已不在了，需要时请重新添加这张图片。");
+    if (!found?.image) throw assistantErrors.not_found("Image not found in work", { key: "workbench.assistant.error.image-missing" });
+    const gone = assistantErrors.expired("Image is no longer retained", { key: "workbench.assistant-conversation.image-no-longer-kept-add-again" });
     if (!this.holdsImage(found.image) || !this.attachments) throw gone;
     const read = await this.attachments.read(found.image.attachment, { as: "image" }).catch(() => { throw gone; });
     if (!read.image) throw gone;

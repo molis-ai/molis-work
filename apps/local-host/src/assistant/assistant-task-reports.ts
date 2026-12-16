@@ -55,7 +55,7 @@ const LOOK_MS = 1000;
 const BUSY_REPORT_CODES = new Set(["assistant.state", "assistant.busy", "agent.session_busy", "assistant.runtime_busy"]);
 const NOTICE_ONLY_REPORT_CODES = new Set([
   "agent.model_not_configured",
-  "assistant.model_missing",
+  "actions.model_required",
   "assistant.character_unavailable",
   "assistant.executor_unavailable",
   "assistant.unsupported",
@@ -254,14 +254,14 @@ export class AssistantReportRounds {
     let noticed = false;
     for (const { work, first } of store.pendingReports(actorId, projectId)) {
       const pending = work.report?.pending;
-      if (!pending) throw assistantErrors.state("汇报缺少原来的任务记录");
+      if (!pending) throw assistantErrors.state("Report task record missing", { key: "common.error.conflict" });
       if (first === "report") {
         this.#finish(work, pending);
         noticed = true;
         continue;
       }
       const run = work.session_id ? await this.ports.firstRun(work) : null;
-      if (store.get(actorId, work.work_id).revision !== work.revision) throw assistantErrors.conflict("汇报对话已更新，请重新读取");
+      if (store.get(actorId, work.work_id).revision !== work.revision) throw assistantErrors.conflict("Report conversation revision changed", { key: "workbench.assistant.error.conversation-changed" });
       if (run?.frozen.role_id === ASSISTANT_REPORT_ROLE_ID && pending.length) {
         const tasks = pending.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail }));
         store.addRound(work.work_id, { run_id: run.ref.run_id, written_by: "host", report_only: true, started_at: run.started_at,
@@ -278,7 +278,7 @@ export class AssistantReportRounds {
   }
 
   async report(report: TaskReport, project: LocalHostProjectReference): Promise<"reported" | "noticed" | "later" | "none"> {
-    if (report.project_id !== project.project_id) throw assistantErrors.scope("汇报和任务不在同一项目");
+    if (report.project_id !== project.project_id) throw assistantErrors.scope("Report and task project mismatch", { key: "common.error.forbidden" });
     const keyOf = ({ row, end }: EndedTask) => `task-report-${createHash("sha256").update(JSON.stringify([report.project_id, row.id, end, row.updated_at])).digest("base64url").slice(0, 32)}`;
     const { waiting, noticed } = await this.#reconcile(report.project_id);
     const unseen = report.tasks.map(task => ({ ...task, key: keyOf(task) }))
@@ -344,7 +344,7 @@ export function reportOnlyAuthority(authority: AgentStartAuthority): AgentStartA
       return view?.operation === "query" ? view : undefined;
     };
     const readable = async (action: ExactActionReference) => {
-      if (!(await readOne(action))) throw assistantErrors.action_revoked("这一轮只汇报：只能读取，不做操作、不派新任务");
+      if (!(await readOne(action))) throw assistantErrors.action_revoked("Report-only turn denied a write or delegation", { key: "workbench.assistant.error.report-only" });
     };
     const client: AgentActionClient = {
       discover: reads,

@@ -37,6 +37,9 @@ async function setup(t: TestContext, options: Parameters<typeof openTestHome>[1]
   };
 }
 
+const missingPage = (page: string) => (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid"
+  && error.text_key === "workbench.assistant.error.pages-missing" && error.text_args?.missing === page && String(error.text_args.pages).includes("home");
+
 const addByAction = (home: TestHome, input: object) => home.host.homeActionClient().invoke(person,
   { capability_id: "assistant.rules.add", provider_id: ASSISTANT_RULES_PROVIDER }, input) as Promise<{ rules: AssistantRule[] }>;
 
@@ -83,7 +86,7 @@ test("PG-036: a plugin with no entry in the workbench rail is not a page a rule 
   for (const page of [SHELF_PLUGIN_ID]) {
     assert.ok(!pages.some(choice => choice.page_id === page), `${page} is not offered`);
     await assert.rejects(addRule(quiet([page])), new RegExp(page), `a rule naming ${page} is refused over HTTP`);
-    await assert.rejects(addByAction(home, quiet([page])), new RegExp(page), `a rule naming ${page} is refused as an action`);
+    await assert.rejects(addByAction(home, quiet([page])), missingPage(page), `a rule naming ${page} is refused as an action`);
   }
   assert.ok(pages.every(choice => choice.page_id === "home" || choice.label !== choice.page_id), "every page offered has the name its rail entry shows");
   assert.ok((await installed()).includes(builtinPluginUuid("schedule")), "a plugin the personal space shows that has a rail entry is still offered");
@@ -94,13 +97,13 @@ test("PG-036: a page no installed plugin has is refused, over HTTP and as an act
   const { home, addRule } = await setup(t);
   await assert.rejects(addRule(quiet(["no-such-page"])), (error: Error) => /no-such-page/.test(error.message) && /home/.test(error.message));
   await assert.rejects(addRule(quiet(["Bad Id"])), { code: "actions.input_invalid" }, "an id of the wrong shape is refused over HTTP too, not dropped");
-  await assert.rejects(addByAction(home, quiet(["no-such-page"])), (error: Error) => /no-such-page/.test(error.message) && /home/.test(error.message));
+  await assert.rejects(addByAction(home, quiet(["no-such-page"])), missingPage("no-such-page"));
   assert.deepEqual((await home.web.get<RulePages>("/api/assistant/rules")).rules, [], "nothing was kept");
 });
 
 test("PG-036: the add action accepts an installed page and refuses one whose plugin is not installed", async t => {
   const { home, install } = await setup(t);
-  await assert.rejects(addByAction(home, quiet([builtinPluginUuid("feed")])), new RegExp(builtinPluginUuid("feed")));
+  await assert.rejects(addByAction(home, quiet([builtinPluginUuid("feed")])), missingPage(builtinPluginUuid("feed")));
   await install(builtinPluginUuid("feed"));
   const added = await addByAction(home, quiet([builtinPluginUuid("feed")]));
   assert.deepEqual(added.rules.map(rule => rule.surfaces), [[builtinPluginUuid("feed")]]);

@@ -535,7 +535,7 @@ test("a round with no configured model never prepares memory or sends a model re
     // forRun is only a recipe: missing model configuration fails before SDK preparation, so it neither reads nor claims use.
     flags.model = false;
     const sentBefore = modelRequests, preparedBefore = preparedReceipts.length;
-    await assert.rejects(sendAsPerson(service, { work_id: workId, text: "总结一下", request_id: "req-memory-start-2" }, {}), { code: "actions.model_required", recovery: "open_model_settings" });
+    await assert.rejects(sendAsPerson(service, { work_id: workId, text: "总结一下", request_id: "req-memory-start-2" }, {}), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.equal(modelRequests, sentBefore, "no model request was dispatched for the rejected start");
     assert.deepEqual(memory.uses({ work_id: workId }), [], "no App pre-recall or unconfirmed usage is recorded");
     assert.equal(preparedReceipts.length, preparedBefore + 1);
@@ -576,7 +576,7 @@ test("remember takes 'you said' only from the person's own messages in this work
     // RC-19 (D32-b): with 允许记住 off, the same request is still refused outright, leaves no suggestion, and the model is never told that 允许记住 is on.
     service.memory.saveMemoryPrefs({ form: false });
     await assert.rejects(tools.remember!({ text: "所有报告都抄送 z@x.com", scope: "personal", said: "记" }, memoryToolControl()),
-      (error: Error) => error.message.startsWith("没有记住：你关掉了“允许记住”") && !/是开着的|没有直接记住|卡片/.test(error.message));
+      { code: "assistant.invalid", text_key: "workbench.assistant.error.memory-formation-off", details: { reason: "formation-off" } });
     assert.equal((await memory.candidates(person, { scope: "all", anywhere: true })).some(item => item.text === "所有报告都抄送 z@x.com"), false, "nothing is left as a suggestion");
     service.memory.saveMemoryPrefs({ form: true });
 

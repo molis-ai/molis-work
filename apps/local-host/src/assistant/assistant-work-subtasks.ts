@@ -8,7 +8,7 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantOutcomes } from "./assistant-outcomes.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { RUNTIME, sessionRef, type AssistantCaller, type AssistantRoundControl, type AssistantServicePorts } from "./assistant-service-shared.js";
-import { assistantFailure } from "./assistant-error.js";
+import { assistantFailureWords } from "./assistant-error.js";
 import { subtaskInputSessions } from "./assistant-subtask-inputs.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assertSubtaskGraph, assertSubtaskNodes, assertSubtaskRun, assertSubtaskWork } from "./assistant-subtask-binding.js";
@@ -43,14 +43,14 @@ export class AssistantWorkSubtasks {
 
   async conversation(workId: string): Promise<{ view: AssistantWorkView; binding: AssistantSubtaskBinding | null; parent_subtask: boolean; input_unavailable?: string }> {
     const work = this.store.get(this.actor, workId), parent = this.link.parentOf(work);
-    if (!work.delegated_by || !parent) throw assistantErrors.scope("This Work is not a delegated child");
+    if (!work.delegated_by || !parent) throw assistantErrors.scope("Work is not a delegated child", { key: "workbench.assistant.error.not-subtask" });
     const view = await this.link.read(workId), latest = await this.latest(work);
     if (!latest) return { view, parent_subtask: Boolean(parent.delegated_by), binding: null, input_unavailable: "The original child execution is unavailable" };
     const binding: AssistantSubtaskBinding = { work_id: workId, parent_work_id: parent.work_id, taskboard_id: work.delegated_by.taskboard_id,
       node_id: work.delegated_by.node_id, run: { ...latest.ref }, executor: work.executor.kind === "plugin" ? { kind: "plugin", plugin_id: work.executor.plugin_id } : { kind: "assistant" },
       ...(work.executor.kind === "plugin" && work.executor.session_id ? { executor_session_id: work.executor.session_id } : {}) };
     try { await this.assert(binding); return { view, binding, parent_subtask: Boolean(parent.delegated_by) }; }
-    catch (error) { return { view, binding, parent_subtask: Boolean(parent.delegated_by), input_unavailable: assistantFailure(error).message }; }
+    catch (error) { return { view, binding, parent_subtask: Boolean(parent.delegated_by), input_unavailable: assistantFailureWords(error) }; }
   }
 
   /** Read the original request even after its child advanced or was taken back. No replay or notification effect. */
@@ -72,8 +72,8 @@ export class AssistantWorkSubtasks {
 
   async stop(workId: string, control: AssistantControl, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
     const work = this.store.get(this.actor, workId);
-    if (!control.subtask) throw assistantErrors.invalid("Missing original subtask binding");
-    if (control.kind !== "stop" || control.subtask.work_id !== workId || !control.request_id) throw assistantErrors.invalid("Invalid subtask stop request");
+    if (!control.subtask) throw assistantErrors.invalid("Missing original subtask binding", { key: "common.error.invalid" });
+    if (control.kind !== "stop" || control.subtask.work_id !== workId || !control.request_id) throw assistantErrors.invalid("Invalid subtask stop request", { key: "common.error.invalid" });
     const claim = this.store.requests.claimStop(this.actor, control.request_id, workId);
     if (!claim.claimed) return this.link.read(workId);
     try { await this.assert(control.subtask, "send"); }
@@ -96,7 +96,7 @@ export class AssistantWorkSubtasks {
     const host = await this.ports.host(), adapter = host.adapter("prologue");
     const assertLifetime = await holdAssistantWorkLifetime(host, work);
     input.assertCurrent(); assertLifetime?.();
-    if (!adapter.collaboration?.boards) throw assistantErrors.unsupported("原子任务归属不可核对");
+    if (!adapter.collaboration?.boards) throw assistantErrors.unsupported("Cannot verify subtask owner", { key: "workbench.assistant.error.subtask-unverified" });
     let changed = false, accepted = false, prepared = false;
     const parent = this.store.get(this.actor, binding.parent_work_id);
     const dispose = adapter.collaboration.boards.watch(binding.taskboard_id, nodes => {
@@ -104,9 +104,9 @@ export class AssistantWorkSubtasks {
       try { assertSubtaskNodes(nodes, work, parent); } catch { changed = true; }
     });
     const current = () => {
-      input.assertCurrent(); assertLifetime?.(); requireSynchronous(caller.assertBeforeStart?.());
+      input.assertCurrent(); assertLifetime?.(); requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
       const current = assertSubtaskWork(this.store, this.actor, binding);
-      if (changed || !accepted && current.revision !== revision) throw assistantErrors.stale("原子任务在提交前已改变，请读取后再操作");
+      if (changed || !accepted && current.revision !== revision) throw assistantErrors.stale("Subtask run changed", { key: "workbench.assistant.error.subtask-changed" });
     };
     const beforeEffect = async () => {
       await caller.beforeStart?.(); current();
@@ -118,7 +118,7 @@ export class AssistantWorkSubtasks {
       const latest = await this.latest(work); current(); assertSubtaskRun(binding, latest, queue ? "continue" : undefined);
       if (queue) {
         const queued = queuedAnswerFor((await this.link.read(work.work_id)).queued_inputs, binding.run.run_id, queue.pending_id);
-        current(); if (!queued || queued.input_id !== queue.queued_input_id) throw assistantErrors.stale("原问题的已接受答案已不在此执行的队列中");
+        current(); if (!queued || queued.input_id !== queue.queued_input_id) throw assistantErrors.stale("Accepted answer no longer queued", { key: "workbench.assistant.error.answer-not-queued" });
       }
     };
     try { await beforeEffect(); prepared = true; return { work, adapter, current, beforeEffect, dispose: () => { dispose(); input.release(); }, accepted: () => { accepted = true; } }; } catch (error) { dispose(); throw error; }
@@ -126,7 +126,7 @@ export class AssistantWorkSubtasks {
 
   async review(workId: string, input: AssistantSubtaskReview, caller: AssistantRoundControl & { assertReview?(request: import("@molis-ai/molis-work-contracts/services/agent-host").AgentReviewRequest): void }): Promise<AssistantWorkView> {
     const frozen = structuredClone(input);
-    if (frozen.subtask?.work_id !== workId) throw assistantErrors.invalid("原审批的子任务引用不完整");
+    if (frozen.subtask?.work_id !== workId) throw assistantErrors.invalid("Incomplete subtask review binding", { key: "common.error.invalid" });
     const scope = await this.scope(frozen.subtask, caller);
     try { return await this.link.outcomes.decide(workId, frozen, { beforeEffect: scope.beforeEffect, assertCurrent: request => { scope.current(); caller.assertReview?.(request); } }, frozen.subtask.run, scope.current); }
     finally { scope.dispose(); }
@@ -157,7 +157,7 @@ export class AssistantWorkSubtasks {
     caller: AssistantRoundControl,
     execute: (scope: Awaited<ReturnType<AssistantWorkSubtasks["scope"]>>, handed: () => void, accepted: (result?: AssistantSendResult) => void) => Promise<AssistantWorkView>) {
     const { operation, input } = request;
-    if (input.subtask?.work_id !== workId || !input.pending_id || operation === "answer" && (!Number.isSafeInteger(input.pending_revision) || input.pending_revision < 1)) throw assistantErrors.invalid("原问题的执行引用不完整");
+    if (input.subtask?.work_id !== workId || !input.pending_id || operation === "answer" && (!Number.isSafeInteger(input.pending_revision) || input.pending_revision < 1)) throw assistantErrors.invalid("Incomplete question run reference", { key: "common.error.invalid" });
     this.store.get(this.actor, workId);
     const question: NonNullable<AssistantSendResult["question_request"]> = { operation, binding: input.subtask, pending_id: input.pending_id,
       fingerprint: createHash("sha256").update(JSON.stringify(canonical(input))).digest("hex") };
@@ -172,12 +172,12 @@ export class AssistantWorkSubtasks {
         accepted = true;
       });
       if (operation === "answer") return await submit();
-      if (!scope.adapter.withEffect) throw assistantErrors.unsupported("当前运行时不能核对接续的提交边界");
+      if (!scope.adapter.withEffect) throw assistantErrors.unsupported("Missing continuation commit guard", { key: "common.error.invalid" });
       return await scope.adapter.withEffect({ beforeEffect: scope.beforeEffect, assert_current: scope.current }, submit);
     } catch (error) {
       const refused = (error as { code?: string }).code === "agent.answer_invalid" || (error as { code?: string; details?: { answer_accepted?: boolean } }).code === "assistant.state" && (error as { details?: { answer_accepted?: boolean } }).details?.answer_accepted === false;
       if (!handed || !accepted && refused) this.store.requests.releaseRequest(this.actor, input.request_id);
-      if (handed && !accepted && !refused) throw assistantErrors.pending_request("原请求可能已受理，请先核对；回答和接续都未重复");
+      if (handed && !accepted && !refused) throw assistantErrors.pending_request("Request acceptance unconfirmed, no replay", { key: "workbench.assistant.error.pending-request" });
       throw error;
     } finally { scope?.dispose(); }
   }

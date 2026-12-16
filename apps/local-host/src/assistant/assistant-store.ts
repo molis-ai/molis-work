@@ -224,6 +224,9 @@ function objectTitlePrefix(partition: PartitionId, id: string) {
   return "object-title:" + Buffer.from(JSON.stringify([partition, id])).toString("base64url") + ":";
 }
 
+type WorkChange = "objects" | "draft" | "subtasks" | "round" | "removed" | "changed";
+type WorkListener = (workId: string, reason: WorkChange) => void;
+
 export class AssistantStore {
   /** What each work started from, used, produced and handed to: Context Ledger edges in this same database. */
   readonly relations: AssistantRelations;
@@ -237,7 +240,7 @@ export class AssistantStore {
   readonly noticeReceipts: ReturnType<typeof assistantNoticeReceipts>;
 
   /** Who hears that a work's stored facts changed (record, rounds, cards, follow-ups, jobs, undos, usage): the page's wait. */
-  readonly #changes = new Set<(workId: string) => void>();
+  readonly #changes = new Set<WorkListener>();
   #closed = false;
   #ownedPermissions: { service: LocalPermissionService; close(): void } | undefined;
   readonly preferences: AssistantSettingRecords;
@@ -246,7 +249,7 @@ export class AssistantStore {
 
   constructor(private readonly db: DatabaseSync, private readonly now = () => new Date(), permissions?: () => LocalPermissionService | undefined) {
     applySqliteBaseline(db, ASSISTANT_STORE_NAME, ASSISTANT_STORE_BASELINE);
-    this.relations = new AssistantRelations(db, now, workId => this.#changed(workId));
+    this.relations = new AssistantRelations(db, now, workId => this.#changed(workId, "objects"));
     this.requests = new AssistantRequests(db, now);
     this.usage = new AssistantUsageLedger(db);
     this.followUps = new AssistantFollowUpRecords(db, workId => this.#changed(workId));
@@ -275,13 +278,23 @@ export class AssistantStore {
     );
   }
 
-  onChange(listener: (workId: string) => void): () => void {
+  onChange(listener: WorkListener): () => void {
     this.#changes.add(listener);
     return () => { this.#changes.delete(listener); };
   }
 
-  #changed(workId: string): void {
-    eachListener("assistant", "work_changes", this.#changes, listener => listener(workId)); // A listener never fails a write.
+  /** The SDK keeps the child record. Notify this work without writing a shadow copy. */
+  subtasksChanged(workId: string): void { this.#changed(workId, "subtasks"); }
+
+  /** A change held by the runtime outside a live Run, e.g. a withdrawn queued
+   * input. Use the same invalidation as any other saved change. */
+  workChanged(workId: string): void { this.#changed(workId); }
+
+  /** Close readers before project deletion begins clearing related resources. */
+  removing(workId: string): void { this.#changed(workId, "removed"); }
+
+  #changed(workId: string, reason: WorkChange = "changed"): void {
+    eachListener("assistant", "work_changes", this.#changes, listener => listener(workId, reason)); // A listener never fails a write.
     attentionChanged(null);
   }
 
@@ -351,7 +364,7 @@ export class AssistantStore {
     const changed = this.db.prepare("UPDATE assistant_works SET revision=?, updated_at=?, archived=?, body=? WHERE work_id=? AND actor_id=? AND revision=?")
       .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
     if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
-    this.#changed(workId);
+    this.#changed(workId, Object.keys(patch).every(key => key === "draft" || key === "question_drafts") ? "draft" : "changed");
     return next;
   }
 
@@ -359,7 +372,7 @@ export class AssistantStore {
     // Ordinary positions start at 1. A report recovered after the person spoke still precedes their words.
     const position = order === "restore-first" ? 0 : Number((this.db.prepare("SELECT COALESCE(MAX(position),0)+1 AS next FROM assistant_rounds WHERE work_id=?").get(workId) as { next: number }).next);
     this.db.prepare("INSERT INTO assistant_rounds(work_id,run_id,position,body) VALUES (?,?,?,?)").run(workId, round.run_id, position, JSON.stringify(roundWithAttachmentRefs(round)));
-    this.#changed(workId);
+    this.#changed(workId, "round");
   }
 
   round(workId: string, runId: string): StoredRound | undefined {
@@ -496,7 +509,7 @@ export class AssistantStore {
   }
 
   saveUndo(actorId: string, undo: UndoWrite): void {
-    if (writeUndo(this.db, actorId, undo)) this.#changed(undo.work_id);
+    if (writeUndo(this.db, actorId, undo)) this.#changed(undo.work_id, "objects");
   }
 
   /** Capabilities (action keys) the person wants confirmed each time, backed by `UnifiedPermissionService`. */
@@ -523,7 +536,7 @@ export class AssistantStore {
       if (table === "works") gone = Number(changes);
     }
     // The pages listing works hear it as they heard its creation (they no longer poll the list).
-    if (gone) attentionChanged(null);
+    if (gone) this.removing(workId);
   }
 
   /** Every round of this person's works started since then, newest first, with the work it belongs to. */

@@ -13,7 +13,7 @@ import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/p
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError, type ActionSubjectContext, type ActionView, type WorkExecutorSession } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectAssistantReview } from "./assistant-review-words.js";
 import type { AssistantDelegations } from "./assistant-delegation.js";
@@ -41,6 +41,12 @@ import { stepReview } from "./assistant-step-gate.js";
 const roleMethod = ({ role }: ScopedRole): Extract<AssistantMethod, { kind: "role" }> => ({ kind: "role", plugin_id: role.owner_id, role_id: role.role_id,
   plugin_title: pluginTitleOf(role), name: role.name, summary: role.purpose });
 
+/** Captured while assembling the snapshot. Only the authorised projection may leave the Host. */
+export interface AssistantRunSource {
+  run: AgentRunView;
+  project(view: AgentRunView): AssistantRound;
+}
+
 export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
@@ -67,9 +73,9 @@ export class AssistantWorkReads {
    * The rounds run in the Assistant's own session, a page at a time (the latest page, or the one before the round `before` names):
    * none is dropped, `earlier_rounds` says where the page before this one ends.
    */
-  async assistantPart(work: StoredWork, before?: string): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
+  async assistantPart(work: StoredWork, before?: string, capture?: (source: AssistantRunSource) => void): Promise<{ sourceViews: AgentRunView[]; rounds: AssistantRound[]; earlier_rounds?: string; reviews: AssistantPendingReview[]; recovery: boolean; problem?: { message: string; action?: string };
     memory: Map<string, import("@molis-ai/molis-work-contracts/services/agent-host").AgentMemoryRecallFact>;
-    queued: Pick<AssistantWorkView, "queued_inputs"> }> {
+    queued_inputs?: AssistantWorkView["queued_inputs"] }> {
     const host = await this.ports.host();
     const adapter = host.adapter(RUNTIME);
     const stored = this.store.rounds(work.work_id).filter(round => round.executor !== "plugin");
@@ -89,13 +95,15 @@ export class AssistantWorkReads {
       labels.set(key, labels.has(key) ? undefined : method.kind === "skill" ? method.skill.name : method.name);
     }
     const rounds: AssistantRound[] = page.map(round => ({ ...this.roundView(round, views.get(round.run_id), titles, labels), executor: "assistant" as const }));
+    const last = page.at(-1), current = last && views.get(last.run_id);
+    if (last && current) capture?.({ run: current, project: view => this.roundView(last, view, titles, labels) });
     const earlier = start > 0 ? { earlier_rounds: stored[start]!.run_id } : {};
     // Only a round that is really waiting on a decision shows one; a review left behind by an ended round is not offered.
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     // What each run really took from memory, from the runtime's own event.
     const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
     return { rounds, ...earlier, sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
-      queued: queuedInputs(session),
+      ...queuedInputs(session),
       ...sessionProblem(recovery, rounds, session) };
   }
 
@@ -110,12 +118,13 @@ export class AssistantWorkReads {
       const own = stored.get(run.ref.run_id);
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
-      return { ...view, executor: "plugin" as const };
+      // Only the executor can re-ask its own question. Keep it in the step history after the run ends.
+      return { ...view, executor: "plugin" as const, awaiting_input: isTerminalAgentPhase(run.phase) ? [] : view.awaiting_input };
     });
     const host = await this.ports.host();
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     const reviews = read.runtime_session_id ? (await this.reviewsFor(host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
-    return { rounds, reviews, recovery: Boolean(read.recovery), ...(read.mode ? { mode: read.mode } : {}), ...(read.queued_inputs ? { queued_inputs: read.queued_inputs } : {}),
+    return { rounds, reviews, recovery: Boolean(read.recovery), ...(read.mode ? { mode: read.mode } : {}), ...queuedInputs(read),
       ...(read.recovery ? { problem: { message: readWorkbenchText("workbench.assistant.error.executor-check"), action: uiText.text("workbench.assistant-work-reads.check-executor-s-page") } } : {}) };
   }
 
@@ -258,12 +267,11 @@ export class AssistantWorkReads {
    * Which object kind each surface's tab items are, and the icon each kind declares, as plugins declare their search sources (kind,
    * surface, glyph; M8). The shell names no kind or plugin of its own.
    */
-  async surfaceKinds(project_ref: LocalHostProjectReference): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
-    let actions: PersonActions | null = null;
-    try { actions = await this.ports.scopeActions?.({ project_ref }) ?? null; } catch { return { kinds: {}, glyphs: {} }; }
+  async surfaceKinds(project_ref: LocalHostProjectReference, signal?: AbortSignal): Promise<{ kinds: Record<string, string>; glyphs: Record<string, string> }> {
+    const actions = await this.ports.scopeActions?.({ project_ref }, undefined, signal);
     if (!actions) return { kinds: {}, glyphs: {} };
     const seen = new Map<string, Set<string>>(), glyphs: Record<string, string> = {};
-    for (const view of await actions.discover().catch(() => [] as ActionView[])) {
+    for (const view of await actions.discover()) {
       for (const item of view.action.search_source?.kinds ?? []) {
         if (item.surface) seen.set(item.surface, (seen.get(item.surface) ?? new Set<string>()).add(item.kind));
         if (item.glyph && !Object.hasOwn(glyphs, item.kind)) glyphs[item.kind] = item.glyph;
@@ -274,12 +282,13 @@ export class AssistantWorkReads {
   }
 
   /** The works that relate to an object in a project (or in the person's own scope), for that object's page. */
-  async related(projectId: string, subject: RelatedInput): Promise<AssistantRelatedWork[]> {
+  async related(projectId: string, subject: RelatedInput, assertCurrent?: () => void): Promise<AssistantRelatedWork[]> {
     const rows = this.store.relations.forObject(projectId, subject);
     const out: AssistantRelatedWork[] = [];
     for (const row of rows) {
+      assertCurrent?.();
       const work = whenThere(() => this.store.get(this.actorId, row.work_id));
-      if (!work || work.archived) continue;
+      if (!work || work.archived || work.scope.project_id !== projectId) continue;
       out.push({ work_id: work.work_id, title: work.title, state: await this.stateSafely(work), relation: row.relation, recorded_revision: row.object.revision, updated_at: work.updated_at });
     }
     return out.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
@@ -301,8 +310,7 @@ export class AssistantWorkReads {
     }
     if (!work.session_id) return "idle";
     const adapter = host.adapter(RUNTIME);
-    const project = (state: AssistantWorkState) => state === "needs-check" ? state
-      : this.link.continuations.state(inspectActual ? { ...work, continuation_hold: undefined } : work, state, inspectActual);
+    const project = (state: AssistantWorkState) => this.link.continuations.state(work, state, inspectActual);
     try {
       if (adapter.readSessionStatus) {
         const { status } = await adapter.readSessionStatus(sessionRef(work));
@@ -416,6 +424,11 @@ export class AssistantWorkReads {
       ...(view && round.executor !== "plugin" ? { skills: roundSkillPicks(round, view).map(item => ({
         ...item, name: labels?.get(methodKey({ kind: "skill", ref: item.ref })) ?? item.name,
       })) } : {}) };
+  }
+
+  /** A receipt needs the Work's current state, without reloading a page of unrelated objects. */
+  async summary(work: StoredWork): Promise<AssistantWork> {
+    return this.publicWork(work, await this.stateSafely(work));
   }
 
   publicWork(work: StoredWork, state: AssistantWorkState): AssistantWork {

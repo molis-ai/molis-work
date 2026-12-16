@@ -1,7 +1,7 @@
 import { assistantFailureWords } from "./assistant-error.js";
 import { assistantWorkPermission, holdAssistantWorkLifetime } from "./assistant-work-permissions.js";
 import { requireSynchronous, type HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentRunRef, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { AgentRuntimeAdapter, AgentRunRef, AgentSubagentCommand, AgentSubagentConversation, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantSdkSubtaskReview } from "@molis-ai/molis-work-contracts/services/assistant";
 import { subagentExecution } from "@molis-ai/molis-work-service-agent-host";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
@@ -13,18 +13,26 @@ import { hostLog } from "../host-log.js";
 const resultNoticeKey = (parent: AgentRunRef, childId: string, attemptId: string) =>
   `sdk-subtask-result:${JSON.stringify([parent.session_id, parent.run_id, childId, attemptId])}`;
 
+/** The work record binds the session. Its runtime owner must still match the
+ * installation, account and project before either work or child events leave. */
+export async function checkAssistantOwner(adapter: AgentRuntimeAdapter, work: StoredWork) {
+  if (!work.session_id) throw assistantErrors.scope("The work has no Assistant session.", { key: "workbench.assistant.error.session-unreadable" });
+  const owner = (await adapter.sessionLifecycle?.read(sessionRef(work)))?.owner;
+  if (!owner || owner.actor_id !== work.actor_id || owner.project_id !== ownerOf(work)
+    || owner.plugin_id !== ASSISTANT_PLUGIN_ID || owner.install_id !== ASSISTANT_INSTALL_ID) {
+    throw assistantErrors.scope("The session does not belong to this Assistant work.", { key: "workbench.assistant.error.subtask-scope" });
+  }
+}
+
 /** The Assistant's SDK children use the same Host owner as Coding, addressed through their original Work and parent Run. */
 export class AssistantSdkSubtasks {
   private noticing?: Promise<void>;
   constructor(private readonly store: AssistantStore, private readonly actorId: string, private readonly ports: Pick<AssistantServicePorts, "host" | "authority" | "onProgress">,
     private readonly result: (parent: StoredWork, title: string, key: string) => void,
-    private readonly watchSubagent?: (parentRun: AgentRunRef, childId: string) => void) {}
+    private readonly watchSubagent?: (parentRun: AgentRunRef, workId: string) => void) {}
   private async original(workId: string, parentRunId?: string) {
     const work = this.store.get(this.actorId, workId), adapter = (await this.ports.host()).adapter("prologue");
-    if (!work.session_id) throw assistantErrors.scope("Cannot read original assistant session", { key: "workbench.assistant.error.session-unreadable" });
-    const owner = (await adapter.sessionLifecycle?.read(sessionRef(work)))?.owner;
-    if (!owner || owner.actor_id !== this.actorId || owner.project_id !== ownerOf(work) || owner.plugin_id !== ASSISTANT_PLUGIN_ID || owner.install_id !== ASSISTANT_INSTALL_ID)
-      throw assistantErrors.scope("Subtask belongs to another work", { key: "workbench.assistant.error.subtask-scope" });
+    await checkAssistantOwner(adapter, work);
     const session = await adapter.readSession(sessionRef(work));
     const run = parentRunId === undefined ? undefined : session.runs.find(one => one.run_id === parentRunId);
     if (parentRunId !== undefined && !run) throw assistantErrors.scope("Run belongs to another assistant work", { key: "common.error.forbidden" });
@@ -143,7 +151,7 @@ export class AssistantSdkSubtasks {
     const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
       ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}),
       ...(input.lifespan ? { lifespan: input.lifespan } : {}) }, control);
-    this.watchSubagent?.(run!, childId);
+    this.watchSubagent?.(run!, workId);
     this.ports.onProgress?.();
     return receipt;
     } finally { entry.release(); }
@@ -168,7 +176,7 @@ export class AssistantSdkSubtasks {
       beforeStart: async () => { await caller.beforeEffect(); await execution.beforeStart?.(); assertInput(); },
       assertBeforeStart: () => { requireSynchronous(caller.assertCurrent(), "Final authority check must be synchronous"); execution.assertBeforeStart?.(); assertInput(); },
     } });
-    this.watchSubagent?.(run!, childId);
+    this.watchSubagent?.(run!, workId);
     this.ports.onProgress?.();
     return outcome;
     } finally { entry.release(); }

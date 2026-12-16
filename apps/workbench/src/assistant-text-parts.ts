@@ -4,6 +4,7 @@ import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 export interface AssistantTextPorts {
   say(key: string, args?: Record<string, string | number>): string;
   objects: AssistantWorkView["objects"];
+  materials?: AssistantWorkView["rounds"][number]["materials"];
   language(hint: string): string;
   tokens(text: string, language: string): Array<[string | null, string]>;
 }
@@ -54,6 +55,24 @@ const INLINE = [BT + "[^" + BT + "]+" + BT, "\\*\\*[^*]+\\*\\*", "__[^_]+__", "~
 const link = (label: string, href: string): string => /^(https?:\/\/|mailto:)/i.test(href)
   ? `<a class="assistant-link" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>` : escapeHtml(label);
 
+/** A local Markdown destination is authored as part of the link, never
+ * inferred from its label. Only a host-issued line address in this very
+ * answer becomes a marker. It grants no read or navigation capability. */
+function inlineLink(label: string, href: string, ports: AssistantTextPorts) {
+  if (href.startsWith("#") && ports.materials) {
+    const sep = href.lastIndexOf("-L"), line = Number(href.slice(sep + 2));
+    if (sep > 0 && Number.isSafeInteger(line) && line >= 1 && href.slice(sep + 2) === String(line)) {
+      const index = ports.materials.findIndex(item => item.citation?.anchor === href.slice(0, sep) && line <= item.citation.lines);
+      if (index >= 0) {
+        const name = ports.materials[index]!.title;
+        const preview = ports.say("workbench.assistant-source.preview", { name });
+        return `<span data-mw-claim>${assistantInlineHtml(label, ports)}</span><button class="mw-citation" type="button" data-source-index="${index}" data-source-line="${line}" aria-label="${escapeHtml(preview)}">${index + 1}</button>`;
+      }
+    }
+  }
+  return link(label, href);
+}
+
 export function assistantInlineHtml(text: string, ports: AssistantTextPorts): string {
   let html = "", last = 0;
   for (const match of text.matchAll(new RegExp(INLINE, "g"))) {
@@ -62,7 +81,7 @@ export function assistantInlineHtml(text: string, ports: AssistantTextPorts): st
     if (token.startsWith(BT)) html += `<code>${escapeHtml(token.slice(1, -1))}</code>`;
     else if (token.startsWith("**") || token.startsWith("__")) html += inside("strong", 2);
     else if (token.startsWith("~~")) html += inside("s", 2);
-    else if (token.startsWith("[")) { const at = token.indexOf("]("); html += link(token.slice(1, at), token.slice(at + 2, -1)); }
+    else if (token.startsWith("[")) { const at = token.indexOf("]("); html += inlineLink(token.slice(1, at), token.slice(at + 2, -1), ports); }
     else if (/^https?:/i.test(token)) html += link(token, token);
     else if (token.startsWith("「")) {
       const name = token.slice(1, -1);

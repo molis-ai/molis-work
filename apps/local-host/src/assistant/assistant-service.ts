@@ -3,7 +3,7 @@ import { readWorkbenchText } from "../ui-error-words.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { isDispatchRefusal } from "@molis-ai/molis-work-service-agent-host";
-import { readWorkView, listWorkViews } from "./assistant-work-view.js";
+import { readWorkView, listWorkViews, type WorkSnapshotOptions } from "./assistant-work-view.js";
 import { AssistantSdkSubtasks } from "./assistant-sdk-subtasks.js";
 import { AssistantWorkSubtasks } from "./assistant-work-subtasks.js";
 import { AssistantSubtaskReports } from "./assistant-subtask-reports.js";
@@ -183,7 +183,7 @@ export class AssistantService {
     this.memory = new AssistantMemoryBridge(store, ports, actorId, this.recalled, this.chosenMemory, this.memorySourceWithdrawals, { assistantPart: (...a) => this.reads.assistantPart(...a), continuations: this.continuations });
     this.usage = new AssistantUsageStats(store, ports, actorId, now, this.delegations);
     this.notices = new AssistantNotices(store, ports, actorId, now, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), continuations: this.continuations, followUps: this.followUps, jobs: this.jobs, delegations: this.delegations }, this.background.signal);
-    this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => this.notices.subtaskResult(...args), (run, childId) => this.continuations.watchSubagent(run, childId));
+    this.sdkSubtasks = new AssistantSdkSubtasks(store, actorId, ports, (...args) => this.notices.subtaskResult(...args), (run, workId) => this.continuations.watchSubagent(run, workId));
     this.subtaskReports = new AssistantSubtaskReports({ store, actorId, signal: this.continuations.signal, host: () => ports.host(), authority: (...args) => ports.authority(...args),
       parent: work => this.delegations.parentOf(work), inputSessions: work => subtaskInputSessions(work, { store, actorId, adapter: ports.host().then(host => host.adapter(RUNTIME)), personActions: ports.personActions, executor: (current, pluginId) => this.dispatcher.executorOf(current, pluginId) }), watch: (work, run) => this.continuations.watch(work, run), result: (...args) => this.notices.subtaskResult(...args) });
     this.reports = new AssistantReportRounds({ store, actorId,
@@ -209,9 +209,13 @@ export class AssistantService {
 
   list(): Promise<AssistantWork[]> { return listWorkViews(this.store.list(this.actorId), this.ports, this.reads, this.notices); }
 
-  async workPage(request: PageRequest): Promise<Page<AssistantWork>> {
+  async workPage(request: PageRequest, readable: (works: readonly StoredWork[]) => ReadonlySet<string>): Promise<Page<AssistantWork>> {
     const page = this.store.workPage(this.actorId, request);
-    return { items: await listWorkViews(page.items, this.ports, this.reads, this.notices), next_cursor: page.next_cursor };
+    const visible = readable(page.items);
+    const rows = page.items.filter(work => visible.has(work.scope.project_id));
+    const items = await listWorkViews(rows, this.ports, this.reads, this.notices);
+    const current = readable(rows);
+    return { items: items.filter(work => current.has(work.scope.project_id)), next_cursor: page.next_cursor };
   }
 
   /** The same business owner, without reading a Run, an executor or conversation contents. */
@@ -222,9 +226,9 @@ export class AssistantService {
 
   objects(workId: string, request: PageRequest) { return this.reads.workObjectPage(this.store.get(this.actorId, workId), request); }
 
-  read(workId: string): Promise<AssistantWorkView> {
+  read(workId: string, stream?: WorkSnapshotOptions): Promise<AssistantWorkView> {
     return readWorkView(workId, this.store, this.ports, this.actorId, { reads: this.reads, dispatcher: this.dispatcher, continuations: this.continuations,
-      delegations: this.delegations, sdkSubtasks: this.sdkSubtasks, followUps: this.followUps, jobs: this.jobs, memory: this.memory, usage: this.usage, offers: this.offers });
+      delegations: this.delegations, sdkSubtasks: this.sdkSubtasks, followUps: this.followUps, jobs: this.jobs, memory: this.memory, usage: this.usage, offers: this.offers }, stream);
   }
 
   /** The page of a work's own rounds before the round `before` names (`AssistantWorkView.earlier_rounds`): nothing is dropped, it is paged. */
@@ -473,6 +477,8 @@ export class AssistantService {
     const adapter = (await this.ports.host()).adapter(RUNTIME);
     if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     await adapter.recovery.close(sessionRef(work), String(input.run_id), Number(input.version));
+    // Closing a recovered question has no live Run left to notify the original tab.
+    this.store.workChanged(workId);
     if (work.delegated_by) await this.delegations.closed(work);
     return this.read(workId);
   }

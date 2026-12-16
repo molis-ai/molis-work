@@ -3,17 +3,36 @@ import { CONTINUATION_RESUME, PARKED_ANSWER, type PromptMaterial, type TaskPromp
 import { composePrompt } from "@molis-ai/molis-work-service-prompts";
 import { ASSIGNMENT, HAND_BACK_TRIGGER, REPORT_ONLY } from "./assistant-round-prompts.js";
 import { joinMaterialText, MATERIALS_NOTICE, type MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
-import { personalInputText } from "../memory/memory-source-identity.js";
 import { isTerminalAgentPhase, type AgentRunView, type AgentSessionView, type AgentRuntimeAdapter, type AgentRunRef, type AgentOriginalInputRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { HostOfferedOriginalInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentAnswerControl } from "@molis-ai/molis-work-contracts/services/agent-interaction";
-import { AGENT_INPUT_KEY_PATTERN, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
+import { personalInputText, AGENT_INPUT_KEY_PATTERN, AGENT_STEER_MODES, type AgentInputSend, type AgentInputsPort, type AgentSteerMode, type AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantContextSnapshot, AssistantMaterial, AssistantSendInput, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { WebLocale } from "../web-locale.js";
 import { textFieldId } from "../agent-question-card.js";
 import { assistantErrors } from "./assistant-errors.js";
 import { carriesExternalSessionInput, sentMaterial } from "./assistant-external-sessions.js";
 import type { StoredWork } from "./assistant-store.js";
+
+/** Validate the destination before looking up a work or its receipt. The
+ * transport and direct callers share the same invalid combinations. */
+export function checkDelivery(input: AssistantSendInput) {
+  // D37. Re-asking starts a fresh round in the same work. Do not look up mixed targets.
+  if (input.reask !== undefined && (!input.work_id || input.target !== undefined || input.about !== undefined
+    || input.delivery !== undefined || input.answer_to !== undefined || input.subtask !== undefined || input.steer_run_id !== undefined)) {
+    throw assistantErrors.invalid("A re-ask needs the original work and no other destination",
+      { key: "workbench.assistant.error.reask-separate" });
+  }
+  if (input.written_by && input.target === "answer") throw assistantErrors.invalid("A page handover cannot answer for the person",
+    { key: "workbench.assistant-send.review-target" });
+  if (input.delivery !== undefined && (!(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery) || !input.work_id || input.target === "answer")) {
+    throw assistantErrors.invalid("Invalid delivery mode for this input", { key: "workbench.assistant-composer-labels.this-work-does-not-take-that-way-of" });
+  }
+  if (input.steer_run_id !== undefined && (typeof input.steer_run_id !== "string" || !input.steer_run_id || !input.work_id ||
+    input.target === "answer" || input.subtask || input.about !== undefined)) {
+    throw assistantErrors.invalid("Invalid run target for a supplement", { key: "workbench.assistant-send.run-changed" });
+  }
+}
 
 /** What became of a Send that reached a round already under way, or one that had just ended (its words wait for the next). */
 type RoundInputOutcome = "answered" | "steered" | "queued";
@@ -93,10 +112,23 @@ export function memoryLearningSources(views: readonly AgentRunView[]): { said: s
 
 /** Include the accepted latest Run: its first tool can run before the Assistant adds its display round. */
 export async function readAssistantInputs(adapter: AgentRuntimeAdapter, sessionRef: { session_id: string; runtime_id: string }, runIds: readonly string[]) {
-  const session = await adapter.readSession(sessionRef).catch(() => null);
-  const ids = [...new Set([...runIds.slice(-30), ...(session?.latest_run ? [session.latest_run.ref.run_id] : [])])];
-  const found = await Promise.all(ids.map(run_id => adapter.read({ session_id: sessionRef.session_id, run_id }).catch(() => null)));
-  const views = new Map(found.filter((view): view is AgentRunView => view !== null && view.ref.session_id === sessionRef.session_id).map(view => [view.ref.run_id, view]));
+  const session = await adapter.readSession(sessionRef);
+  const latest = session.latest_run?.ref.run_id;
+  const ids = new Set(runIds);
+  if (latest) ids.add(latest);
+  // Earlier details can expire independently of the saved conversation. The
+  // current read also supplies live questions and receipts. Losing it must
+  // interrupt the subscription so it can reconnect, never imply an idle work.
+  const found = await Promise.all([...ids].map(async run_id => {
+    const view = await adapter.read({ session_id: sessionRef.session_id, run_id }).catch(error => {
+      if (run_id === latest) throw error;
+      return null;
+    });
+    if (view && (view.ref.session_id !== sessionRef.session_id || view.ref.run_id !== run_id))
+      throw assistantErrors.scope("Run is outside this conversation.", { key: "workbench.assistant-stream.closed" });
+    return view;
+  }));
+  const views = new Map(found.filter((view): view is AgentRunView => view !== null).map(view => [view.ref.run_id, view]));
   return { session, views };
 }
 
@@ -136,8 +168,12 @@ export async function withdrawInput(work: StoredWork, rounds: ReadonlyArray<{ ru
  * What waits in the work's own session for its next round (specs/ai-input-receipts §4.4, D31), as the runtime read it: only
  * while none of its rounds is live. Not read (or no session) leaves it out, so the page never takes that for an empty queue.
  */
-export function queuedInputs(session: AgentSessionView | null): Pick<AssistantWorkView, "queued_inputs"> {
-  return session?.queued_inputs ? { queued_inputs: session.queued_inputs } : {};
+export function queuedInputs(session: Pick<AgentSessionView, "queued_inputs"> | null): Pick<AssistantWorkView, "queued_inputs"> {
+  if (!session?.queued_inputs) return {};
+  return { queued_inputs: session.queued_inputs.map(input => {
+    const text = personalInputText(input.text, input);
+    return text === undefined ? input : { ...input, text, source: "person" };
+  }) };
 }
 
 /** The revision an answer names: the first one given. An answer to a question no one numbered is not sent. */

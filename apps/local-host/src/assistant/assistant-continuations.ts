@@ -42,6 +42,7 @@ export class AssistantContinuations {
   private readonly inputs = new Map<string, symbol>();
   private readonly stopped = new AbortController();
   private readonly observers = new Set<() => void>();
+  private readonly resumed = new Map<string, () => void>();
   private serving: Promise<void> | undefined;
   private withdraw_: (() => void) | undefined;
   /**
@@ -54,7 +55,7 @@ export class AssistantContinuations {
       goOn: async (work, gate) => { if (gate.path === "hand-back") await ports.changed(work, () => !this.stopped.signal.aborted); else await this.takeUp(work); } });
   }
   get signal(): AbortSignal { return this.stopped.signal; }
-  close(): void { this.stopped.abort(); this.withdraw_?.(); for (const off of this.observers) off(); this.observers.clear(); }
+  close(): void { this.stopped.abort(); this.withdraw_?.(); for (const off of this.observers) off(); this.observers.clear(); for (const off of this.resumed.values()) off(); }
   private works() { return this.ports.store.list(this.ports.actorId, { limit: Number.MAX_SAFE_INTEGER }).filter(work => work.executor.kind === "assistant" && work.session_id && !work.reply_target); }
   /** The existing observed-state projection makes an interrupted or waiting work start the runtime on Host restart. */
   pending(): boolean { return this.works().some(work => !work.continuation_hold && assistantStateResumes(this.ports.store.observed.of(this.ports.actorId, work.work_id))); }
@@ -143,8 +144,11 @@ export class AssistantContinuations {
       };
       const progress = () => { if (!replaying && !ended) this.ports.onProgress?.(); };
       const offRun = adapter.observe(run, view => {
-        if (isTerminalAgentPhase(view.phase)) finish();
-        else progress();
+        if (!isTerminalAgentPhase(view.phase)) { progress(); return; }
+        // A parent ending does not end its background children. Keep the same
+        // subscription used by a resumed child until their own receipts arrive.
+        if (!ended && view.activity.some(step => step.child_run && step.state === "started")) this.watchSubagent(run, work.work_id);
+        finish();
       });
       stops.push(offRun);
       replaying = false;
@@ -157,31 +161,52 @@ export class AssistantContinuations {
       }
       if (adapter.subagents?.subscribe) {
         try {
-          const offSub = await adapter.subagents.subscribe(run, progress);
+          const offSub = await adapter.subagents.subscribe(run, kind => {
+            if (ended || this.stopped.signal.aborted) return;
+            if (kind === "delta") progress();
+            else this.ports.store.subtasksChanged(work.work_id);
+          });
           if (ended || this.stopped.signal.aborted) offSub(); else stops.push(offSub);
         } catch { /* subagent subscription optional */ }
       }
     }).catch(() => undefined);
   }
-  /** Observe a resumed SDK subagent conversation on `/api/events` SSE until its child run settles or the service closes. */
-  watchSubagent(parentRun: AgentRunRef, childId: string): void {
+  /** A parent's original observer ends with the parent. Later commands may resume
+   * several of its children. Share one subscription until all of them settle. */
+  watchSubagent(parentRun: AgentRunRef, workId: string): void {
     void this.ports.host().then(async host => {
       if (this.stopped.signal.aborted) return;
       const port = host.adapter(RUNTIME).subagents;
       if (!port?.subscribe) return;
-      let off: (() => void) | undefined, done = false;
-      const cleanup = () => { if (done) return; done = true; off?.(); this.observers.delete(cleanup); };
-      const checkDone = async () => {
-        if (done || this.stopped.signal.aborted) return;
-        this.ports.onProgress?.();
-        if (!port.conversation) return;
-        const view = await port.conversation(parentRun, childId).catch(() => null);
-        if (view && isTerminalAgentPhase(view.phase)) cleanup();
+      const key = JSON.stringify([parentRun.session_id, parentRun.run_id]);
+      this.resumed.get(key)?.();
+      let off: (() => void) | undefined, done = false, checking = false, changed = false;
+      const cleanup = () => { if (done) return; done = true; this.resumed.delete(key); off?.(); };
+      this.resumed.set(key, cleanup);
+      const check = async () => {
+        if (done) return;
+        this.ports.store.subtasksChanged(workId);
+        changed = true;
+        if (checking) return;
+        checking = true;
+        try {
+          while (!done && changed) {
+            changed = false;
+            const children = await port.list(parentRun);
+            if (!changed && !children.some(child => child.state === "running")) cleanup();
+          }
+        } catch { cleanup(); } finally { checking = false; }
       };
-      off = await port.subscribe(parentRun, () => { void checkDone(); });
-      if (done || this.stopped.signal.aborted) { off(); return; }
-      this.observers.add(cleanup);
-      this.ports.onProgress?.();
+      try {
+        off = await port.subscribe(parentRun, kind => {
+          if (done) return;
+          if (kind === "delta") this.ports.onProgress?.();
+          else void check();
+        });
+      } catch (error) { cleanup(); throw error; }
+      if (done) { off(); return; }
+      // A fast command may have finished between dispatch and subscribe.
+      await check();
     }).catch(() => undefined);
   }
   /** What may go on now among this person's works, taken up once each (the runtime asks again only after a round). */

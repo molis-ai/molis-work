@@ -13,6 +13,19 @@ export const assistantErrors = defineErrorCodes("assistant", {
   pending_request: "check_result", needs_check: "check_result",
 });
 
+/** Only a refusal from the question or execution owner frees a submitted request for another attempt. */
+export function controlRefused(error: unknown): boolean {
+  if (!(error instanceof ActionError)) return false;
+  if (error.code === "agent.answer_invalid" || error.code === "agent.pending_not_open") return true;
+  const refused = error.details as { answer_accepted?: boolean; control_accepted?: boolean } | undefined;
+  return error.code === "assistant.state" && (refused?.answer_accepted === false || refused?.control_accepted === false);
+}
+
+export const originalDecisionRequired = () => assistantErrors.scope(
+  "A personal decision must be confirmed in the original project.",
+  { key: "workbench.assistant.error.confirm-in-project" },
+);
+
 // Business callers retain the original error code. Only the reason and configured limit
 // are needed to choose a registered explanation when a delegation tool is refused.
 export function delegationError(code: keyof typeof assistantErrors, reason: DelegationRefusal, message: string, text: ActionErrorText, limit?: number) {

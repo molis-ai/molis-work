@@ -862,7 +862,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   await child.evaluate("(() => { const box = document.querySelector('#probe .mw-composer__input'); box.value = '页面放进来的字'; box.dispatchEvent(new Event('input', { bubbles: true })); })()");
   await browser.waitFor(`${RECEIVER_BOX}.value === '页面放进来的字'`);
 
-  await browser.click(".workbench-header [data-plugin-id=home]");
+  await browser.click("[data-tab-home] .tab-item-trigger");
   await browser.waitFor(`!${RECEIVER_BAR}.dataset.receiver && globalThis.molisBarReceivers.front() === null`);
   const assistantWords = await browser.evaluate<string>(`${RECEIVER_BOX}.value`);
   await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = '只给助理的字'; box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '字', inputType: 'insertText' })); box.blur(); })()`);

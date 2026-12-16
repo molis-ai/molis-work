@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { assistantChildActivity, type AssistantActivity } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
@@ -20,6 +22,30 @@ test("every tool a round with actions can be given reads in the person's words i
     const line = process.activityLine(shown);
     assert.ok(line.toLowerCase().includes("workbench.assistant-process." + shown.verb + "."), `the panel has no words for ${shown.verb} (${name})`);
   }
+});
+
+test("a returned child updates only the matching attempt, even after the next one succeeds", () => {
+  const first = { session_id: "refund", run_id: "check-source" };
+  const parent = { session_id: "work", run_id: "request" };
+  const step: AssistantActivity = { call_id: "read", verb: "child", target: "", state: "unknown", child_run: first };
+  const round = { run_id: parent.run_id, activity: [step] };
+  const child: AgentSubagentView = {
+    subagent_id: "reader", parent_run: parent, child_run: first, role_id: "role", execution: "read-only",
+    task: "核对退款", state: "running", result: null, workspace_path: null,
+  };
+  assert.equal(assistantChildActivity(round, [child])[0]!.state, "started");
+  const later = { ...child, child_run: { ...first, run_id: "check-again" }, state: "completed" as const };
+  for (const foreign of [later, { ...child, parent_run: { ...parent, run_id: "other" } }, { ...child, child_run: { ...first, session_id: "other" } }]) {
+    assert.deepEqual(assistantChildActivity(round, [foreign]), [step]);
+  }
+  const attempts: AgentSubagentView = { ...later, budget: { attempt: 2, max_attempts: 2,
+    prior_attempts: [{ attempt: 1, run_id: first.run_id, state: "cancelled" }] } };
+  const cancelled = assistantChildActivity(round, [attempts]);
+  assert.deepEqual(cancelled, [{ ...step, target: child.task, state: "failed", error_code: "CANCELLED" }]);
+  assert.deepEqual(assistantChildActivity({ ...round, activity: cancelled }, [child]), cancelled, "a delayed running snapshot cannot undo the receipt");
+  assert.equal(assistantChildActivity(round, [{ ...child, state: "reconcile-required" }])[0]!.state, "unknown");
+  assert.equal(assistantChildActivity(round, [{ ...child, state: "completed" }])[0]!.state, "completed");
+  assert.equal(step.state, "unknown");
 });
 
 test("child steps and diagnostics use the current language and distinguish all terminal states", () => {

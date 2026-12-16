@@ -1,7 +1,8 @@
 import type { ActionRecovery } from "../platform/action-errors.js";
+export type { AssistantRoundChange, AssistantStreamFrame } from "./assistant-stream.js";
 import type { Page } from "../platform/refresh.js";
 import type { AssistantSubtaskBinding } from "./assistant-subtasks.js";
-export type { AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
+export type { AssistantTakeBack, AssistantSubtaskBinding, AssistantSubtaskAnswer, AssistantSubtaskResumeAnswer, AssistantSubtaskReview, AssistantSdkSubtaskReview, AssistantRequestResult } from "./assistant-subtasks.js";
 import type { CharacterRoleRef, PersonalCharacterRef, ProjectCharacterMemberRef } from "../modules/characters.js";
 import type { ModelThinking } from "../modules/model-providers.js";
 import type { MaterialRef } from "../platform/project-materials.js";
@@ -13,7 +14,7 @@ import type { AssistantCard, AssistantPreparedCard } from "./assistant-cards.js"
 export type { AssistantCard, AssistantCardChoice, AssistantPreparedCard } from "./assistant-cards.js";
 import type { AssistantActivity } from "./assistant-activity.js";
 import type { AssistantPendingReview } from "./assistant-review.js";
-export type { AssistantActivity, AssistantActivityFailure } from "./assistant-activity.js";
+export { assistantChildActivity, type AssistantActivity, type AssistantActivityFailure } from "./assistant-activity.js";
 import type { DirectoryReadOrigin } from "../platform/plugin-directory.js";
 import type { OwnedTextRef } from "../platform/ui-text.js";
 import type { AgentRetryWait, AgentRunPhase, AgentRunUsage, AgentUsageCoverage, AgentRuntimeDiagnostics, AgentTurnView } from "./agent-host.js";
@@ -189,6 +190,15 @@ export interface AssistantObjectRef {
   title?: string;
 }
 
+/** Display only. If two sources would have the same label, use their positions
+ * in the round. Reads and citations always keep their material IDs. */
+export function assistantMaterialVersion(materials: readonly Pick<AssistantMaterial, "title" | "object">[], index: number): string | undefined {
+  const item = materials[index], version = item?.object?.version;
+  if (version === undefined || String(version) === "") return;
+  if (!materials.some((other, i) => i !== index && other.title === item.title && other.object?.version !== undefined
+    && String(other.object.version) === String(version))) return String(version);
+}
+
 /**
  * What the current surface says the person is looking at, captured when they send.
  *
@@ -225,6 +235,9 @@ export interface AssistantLanding {
 }
 /** A material the person put into this message, or one the page offered and they kept. */
 export interface AssistantMaterial {
+  /** Issued only by the host for this round's source text. A Markdown fragment
+   * addresses a 1-based line in that edition. Neither field confers read access. */
+  citation?: { anchor: string; lines: number };
   material_id: string;
   kind: "selection" | "object" | "text" | "file" | "image" | "capability" | "method";
   title: string;
@@ -246,7 +259,7 @@ export interface AssistantMaterial {
   /** How many parts its text is delivered in, and the whole text's length, when it is longer than one part. */
   chunks?: number;
   total_chars?: number;
-  /** The reader took only the first part of the document. The page words these facts at display time; the title stays the file name. */
+  /** The reader took only part of the source. The page words these facts at display time; the title stays the file name. */
   truncated?: boolean;
   /** In a work's view: an image whose bytes are no longer kept (removed, or brought before attachments were kept); it cannot be shown or sent again. */
   expired?: boolean;
@@ -331,6 +344,8 @@ export interface AssistantCharacter { ref: AssistantCharacterRef; title: string;
 /** One round the person started, with the run's own facts. */
 export interface AssistantRound {
   run_id: string;
+  /** Echo only the accepted opening's client submission, never a textual match. */
+  submission_id?: string;
   /** Who ran it: the Assistant, or the plugin's Agent the work was handed to. */
   executor?: "assistant" | "plugin";
   /** The role that really carried this round, with the version frozen at its start when the runtime still has the run; absent when the Assistant itself did. */
@@ -339,7 +354,7 @@ export interface AssistantRound {
   text: string;
   /** Set when the Host wrote `text`, not the person: a timed round, or the round a work goes on in when its sub-tasks came back. */
   written_by?: "host";
-  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object">>;
+  materials: Array<Pick<AssistantMaterial, "material_id" | "kind" | "title" | "explicit" | "draft" | "source" | "object" | "citation" | "expired">>;
   context: AssistantContextSnapshot | null;
   started_at: string;
   phase: AgentRunPhase | "unknown";
@@ -468,7 +483,8 @@ export interface AssistantWorkView {
   objects: AssistantWorkObject[];
   /** Continue reading the work’s related objects from their owners. */
   objects_next_cursor?: string;
-  delegated?: Array<{ work_id: string; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
+  /** Only steps observed on this parent's board and still held by the delegated session. */
+  delegated?: Array<{ work_id: string; steps?: readonly { task_id: string; session_id: string }[]; title: string; state: AssistantWorkState; follow_ups: number; taken_back?: boolean; created_at: string; serves?: Array<{ kind: string; id: string }>; line_event?: true }>; // Sub-tasks this work handed to works of their own (its task board): each one's state and follow-ups, when it was handed out, and where it stands on the work line (as on the work itself).
   /** Timed rounds the person asked this work to run. */
   scheduled?: AssistantFollowUp[];
   /** Whether those timed rounds still run with the window closed (the runtime queue's own claim). */
@@ -541,6 +557,8 @@ export interface AssistantSendInput extends Pick<AgentInputSend, "about"> {
    * one free-text question, `steer` adds the words to the round. Absent is `steer`: the Host never decides it is an answer.
    */
   target?: "answer" | "steer";
+  /** The running or queued turn the user addressed. Never retarget an in-flight input at a different turn. */
+  steer_run_id?: string;
   /** Required for an answer. The round and question revision the person saw when sending. */
   answer_to?: { run_id: string; pending_id: string; pending_revision: number };
   /**

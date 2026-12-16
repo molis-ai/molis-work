@@ -263,8 +263,6 @@
     "workbench.catalog-board.ds.chapter-patterns-summary": "Common ways parts go together: the way in, compositions, compare and adopt, recovery, and the bars and tables skills and capability packs use.",
     "workbench.catalog-board.ds.chapter-platform": "Platform scenes",
     "workbench.catalog-board.ds.chapter-platform-summary": "Whole stretches of the platform’s own interface: Assistant conversations, sub-tasks, connecting and installing, platform areas, collaboration and external sessions.",
-    "workbench.catalog-board.ds.chapter-shell": "Current shell",
-    "workbench.catalog-board.ds.chapter-shell-summary": "The bottom bar, navigation and work line the product uses today, drawn as the real workbench draws them. Batch 91B-1 replaces them with the workbench frame.",
     "workbench.catalog-board.ds.choice-btn-caption": "Buttons · aria-pressed",
     "workbench.catalog-board.ds.choice-follow-system": "Follow system",
     "workbench.catalog-board.ds.choice-lang-aria": "Language",

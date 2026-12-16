@@ -149,7 +149,7 @@ const BROWSER_BUNDLES = [
   factory("browser/language-pack", "installPack", "dist/language-pack-client.js"),
   factory("browser/appearance-head", "applyScopes", "dist/appearance-head-client.js"),
   factory("browser/plugin-frame/register", "register", "dist/plugin-register.js"),
-  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/navigation-frame.ts"], outfile: "dist-board/board-navigation-frame.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/work-line-frame.ts"], outfile: "dist-board/board-work-line-frame.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/account.ts"], outfile: "dist/account-client.js" },
   {
     ...DEFAULT_BROWSER,

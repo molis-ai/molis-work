@@ -263,8 +263,6 @@
     "workbench.catalog-board.ds.chapter-patterns-summary": "部品を組み合わせたよくある形：入口、組み合わせ例、比較して採用、復旧、スキルと機能パックで使うバーと表。",
     "workbench.catalog-board.ds.chapter-platform": "プラットフォームの場面",
     "workbench.catalog-board.ds.chapter-platform-summary": "プラットフォーム自身のまとまった画面：アシスタントとの会話、サブタスク、接続とインストール、プラットフォーム領域、共同作業、外部セッション。",
-    "workbench.catalog-board.ds.chapter-shell": "現在のシェル",
-    "workbench.catalog-board.ds.chapter-shell-summary": "いまの製品で使っている下部バー、ナビゲーション、作業ライン。91B-1 で「ワークベンチの骨組み」に置き換えます。",
     "workbench.catalog-board.ds.choice-btn-caption": "ボタン · aria-pressed",
     "workbench.catalog-board.ds.choice-follow-system": "システムに従う",
     "workbench.catalog-board.ds.choice-lang-aria": "言語",

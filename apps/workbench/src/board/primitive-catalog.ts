@@ -16,8 +16,7 @@ import { SETTINGS_ROWS_SECTION_STYLES, renderSettingsRowsSection } from "./setti
 import { CONNECTION_NEED_SECTION_STYLES, renderConnectionNeedSection } from "./connection-need-specimens.js";
 import { PACKAGE_INSTALL_SECTION_STYLES, renderPackageInstallSection } from "./package-install-specimens.js";
 import { COLLAB_SECTION_SCRIPT, COLLAB_SECTION_STYLES, renderCollabSection } from "./collab-specimens.js";
-import { NAVIGATION_SECTION_STYLES, renderNavigationSection } from "./navigation-specimens.js";
-import { renderWorkLineSection } from "./work-line-specimens.js";
+import { renderWorkLineSection, WORK_LINE_SECTION_STYLES } from "./work-line-page.js";
 import { renderSessionSourceSection, SESSION_SOURCE_SECTION_STYLES } from "./session-source-specimens.js";
 import { renderReviewDeckSection, REVIEW_DECK_SECTION_STYLES } from "./review-deck-specimens.js";
 import { renderSubtaskConversationSection, SUBTASK_SPECIMEN_STYLES } from "./subtask-conversation-specimen.js";
@@ -159,9 +158,8 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
     { chapter: "platform", id: "collab", title: boardSay("workbench.collab-specimens.collaboration-parts"), render: () => renderCollabSection(boardSay) },
     { chapter: "platform", id: "session-sources", title: boardSay("workbench.session-source-specimens.title"), render: () => renderSessionSourceSection() },
     { chapter: "platform", id: "review-deck", title: boardSay("workbench.catalog-review-deck.title"), render: () => renderReviewDeckSection(boardSay) },
-    { chapter: "shell", id: "bar", title: boardSay("workbench.primitive-catalog.bar-and-overlays"), render: () => renderBarSection(boardSay, lang) },
-    { chapter: "shell", id: "navigation", title: boardSay("workbench.navigation-specimens.workbench-navigation"), render: () => renderNavigationSection(say, lang) },
-    { chapter: "shell", id: "work-line", title: boardSay("workbench.work-line-specimens.work-line"), render: () => renderWorkLineSection(lang) },
+    { chapter: "workspace", id: "bar", title: boardSay("workbench.primitive-catalog.bar-and-overlays"), render: () => renderBarSection(boardSay, lang) },
+    { chapter: "workspace", id: "work-line", title: boardSay("workbench.work-line-specimens.work-line"), render: () => renderWorkLineSection(lang) },
   ];
   const options: CatalogOptions = {
     get plugins() { return iconInventoryPlugins(boardSay); },
@@ -188,7 +186,7 @@ export function renderMolisWorkPrimitiveCatalog(say: (text: string, values?: Rec
   ${renderInlinePageText([catalogInlinePageText(lang)])}${renderLanguageHead(lang)}
   <script>${THEME_BOOTSTRAP_SCRIPT}</script>
   <link rel="stylesheet" href="/assets/molis-work-settings.css">${appearanceHead(appearance)}
-  <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${REVIEW_DECK_SECTION_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${NAVIGATION_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
+  <style>${SUBTASK_CONVERSATION_STYLES}${SUBTASK_SPECIMEN_STYLES}${REVIEW_DECK_SECTION_STYLES}${ON_DEMAND_HELP_SPECIMEN_STYLES}${FOUNDATION_SPECIMEN_STYLES}${CONDITIONS_SECTION_STYLES}${ASSISTANT_SECTION_STYLES}${PLUGIN_ROWS_SECTION_STYLES}${COLLAB_SECTION_STYLES}${SESSION_SOURCE_SECTION_STYLES}${WORK_LINE_SECTION_STYLES}${SERVICE_CONNECTION_SECTION_STYLES}${RETURN_TRIP_SECTION_STYLES}${SETTINGS_ROWS_SECTION_STYLES}${PLATFORM_AREA_STYLES}${CONNECTION_NEED_SECTION_STYLES}${PACKAGE_INSTALL_SECTION_STYLES}${environment ? ENVIRONMENT_SECTION_STYLES : ""}${studio.css}</style>
 </head>
 <body class="mw-catalog-page settings-page" data-studio="${studio.scope}" data-ui-skin="${studio.scope}">
   <script>${SKIN_SCRIPT}</script>

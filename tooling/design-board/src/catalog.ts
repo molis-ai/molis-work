@@ -126,7 +126,7 @@ const ICON_GROUP_KEY = {
 
 
 /** The board's chapters, in the order a designer reads it: the language, what it is made of, how it moves and shows, then what is built from it. */
-export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "workspace", "shell"] as const;
+export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "workspace"] as const;
 export type CatalogChapterId = typeof CATALOG_CHAPTER_IDS[number];
 const CHAPTER_TITLES = {
   language: "workbench.catalog-board.ds.chapter-language",
@@ -140,7 +140,6 @@ const CHAPTER_TITLES = {
   patterns: "workbench.catalog-board.ds.chapter-patterns",
   platform: "workbench.catalog-board.ds.chapter-platform",
   workspace: "workbench.catalog-board.ds.chapter-workspace",
-  shell: "workbench.catalog-board.ds.chapter-shell",
 } as const;
 const CHAPTER_SUMMARIES = {
   language: "workbench.catalog-board.ds.chapter-language-summary",
@@ -154,7 +153,6 @@ const CHAPTER_SUMMARIES = {
   patterns: "workbench.catalog-board.ds.chapter-patterns-summary",
   platform: "workbench.catalog-board.ds.chapter-platform-summary",
   workspace: "workbench.catalog-board.ds.chapter-workspace-summary",
-  shell: "workbench.catalog-board.ds.chapter-shell-summary",
 } as const;
 /** Which page of the board is drawn: the overview, one chapter, or every chapter on one page. */
 export type CatalogPage = CatalogChapterId | "overview" | "all";
@@ -642,7 +640,6 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: () => [renderCatalogExamples(section, say), connectionCardLink()],
     workspace: () => [workspaceFrameSection(say), taskBoardSection(say), recordTabsSection(say), textDirectorySection(say), sideColumnSection(say), residentBarSection(say)],
-    shell: () => [],
   };
   const directory = CATALOG_CHAPTER_IDS.map(id => {
     const extras = host.filter(part => part.chapter === id);

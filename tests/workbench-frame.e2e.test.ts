@@ -78,7 +78,6 @@ test("several blocks stand beside the work, the oldest folds for room, and the p
   const b = await open(t);
   if (!b) return;
   await b.plugin(PAGES);
-  await b.evaluate("document.querySelectorAll('[data-tab-panes] iframe').forEach(frame => { frame.__kept = true; })");
   const tools = await b.evaluate<string[]>("[...document.querySelectorAll('[data-side-tool]:not([hidden])')].map(node => node.dataset.sideTool)");
   assert.ok(tools.length >= 4, tools.join());
   const open4 = tools.slice(0, 4), state = () => b.evaluate<{ key: string; folded: boolean; top: number; bottom: number }[]>("[...document.querySelectorAll('[data-side-block]:not([hidden])')].map(node => { const r = node.getBoundingClientRect(); return { key: node.dataset.sideBlock, folded: node.hasAttribute('data-folded'), top: r.top, bottom: r.bottom }; })");
@@ -110,7 +109,7 @@ test("opening a block or the directory keeps the page in front as it is", sandbo
   const b = await open(t);
   if (!b) return;
   await b.plugin(PAGES);
-  await b.evaluate("document.querySelectorAll('[data-tab-panes] iframe').forEach(frame => { frame.contentWindow && (frame.dataset.kept = '1'); frame.addEventListener('load', () => { window.reloaded = true; }); })");
+  await b.evaluate("document.querySelectorAll('[data-tab-panes] iframe').forEach(frame => { frame.addEventListener('load', () => { window.reloaded = true; }); })");
   const tool = await b.evaluate<string>("document.querySelector('[data-side-tool]:not([hidden])').dataset.sideTool");
   await b.click(`[data-side-tool="${tool}"]`);
   await b.click("[data-directory-toggle]");

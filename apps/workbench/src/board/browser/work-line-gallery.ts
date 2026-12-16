@@ -72,7 +72,7 @@ export function installWorkLineGallery(board: HTMLElement): void {
       if (host.dataset.uiSkin) document.body.dataset.uiSkin = host.dataset.uiSkin;
       else delete document.body.dataset.uiSkin;
       for (const selected of board.querySelectorAll<HTMLElement>('[data-wl-choice][aria-pressed=true]')) {
-        select(selected.closest("[data-nav-specimen]")!, selected.dataset.wlChoice!);
+        select(selected.closest("[data-wl-specimen]")!, selected.dataset.wlChoice!);
       }
     };
     sync();
@@ -116,7 +116,7 @@ export function installWorkLineGallery(board: HTMLElement): void {
     body.scrollTop = 0;
   };
   const reveal = (id: string, index: number, selector: string) => {
-    const item = board.querySelector<HTMLElement>(`[data-nav-specimen="${id}"]`)!;
+    const item = board.querySelector<HTMLElement>(`[data-wl-specimen="${id}"]`)!;
     const example = examples(item)[index];
     if (example) select(item, String(index));
     const destination = (example ?? item).querySelector<HTMLElement>(".mw-wls__edit textarea, [data-wl-undo]") ?? (example ?? item).querySelector<HTMLElement>(selector)!;
@@ -127,7 +127,7 @@ export function installWorkLineGallery(board: HTMLElement): void {
 
   board.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("button");
-    const section = button?.closest<HTMLElement>("[data-nav-specimen]");
+    const section = button?.closest<HTMLElement>("[data-wl-specimen]");
     if (!button || !section) return;
     const data = button.dataset;
     if (data.wlChoice !== undefined) select(section, data.wlChoice);

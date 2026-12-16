@@ -11,7 +11,7 @@
 import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
-import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
+import { declaresOnly, PLUGIN_PACKAGE_FILES, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
 import { codePackageFiles, parsePluginManifest, readPackagedPrompts, readPackagedSkills, refuseDeclarations, svgIconToDataUri } from '@molis-ai/molis-work-plugin-sdk';
 import { assertPluginLocales, pluginLocaleFilePaths, pluginLocaleReader, type PluginLocaleReader } from '@molis-ai/molis-work-plugin-runtime';
 import { packagedMethodBodies } from './packaged-method-bodies.js';
@@ -33,8 +33,9 @@ export interface CodePackage {
   readonly iconDataUris?: Readonly<Record<string, string>>;
 }
 
-const refuse = (message: string, details?: ActionError["details"]): never => {
-  throw pluginErrors.declaration_invalid(message, { key: "common.error.invalid" }, details);
+const refuse = (message: string, details?: ActionError["details"], cause?: unknown): never => {
+  // The inner refusal stays the cause, so a developer's diagnostic still says which file or entry was wrong.
+  throw new ActionError("plugin.declaration_invalid", message, { kind: "invalid", text_key: "common.error.invalid", ...(details ? { details } : {}), ...(cause === undefined ? {} : { cause }) });
 };
 
 /** A step of the reading that the Host's validators fail: the package, not the person's input, is wrong. */
@@ -42,7 +43,7 @@ function validated<T>(what: string, check: () => T): T {
   try { return check(); } catch (error) {
     const invalid = error instanceof ActionError && error.code === 'plugin.declaration_invalid' ? error : undefined;
     if (invalid?.text_key) throw invalid;
-    return refuse('Invalid ' + what, invalid?.details);
+    return refuse('Invalid ' + what, invalid?.details, error);
   }
 }
 

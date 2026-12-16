@@ -248,7 +248,7 @@ export function decodeSearchHitId(value: string) {
     const [, project, provider_id, capability_id, kind, id] = parsed as [string, string, string, string, string, string];
     if (!provider_id || !capability_id || !kind || !id) throw new Error();
     return { project_id: project || null, provider_id, capability_id, kind, id };
-  } catch { throw new ActionError("actions.input_invalid", "Invalid search hit ID", { text_key: "common.error.invalid" }); }
+  } catch { throw new ActionError("actions.input_invalid", "Invalid search hit ID", { text_key: "workbench.search.error.hit-stale" }); }
 }
 
 

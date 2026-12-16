@@ -78,6 +78,20 @@ export interface SentError {
   readonly text_key?: string;
   readonly text_args?: unknown;
   readonly recovery?: string;
+  /** A Host error the plugin's side was given and hands back unchanged (`platformErrorsAs`); never one the plugin made. */
+  readonly platform_ref?: string;
+}
+
+/**
+ * A Host error that reaches a plugin (a platform service or another owner's action refused) and that the plugin throws on as it is comes
+ * back as that same Host error, with its owner's words: the Host issues a ref with what it sends and gives back its own object for the ref.
+ * The plugin's side only carries the ref; a ref it made up, or one sent back with other fields, finds nothing.
+ */
+const platformRefs = new WeakMap<Error, string>();
+let issueRef: ((error: Error) => string | undefined) | undefined;
+let resolveRef: ((ref: string, sent: SentError) => Error | undefined) | undefined;
+export function platformErrorsAs(issue: (error: Error) => string | undefined, resolve: (ref: string, sent: SentError) => Error | undefined): void {
+  issueRef = issue; resolveRef = resolve;
 }
 
 const isRef = (value: unknown): value is FunctionRef => {
@@ -367,6 +381,7 @@ const isSentError = (value: unknown): value is SentError => typeof value === "ob
 export function sendError(error: unknown): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
   const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown };
+  const ref = platformRefs.get(source) ?? issueRef?.(source);
   return {
     [ERROR]: true, name: source.name, message: source.message,
     ...(callbackIds.has(source) ? { callback_id: callbackIds.get(source) } : {}),
@@ -376,6 +391,7 @@ export function sendError(error: unknown): SentError {
     ...(typeof fields.text_key === "string" ? { text_key: fields.text_key } : {}),
     ...(fields.text_args !== undefined ? { text_args: safeData(fields.text_args) } : {}),
     ...(typeof fields.recovery === "string" ? { recovery: fields.recovery } : {}),
+    ...(ref ? { platform_ref: ref } : {}),
   };
 }
 
@@ -391,8 +407,12 @@ let coded: (sent: SentError) => Error = sent => {
 };
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }
 export function receiveError(sent: SentError): Error {
+  const original = typeof sent.platform_ref === "string" ? resolveRef?.(sent.platform_ref, sent) : undefined;
+  if (original) return original;
   const error = sent.code !== undefined ? coded(sent) : Object.assign(new Error(sent.message), { name: sent.name });
   if (sent.callback_id !== undefined) callbackIds.set(error, sent.callback_id);
+  // Only the side that carries refs keeps one; the Host resolves its own or finds nothing.
+  if (typeof sent.platform_ref === "string" && !resolveRef) platformRefs.set(error, sent.platform_ref);
   return error;
 }
 

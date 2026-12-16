@@ -240,7 +240,13 @@
     "workbench.assistant.error.check-work": "Open work to check",
     "workbench.assistant.error.choose-character": "Choose another role",
     "workbench.assistant.error.choose-role": "Choose an available role for this subtask.",
-    "workbench.assistant.error.chunk-range": "This attachment has {count} parts. Choose a part within that range.",
+    "workbench.assistant.error.chunk-range": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "This attachment has {count} part. Choose a part within that range.",
+        "other": "This attachment has {count} parts. Choose a part within that range."
+      }
+    },
     "workbench.assistant.error.confirm-in-project": "Confirm this action yourself in the project where it was suggested.",
     "workbench.assistant.error.confirmation-fixed": "You can’t change how this action is confirmed.",
     "workbench.assistant.error.connection-forbidden": "The assistant doesn’t have permission to check the connection.",
@@ -1457,7 +1463,7 @@
     "workbench.prologue.error.not-run": "The action didn’t run and won’t be retried automatically.",
     "workbench.prologue.error.operation-failed": "The action didn’t finish and won’t be retried automatically. Preview it again if needed.",
     "workbench.prologue.error.withdrawn": "The action was withdrawn and didn’t run.",
-    "workbench.prologue.error.reason-unsaved": "The reason for the failure couldn’t be saved. Details may be unavailable after a restart.",
+    "workbench.prologue.error.reason-unsaved": "{reason} (The reason couldn’t be saved, so details may be unavailable after a restart.)",
     "workbench.prologue.error.decision-undelivered": "Delivery of your decision couldn’t be confirmed. Check the original action first.",
     "workbench.prologue.error.result-incomplete": "The action didn’t finish. Check this round’s results. It won’t be retried automatically.",
     "workbench.prologue.error.index-busy": "Another operation is using the staging area. Wait for it to finish, then review the changes again.",
@@ -1875,6 +1881,8 @@
     "workbench.runtime-host.error.directory-missing": "Can’t find “{folder}”. Check the folder linked to this project.",
     "workbench.runtime-host.error.terminal-gone": "This terminal is closed. Open a new one.",
     "workbench.search.error.project-required": "Only personal content is searchable right now. Open a project to search it.",
+    "workbench.search.error.hit-stale": "This search result is no longer valid. Search again.",
+    "workbench.search.error.cursor-stale": "This page position is no longer valid. Search again from the first page.",
     "workbench.search.error.person-only": "Only you can search across projects.",
     "workbench.search.error.source-removed": "This source was removed from the project. Search again.",
     "workbench.search.error.source-changing": "The content kept changing while it was being read. Try again later.",
@@ -12500,7 +12508,6 @@
     "workbench.agent-definitions.plugin-disabled": "Plugin is disabled: these prompts aren’t called right now, and your edits are kept",
     "workbench.agent-definitions.stale-overrides": "{count} of your edits are based on an older default that has since updated: {titles}",
     "workbench.agent-definitions.unused-prompts": "{count} registered prompts haven’t been called yet (the feature may not have been used): {titles}",
-    "workbench.assistant-error.open-model-settings": "Open model settings",
     "workbench.home-offers.automatic-judgment-only-considers-granted-actions": "Automatic judgment only considers granted actions; grant more in permissions or judge manually if you need them.",
     "workbench.settings.plugin-value-invalid": "Check the value and try again.",
     "workbench.settings.plugin-value-unavailable": "The saved value is unavailable.",

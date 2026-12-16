@@ -12,13 +12,13 @@ import type { ReadText, Host, Session, Round, View, Api, PositionList, Put, Prob
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
   if (!next || typeof next !== "object") return next;
-  const data = next.body?.details;
-  return data && (data.action || data.action_kind) ? { ...next, name: next.name, message: next.message, action: next.action ?? data.action, action_kind: next.action_kind ?? data.action_kind } : next;
+  const data = next.body?.details, recovery = next.recovery ?? next.body?.recovery;
+  return data?.action || recovery === "open_model_settings" ? { ...next, name: next.name, message: next.message, action: next.action ?? data?.action, recovery } : next;
 };
 
-export function problemAction(box: HTMLElement, shown: Pick<Problem, "action" | "action_kind">, readText: ReadText, setPanel: (open: boolean) => void) {
-  if (shown.action_kind || shown.action) {
-    if (shown.action_kind === "open_model_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-model-settings")); link.href = "/settings/models"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
+export function problemAction(box: HTMLElement, shown: Pick<Problem, "action" | "recovery">, readText: ReadText, setPanel: (open: boolean) => void) {
+  if (shown.recovery === "open_model_settings" || shown.action) {
+    if (shown.recovery === "open_model_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-model-settings")); link.href = "/settings/models"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
     else if (shown.action) box.append(el("p", "assistant-muted", shown.action));
   }
 }

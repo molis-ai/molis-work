@@ -116,14 +116,15 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
     if (result?.ok && entry) return [];
     const name = entry?.name ?? uiText.text("workbench.agent-host.error.skill-position", { position: index + 1 });
-    if (result && !result.ok && result.reason === "connection_missing" && result.detail) {
-      return [uiText.text("workbench.agent-host.error.skill-service", { name, service: result.detail })];
-    }
-    return [uiText.text(skillRefusals[result && !result.ok ? result.reason : "not_current"], { name })];
+    const reason = result && !result.ok ? result.reason : "not_current";
+    const words = reason === "connection_missing" && result && !result.ok && result.detail
+      ? uiText.text("workbench.agent-host.error.skill-service", { name, service: result.detail }) : uiText.text(skillRefusals[reason], { name });
+    return [{ skill_id: ref.skill_id, reason, words }];
   });
+  // Each Skill's reason is in the details as data, for a caller to tell them apart; the words list them for the person.
   if (refused.length) throw agentErrors.capability_unavailable("Selected skills could not be loaded", {
-    key: "workbench.agent-host.error.skills-refused", args: { skills: listArg(refused) },
-  });
+    key: "workbench.agent-host.error.skills-refused", args: { skills: listArg(refused.map(item => item.words)) },
+  }, { refused: refused.map(({ skill_id, reason }) => ({ skill_id, reason })) });
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);
     return entry && result?.ok ? [{ ref: structuredClone(ref), origin: "catalog" as const, name: result.name, tools: [...entry.tools], named: named.has(key), body: result.body,

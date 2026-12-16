@@ -16,14 +16,14 @@ import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
 import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
+import { currentPluginInvocation, platformRefusal, refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
 import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
 import type { NetworkForwarder } from "./network-forwarder.js";
 import { handleLifetime } from "./handle-lifetimes.js";
-import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
+import { encode, isAsyncRef, platformErrorsAs, receiveErrorsAs, refOf, sendLifetimesAs } from "./marshal.js";
 import { Peer, type CallScope } from "./peer.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
@@ -41,6 +41,20 @@ export const EXTENSION_HOST_SILENCE_MS = 30_000;
 
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
 const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
+
+// A Host refusal a plugin was handed and throws on unchanged is the Host's own again: the platform's, or the owner whose door attributed it.
+const sentRefusals = new Map<string, WeakRef<ActionError>>();
+const forgetSent = new FinalizationRegistry<string>(ref => sentRefusals.delete(ref));
+platformErrorsAs(error => {
+  if (!(error instanceof ActionError)) return undefined;
+  const ref = randomBytes(16).toString("base64url");
+  sentRefusals.set(ref, new WeakRef(error)); forgetSent.register(error, ref);
+  return ref;
+}, (ref, sent) => {
+  const original = sentRefusals.get(ref)?.deref();
+  if (!original || original.code !== sent.code || (original.text_key ?? undefined) !== (sent.text_key || undefined)) return undefined;
+  return refusingActivation(original) ? original : platformRefusal(original);
+});
 
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
 receiveErrorsAs(sent => {

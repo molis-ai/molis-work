@@ -134,7 +134,7 @@ export function buildAcceptanceReviewOffer(
       returns: [],
       availability: open.length > 0
         ? { available: true }
-        : { available: false, code: "actions.conflict", reason: { owner: "workbench", key: "workbench.acceptance.error.nothing-to-accept" } },
+        : { available: false, code: "actions.conflict", reason: { key: "workbench.acceptance.error.nothing-to-accept" } },
     },
     ...open.map(item => ({
       id: `accept:${item.id}`,

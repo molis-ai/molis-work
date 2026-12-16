@@ -618,8 +618,6 @@ test("without a model the work and its text are kept, with a next step", { timeo
       assert.equal(error.text_key, "common.error.model-required");
       assert.equal(error.recovery, "open_model_settings");
       assert.equal(actionErrorKind(error), "unavailable");
-      assert.equal(error.details?.action, "打开模型设置");
-      assert.equal(error.details?.action_kind, "open_model_settings");
       const kept = error.details?.work;
       assert.ok(kept && typeof kept === "object" && "draft" in kept && "work_id" in kept);
       assert.equal(kept.draft, "Plan my week");
@@ -657,7 +655,7 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
       assert.equal(error.code, "actions.model_required");
       assert.equal(error.text_key, "common.error.model-required");
       assert.equal(localizeActionErrorResponse(error, "zh").body.error, pageText("zh")("common.error.model-required"));
-      assert.equal(error.details?.action, "打开模型设置");
+      assert.equal(error.recovery, "open_model_settings", "the page offers the model settings from the failure's own step");
       return true;
     }, "a Chinese page still reads it in Chinese");
   } finally { await f.close(); }
@@ -1131,12 +1129,13 @@ test("APR-08/11: stopping after the SDK permit but before ActionService invocati
     await f.queue.refresh(f.project.project_id);
     assert.ok(f.queue.receipt(pending.review_id)?.effect_uncertain);
     continueCall.resolve();
+    // The receipt keeps the words of the language the Host speaks when it settles (a Host process always has its words installed).
     const refused = await until(async () => {
-      await f.queue.refresh(f.project.project_id);
+      await inAssistantPage("zh", () => f.queue.refresh(f.project.project_id));
       const receipt = f.queue.receipt(pending.review_id);
       return receipt?.effect_error ? receipt : undefined;
     }, "the SDK's original not-dispatched receipt");
-    assert.match(refused.effect_error!, /未派出/);
+    assert.equal(refused.effect_error, pageText("zh")("workbench.prologue.error.not-run"));
     assert.equal(refused.effect_uncertain, undefined);
     assert.deepEqual(f.calls, []);
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);

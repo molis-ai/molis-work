@@ -738,7 +738,8 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
 
   // Runtime check both before and after installHostUiText(): HTTP error edge returns the exact workbench/{zh,en,ja}.json wording.
   const runtimeChecks: Array<[string, number, Record<string, unknown>, string]> = [
-    ["/overflow", 500, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "actions.execution_failed" }, "common.error.model-context-overflow"],
+    // The exit reads codes, never a message: a runtime code in the words (`MODEL_CONTEXT_OVERFLOW: …`) says nothing; the structured code does.
+    ["/overflow", 413, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "model_provider.context_overflow" }, "common.error.model-context-overflow"],
     ["/expired", 403, { error: "Account session has expired", code: "account.login_required" }, "common.error.account-session-expired"],
     ["/credential-store", 503, { error: "Could not read the local record", code: "account.unavailable", details: { reason: "credential_store" } }, "common.error.account-credential-store"],
     ["/unavailable-lookalike", 503, { error: "Service mentions its keychain", code: "account.unavailable" }, "common.error.account-service-unavailable"],
@@ -746,10 +747,10 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/account-changed", 409, { error: "An unrelated operation is in progress", code: "account.conflict", details: { reason: "changed" } }, "common.error.account-changed"],
     ["/account-conflict-lookalike", 409, { error: "The requested value already changed", code: "account.conflict" }, "common.error.conflict"],
     ["/busy", 503, { error: "SQLITE_BUSY: database is locked", code: "storage.owner.busy" }, "common.error.storage-busy"],
-    ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
-    ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
-    ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
-    ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
+    ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.outcome_unknown" }, "common.error.outcome-unknown"],
+    // A runtime code only in the words reads as what its structured code is (`ROOT_PATH_PROTECTED`, `STORAGE_UNAVAILABLE`,
+    // `RESOURCE_CAPACITY_FULL` are named by the round's stop category, tested below), here the internal sentence.
+    ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.internal"],
   ];
   // A store refused for its version reads the storage words in every language, never its message and not 「请检查输入」.
   const storeRefusals: Array<[string, number, Record<string, unknown>]> = [

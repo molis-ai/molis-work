@@ -261,7 +261,7 @@ export function openTextSearchIndex(options: TextSearchIndexOptions): SearchInde
       type Position = [number, number, string, number];
       const cursor = pageCursor(["number", "number", "text", "integer"], input.reader ?? "search.index", ["search.ranked", path, input.query, input.selection ?? input.sources, [...(input.kinds ?? [])].sort()]);
       // A search's page position is redone by searching again from the first page, so its refusal says so.
-      const after = cursor.decode(input.cursor, () => new ActionError("actions.input_invalid", "Invalid search page cursor", { text_key: "common.error.invalid" }));
+      const after = cursor.decode(input.cursor, () => new ActionError("actions.input_invalid", "Invalid search page cursor", { text_key: "workbench.search.error.cursor-stale" }));
       if (!plan || !input.sources.length) return { matches: [], next_cursor: null };
       const whole = foldSearchText(input.query.trim().replace(/\s+/gu, " "));
       const scope = JSON.stringify(input.sources), kinds = JSON.stringify(input.kinds ?? []);

@@ -8,10 +8,7 @@ import { localizeActionErrorResponse, readWorkbenchText } from "../ui-error-word
 export function assistantFailure(error: unknown): ActionError {
   const code = (error as { code?: string })?.code;
   if (code === "agent.model_not_configured") {
-    return new ActionError("actions.model_required", "No text model configured for the assistant", {
-      text_key: "common.error.model-required",
-      details: { action: readWorkbenchText("workbench.assistant-error.open-model-settings"), action_kind: "open_model_settings" },
-    });
+    return new ActionError("actions.model_required", "No text model configured for the assistant", { text_key: "common.error.model-required" });
   }
   if (code === "agent.session_busy") return assistantErrors.busy("Assistant session is busy", { key: "workbench.assistant-error.session-busy" });
   if (code === "agent.storage_busy") {

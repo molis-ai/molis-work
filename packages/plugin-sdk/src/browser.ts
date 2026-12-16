@@ -1,6 +1,6 @@
 /// <reference lib="dom" />
 
-import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiPluginClientHost, UiRequestScope } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
@@ -143,10 +143,13 @@ export const messageOf = (error: unknown): string => error instanceof Error ? er
 
 export const statusOf = (error: unknown): number | undefined => (error as { status?: number } | null)?.status;
 export const codeOf = (error: unknown): string | undefined => (error as { code?: string } | null)?.code;
-/** The next step a failure names (`UiRequestFailure.recovery`), when it names one the platform knows: branch on this, never on codes. */
+/**
+ * The next step a failure names (`UiRequestFailure.recovery`): branch on this, never on codes. A name the page has no branch for matches
+ * none (as in the failure view), so this leaf needs no list of names and no import.
+ */
 export const stepOf = (error: unknown): ActionRecovery | null => {
   const step = (error as { recovery?: unknown } | null)?.recovery;
-  return isActionRecovery(step) ? step : null;
+  return typeof step === "string" ? step as ActionRecovery : null;
 };
 export const isAbort = (error: unknown): boolean => (error as { name?: string } | null)?.name === "AbortError";
 

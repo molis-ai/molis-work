@@ -238,13 +238,13 @@ test("files from the side pane explain why a page receiver cannot accept them", 
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);
 });
 
-test("101-1 problem actions follow action_kind even when the developer message looks like a setting", () => {
+test("101-1 problem actions follow the failure's recovery even when the developer message looks like a setting", () => {
   const nodes: { href?: string }[] = [];
   const { problemAction, problemOf } = assistantModule("render", { document: { createElement: () => ({ ...listener }) } });
   const box = { append: (node: object) => nodes.push(node) };
   problemAction(box, { action: "打开设置" }, t.text, noop);
   assert.equal(nodes[0]?.href, undefined);
-  problemAction(box, problemOf({ body: { details: { action_kind: "open_model_settings" } } }), t.text, noop);
+  problemAction(box, problemOf({ body: { recovery: "open_model_settings" } }), t.text, noop);
   assert.equal(nodes[1]?.href, "/settings/models");
   assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
   assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");

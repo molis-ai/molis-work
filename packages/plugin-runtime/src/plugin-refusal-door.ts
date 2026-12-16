@@ -46,7 +46,8 @@ export function pluginRefusalDoor(textPrefix: string, activation: object): Plugi
     return failure;
   };
   const error = (thrown: unknown): unknown => {
-    if (!thrown || typeof thrown !== "object" || vouched.has(thrown)) return thrown;
+    // The platform's own refusal, or one another owner's door already attributed, keeps its owner and its words.
+    if (!thrown || typeof thrown !== "object" || vouched.has(thrown) || refusedBy.has(thrown)) return thrown;
     const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown; readonly recovery?: unknown };
     if (mayName(failure.text_key)) return attribute(thrown, failure.text_key);
     // Rebuilt rather than edited: a frozen error cannot lose a field, and `cause` would carry the key along.

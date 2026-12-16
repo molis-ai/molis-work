@@ -4,7 +4,7 @@ import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects, type ActionCallCo
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { ReviewRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type ProjectReviewCoverage, type ProjectTrustedDecision, type TrustedReviewCommand, type TrustedReviewLookup, type TrustedReviewOffer,
+  TRUSTED_REVIEW_COMMAND_SCHEMA, TRUSTED_REVIEW_LOOKUP_SCHEMA, TRUSTED_REVIEW_READ_SCHEMA, type ProjectReviewCoverage, type ProjectTrustedDecision, type BoundReviewOffer, type TrustedReviewCommand, type TrustedReviewLookup,
   type TrustedReviewRead,
   type TrustedReviewReference,
 } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -313,7 +313,7 @@ function assertReviewJson(value: unknown): void {
 }
 
 function reviewOffer(value: unknown, kinds: readonly string[], owner: Parameters<typeof projectReviewPresentation>[1],
-  fresh: NonNullable<Parameters<typeof projectReviewPresentation>[2]>): TrustedReviewOffer {
+  fresh: NonNullable<Parameters<typeof projectReviewPresentation>[2]>): BoundReviewOffer {
   assertReviewJson(value);
   if (!isRecord(value) || !isRecord(value.target) || !isRecord(value.commands)) throw missing();
   const t = value.target;

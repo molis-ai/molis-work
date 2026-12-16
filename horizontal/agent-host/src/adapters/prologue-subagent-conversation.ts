@@ -1,4 +1,4 @@
-import { refusalWords, savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
+import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
 import { originalRunEvents } from "./prologue-original-inputs.js";
 import { canonicalCallerOpening } from "./prologue-session-opening.js";
 import { projectPeerNotice } from "./prologue-peer-notices.js";
@@ -106,7 +106,7 @@ type StoredCommandResult = Exclude<AgentSubagentRequestResult, { state: "not-app
 function commandResult(result: StoredCommandResult): AgentSubagentRequestResult {
   if (result.state !== "not-applied") return result;
   const { failure, ...receipt } = result;
-  return { ...receipt, reason: refusalWords(failure.text_key ?? "common.error.invalid", failure.text_args) };
+  return { ...receipt, reason: savedRefusalWords(failure) };
 }
 
 const requestKey = (run: AgentRunRef, id: string, request: string, actor: string) => `molis-child-${createHash("sha256").update(JSON.stringify([run.session_id, run.run_id, id, actor, request])).digest("hex")}`;

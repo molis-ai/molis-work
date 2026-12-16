@@ -1,4 +1,3 @@
-import { GOALS_PLUGIN_ID } from "./identity.js";
 import { createHash } from "node:crypto";
 import { ActionError, bindActionHandler, type ActionHandlerBinding, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { TrustedReviewOffer } from "@molis-ai/molis-work-contracts/services/project-approvals";
@@ -29,7 +28,7 @@ export function treeDecisionVersion(proposal: GoalTreeProposalRecord): string {
 
 function option(id: string, label: Choice["label"], available: boolean, accepts: readonly string[] = [], returns: readonly string[] = []): Choice {
   return { id, label, accepts, returns, availability: available ? { available: true }
-    : { available: false, code: "actions.conflict", reason: { owner: GOALS_PLUGIN_ID, key: "goals.error.decision-unavailable" } } };
+    : { available: false, code: "actions.conflict", reason: { key: "goals.error.decision-unavailable" } } };
 }
 
 /**
@@ -73,7 +72,7 @@ function eventOffer(input: Request, readState: (id: string) => GoalEventStateVie
   const choices = select.map(row => {
     const choice = option(row.id, { literal: row.label }, canDecide && explicitEffects);
     return !canDecide || explicitEffects ? choice : { ...choice, availability: { available: false as const, code: "actions.input_invalid",
-      reason: { owner: GOALS_PLUGIN_ID, key: "goals.error.decision-scope-and-effect" } } };
+      reason: { key: "goals.error.decision-scope-and-effect" } } };
   });
   return { target, request: { summary: request.question, requirements: [], approver: { kind: "person" }, choices, expires_at: null },
     commands: explicitEffects ? Object.fromEntries(select.map(row => [row.id, { goal_id: goalId, request_id: request.request_id,

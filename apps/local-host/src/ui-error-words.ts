@@ -411,32 +411,26 @@ export interface GatewayActionErrorOptions {
  * them the way the pages do (`resolveActionErrorText`, from the activation the Runtime's door recorded), in `locale` (user 12-05: MCP gets
  * the plugin's own sentence too). If ownership or locale resolution rejects a plugin's `text_key`, strip `text_key` and `text_args` so a
  * forwarding MCP process cannot later resolve spoofed `workbench.*` platform keys as if they were the Host's own (Decision 97).
- * `sendLocalGatewayJson` still scrubs paths and stacks after.
+ * Every branch gives words, so the gateways write the body as it is.
  */
 export function gatewayActionErrorResponse(
   error: unknown,
   locale: string | null,
   options?: GatewayActionErrorOptions,
 ): { status: number; body: ActionErrorBody } {
-  const response = actionErrorResponse(error);
-  const activation = refusingActivation(error);
-  if (activation) {
-    const words = resolveActionErrorText(error, locale);
-    if (words !== null) return { status: response.status, body: { ...response.body, error: words } };
-    const body = stripTextKey(response.body), modelFailure = pluginModelFailure(body, locale);
-    return { status: response.status, body: modelFailure ? { ...body, ...modelFailure } : body };
+  const response = actionErrorResponse(error), activation = refusingActivation(error);
+  if (!activation) {
+    const modelFailure = pluginModelFailure(response.body, locale);
+    if (modelFailure !== null) return { status: response.status, body: { ...stripTextKey(response.body), ...modelFailure } };
   }
-  const modelFailure = pluginModelFailure(response.body, locale);
-  if (modelFailure !== null) return { status: response.status, body: { ...stripTextKey(response.body), ...modelFailure } };
   const key = response.body.text_key;
-  if (typeof key === "string") {
-    if (options && "pluginTextPrefix" in options) {
-      if (!isSharedRefusalTextKey(key)) return { status: response.status, body: stripTextKey(response.body) };
-    } else if (!workbenchHasKey(key.trim())) {
-      return { status: response.status, body: stripTextKey(response.body) };
-    }
-  }
-  return response;
+  const mayName = activation !== undefined || typeof key !== "string"
+    || (options && "pluginTextPrefix" in options ? isSharedRefusalTextKey(key) : workbenchHasKey(key.trim()));
+  const own = mayName ? resolveActionErrorText(error, locale) : null;
+  if (own !== null) return { status: response.status, body: { ...response.body, error: own } };
+  // No words of its own that this caller may read: the key goes, and the words are its code's (never the message).
+  const body = typeof key === "string" ? stripTextKey(response.body) : response.body;
+  return { status: response.status, body: { ...body, ...bodyWords(body as unknown as Record<string, unknown>, response.status, locale) } };
 }
 
 /** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's refusal with no key

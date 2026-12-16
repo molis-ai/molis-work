@@ -1,4 +1,4 @@
-import { refusalWords, savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
+import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -93,7 +93,7 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     const saved = receipt?.status === "approved" ? await readProjection().catch(() => undefined) : undefined;
     const failure = inspectionFailure instanceof Error ? operationFailure(inspectionFailure)
       : error instanceof Error ? operationFailure(error) : saved?.failure;
-    const reason = failure?.text_key ? refusalWords(failure.text_key, failure.text_args)
+    const reason = failure?.text_key ? savedRefusalWords(failure)
       : receipt?.effect_uncertain ?? refusalWords("workbench.assistant-card-view.status-unknown");
     queue.uncertain(request.review_id, reason, { restored });
     return;
@@ -107,7 +107,7 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     }
     const reconciled = current.state === "failed" && dispatch.state === "not-dispatched" ? saved?.reconciliation : undefined;
     const failure = error instanceof Error ? operationFailure(error) : saved?.failure;
-    const reason = failure?.text_key ? refusalWords(failure.text_key, failure.text_args) : undefined;
+    const reason = failure?.text_key ? savedRefusalWords(failure) : undefined;
     if (dispatch.state === "not-dispatched" && !reconciled) {
       queue.settleNotDispatched(request.review_id, reason
         ? refusalWords("workbench.prologue.error.not-run-reason", { reason }) : refusalWords("workbench.prologue.error.not-run"));
@@ -285,7 +285,8 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
                 if (failure instanceof Error) {
                   const facts = operationFailure(failure);
                   try { await commit.effect(() => ports.saveFailure(key, facts)); }
-                  catch { failure = agentErrors.review_unreadable("Failed to persist the operation refusal", { key: "workbench.prologue.error.reason-unsaved" }); }
+                  // The reason still reaches the person now; only that it may not survive a restart is added.
+                  catch { failure = agentErrors.review_unreadable("Failed to persist the operation refusal", { key: "workbench.prologue.error.reason-unsaved", args: { reason: savedRefusalWords(facts) } }); }
                 }
                 await settle(effect, request, failure); return queue.receipt(request.review_id)!;
               }

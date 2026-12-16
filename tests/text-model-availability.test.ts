@@ -17,7 +17,7 @@ import { pageText } from "./fixtures/page-text.js";
  * (information, workflows, todo, dataset, pages, ppt, lingguang, plugin `services.model`) all answer through this one function.
  */
 const SETTINGS_UNREADABLE = { reason: "Text model settings are unreadable", text_key: "common.error.unavailable" };
-const NO_MODEL = { code: "actions.model_required", reason: "No usable text model", text_key: "workbench.host-complete-text.connect-text-model-settings-models-first" };
+const NO_MODEL = { code: "actions.model_required", reason: "No usable text model", text_key: "common.error.model-required" };
 
 test("no text model asks for one; model settings that cannot be read say so with their own code (D4-b, D4-c)", async t => {
   installHostUiText();
@@ -27,7 +27,7 @@ test("no text model asks for one; model settings that cannot be read say so with
   const model = () => hostCompleteText({ homeDirectory: home });
 
   assert.deepEqual(textModelAvailability(model),
-    { available: false, ...NO_MODEL, text_args: { page: "模型设置" } }, "nothing set up: where to set one up");
+    { available: false, ...NO_MODEL }, "nothing set up: the shared words, which a plugin passing it on may name too");
   assert.deepEqual(textModelAvailability(model, "继续对话"), { available: false, ...NO_MODEL,
     text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "模型设置", purpose: "继续对话" } },
     "a caller adds only what it was for");
@@ -45,8 +45,8 @@ test("no text model asks for one; model settings that cannot be read say so with
   assert.deepEqual(textModelAvailability(() => async () => "ok"), { available: true });
 });
 
-test("the reason names the model settings page exactly as the settings navigation shows it", () => {
-  // The person looks for this name in 设置; if the page is renamed, the one reason the Host writes must follow.
+test("a platform caller's reason names the model settings page exactly as the settings navigation shows it", () => {
+  // The person looks for this name in 设置; if the page is renamed, the reason the Host writes for a purpose must follow.
   // The settings navigation reads its rows from the platform settings registry (44C-1).
   const labelKey = platformSettingsAt("/settings/models")?.section.row?.label;
   assert.ok(labelKey);
@@ -60,7 +60,8 @@ test("the reason names the model settings page exactly as the settings navigatio
       assert.equal(state.available, false);
       return localizeActionErrorResponse(actionErrorFromAvailability(state as Extract<typeof state, { available: false }>), "zh").body;
     };
-    assert.deepEqual([answer().error, answer().recovery], [`请先在「${label}」里连接文字模型`, "open_model_settings"]);
-    assert.equal(answer("使用写作助手").error, `请先在「${label}」里连接文字模型，再使用写作助手`);
+    assert.deepEqual([answer("使用写作助手").error, answer("使用写作助手").recovery], [`请先在「${label}」里连接文字模型，再使用写作助手`, "open_model_settings"]);
+    // Without a purpose it is the shared sentence a plugin may pass on, with the same step.
+    assert.deepEqual([answer().error, answer().recovery], [pageText("zh")("common.error.model-required"), "open_model_settings"]);
   });
 });

@@ -415,7 +415,7 @@ test("availability is the model's: with no model set up it says so and complete 
         const client = plugin.model();
         // null says the Host was given no model.
         assert.deepEqual(client.availability(), { available: false, code: "actions.model_required", reason: "No usable text model",
-          text_key: "workbench.host-complete-text.connect-text-model-settings-models-first", text_args: { page: "模型设置" } });
+          text_key: "common.error.model-required" });
         await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // Nothing injected, nothing configured in this Home, no environment key: the Host's own check finds no model either.
         injection.current = undefined;

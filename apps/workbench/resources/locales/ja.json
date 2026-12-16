@@ -4057,7 +4057,6 @@
     "workbench.home.word.waiting": "あなたの番",
     "workbench.home.write-hint": "このページの内容を短い文章にまとめますか？",
     "workbench.home.write-link": "ブリーフを作成できるプラグインを探す",
-    "workbench.host-complete-text.connect-text-model-settings-models-first": "先に「{page}」でテキストモデルを接続してください",
     "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose": "先に「{page}」でテキストモデルを接続してから、{purpose}",
     "workbench.host-complete-text.model-cannot-read-images": "選択中のモデルは画像を読めない設定のため、画像は送信していません。「設定 › モデル」で画像を読めるモデルを選んでからお試しください。",
     "workbench.http.action-already-being-submitted": "この操作は現在送信中です",

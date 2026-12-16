@@ -70,14 +70,16 @@ const unavailable = () => new ActionError("actions.model_required", "The chosen 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is the
 // navigation row's own word (platform-settings-registry.ts), passed in, so the two cannot drift apart.
 // The only place that names it; the person, the panel and the model all read this reason (handbook 13.4).
-const TEXT_MODEL_MISSING = "workbench.host-complete-text.connect-text-model-settings-models-first";
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
 const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
-/** The words for a call with no usable text model, read at the exit in the person's language; `purpose` is what it was for, already in words. */
-function textModelMissingWords(purpose?: string): { text_key: string; text_args: Record<string, string> } {
-  const page = readWorkbenchText(MODEL_SETTINGS_PAGE);
-  return purpose ? { text_key: TEXT_MODEL_MISSING_FOR, text_args: { page, purpose } } : { text_key: TEXT_MODEL_MISSING, text_args: { page } };
+/**
+ * The words for a call with no usable text model, read at the exit in the person's language. Without a purpose they are the shared
+ * sentence, which a plugin passing the refusal on may name too; a platform caller adds what it was for, already in words.
+ */
+function textModelMissingWords(purpose?: string): { text_key: string; text_args?: Record<string, string> } {
+  if (!purpose) return { text_key: "common.error.model-required" };
+  return { text_key: TEXT_MODEL_MISSING_FOR, text_args: { page: readWorkbenchText(MODEL_SETTINGS_PAGE), purpose } };
 }
 
 /** No usable text model now (none set up, or it went away after the action was offered): the platform's `actions.model_required`. */

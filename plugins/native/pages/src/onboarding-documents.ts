@@ -68,9 +68,9 @@ export async function importOnboardingDocuments(input: OnboardingDocumentsInput,
   convert(markdown: string): PagesBody;
   importPart(request_id: string, request_hash: string, document: { title: string; body: PagesBody }): Promise<{ id: string; title: string }>;
 }): Promise<OnboardingDocumentsResult> {
-  if (!input.title.trim()) throw pagesErrors.invalid("材料需要标题");
+  if (!input.title.trim()) throw pagesErrors.invalid("Onboarding material has no title", { key: "pages.error.material-title-required" });
   const parts = input.markdown ? bodies(ports.convert, input.markdown) : [{ type: "doc", content: [{ type: "paragraph" }] } as PagesBody];
-  if (!parts.length) throw new ActionError("actions.input_invalid", "材料没有可以保存的正文");
+  if (!parts.length) throw new ActionError("actions.input_invalid", "Onboarding material has no body to save", { text_key: "pages.error.material-empty" });
   const out: OnboardingDocumentsResult["parts"][number][] = [];
   for (const [index, body] of parts.entries()) {
     const request_id = input.request_id + (parts.length > 1 ? ":" + (index + 1) : "");

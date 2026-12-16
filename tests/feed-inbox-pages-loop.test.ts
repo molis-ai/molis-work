@@ -71,7 +71,7 @@ test("a failed run cannot complete or fail a retry started in the same milliseco
     store.failGeneration(old, "first attempt failed");
     const next = store.beginGeneration(request());
     assert.notEqual(next.updated_at, old.updated_at);
-    assert.throws(() => store.completeGeneration(old, { type: "doc" }), /另一次处理/);
+    assert.throws(() => store.completeGeneration(old, { type: "doc" }), { code: "pages.unavailable", text_key: "pages.error.generation-superseded" });
     store.failGeneration(old, "late stale failure");
     assert.deepEqual(store.generation(next.request_id), next);
     const saved = store.completeGeneration(next, { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "Latest result" }] }] });
@@ -88,7 +88,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
   const store = openPagesStore(home, "project-a");
   try {
     const record = request();
-    await assert.rejects(generate(store, record), /尚未配置/);
+    await assert.rejects(generate(store, record), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     assert.equal(store.generation(record.request_id)?.status, "failed");
     let calls = 0;
     const started = Promise.withResolvers<void>(), answer = Promise.withResolvers<string>();
@@ -101,7 +101,7 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
       return answer.promise;
     });
     await Promise.race([started.promise, first]);
-    await assert.rejects(generate(store, record, async () => "duplicated"), /仍在生成/);
+    await assert.rejects(generate(store, record, async () => "duplicated"), { code: "pages.unavailable", text_key: "pages.error.generation-busy" });
     answer.resolve("# 观察\n\n有边界的内容。");
     const saved = await first;
     assert.match(JSON.stringify(saved.document.body), /原帖未核验/);
@@ -112,9 +112,9 @@ test("Pages retries saved input, rejects concurrent generation and preserves lat
     const other = openPagesStore(home, "project-b");
     try {
       assert.equal(other.generations().items.length, 0, "another partition's library has none of its generations");
-      assert.throws(() => other.get(saved.document.id), /找不到/);
+      assert.throws(() => other.get(saved.document.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
     } finally { other.close(); }
-    await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), /已改变/);
+    await assert.rejects(generate(store, { ...record, request_hash: "changed" }, async () => "text"), { code: "pages.invalid", text_key: "pages.error.generation-changed" });
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 
@@ -288,7 +288,7 @@ test("C5 a generated document is kept however long it is; only an empty answer i
     const long = await generate(store, { ...request(), request_id: "long-kept", request_hash: "hash-long" }, async () => "😀".repeat(100_001));
     assert.equal(long.document.title, "观察文稿");
     assert.equal(long.replayed, false);
-    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), /文稿是空的/);
+    await assert.rejects(generate(store, { ...request(), request_id: "empty-refused", request_hash: "hash-empty" }, async () => "  "), { code: "pages.invalid", text_key: "pages.generate.empty-result" });
   } finally { store.close(); rmSync(home, { recursive: true, force: true }); }
 });
 

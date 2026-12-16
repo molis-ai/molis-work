@@ -58,7 +58,7 @@ test("RAC-2739/RAC-2740 materials, title and requirements far past the old budge
 test("RAC-2739/RAC-2740 materials one document cannot hold are refused with the reason, before the model is asked", async t => {
   const f = await fixture(t);
   await assert.rejects(f.actions.invoke(pagesActions.generate, { request_id: "too-big", request_hash: "big", title: "材料", instructions: "整理",
-    inputs: [snapshot("a".repeat(800_000)), snapshot("b".repeat(800_000))] }), { code: "pages.body_too_large", message: /超过一篇文档能存的大小/u });
+    inputs: [snapshot("a".repeat(800_000)), snapshot("b".repeat(800_000))] }), { code: "pages.body_too_large", text_key: "pages.error.materials-too-large" });
   assert.equal(f.prompts.length, 0, "the refused request never built or sent a prompt");
   assert.equal(f.store.generation("too-big"), null, "and it leaves no generation record");
 });

@@ -85,9 +85,9 @@ test("a landing on a document changed since goes to its end; a position outside 
     assert.deepEqual(texts(((await client.invoke(caller, landing("insert"), at)) as Written).document.body), ["Changed", "!"]);
     const current = (await bound.invoke(actions.get, { id: document.id })).document;
     const fresh = { ...at, expected_version: current.version };
-    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, anchor: 99, head: 99 }), { code: "pages.invalid" });
-    await assert.rejects(client.invoke(caller, landing("replace"), fresh), { code: "pages.invalid" }, "replacing needs a selection");
-    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, head: 3 }), { code: "pages.invalid" }, "inserting needs a cursor");
+    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, anchor: 99, head: 99 }), { code: "pages.invalid", text_key: "pages.error.position-outside" });
+    await assert.rejects(client.invoke(caller, landing("replace"), fresh), { code: "pages.invalid", text_key: "pages.error.selection-required" }, "replacing needs a selection");
+    await assert.rejects(client.invoke(caller, landing("insert"), { ...fresh, head: 3 }), { code: "pages.invalid", text_key: "pages.error.cursor-required" }, "inserting needs a cursor");
     await assert.rejects(client.invoke(caller, landing("quote"), fresh), { code: "actions.input_invalid" }, "a quote names its source");
     await assert.rejects(client.invoke({ ...caller, permissions: ["pages:read"] }, landing("insert"), fresh), { code: "actions.forbidden" });
     // Refused at its first authority check, before Pages starts: nothing is written. A call accepted first and withdrawn

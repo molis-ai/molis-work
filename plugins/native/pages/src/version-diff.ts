@@ -45,7 +45,7 @@ const MAX_LCS_PAIRS = 200_000;
 export function extractPagesParagraphs(body: unknown): ParagraphBlock[] {
   // An unreadable fixed version must not appear to be an empty document in a comparison.
   const doc = pagesSchema.nodeFromJSON(body);
-  if (doc.type !== pagesSchema.topNodeType) throw new RangeError("正文须是文档对象");
+  if (doc.type !== pagesSchema.topNodeType) throw new RangeError("Fixed version root is not a document");
   const blocks: ParagraphBlock[] = [];
   doc.forEach((node, _offset, index) => {
     const text = nodesToMarkdown([node]).trim();

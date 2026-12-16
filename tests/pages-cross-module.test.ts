@@ -52,7 +52,7 @@ test("Inbox derives model readiness from Pages while its generation history rema
   assert.equal(pages.available, false); assert.deepEqual(inbox, pages);
   assert.equal(directory.find(view => view.capability_id === inboxActions.pagesResults.capability_id)!.availability.available, true);
   assert.deepEqual(await f.bound.invoke(inboxActions.pagesResults, {}), { items: [], next_cursor: null });
-  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(inboxActions.generatePages, { request_id: "no-model-request", entry_keys: ["unused"], title: "Draft", instructions: "Unused" }), { code: "actions.model_required", recovery: "open_model_settings" });
 });
 
 // W5-01-PAGES-08: Inbox pins Pages by its plugin id (`provider_id` in its consumes list and in

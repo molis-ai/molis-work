@@ -30,17 +30,17 @@ export function createPagesPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, methods: pagesSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions, actions = context.services?.actions, partition = context.project_id;
-    if (!partition) throw new ActionError("actions.project_required", "文档只在个人空间或项目里打开");
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供文档库");
-    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
-    if (!actions) throw new ActionError("actions.unredeemed", "宿主未提供动作服务");
+    if (!partition) throw new ActionError("actions.project_required", "Pages requires a personal or project partition", { text_key: "common.error.invalid" });
+    if (!database) throw new ActionError("actions.unredeemed", "Pages database is unavailable", { text_key: "common.error.unavailable" });
+    if (!fixed) throw new ActionError("actions.unredeemed", "Fixed version service is unavailable", { text_key: "common.error.unavailable" });
+    if (!actions) throw new ActionError("actions.unredeemed", "Action service is unavailable", { text_key: "common.error.unavailable" });
     // The generation attempts this instance started (memory only); reads and writes of this instance share them.
     const attempts = new Map<string, boolean>();
     let recovering = true;
     try {
       await database.transaction(
         async () => {
-          if (!recovering) throw new ActionError("actions.plugin_unavailable", "文档启动恢复已结束");
+          if (!recovering) throw new ActionError("actions.plugin_unavailable", "Pages startup recovery has ended", { text_key: "common.error.unavailable" });
           context.requireGrant("storage:private");
         },
         transaction => { new PagesStore(transaction, partition, attempts).recoverExpiredGenerations(); },
@@ -49,7 +49,7 @@ export function createPagesPlugin(): PluginDefinition {
       recovering = false;
     }
     const readOnly: PagesSql = { get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-      run: () => { throw new ActionError("actions.execution_failed", "文档的读取不写入"); } };
+      run: () => { throw new ActionError("actions.execution_failed", "Cannot write through the read-only Pages store", { text_key: "common.error.internal" }); } };
     const fixedOrdinals = (ids: readonly string[]) => new Map([...fixed.latest(PAGES_SUBJECT_KIND, ids)].map(([id, version]) => [id, version.ordinal] as const));
     const stores: PagesStores = {
       pendingSaves: new Map(),
@@ -75,7 +75,9 @@ export function createPagesPlugin(): PluginDefinition {
         changes.publish(context.services?.ui, caller);
         return result;
       },
-      modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型，再使用写作助手" },
+      modelAvailability: (): ActionAvailability => model?.availability() ?? {
+        available: false, code: "actions.model_required", reason: "Pages has no text model", text_key: "common.error.model-required",
+      },
       ...(model ? { complete: async (prompt, { beforeDispatch, ...options }) => { await beforeDispatch?.(); return model.complete(prompt, options); } } : {}),
       prepareImport: (files, caller) => prepareImport(context.services?.materials, files, caller),
     };
@@ -93,13 +95,13 @@ export function createPagesPlugin(): PluginDefinition {
 }
 
 function versionFromQuery(value: string | undefined): string {
-  if (!isUuid(value)) throw pagesErrors.invalid("请选择有效的固定版本");
+  if (!isUuid(value)) throw pagesErrors.invalid("Invalid fixed version UUID", { key: "common.error.invalid" });
   return value;
 }
 
 /** The platform's reader of uploaded files; whatever it refuses is the person's file, said the way Pages says it. */
 async function prepareImport(materials: PluginMaterialsClient | undefined, files: readonly PagesImportFile[], caller: { signal?: AbortSignal }): Promise<PreparedPagesImport> {
-  if (!materials?.readDocuments) throw new ActionError("actions.unredeemed", "宿主未提供材料读取服务");
+  if (!materials?.readDocuments) throw new ActionError("actions.unredeemed", "Material document reader is unavailable", { text_key: "common.error.unavailable" });
   try {
     const batch = await materials.readDocuments(files.map(file => ({ file_name: file.name, data_base64: file.data })), { signal: caller.signal });
     caller.signal?.throwIfAborted();
@@ -108,7 +110,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
     caller.signal?.throwIfAborted();
     // Read by its code, not its class: another copy of the contracts makes another class.
     const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(error.message);
+    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(`Document reader refused the import (${code})`, { key: "pages.import.failed" });
     throw error;
   }
 }

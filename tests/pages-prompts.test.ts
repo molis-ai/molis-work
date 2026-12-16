@@ -126,7 +126,7 @@ test("Pages separates a writing preview from a saved draft, including language a
   answer = "  \n";
   for (const locale of ["en", "ja"] as const) {
     const message = pageText(locale, "pages")("pages.generate.empty-result");
-    await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", message });
+    await assert.rejects(runWithLocale(locale, () => bound.invoke(pagesActions.generate, blank)), { code: "plugin.model_failed", text_key: "pages.generate.empty-result", details: { reason: "agent.inference.empty" } });
     check(draftId, bodies[draftId]!.trim(), JSON.stringify({ mode: blank.mode }), { title, inputs }, locale);
     const failed = (await runWithLocale(locale, () => bound.invoke(pagesActions.generation, { request_id: blank.request_id }))).record!;
     assert.equal(failed.status, "failed");

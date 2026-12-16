@@ -1,5 +1,4 @@
 import { isDeepStrictEqual } from "node:util";
-import { readPagesText } from "./ui-text-safe.js";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { PAGES_PLUGIN_ID, type PagesBody, type PagesGenerationRecord } from "./contract.js";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -16,7 +15,7 @@ import { pagesNodeJSON } from "./schema.js";
 /** One of the appendix's words in the asker's language; where no language is in scope, the key, which names it in every language. */
 const appendixWord = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;
 
-const emptyDraft = () => readPagesText(generationWords.empty, "模型返回的文稿是空的");
+const EMPTY_DRAFT = "Writing model returned an empty draft";
 
 function appendix(record: PagesGenerationRecord) {
   const paragraph = (text: string) => ({ type: "paragraph", content: text ? [{ type: "text", text }] : [] });
@@ -110,7 +109,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
   // Preflight the same serialized content that will be saved, including links, escapes and the smallest non-empty answer.
   const materials = appendix(existing ?? record);
   if (pagesBodyChars({ type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "x" }] }, ...materials] }) > MAX_BODY_CHARS) {
-    throw pagesErrors.body_too_large("所选材料合起来超过一篇文档能存的大小，生成的文稿放不下全部原文，请减少所选条目");
+    throw pagesErrors.body_too_large("Source materials exceed the document limit", { key: "pages.error.materials-too-large" });
   }
   const request = await stores.write(caller, store => store.beginGeneration(record));
   if (request.status === "completed" && request.document_id) return { document: stores.read(store => store.get(request.document_id!)), replayed: true };
@@ -131,10 +130,11 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
     await refusedEnds();
     // Prologue may reject blank text before complete() returns. Keep the same coded error, receipt and guard.
     if (error instanceof ActionError && error.code === "plugin.model_failed" && error.details?.reason === "agent.inference.empty") {
-      error.message = emptyDraft();
+      Object.assign(error, { message: EMPTY_DRAFT, text_key: generationWords.empty });
       failure = "empty";
-    }
-    const message = error instanceof Error ? error.message : "生成失败";
+    } else if (error instanceof ActionError && error.code === "pages.body_too_large") failure = "too_large";
+    else if (!(error instanceof Error)) failure = "failed";
+    const message = error instanceof Error ? error.message : "Document generation failed";
     try {
       const failed = await stores.write(caller, store => store.failGeneration(request, { failure, message, answer: answer?.flags }));
       if (answer && failed) answer.request = failed;
@@ -146,8 +146,8 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
   };
   let result: PluginModelResult;
   try {
-    if (!complete) return fail(pagesErrors.unavailable(
-      readPagesText(generationWords.missing, "尚未配置写作模型，材料已保留。请配置模型后重试。"), { key: generationWords.missing }), "missing");
+    if (!complete) return fail(new ActionError("actions.model_required", "Document generation has no text model",
+      { text_key: "common.error.model-required" }), "missing");
     const prompt: PromptCall = {
       prompt_id: "pages.generate-from-materials",
       data: request.mode ? JSON.stringify({ mode: request.mode }) : request.instructions,
@@ -160,7 +160,7 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
   const flags = { json_invalid, truncated };
   if (!text.trim()) {
     retry?.release();
-    return fail(pagesErrors.invalid(emptyDraft(), { key: generationWords.empty }), "empty");
+    return fail(pagesErrors.invalid(EMPTY_DRAFT, { key: generationWords.empty }), "empty");
   }
   if (retry) {
     answer = { request, text, retry, flags, saving: true };

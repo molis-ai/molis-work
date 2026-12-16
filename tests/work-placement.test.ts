@@ -445,7 +445,7 @@ test("plugin stores move with the same id, copy independently and receive handed
   const moved = carry(pages, pagesQ4, page.id);
   // A move is not an edit: same id, same version and time, so work that recorded this version still matches.
   assert.deepEqual([moved.id, moved.version, moved.updated_at], [page.id, page.version, page.updated_at]);
-  assert.throws(() => pages.get(page.id), /找不到/);
+  assert.throws(() => pages.get(page.id), { code: "pages.not_found", text_key: "pages.error.not-found" });
   const pageCopy = pages.putRecord(pagesQ4.exportRecord(page.id).record, "r1");
   assert.equal(pages.putRecord(pagesQ4.exportRecord(page.id).record, "r1").id, pageCopy.id);
   assert.notEqual(pageCopy.id, page.id);

@@ -29,7 +29,7 @@ test("the shared document reader returns semantic content; Pages separately owns
   const prepared = preparePagesImport(materials);
   assert.deepEqual(prepared.documents.map(document => document.key), ["document-1", "document-2"]);
   assert.equal(prepared.documents[1]!.title, "标题"); assert.match(JSON.stringify(prepared.documents[0]!.body), /"type":"strong"/);
-  assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), /截断/);
+  assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), { code: "pages.invalid", text_key: "pages.error.import-truncated", text_args: { name: "source.docx" } });
 });
 
 test("SLIM-20-L1 reads each of 105 selected documents", async () => {

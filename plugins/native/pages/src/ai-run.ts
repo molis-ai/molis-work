@@ -16,7 +16,7 @@ export async function runPagesAi(
   completeText?: (prompt: PromptCall, output?: typeof PAGES_ACTION_ITEMS_OUTPUT) => Promise<Reply>,
 ): Promise<PagesAiResult> {
   const text = request.text.trim();
-  if (!completeText) throw new ActionError("actions.connection_required", "请先配置文字模型，再使用写作助手");
+  if (!completeText) throw new ActionError("actions.model_required", "Writing assistant has no text model", { text_key: "common.error.model-required" });
   const actions = request.command === "actions";
   const reply = await completeText({
     prompt_id: "pages.writing-assistant",
@@ -26,11 +26,11 @@ export async function runPagesAi(
   const flags = { ...(reply.json_invalid ? { json_invalid: true as const } : {}), ...(reply.truncated ? { truncated: true as const } : {}) };
   if (actions && !reply.json_invalid) {
     const items = (reply.value as { items: string[] }).items;
-    if (!items.length) throw pagesErrors.invalid("模型没有返回行动项");
+    if (!items.length) throw pagesErrors.invalid("Writing assistant returned no action items", { key: "pages.error.no-action-items" });
     return { text: reply.text, command: request.command, items, ...flags };
   }
   const output = reply.text.trim();
-  if (!output) throw pagesErrors.invalid("模型没有返回文字");
+  if (!output) throw pagesErrors.invalid("Writing assistant returned no text", { key: "pages.error.no-text" });
   // “更短” promises a shorter text. One that is not shorter is still the person's paid result: it comes back marked, and they decide.
   const notShorter = request.command === "rewrite" && request.style === "concise" && output.length >= text.length;
   return { text: output, command: request.command, style: request.style, ...(notShorter ? { not_shorter: true } : {}), ...flags };

@@ -53,7 +53,7 @@ export function assistantWorkQuestionDraft(api: AssistantSubtaskRequest, target:
 }
 
 /** Work keeps its own draft, rounds and original Send receipts. Only unresolved request references use the browser draft owner. */
-export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage: UiPageDrafts, details?: (target: string, binding: string, original: AssistantWorkView) => MwSubtaskDetail[],
+export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage: UiPageDrafts, details?: (target: string, binding: string, original: AssistantWorkView, current?: AssistantSubtaskBinding) => MwSubtaskDetail[],
   page?: Pick<AssistantTaskPage, "openSession" | "activityLine">): SubtaskConversationSource & { flush(): Promise<void> } {
   const retained = new Map<string, ReturnType<typeof subtaskDraft>>(), adapters = new Map<string, ComposerDraftAdapter & { prepare(text: string): Promise<number>; flush(): Promise<unknown> }>(), armed = new Set<string>();
   const pending = (target: string) => { let record = retained.get(target); if (!record) { record = subtaskDraft(storage, target); retained.set(target, record); } return record; };
@@ -131,8 +131,13 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
       const running = ["starting", "running", "compacting", "awaiting-input", "awaiting-review", "pausing", "paused"].includes(phase);
       const held = ["stopped", "failed"].includes(work.state) || ["stopped", "cancelled", "failed"].includes(phase);
       const needsConsent = held && !armed.has(target + token);
-      const unavailable = result.input_unavailable ?? (!binding ? t.text("workbench.subtask-conversation.not-available") : phase === "reconcile-required" || phase === "unknown" ? t.text("workbench.subtask-conversation.reconcile") : needsConsent ? t.text("workbench.subtask-conversation.continue-note") : undefined);
-      const state: StateRingState = phase === "completed" ? "round-ended" : phase === "awaiting-input" ? "answer" : phase === "awaiting-review" ? "approval" : phase === "failed" ? "failed" : phase === "stopped" || phase === "cancelled" ? "stopped" : phase === "unknown" || phase === "reconcile-required" ? "interrupted" : "running";
+      const current = binding && result.input_unavailable === undefined && binding.run.run_id === last?.run_id ? binding : undefined;
+      const parked = current && phase === "reconcile-required" && last?.awaiting_input.some(question => question.parked && question.answerable !== false);
+      const unavailable = result.input_unavailable ?? (!current ? t.text("workbench.subtask-conversation.not-available")
+        : parked ? t.text("workbench.assistant-parked-answer.answer-question")
+        : phase === "reconcile-required" || phase === "unknown" ? t.text("workbench.subtask-conversation.reconcile")
+        : needsConsent ? t.text("workbench.subtask-conversation.continue-note") : undefined);
+      const state: StateRingState = phase === "completed" ? "round-ended" : parked || phase === "awaiting-input" ? "answer" : phase === "awaiting-review" ? "approval" : phase === "failed" ? "failed" : phase === "stopped" || phase === "cancelled" ? "stopped" : phase === "unknown" || phase === "reconcile-required" ? "interrupted" : "running";
       // The business session to open is the executor's own object. A runtime
       // session id or a plugin's name does not locate an item on that page.
       const { executor } = work;
@@ -141,9 +146,10 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
       const destination = candidates.length === 1 && candidates[0];
       const activity = page ? rounds.flatMap(round => round.activity.map(page.activityLine)) : [];
       const kept = await pending(target).pending();
-      const queued = binding && original.queued_inputs?.find(input => input.key?.startsWith("answer.") && input.left_by?.run_id === binding.run.run_id && !input.left_by.applied);
+      const canAct = current && phase !== "reconcile-required" && phase !== "unknown";
+      const queued = current && original.queued_inputs?.find(input => input.key?.startsWith("answer.") && input.left_by?.run_id === current.run.run_id && !input.left_by.applied);
       return { state: "available", view: { target, binding: token, title: work.title, parent: { target: result.parent_subtask && work.delegated_by ? JSON.stringify(["work", work.delegated_by.work_id]) : "", title: work.delegated_by?.title ?? t.text("workbench.subtask-conversation.parent-task") },
-        summary: work.delegated_by?.acceptance, status: { state, label: t.text(phase === "unknown" ? "workbench.subtask-conversation.reconcile" : PHASE_WORD[phase]) }, running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
+        summary: work.delegated_by?.acceptance, status: { state, label: t.text(phase === "unknown" ? "workbench.subtask-conversation.reconcile" : PHASE_WORD[parked ? "awaiting-input" : phase]) }, running, ...(unavailable ? { inputUnavailable: unavailable } : {}),
         messages: rounds.flatMap(round => [
           { id: `${round.run_id}:input`, role: round.written_by === "host" ? "notice" as const : "user" as const, content: { text: round.text } },
           ...round.turns.filter(turn => turn.kind !== "user" || turn.steer).map(turn => ({ id: `${round.run_id}:${turn.turn_id}`, role: turn.kind === "user" ? "user" as const : turn.kind === "assistant" ? "assistant" as const : "notice" as const, content: { text: turn.steer?.original?.text ?? (turn.kind === "notice" && !turn.text && turn.notice ? t.text(NOTICE_WORD[turn.notice]) : turn.text) }, ...(turn.steer ? { receipt: t.text(RECEIPT_WORD[turn.steer.state]) } : {}) })),
@@ -151,9 +157,9 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
         children: original.delegated?.map(child => ({ target: JSON.stringify(["work", child.work_id]), title: child.title })),
         details: [
           ...activity.length ? [{ id: "process", title: t.text("workbench.subtask-conversation.process"), content: { text: activity.join("\n") } }] : [],
-          ...details?.(target, token, original) ?? [],
+          ...details?.(target, token, original, current) ?? [],
         ],
-        actions: !binding || result.input_unavailable || phase === "reconcile-required" || phase === "unknown" ? [] : [
+        actions: !canAct ? [] : [
           ...destination && executor.kind === "plugin" ? [{
             id: "open-session", ref: JSON.stringify([destination.open, destination.title, work.scope.project_id]),
             label: t.text("workbench.assistant-board.open-plugin", { plugin: executor.title }),

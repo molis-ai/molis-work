@@ -1,6 +1,8 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
+import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
+import { serveTestHost } from "./fixtures/test-home.js";
 import type { AssistantNotice, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
@@ -308,19 +310,21 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   }
 });
 
-test("CUI-21/22: a child question reaches the original card, one answer, one return, one take-back", { timeout: 120_000 }, async t => {
-  let parent = 0, child = 0;
-  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
-    await recordingTextModel(t, home, async body => {
-      const first = userTexts(body)[0] ?? "";
-      if (first.includes("QUESTION_DURATION")) {
-        if (++child === 1) return reply({ name: "ask-user", input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "活动几分钟？", min: 15, max: 120, integer: true }] } });
-        return reply(undefined, "活动为 45 分钟。");
-      }
-      if (first.includes("ASSIGN_DURATION") && ++parent === 1) return reply({ name: "delegate-work", input: { title: "核对活动时长", brief: "QUESTION_DURATION", acceptance: "明确活动时长。" } });
-      return reply(undefined, "收到。");
-    });
-  } });
+async function durationModel(t: TestContext, home: string, called: { parent: number; child: number }) {
+  await recordingTextModel(t, home, async body => {
+    const first = userTexts(body)[0] ?? "";
+    if (first.includes("QUESTION_DURATION")) {
+      if (++called.child === 1) return reply({ name: "ask-user", input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "活动几分钟？", min: 15, max: 120, integer: true }] } });
+      return reply(undefined, "活动为 45 分钟。");
+    }
+    if (first.includes("ASSIGN_DURATION") && ++called.parent === 1) return reply({ name: "delegate-work", input: { title: "核对活动时长", brief: "QUESTION_DURATION", acceptance: "明确活动时长。" } });
+    return reply(undefined, "收到。");
+  });
+}
+
+for (const continued of [false, true]) test(`CUI-21/22: a child question reaches the original card, one answer, one return, one take-back; late draft ${continued ? "after continuing" : "on this turn"}`, { timeout: 120_000 }, async t => {
+  const called = { parent: 0, child: 0 };
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: home => durationModel(t, home, called) });
   if (!browser) return;
   const { waitFor, click, evaluate, command, sessionId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
@@ -335,11 +339,11 @@ test("CUI-21/22: a child question reaches the original card, one answer, one ret
   await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:"${result.work.work_id}"}}))`);
   for (const end = Date.now() + 30_000; Date.now() < end;) {
     const view = await read();
-    if (child && view.work.state === "completed") break;
+    if (called.child && view.work.state === "completed") break;
     for (const review of view.reviews) await evaluate(`fetch("${path}/reviews/${review.review_id}",{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({decision:'approve',version:${JSON.stringify(review.version)}})}).then(r=>r.json())`);
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.equal(child, 1);
+  assert.equal(called.child, 1);
   const row = ".assistant-board button[data-task][data-state=waiting]";
   const form = ".assistant-task-record [data-subtask-owner-mounted]";
   const answer = form + ' [data-ix-action=answer]';
@@ -348,6 +352,35 @@ test("CUI-21/22: a child question reaches the original card, one answer, one ret
   try {
     await waitFor(`document.querySelector("${row}")?.offsetWidth`);
     await evaluate(`window.originRow = document.querySelector("${row}")`);
+    // Replay the same real question as history, then during the instant a
+    // handover leaves no current target. Neither can acquire the new editor.
+    const childPath = "/api/assistant/works/" + (await read()).delegated![0]!.work_id + "/subtask";
+    await evaluate(`(async () => {
+      const original = await fetch("${childPath}").then(response => response.json());
+      window.savedTransport = window.molisWorkUiTransport;
+      window.historyDraftWrites = 0;
+      window.molisWorkUiTransport = (url, init) => {
+        const path = new URL(url, location.href).pathname;
+        if (path.endsWith("/question-draft")) window.historyDraftWrites++;
+        if (path !== "${childPath}") return window.savedTransport?.(url, init);
+        const record = structuredClone(original);
+        if (window.handover) record.binding = null;
+        else record.view.rounds[0].run_id = "earlier-round";
+        return Promise.resolve(Response.json(record));
+      };
+    })()`);
+    for (const handover of [false, true]) {
+      await evaluate(`window.handover = ${handover}`);
+      await click(row);
+      await waitFor(`document.querySelector("${input}")?.offsetHeight`);
+      assert.equal(await evaluate(`document.querySelector("${input}").matches(':disabled')`), true, "history remains legible and read-only");
+      assert.equal(await evaluate(`document.querySelector("${answer}")`), null);
+      await evaluate(`document.querySelector("${input}").dispatchEvent(new Event('input', {bubbles:true}))`);
+      for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+      await waitFor("document.activeElement === window.originRow");
+      assert.equal(await evaluate("window.historyDraftWrites"), 0);
+    }
+    await evaluate("window.molisWorkUiTransport = window.savedTransport");
     await click(row);
     await waitFor(`document.querySelector("${input}")?.offsetHeight`);
     assert.equal(await evaluate(`document.querySelectorAll("${answer}").length`), 1);
@@ -367,14 +400,73 @@ test("CUI-21/22: a child question reaches the original card, one answer, one ret
       document.querySelector(".assistant-task-input .mw-composer__status")?.innerText ?? "",
       document.querySelector(".assistant-task-input [data-composer-send]").innerText.trim()
     ]`), ["", "补充"], "waiting for an answer is not executing; the composer still sends supplements");
-    assert.equal(child, 1, "opening a pending task must not call a model");
+    assert.equal(called.child, 1, "opening a pending task must not call a model");
+    // Leave a different answer in a second window, in flight until this one finishes.
+    const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+    t.after(() => command("Target.closeTarget", { targetId }).catch(() => undefined));
+    const other = await browser.openPage(targetId);
+    await other.viewport(1280, 900);
+    await other.command("Page.navigate", { url: browser.origin + "/" });
+    await other.wait("!!document.querySelector('[data-assistant-composer]')");
+    await other.evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open", { detail: { work_id: "${result.work.work_id}" } }))`);
+    await other.wait(`document.querySelector("${row}")?.offsetWidth`);
+    await other.click(row);
+    await other.wait(`document.querySelector("${input}")?.offsetHeight`);
+    const late = await sendBarrier({ ...browser, sessionId: other.sessionId },
+      ["Request", "Response"].map(requestStage => ({ urlPattern: "*/api/assistant/works/*/question-draft", requestStage })));
+    t.after(() => late.close().catch(() => undefined));
+    await other.evaluate(`(() => {
+      const field = document.querySelector("${input}");
+      field.value = "65";
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+    })()`);
+    const delayed = await late.next();
+    const field = await other.evaluate<string>(`document.querySelector("${input}").closest("[data-ix-field]").dataset.ixField`);
+    assert.deepEqual(JSON.parse(delayed.request.postData!).values, { [field]: "65" });
+    await command("Page.bringToFront", {}, sessionId);
     await click(input);
     await command("Input.insertText", { text: "45" }, sessionId);
     await evaluate(`(() => {const button=document.querySelector("${answer}");button.focus();button.click();button.click()})()`);
     await waitFor(`!document.querySelector("${answer}") && document.querySelector(".assistant-task-record").innerText.includes("活动为 45 分钟")`, 20_000);
-    assert.equal(child, 2);
+    assert.equal(called.child, 2);
     await waitFor("document.querySelector('.assistant-board [data-task][data-state=done]')");
     assert.equal(await evaluate("document.activeElement.matches('[data-subtask-thread]')"), true, "the submitted question yields focus to its own thread");
+    await other.wait(`!document.querySelector("${answer}") && document.querySelector(".assistant-task-record").innerText.includes("活动为 45 分钟")`);
+    if (continued) {
+      // The work read and its executor read can straddle the next run.
+      // Replay the temporarily unbound view until this window has shown it.
+      await other.evaluate(`(() => {
+        window.previousTransport = window.molisWorkUiTransport;
+        window.molisWorkUiTransport = (url, init) => {
+          if (new URL(url, location.href).pathname !== "${childPath}") return window.previousTransport?.(url, init);
+          return fetch(url, init).then(r => r.json()).then(view => Response.json({ ...view, binding: null }));
+        };
+      })()`);
+      const note = "请补上每段讨论的时长";
+      await evaluate(`(() => {
+        const field = document.querySelector('.assistant-task-input textarea');
+        field.value = ${JSON.stringify(note)};
+        field.dispatchEvent(new Event('input', { bubbles: true }));
+      })()`);
+      await click(".assistant-task-input [data-composer-send]");
+      assert.equal(await evaluate("document.activeElement.matches('.assistant-task-input textarea')"), true);
+      await other.wait(`document.querySelector(".assistant-task-record").innerText.includes(${JSON.stringify(note)})`);
+      await t.waitFor(() => assert.equal(called.child, 3));
+      await other.wait("document.querySelector('.assistant-task-input textarea:disabled')");
+      assert.equal(await other.evaluate(`!!document.querySelector("${input}")`), false, "no previous draft on an unverified view");
+      await other.evaluate("window.molisWorkUiTransport = window.previousTransport");
+    }
+    await late.release(delayed);
+    const response = await late.next();
+    await late.release(response);
+    assert.equal(response.responseStatusCode, 409);
+    await other.wait(`document.querySelector("${form} [data-ix-note][data-tone=error]")?.offsetHeight`);
+    assert.deepEqual(await other.evaluate(`(() => {
+      const local = document.querySelector("${input}");
+      local.focus(); local.select();
+      return [local.value, local.readOnly, local.selectionStart, local.selectionEnd, !!document.querySelector("${answer}")];
+    })()`), ["65", true, 0, 2, false], "the other window can still read its unsaved draft, without sending it");
+    assert.equal(await evaluate(`document.querySelector("${input}")`), null, "the saved answer has no orphan draft");
     for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
     await waitFor("document.activeElement === window.originRow");
     await evaluate("window.originRow.click()");
@@ -383,6 +475,65 @@ test("CUI-21/22: a child question reaches the original card, one answer, one ret
     await evaluate(`(() => {const button=document.querySelector("${take}");button.click();button.click()})()`);
     await waitFor(`!document.querySelector("${take}")`);
     assert.equal((await read()).delegated![0]!.taken_back, true);
-    assert.equal(child, 2);
-  } catch (error) { t.diagnostic(JSON.stringify({ parent, child, ui: await ui() })); throw error; }
+    await other.wait(`!document.querySelector("${form} [data-ix-note][data-tone=error]")`);
+    assert.equal(called.child, continued ? 3 : 2);
+  } catch (error) { t.diagnostic(JSON.stringify({ ...called, ui: await ui() })); throw error; }
+});
+
+test("CUI-21/22: a parked child can take its original answer after restarting, without opening ordinary Send", { timeout: 90_000 }, async t => {
+  let owner!: string, task!: string;
+  const called = { parent: 0, child: 0 };
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, async prepareHome(home) {
+    await durationModel(t, home, called);
+    const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null });
+    try {
+      const server = await serveTestHost(null, { home, host });
+      try {
+        const result = await server.web.post<AssistantSendResult>("/api/assistant/send", {
+          text: "ASSIGN_DURATION", scope: PERSONAL_SPACE_PROJECT_ID, request_id: crypto.randomUUID(),
+        });
+        owner = result.work.work_id;
+        const path = "/api/assistant/works/" + owner;
+        await t.waitFor(async () => {
+          const view = await server.web.get<AssistantWorkView>(path);
+          for (const review of view.reviews) await server.web.post(path + "/reviews/" + review.review_id, { decision: "approve", version: review.version });
+          assert.equal(view.work.state, "completed");
+          assert.ok(view.delegated?.[0]);
+          task = "/api/assistant/works/" + view.delegated[0].work_id;
+          assert.equal((await server.web.get<AssistantWorkView>(task)).work.state, "waiting-input");
+        }, { timeout: 30_000 });
+      } finally { await server.close(); }
+    } finally { await host.close(); }
+  } });
+  if (!browser) return;
+  const { evaluate, click, waitFor, command, sessionId } = browser;
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await browser.navigate(() => command("Page.navigate", { url: browser.origin + "/" }, sessionId));
+  await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  const read = () => evaluate<{ view: AssistantWorkView; input_unavailable?: string }>(`fetch("${task}/subtask").then(r=>r.json())`);
+  const looked = await read();
+  const before = looked.view.rounds.at(-1)!;
+  assert.equal(before.phase, "reconcile-required");
+  assert.equal(before.awaiting_input[0]?.parked, true);
+  assert.equal(looked.input_unavailable, undefined);
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:"${owner}"}}))`);
+  const row = ".assistant-board button[data-task]";
+  const card = ".assistant-task-record [data-subtask-owner-mounted]";
+  const input = card + " input:not([type=hidden])", answer = card + " [data-ix-action=answer]";
+  await waitFor(`document.querySelector("${row}")?.offsetWidth`);
+  await click(row);
+  await waitFor(`document.querySelector("${input}")?.offsetHeight`);
+  assert.equal(await evaluate(`document.querySelector("${input}").matches(":disabled")`), false);
+  assert.equal(await evaluate("Boolean(document.querySelector('.assistant-task-input textarea:enabled')?.offsetWidth)"), false);
+  assert.equal(called.child, 1);
+  await click(input);
+  await command("Input.insertText", { text: "45" }, sessionId);
+  await click(answer);
+  await t.waitFor(async () => {
+    const { view } = await read();
+    assert.notEqual(view.rounds.at(-1)?.run_id, before.run_id);
+    assert.equal(view.work.state, "completed");
+  }, { timeout: 20_000 });
+  await waitFor(`!document.querySelector("${answer}") && document.querySelector(".assistant-task-record").innerText.includes("活动为 45 分钟")`);
+  assert.equal(called.child, 2);
 });

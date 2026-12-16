@@ -1,4 +1,5 @@
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { answerablePhase } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AgentSubagentConversation, AgentSubagentRequestResult } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createAgentSubtaskSource, createSubtaskConversation, createSubtaskQuestions, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -11,7 +12,7 @@ import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 
 import { accountTransition } from "./account-transition.js";
 import { assistantSubtaskReviews, type AssistantWorkReviewMount, type AssistantSubtaskReviewFactories } from "./assistant-subtask-reviews.js";
-import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSubtaskBinding, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 
 interface AssistantTaskOpen { focus: HTMLElement | null; interaction(root: HTMLElement, host: InteractionClientHost): InteractionClient; reviews: AssistantWorkReviewMount; base: string; signal: AbortSignal; page: AssistantTaskPage; work_id: string; parent_run_id?: string; child_id?: string }
 const sdkPath = (target: string) => { const [, work, run, child] = JSON.parse(target) as string[]; return `/works/${encodeURIComponent(work!)}/sdk-subtasks/${encodeURIComponent(run!)}/${encodeURIComponent(child!)}`; };
@@ -71,12 +72,32 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     const assert = () => { if (input.signal.aborted || !root.isConnected) throw new DOMException("View closed", "AbortError"); };
     const drafts = pageDraftStore("molis-plugin-page:native-assistant:" + base + ":drafts", assert);
     const reviews = assistantSubtaskReviews({ ...factories, api, sdkPath, work: input.reviews, refresh: () => { void handle.refresh(); } });
-    const questions = createSubtaskQuestions({ drafts, text: subtaskText, draft: (target, binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, binding, question) : undefined,
+    const questions = createSubtaskQuestions({ drafts, text: subtaskText,
+      refresh: target => { if (current === target) page.handle?.refresh(); },
+      draft: (target, binding, question) => kind(target) === "work" ? assistantWorkQuestionDraft(api, target, binding, question) : undefined,
       interaction: (root, options) => input.interaction(root, { references: async (source, query) => {
       const found = await molisWorkRequest<{ candidates: Array<{ kind: string; id: string; label: string; plugin_title: string }> }>(base.replace(/\/assistant$/, "/search/references"), { body: { kinds: source.split(","), query } });
       return { items: found.candidates.map(item => ({ value: item.kind + " " + item.id, label: item.label, meta: item.plugin_title })) };
     }, ...options }) });
-    const work = assistantWorkSubtaskSource(api, drafts, (target, binding, original) => [...questions.remember(target, binding, original.rounds.flatMap(round => round.awaiting_input)), ...reviews.rememberWork(target, binding, original)], page);
+    const work = assistantWorkSubtaskSource(api, drafts, (target, binding, original, current) => {
+      // A parked question can still take its answer while ordinary Send is held.
+      const cards = original.rounds.flatMap(round => round.awaiting_input.map(card =>
+        round.run_id === current?.run.run_id && round.phase === answerablePhase(card)
+          ? card : { ...card, answerable: false }));
+      const visible = (prior: string) => {
+        if (original.work.archived || original.work.delegated_by?.taken_back_at) return false;
+        // The two reads can straddle an attempt change. No editor is live
+        // until the owner is known. A denied read forgets the target below.
+        if (!current) return undefined;
+        if (prior === binding) return true;
+        const saved = JSON.parse(prior) as AssistantSubtaskBinding;
+        // Only the attempt may have changed. The parent, task, executor and both
+        // session identities still have to match, with the old run in this read.
+        return saved.run.session_id === current.run.session_id && JSON.stringify({ ...saved, run: current.run }) === binding
+          && original.rounds.some(round => round.run_id === saved.run.run_id && round.executor === saved.executor.kind);
+      };
+      return [...questions.remember(target, binding, cards, visible), ...reviews.rememberWork(target, binding, original)];
+    }, page);
     type SdkView = { conversation: AgentSubagentConversation; parent_title: string; scope: AssistantWork["scope"]; has_reviews: boolean };
     const present = (target: string, { conversation, parent_title, scope, has_reviews }: SdkView) => ({
       conversation, parent: { target: "", title: parent_title },
@@ -108,7 +129,12 @@ export function installAssistantSubtasks(factories: AssistantSubtaskReviewFactor
     });
     const sourceOf = (target: string) => kind(target) === "sdk" ? sdk : work;
     const source: SubtaskConversationSource = {
-      read: (target, signal) => sourceOf(target).read(target, signal), composer(view) {
+      async read(target, signal) {
+        const result = await sourceOf(target).read(target, signal);
+        if (result.state === "denied" && !signal.aborted) questions.forget(target);
+        return result;
+      },
+      composer(view) {
         const source = sourceOf(view.target).composer(view);
         const label = t.text("workbench.assistant-board.say", { name: view.title });
         return { ...source, labels: { ...source.labels, input: label } };

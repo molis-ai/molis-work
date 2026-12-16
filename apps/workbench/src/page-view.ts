@@ -1,10 +1,11 @@
-import type { UiContribution, UiLocalePack, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution, UiLocalePack, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import type { UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 /** A prepared contribution and its original producer, valid only while the Host composes this page. */
-export interface PreparedStageView extends UiContribution {
+export interface PreparedStageView extends UiPageContribution {
   readonly producer?: string;
+  readonly projection?: string;
   readonly textPacks?: () => readonly UiLocalePack[];
   readonly drawText?: <T>(draw: () => T) => T;
 }

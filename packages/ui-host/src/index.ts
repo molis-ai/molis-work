@@ -71,7 +71,9 @@ export class UiHost implements UiHostApi {
     if (!contribution) {
       throw uiHostErrors.contribution_not_found(`找不到 UI Contribution ${request.contribution_id}`);
     }
-    return this.drawingAs(contribution.descriptor.plugin_id, () => contribution.render(request as UiRenderRequest<unknown>));
+    const render = contribution.render;
+    if (!render) throw uiHostErrors.surface_invalid("This view is drawn in its browser frame");
+    return this.drawingAs(contribution.descriptor.plugin_id, () => render(request as UiRenderRequest<unknown>));
   }
 
   mount<TModel>(request: UiMountRequest<TModel>): UiMountResult {
@@ -95,7 +97,7 @@ export class UiHost implements UiHostApi {
       slot_id: request.slot.slot_id,
       contribution_id: contribution.descriptor.contribution_id,
       surface: surface.surface_id,
-      html: this.drawingAs(contribution.descriptor.plugin_id, () => contribution.render(request.contribution as UiRenderRequest<unknown>)),
+      html: this.render(request.contribution),
     };
   }
 

@@ -1,3 +1,5 @@
+import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
+import type { UiSurfaceDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import { runRefreshAction } from "./refresh-action.js";
 import { refreshCapability } from "./plugin-refresh.js";
 import { ShellEvents, type RefreshOwner } from "./shell-events.js";
@@ -74,19 +76,36 @@ interface PageSelection {
   assertCurrent(): void;
 }
 
-export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, side?: { view_id: string; surface: string }): PageSelection {
-  const release = installedPageRelease(record);
-  const descriptor = owner.view.descriptor;
-  const selected = side ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
-  const mount = descriptor.surfaces?.find(surface => surface.surface_id === selected?.surface
-    && surface.target_slot_id === (side ? "workbench.side" : "workbench.main") && surface.format === "declarative-html");
-  if (!mount || owner.scope !== (project_id === null ? "home" : "project") || !sameInstalledRelease(release, owner.installation)) throw refused();
-  owner.assertCurrent();
-  const surfaceSlotSource = descriptor.slots.some(slot => slot.accepts_forms?.length) ? {
-    contribution_id: descriptor.contribution_id, surface: mount.surface_id, target_slot_id: mount.target_slot_id,
+/** Derive page capabilities only from this installation's declared mount. */
+export function pageMountSelection(owner: RuntimeStageOwner, mount: UiSurfaceDescriptor, viewId?: string) {
+  const { manifest } = owner.entry, { descriptor } = owner.view;
+  const { surface_id: surface, target_slot_id } = mount;
+  const reader = stageObjectAction(manifest);
+  const slot = target_slot_id === "workbench.directory" ? "navigator" : target_slot_id === "workbench.side" ? "side" : undefined;
+  const candidates = (manifest.ui.views ?? []).filter(view => view.slot === slot
+    && (view.contribution_id ?? manifest.plugin_uuid + "." + view.view_id) === descriptor.contribution_id);
+  const selected = slot ? candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined)
+    : stageOpeningView(manifest);
+  const surfaceSlotSource = descriptor.slots.some(item => item.accepts_forms?.length) ? {
+    contribution_id: descriptor.contribution_id, surface, target_slot_id,
     producer: owner.producer, slots: descriptor.slots, installation: owner.installation,
   } : undefined;
-  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release, view_id: selected?.view_id, surfaceSlotSource, assertCurrent() {
+  const objectPresentation = reader ? { permissions: [...reader.action.permissions], surfaces: (descriptor.surfaces ?? [])
+    .filter(item => item.target_slot_id === "workbench.main" && item.format === "declarative-html").map(item => item.surface_id) } : undefined;
+  return { view_id: viewId ?? selected?.view_id, surfaceSlotSource, objectPresentation };
+}
+
+export function installedPageSelection(record: PluginInstanceRecord, project_id: string | null, current: () => PluginInstanceRecord | null | undefined, owner: RuntimeStageOwner, panel?: { view_id: string; surface: string } | { directory: string }): PageSelection {
+  const release = installedPageRelease(record);
+  const directory = panel && "directory" in panel;
+  const selected = directory ? { surface: panel.directory, view_id: undefined } : panel ?? projectHomeStageLocation(owner.entry.manifest, owner.view);
+  const slot = directory ? "workbench.directory" : panel ? "workbench.side" : "workbench.main";
+  const mount = owner.view.descriptor.surfaces?.find(surface => surface.surface_id === selected?.surface
+    && surface.target_slot_id === slot && surface.format === "declarative-html");
+  if (!mount || owner.scope !== (project_id === null ? "home" : "project") || !sameInstalledRelease(release, owner.installation)) throw refused();
+  owner.assertCurrent();
+  return { install_id: release.install_id, installation_generation: release.installation_generation, project_id, release,
+    ...pageMountSelection(owner, mount, selected?.view_id), assertCurrent() {
     const now = current();
     if (now?.state !== "running" || !sameInstalledRelease(release, now)) throw refused();
     owner.assertCurrent();

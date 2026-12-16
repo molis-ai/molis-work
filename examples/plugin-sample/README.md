@@ -10,7 +10,7 @@
 
 保存的版本是成果库里的成果，所以 Manifest 的 `artifacts.produces` 给这个类型写了显示名（`title`）和指向 `results.preview` 的 `preview`（[成果类型声明](../../docs/platform/PLUGIN-DEVELOPMENT.md#成果类型声明)）；解析 Manifest 时检查，缺了任何一项，`pack`、安装和本地开发运行都会拒绝。
 
-UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,zh,ja}.json`）。`plugin dev` 的独立预览显示已保存数量。外装后的工作台由 [client.mjs](client.mjs) 挂载便笺主区和两个右栏视图。打包时带上整个 `locales/`，由 `molis-work plugin pack` 检查。崩溃后恢复原计数，卸载撤回动作和 UI，已交换的 Artifact 不删除。
+UI 从 Manifest 的 `ui.locales` 读取独立的多语言词包（`locales/{en,zh,ja}.json`）。`plugin dev` 的独立预览显示已保存数量。工作台可见时在隔离框中调用 [client.mjs](client.mjs) 的默认导出。主区从 `host.view.initial.data` 取得 Manifest 所声明的第一批便笺，后续页通过 `host.view.readData({ input: { cursor }, signal })` 沿用同一查询身份，刷新从空输入重新开始。两个右栏视图用 `host.mount.surface` 选择自己的入口和查询。打包时带上整个 `locales/`，由 `molis-work plugin pack` 检查。崩溃后恢复原计数，卸载撤回动作和 UI，已交换的 Artifact 不删除。
 
 健康查询可以单独授权给 MCP/工作流。个人结果的两项动作仅允许本地用户入口，并通过 `bindOwnerPluginAction` 检查真实调用者，不能用外部客户端身份借用启动用户的个人数据。这个样例不宣称已解决跨调用者的个人 Artifact 归属。
 

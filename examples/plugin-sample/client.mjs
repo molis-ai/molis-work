@@ -1,7 +1,7 @@
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export default function mount(host) {
-  const page = host.root.querySelector("main") ?? host.root;
+  const page = host.root;
   if (host.mount?.surface === "detail") return mountDetail(host, page);
   mountList(host, page, host.mount?.surface === "checklist");
 }
@@ -59,13 +59,16 @@ function mountList(host, page, checklist) {
     return li;
   }
 
-  async function load(signal) {
+  async function load(signal, firstPage) {
     const current = ++request;
     try {
       const notes = [];
       let cursor = null;
       do {
-        const result = await host.invokeAction({ capability_id: "com.example.notes.notes.list" }, { cursor });
+        const result = checklist
+          ? await host.invokeAction({ capability_id: "com.example.notes.notes.list" }, { cursor })
+          : cursor === null && firstPage ? firstPage
+          : (await host.view.readData({ input: cursor === null ? {} : { cursor }, signal })).data;
         scope.assertCurrent(signal);
         if (request !== current) return;
         notes.push(...result.items);
@@ -110,9 +113,11 @@ function mountList(host, page, checklist) {
       }
     };
   }
-  // Read once each time the view appears, then only on a matching notification.
+  // Only the stage declares an initial query. A later visit reads the current installation again.
+  let initial = checklist ? undefined : host.view.initial.data;
   scope.whenVisible(signal => {
-    void load(signal);
+    void load(signal, initial);
+    initial = undefined;
     return host.onRefresh(event => load(event.signal));
   });
 }

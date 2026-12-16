@@ -386,11 +386,13 @@ The person’s project page can collect a full `source_context` from each visibl
 
 ### 舞台的数据
 
-舞台业务事实只由声明的动作结果 `StagePageModel.data` 提供；`context` 只含平台位置与展示上下文，不再提供 `client_data` 转发其他插件事实。需要其他 owner 的内容时，由实际消费者通过公开读取合同取得，不能要求整页壳先读一遍再代传。
+舞台的业务数据来自插件自己声明的查询。需要其他插件的内容时，由实际消费者通过公开的读取合同取得。
 
 插件用同一份 `…_PLUGIN_ID` 常量填写 `manifest.plugin_uuid`、指向自己的 `open.surface`、搜索和文件来源、工作事件与同步位置。打开另一个插件时，从声明或目标对象取其 UUID。插件样式用自己的类或数据属性选择元素。
 
-打开舞台的那个 view（`stage` view，没有就是第一个 `navigator` view）可用 `stage_data: { action }` 声明本 Manifest 自己的只读、面向 `user`、只有一个版本的查询，规则与 `settings_data` 相同。宿主按页面上的这个人、只带这个动作自己的权限调用，结果交给舞台的 `StagePageModel.data`；整页与原地重画（`GET /api/stage/<plugin_uuid>`）走同一条路。插件不在或被拒时没有 `data`，其他失败照常报错。当前只对内置目录兑现（T-133）。
+打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
+
+用 `await host.view.readData({ input, signal })` 刷新，`input` 只传 `stage_data.input` 允许的字符串参数。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
 ## 状态与状态机
 
@@ -789,7 +791,6 @@ const manifest = {
 const page = {
   descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
-  render: () => '<section class="probe-notes">Probe</section>',
 };
 export default definePlugin({
   manifest,
@@ -799,11 +800,13 @@ export default definePlugin({
 
 `client.mjs`
 
+在 `start()` 的 `views` 里返回视图描述。页面入口是 `client.mjs` 的默认导出。工作台等到视图可见、核对安装实例与授权后，才在隔离框里用 `host` 调它。直接在 `host.root` 上画，保留这个节点供焦点、导航和刷新使用。用 `host.mount` 区分主区和侧栏，用 `host.scope` 管理监听器和清理。声明了首屏查询时，`host.view.initial.data` 是该视图自己的结果，`request` 只含声明的输入。把外来文字赋给 `textContent`，不要把它当成标记。
+
 ```js
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export default function showNotes(host) {
-  host.root.textContent = t("probe.name");
+  host.root.textContent = t.text("probe.name");
 }
 ```
 

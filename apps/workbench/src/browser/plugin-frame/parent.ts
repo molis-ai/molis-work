@@ -18,10 +18,10 @@ import { downloadFrameFile, downloadPageBlob } from "./links.js";
 import { printPageDocument } from "./files.js";
 import { pageMessages } from "./messages.js";
 import { frameRequests } from "./fetch.js";
-import { frameDocument } from "./document.js";
+import { frameDocument, framePage } from "./document.js";
 import { frameTerminal } from "./terminal.js";
 import { handoffPageFiles, nativeFileInvoke } from "./native-files.js";
-import { readPageDocument } from "./view.js";
+import { readFrameData, readPageDocument } from "./view.js";
 import { copyFromPage } from "./clipboard.js";
 import { frameAssistantContext, writeFrameStorage } from "./frame-writes.js";
 import { frameContext } from "./context.js";
@@ -507,7 +507,10 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     ? { grant: { page_id: "", storage_scope: "static:" + pack.plugin_id }, page: undefined }
     : await openFrameGrant(root, effectivePack, scope, route, mount, () => closing);
   const pageRoutes = page?.pageRoutes ?? pack.pageRoutes, fragmentRoutes = page?.fragmentRoutes ?? pack.fragmentRoutes;
-  const clientModule = staticFrame ? undefined : codeClientModule(page ?? host.page?.() ?? null);
+  const content = framePage(root);
+  const clientModule = staticFrame ? undefined : content?.module
+    ? new URL("/assets/molis-work-plugins/" + encodeURIComponent(pack.bundle) + ".js", location.origin).href
+    : codeClientModule(page ?? host.page?.() ?? null);
   const surfaces = await surfacesRead;
   scope.assertCurrent();
   if (accountTransition().preparing) throw new Error("Account is switching");
@@ -987,7 +990,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (root.dataset.expanded === "false" && childExpanded !== "false") port.postMessage({ type: "collapse" });
   }), root, { attributes: true, attributeFilter: ["data-expanded"] });
   scope.listen(document, "molis-work:model-ready", () => { state(); port.postMessage({ type: "model-ready" }); });
-  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule), channel.port2, async () => ({
+  bindFrameDocument(frame, businessScope, challenge => frameDocument(root, effectivePack, challenge, environment.initial, clientModule, content), channel.port2, async () => ({
+    initial: content?.query ? await readFrameData(root, route, grant.page_id, businessScope, { input: content.request }) : undefined,
     ...(staticFrame ? { static: true } : {}),
     interactionClaimSecret: interactionGate.claimSecret,
     teamDrafts: grant.team_drafts, realtime: grant.realtime, mount: clientMount, subjectSurfaces: surfaces, pluginTitles: readShellPluginTitles(),

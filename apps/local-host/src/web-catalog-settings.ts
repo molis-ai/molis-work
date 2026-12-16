@@ -793,7 +793,7 @@ export async function handlePluginSettingsPage(ctx: CatalogRequestContext): Prom
     const matchedSurface = liveView?.descriptor.surfaces?.find(surface => surface.target_slot_id === "workbench.settings")?.surface_id
       ?? target.view.view_id;
     const model: SettingsPageModel = { context, data, primitives: { escape: escapeHtml, text: readText } };
-    const rendered = liveView
+    const rendered = liveView?.render
       ? await Promise.resolve(liveView.render({ contribution_id: target.view.contribution_id, surface: matchedSurface, model }))
       : "";
     const renderedHtml = typeof rendered === "string" ? rendered : "";

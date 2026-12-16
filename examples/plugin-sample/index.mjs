@@ -85,8 +85,6 @@ export default definePlugin({
             { surface_id: "detail", target_slot_id: "workbench.side", format: "declarative-html" },
           ],
         },
-        // An installed code package draws its controls in client.mjs.
-        render: () => "",
       }],
       sources: {
         "sample-results": pollingSource({ manifest, createProvider: () => ({

@@ -6,7 +6,7 @@ import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host
 import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument, WORKBENCH_UI_SLOTS } from "./document-shell.js";
-import { pluginSurfaceClients } from "./plugin-workbench.js";
+import { BUILTIN_PLUGIN_WORKBENCH, pluginSurfaceClients } from "./plugin-workbench.js";
 import { pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
 import { createWorkbenchUiHost } from "./ui-composition.js";
 import { homeToolKeysScript } from "./home-plugin-navigation.js";
@@ -16,7 +16,6 @@ import { renderAppearanceNotice } from "./settings-appearance.js";
 import { pluginFrameDeclarations, scriptJson, type PluginDirectory } from "./plugin-directory.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
-import { renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
 
 
 /**
@@ -68,16 +67,19 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     ? { id: view.plugin_id, view_id: view.view_id, plugin_id: view.plugin_id, bundle: view.plugin_id, assets: [], projection: source.projection }
     : registered && { id: registered.id, view_id: view.view_id, plugin_id: registered.plugin_id, bundle: registered.bundle, assets: registered.assets };
   if (!surfaceClient) return null;
-  let html = source?.html ?? renderInstalledPluginBody(view.plugin_id);
+  let mount = source?.mount;
+  let html = source?.html;
   if (!input.resolve) {
     // The standalone workbench preview has no running partition.
-    const descriptor = uiHost.list().find(item => item.contribution_id === view.contribution_id && item.plugin_id === view.plugin_id);
-    const surface = descriptor?.surfaces?.find(item => item.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
+    const contribution = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.plugin_uuid === view.plugin_id)
+      ?.contributions.find(item => item.descriptor.contribution_id === view.contribution_id);
+    const surface = contribution?.descriptor.surfaces?.find(item => item.target_slot_id === WORKBENCH_UI_SLOTS.side.slot_id);
     if (!surface) return null;
-    html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { contribution_id: view.contribution_id, surface: surface.surface_id, model } }).html;
+    mount = { contribution_id: view.contribution_id, surface: surface.surface_id, target_slot_id: surface.target_slot_id };
+    if (contribution?.render) html = uiHost.mount({ slot: WORKBENCH_UI_SLOTS.side, contribution: { ...mount, model } }).html;
   }
-  const framed = renderPluginFrameSurface(html, view.plugin_id, view.title, false, false, surfaceClient.bundle, source?.mount,
-    view.plugin_id, source?.producer, Boolean(source && !source.projection), source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
+  const framed = renderPluginFrameSurface(html ?? {}, view.plugin_id, view.title, false, false, surfaceClient.bundle, mount,
+    view.plugin_id, source?.producer, html !== undefined && !source?.projection, source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
     placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
   return renderWorkbenchDocument({

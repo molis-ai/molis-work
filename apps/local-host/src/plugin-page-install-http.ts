@@ -30,7 +30,6 @@ export const pageInstallErrors = defineErrorCodes("host.package_install", {
 });
 
 const MAX_SHEETS = 64;
-const invalid = (message: string) => new ActionError("actions.input_invalid", message);
 
 /** What the route remembers of a preview it made: the page and project whose sheet asked (per-Home 64-entry FIFO, no wall-clock TTL under Decision 70). */
 interface Sheet {
@@ -194,7 +193,7 @@ export async function pagePackageInstall(
     const sheet = sheets?.get(body.preview_id);
     // The preview is the one this page's sheet showed the person, in this project and Home; another Home's, another page's, or one that has lapsed, installs nothing.
     if (!sheet || sheet.page_id !== pageId || sheet.project_id !== project.project_id)
-      throw pageInstallErrors.preview_unknown("这次安装的确认已经失效，请重新打开");
+      throw pageInstallErrors.preview_unknown("Install preview expired or belongs to a different page or project", { key: "workbench.plugin-page.error.preview-expired" });
     sheets!.delete(body.preview_id);
     dropIfEmpty();
     const preview_id = body.preview_id;
@@ -218,5 +217,5 @@ export async function pagePackageInstall(
       ...(release ? { open_surface: release.pluginId } : {}),
     };
   }
-  throw invalid("安装单请求无效");
+  throw new ActionError("actions.input_invalid", "Invalid install sheet request", { text_key: "common.error.invalid" });
 }

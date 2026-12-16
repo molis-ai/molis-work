@@ -57,8 +57,9 @@ test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates an
     writer.mkdir("documents/保留 空格"); writer.writeFile("documents/保留 空格/原件.txt", bytes, "create"); bytes.fill(0);
     assert.equal(Buffer.from(writer.read("documents/保留 空格/原件.txt")!).toString(), "中文\u0000original", "synchronous writes consume bytes before returning");
     writer.copyFile("documents/保留 空格/原件.txt", "documents/copy.txt");
-    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"), { code: "host.owner_file_exists" });
-    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"), { code: "host.owner_file_exists" });
+    const exists = { code: "host.owner_file_exists", text_key: "workbench.plugin-owner-files.error.exists" };
+    assert.throws(() => writer.copyFile("documents/copy.txt", "documents/copy.txt"), exists);
+    assert.throws(() => writer.writeFile("documents/copy.txt", Buffer.from("overwrite"), "create"), exists);
     assert.throws(() => writer.writeFile("documents/missing.txt", Buffer.from("missing"), "replace"), { code: "ENOENT" });
     writer.writeFile("documents/copy.txt", Buffer.from("short"), "replace");
     writer.replaceFileAtomic("catalog.json", Buffer.from("complete catalog"));
@@ -81,9 +82,10 @@ test("SHF-IO-S03 SHF-IO-S06 owner files keep Unicode bytes, exclusive creates an
 test("SHF-IO-S03 invalid paths fail before creating any parent and undeclared roots remain untouched", async t => {
   const probe = partitionOwnerFilesProbe(), f = await serveHomeRuntime(t, { pluginFixtures: { project: [probe.entry()] } });
   const { run, root } = await partitionOwnerFiles(f, probe);
+  const invalid = { code: "host.owner_file_invalid", text_key: "common.error.invalid" };
   for (const relative of ["", "/tmp/escape", "../escape", "documents/../escape", "documents//file", "documents/new/.", "documents/new/", "documents/new/../file", "documents/a\\b", "documents/a\u0000b", "C:/outside", "C:outside", "other/file", "catalog.json/child"]) {
-    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "create")), /路径|声明/u, relative);
-    await assert.rejects(run.read(client => client.stat(relative)), /路径|声明/u, relative);
+    await assert.rejects(run.write(writer => writer.writeFile(relative, Buffer.from("refused"), "create")), invalid, relative);
+    await assert.rejects(run.read(client => client.stat(relative)), invalid, relative);
     assert.equal(existsSync(root), false, relative);
   }
   await assert.rejects(run.write(writer => writer.mkdir("catalog.json")), { code: "host.owner_file_invalid" });

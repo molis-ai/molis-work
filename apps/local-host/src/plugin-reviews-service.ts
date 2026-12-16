@@ -94,7 +94,7 @@ export interface PluginReviewsServiceOptions {
 }
 
 const OPERATION_ID = /^[a-zA-Z0-9-]{8,80}$/;
-const invalid = (message: string) => new ActionError("actions.input_invalid", message);
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 const plain = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === "object" && !Array.isArray(value));
 
 /**
@@ -117,7 +117,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
   };
   const ports = () => {
     const found = options.ports();
-    if (!found) throw new ActionError("actions.connection_required", "这个 Home 的审查服务尚未接通");
+    if (!found) throw new ActionError("actions.connection_required", "Review service is unavailable", { text_key: "common.error.unavailable" });
     return found;
   };
 
@@ -125,9 +125,9 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
     async prepare<Result>(given: PluginReviewRequest, handlers: PluginReviewHandlers<Result>): Promise<PluginReviewTicket> {
       const scope = currentPluginInvocation();
       if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.definition.operation !== "command" || pluginInvocationReadOnly(scope)) {
-        throw new ActionError("actions.forbidden", "需要人审查的操作只能由本插件正在执行的命令动作发起");
+        throw new ActionError("actions.forbidden", "Review preparation requires a writable command from this plugin", { text_key: "common.error.forbidden" });
       }
-      if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("审查要带 check 与 execute");
+      if (!plain(handlers) || typeof handlers.check !== "function" || typeof handlers.execute !== "function") throw invalid("Review requires check and execute handlers");
       const request = structuredClone(given);
       const declaration = kindOf(request?.kind);
       const grant = { scopeKey: permissionScopeKey({ kind: "partition", partitionId: projectId }), capability: PLUGIN_REVIEW_PERMISSION_PREFIX + declaration.kind };
@@ -141,26 +141,26 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         assertPluginReviewHeld(authority, declaration.kind);
       };
       assertCallCurrent();
-      if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("操作标识要是 8 到 80 位的字母、数字或连字符");
-      if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("要写明操作所在的目录");
-      if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("要写明提案指纹");
+      if (typeof request.operation_id !== "string" || !OPERATION_ID.test(request.operation_id)) throw invalid("Invalid review operation ID");
+      if (typeof request.workspace_id !== "string" || !request.workspace_id) throw invalid("Review requires a workspace ID");
+      if (typeof request.proposal_fingerprint !== "string" || !request.proposal_fingerprint || request.proposal_fingerprint.length > 512) throw invalid("Missing or invalid review proposal fingerprint");
       let document = boundDocument(request.document, declaration, pluginTextOwner(manifest));
       if (request.quiet_directories !== undefined && (!Array.isArray(request.quiet_directories) || request.quiet_directories.length > 16
-        || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("quiet_directories 要是目录标识的列表");
+        || request.quiet_directories.some(id => typeof id !== "string" || !id))) throw invalid("Invalid list of idle workspace IDs");
       if (request.quiet_derived !== undefined && (!Array.isArray(request.quiet_derived) || request.quiet_derived.length > 16
-        || request.quiet_derived.some(name => typeof name !== "string" || !DERIVED_NAME.test(name)))) throw invalid("quiet_derived 必须是本安装的派生目录名");
+        || request.quiet_derived.some(name => typeof name !== "string" || !DERIVED_NAME.test(name)))) throw invalid("Invalid list of derived directories");
       const quietDerived = [...(request.quiet_derived ?? [])];
-      if (quietDerived.length && !declaration.writes_workspace) throw invalid("派生目录保护只用于写操作审查");
+      if (quietDerived.length && !declaration.writes_workspace) throw invalid("Only write reviews can reserve derived directories");
       const removal = request.remove_derived === undefined ? undefined : structuredClone(request.remove_derived);
       if (removal && (!plain(removal) || typeof removal.name !== "string" || !declaration.writes_workspace || document.kind !== "operation"
-        || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) throw invalid("移除必须绑定本次审查保护的工作树及丢弃修改确认");
+        || typeof removal.discard_changes !== "boolean" || !DERIVED_NAME.test(removal.name) || quietDerived.length !== 1 || quietDerived[0] !== removal.name)) throw invalid("Removal requires a reserved worktree and a discard decision");
       const sourceRun = request.source_run === undefined ? undefined : sourceRunOf(request.source_run);
       const place = async () => {
         const where = await resolvePlace(ports(), projectId, request.workspace_id, declaration.writes_workspace, request.quiet_directories ?? []);
         for (const name of quietDerived) where.quiet.push(await derivedDirectory(where.workspace.canonical_path, context.install_id, name));
         if (quietDerived.length) {
           const runtime = await ports().runtime();
-          if (!runtime) throw new ActionError("actions.connection_required", "运行时尚未接通，不能核对目录使用状态");
+          if (!runtime) throw new ActionError("actions.connection_required", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
           await runtime.assertDirectoriesIdle(where.quiet);
         }
         const permissions = home ? activePermissionService(home) : undefined;
@@ -177,7 +177,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
               resourcePath,
             });
             if (decision.verdict === "deny" && decision.floorId === "C-03") {
-              throw new ActionError("actions.forbidden", "目标路径未通过 C-03 路径边界核验");
+              throw new ActionError("actions.forbidden", "Review target failed the C-03 path check", { text_key: "common.error.path-protected" });
             }
           };
           checkPath(where.workspace.canonical_path);
@@ -208,7 +208,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
         assertCallCurrent();
         const now = await place();
         if (now.workspace.canonical_path !== first.workspace.canonical_path || now.source?.directory !== first.source?.directory || JSON.stringify(now.quiet) !== JSON.stringify(first.quiet)) {
-          throw new ActionError("actions.conflict", "操作所在的目录或来源已改变，请重新预览");
+          throw new ActionError("actions.conflict", "Review directory or source changed", { text_key: "workbench.plugin-reviews.error.preview-changed" });
         }
         assertCallCurrent();
         return now;
@@ -248,7 +248,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
       await scope.caller.beforeEffect();
       assertCallCurrent();
       const port = await ports().operations();
-      if (!port) throw new ActionError("actions.connection_required", "这个 Home 的审查执行方尚未接通");
+      if (!port) throw new ActionError("actions.connection_required", "Review executor is unavailable", { text_key: "common.error.unavailable" });
       const reviewDocument = pluginDocumentOf(document);
       const stored = await port.prepare({ project_id: projectId, proposal_fingerprint: fingerprint, operation, document }, {
         authority,
@@ -274,7 +274,7 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
             try {
               if (quietDerived.length) {
                 const runtime = await ports().runtime();
-                if (!runtime) throw new ActionError("actions.connection_required", "运行时尚未接通，不能核对目录使用状态");
+                if (!runtime) throw new ActionError("actions.connection_required", "Runtime unavailable for directory usage checks", { text_key: "common.error.unavailable" });
                 await runtime.assertDirectoriesIdle(now.quiet);
               }
               await handlers.execute(run.given);
@@ -289,9 +289,9 @@ export function pluginReviewsFor(options: PluginReviewsServiceOptions): { client
 
     async list(input) {
       const scope = currentPluginInvocation();
-      if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "审查记录只能在本插件的动作里读取");
+      if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Review records require a call from the owning plugin", { text_key: "common.error.forbidden" });
       if (input !== undefined && (!plain(input) || Object.keys(input).some(name => name !== "kind" && name !== "workspace_id")
-        || input.kind !== undefined && typeof input.kind !== "string" || input.workspace_id !== undefined && typeof input.workspace_id !== "string")) throw invalid("只能按 kind 与 workspace_id 读取");
+        || input.kind !== undefined && typeof input.kind !== "string" || input.workspace_id !== undefined && typeof input.workspace_id !== "string")) throw invalid("Invalid review kind or workspace filter");
       const check = () => {
         assertActive();
         assertPluginReadCurrent(context);
@@ -324,26 +324,26 @@ export function pluginNameText(manifest: PluginManifest): OwnedTextRef {
 function sourceRunOf(value: unknown): PluginVcsSourceRun {
   if (!plain(value) || typeof value.session_id !== "string" || !value.session_id || typeof value.run_id !== "string" || !value.run_id
     || value.subagent_id !== undefined && (typeof value.subagent_id !== "string" || !value.subagent_id)
-    || Object.keys(value).some(name => !["session_id", "run_id", "subagent_id"].includes(name))) throw invalid("source_run 要写明会话、轮次，可选子任务");
+    || Object.keys(value).some(name => !["session_id", "run_id", "subagent_id"].includes(name))) throw invalid("Invalid review source run reference");
   return { session_id: value.session_id, run_id: value.run_id, ...(value.subagent_id === undefined ? {} : { subagent_id: value.subagent_id as string }) };
 }
 
 /** A text on the card, bound to the plugin itself: a key of its own (or a shared `common.*` word), never a literal or another owner's. */
 function ownText(value: unknown, owner: TextOwner, field: string): OwnedTextRef {
-  if (!plain(value) || typeof value.key !== "string" || value.literal !== undefined) throw invalid(`${field} 要写成本插件语言文件里的键`);
+  if (!plain(value) || typeof value.key !== "string" || value.literal !== undefined) throw invalid(`Review ${field} requires a text key`);
   const { owner: _owner, ...ref } = value;
-  try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`${field} 的键要以本插件的名字开头`); }
+  try { return ownedTextRef(ref as TextRef, owner); } catch { throw invalid(`Review ${field} references an unowned key`); }
 }
 
 /** The plugin's document in the shape its declared kind names, with every text bound to the plugin; how much it holds is the plugin's to decide. */
 function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration, owner: TextOwner): AgentPluginReviewDocument {
-  if (!plain(value) || value.shape !== declaration.document) throw invalid(`种类 ${declaration.kind} 的审查文档形状是 ${declaration.document}`);
+  if (!plain(value) || value.shape !== declaration.document) throw invalid(`Review ${declaration.kind} requires a ${declaration.document} document`);
   const fields = (list: unknown, required: boolean) => {
     if (list === undefined && !required) return undefined;
-    if (!Array.isArray(list)) throw invalid("fields 要是列表");
+    if (!Array.isArray(list)) throw invalid("Review fields must be an array");
     return list.map((field, index): PluginReviewField => {
       if (!plain(field) || (field.value === undefined) === (field.value_text === undefined)
-        || field.value !== undefined && typeof field.value !== "string") throw invalid(`第 ${index + 1} 项 field 要有 value 或 value_text 之一`);
+        || field.value !== undefined && typeof field.value !== "string") throw invalid(`Review field ${index + 1} requires either value or value_text`);
       const label_text = ownText(field.label_text, owner, "field.label_text");
       // Data the plugin read is shown as it is; the plugin's own words about it are a key of its own, drawn in the viewer's language.
       return typeof field.value === "string" ? { label_text, value: field.value } : { label_text, value_text: ownText(field.value_text, owner, "field.value_text") };
@@ -356,16 +356,16 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
   };
   if (declaration.document === "operation") return { kind: "operation", ...common, fields: fields(value.fields, true)! };
   const mode = (mode: unknown, text: unknown, which: string) => {
-    if (text === null ? mode !== null : typeof text !== "string" || (mode !== "100644" && mode !== "100755")) throw invalid(`${which} 的文件模式与内容不一致`);
+    if (text === null ? mode !== null : typeof text !== "string" || (mode !== "100644" && mode !== "100755")) throw invalid(`File mode does not match the ${which} content`);
     return mode as "100644" | "100755" | null;
   };
-  if (!Array.isArray(value.files) || value.files.length === 0) throw invalid("files 至少要有一个文件");
+  if (!Array.isArray(value.files) || value.files.length === 0) throw invalid("File review requires at least one file");
   const seen = new Set<string>();
   const files = value.files.map((file, index) => {
     if (!plain(file) || typeof file.path !== "string" || !file.path || file.path.length > 4096 || file.path.includes("\0") || path.isAbsolute(file.path)
-      || file.path.split(/[\\/]/).includes("..") || seen.has(file.path)) throw invalid(`第 ${index + 1} 个文件的路径无效`);
+      || file.path.split(/[\\/]/).includes("..") || seen.has(file.path)) throw invalid(`Invalid path for review file ${index + 1}`);
     seen.add(file.path);
-    if (file.before_text !== null && typeof file.before_text !== "string" || file.after_text !== null && typeof file.after_text !== "string") throw invalid(`第 ${index + 1} 个文件的内容无效`);
+    if (file.before_text !== null && typeof file.before_text !== "string" || file.after_text !== null && typeof file.after_text !== "string") throw invalid(`Invalid content for review file ${index + 1}`);
     return { path: file.path, before_text: file.before_text as string | null, after_text: file.after_text as string | null,
       before_mode: mode(file.before_mode, file.before_text, "before"), after_mode: mode(file.after_mode, file.after_text, "after") };
   });
@@ -382,12 +382,12 @@ function boundDocument(value: unknown, declaration: PluginReviewKindDeclaration,
 async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, workspaceId: string, writes: boolean, quiet: readonly string[]) {
   const workspaces = await ports.workspaces(projectId);
   const workspace = workspaces.find(item => item.workspace_id === workspaceId && item.realpath_verified);
-  if (!workspace) throw new ActionError("actions.missing", "这个目录已不在项目里，或位置未核实");
+  if (!workspace) throw new ActionError("actions.missing", "Review workspace is missing or unverified", { text_key: "workbench.plugin-reviews.error.folder-missing" });
   if (writes && !(await ports.writable(projectId)).includes(workspaceId)) throw directoryReadOnly(workspaceId);
-  if (ports.made && !await ports.made(projectId, workspaceId)) throw new ActionError("actions.conflict", "这个文件夹还没有建立");
+  if (ports.made && !await ports.made(projectId, workspaceId)) throw new ActionError("actions.conflict", "Review workspace has not been created", { text_key: "workbench.plugin-reviews.error.folder-not-created" });
   const quietPaths = quiet.map(id => {
     const found = workspaces.find(item => item.workspace_id === id && item.realpath_verified);
-    if (!found) throw new ActionError("actions.missing", "要求保持安静的目录已不在项目里");
+    if (!found) throw new ActionError("actions.missing", "Required idle workspace is missing or unverified", { text_key: "workbench.plugin-reviews.error.folder-missing" });
     return found.canonical_path;
   });
   return { workspace, quiet: quietPaths };
@@ -403,36 +403,36 @@ async function resolvePlace(ports: PluginReviewsHostPorts, projectId: string, wo
 async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string, source: PluginVcsSourceRun,
   calling: { plugin_id: string; install_id: string } | null, output: ProjectWorkspaceRef): Promise<{ directory: string }> {
   const runtime = await ports.runtime();
-  if (!runtime) throw new ActionError("actions.connection_required", "Agent 运行时尚未接通，不能读取来源");
+  if (!runtime) throw new ActionError("actions.connection_required", "Agent runtime unavailable for source lookup", { text_key: "common.error.unavailable" });
   // A conversation deleted since (by its owner, or with its project) took its rounds along: the source is gone.
   const session = await runtime.readSession({ runtime_id: "prologue", session_id: source.session_id }).catch((error: unknown) => {
-    if ((error as { code?: unknown } | null)?.code === "agent.session_unknown") throw vcsErrors.source_missing("来源会话已删除", undefined, { reason: "run" });
+    if ((error as { code?: unknown } | null)?.code === "agent.session_unknown") throw vcsErrors.source_missing("Source session was deleted", { key: "workbench.plugin-reviews.error.session-deleted" }, { reason: "run" });
     throw error;
   });
-  if (session.owner.project_id !== projectId) throw vcsErrors.source_foreign("来源会话不属于本项目", undefined, { reason: "project" });
-  if (!calling) throw new ActionError("actions.forbidden", "带来源的操作只能由拥有那个会话的插件经动作发起");
-  if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw vcsErrors.source_foreign("来源会话不属于发起这次调用的插件安装", undefined, { reason: "installation" });
-  if (session.recovery) throw vcsErrors.source_unsettled("来源会话的结果仍需核对", undefined, { reason: "recovery" });
+  if (session.owner.project_id !== projectId) throw vcsErrors.source_foreign("Source session belongs to a different project", { key: "workbench.plugin-reviews.error.other-project" }, { reason: "project" });
+  if (!calling) throw new ActionError("actions.forbidden", "Source access requires a call from the session owner", { text_key: "common.error.forbidden" });
+  if (session.owner.plugin_id !== calling.plugin_id || session.owner.install_id !== calling.install_id) throw vcsErrors.source_foreign("Source session belongs to a different plugin installation", { key: "workbench.plugin-reviews.error.other-plugin" }, { reason: "installation" });
+  if (session.recovery) throw vcsErrors.source_unsettled("Source session needs reconciliation", { key: "workbench.plugin-reviews.error.check-result" }, { reason: "recovery" });
   const ref = session.runs.find(run => run.run_id === source.run_id);
-  if (!ref) throw vcsErrors.source_missing("这一轮不在来源会话里", undefined, { reason: "run" });
+  if (!ref) throw vcsErrors.source_missing("Source run is missing from its session", { key: "workbench.plugin-reviews.error.run-missing" }, { reason: "run" });
   const run = await runtime.read(ref);
-  if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("这一轮或会话里后来的一轮仍在执行或需核对");
-  if (!output.realpath_verified) throw new ActionError("actions.conflict", "项目的默认工作目录位置未核实");
+  if (!isTerminalAgentPhase(run.phase) || session.latest_run && !isTerminalAgentPhase(session.latest_run.phase)) throw vcsErrors.source_unsettled("Source run or a later run is not settled", { key: "workbench.plugin-reviews.error.run-pending" });
+  if (!output.realpath_verified) throw new ActionError("actions.conflict", "Default workspace path is unverified", { text_key: "workbench.plugin-reviews.error.default-unverified" });
   if (source.subagent_id === undefined) {
     const place = run.frozen.directories?.execution, directory = run.frozen.directory;
-    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("这一轮没有在独立目录里跑，没有可取的来源", undefined, { reason: "worktree" });
-    if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "这一轮冻结的默认工作目录已不是这个目录");
+    if (place?.kind !== "worktree" || !directory?.realpath_verified) throw vcsErrors.source_missing("Source run has no verified worktree", { key: "workbench.plugin-reviews.error.no-separate-folder" }, { reason: "worktree" });
+    if (run.frozen.directories!.default !== output.workspace_id) throw new ActionError("actions.conflict", "Default workspace differs from the frozen run workspace", { text_key: "workbench.plugin-reviews.error.default-changed" });
     await runtime.assertDirectoriesIdle([output.canonical_path, directory.canonical_path]);
     return { directory: directory.canonical_path };
   }
-  if (!runtime.subagents) throw new ActionError("actions.connection_required", "子任务服务尚未接通");
+  if (!runtime.subagents) throw new ActionError("actions.connection_required", "Subagent service is unavailable", { text_key: "common.error.unavailable" });
   const children = await runtime.subagents.list(ref), child = children.find(item => item.subagent_id === source.subagent_id);
   if (!child || !["completed", "failed", "cancelled"].includes(child.state) || children.some(item => ["running", "reconcile-required"].includes(item.state))) {
-    throw vcsErrors.source_unsettled("子任务尚未结束或有结果待核对");
+    throw vcsErrors.source_unsettled("Source subagent is missing or a subagent has not settled", { key: "workbench.plugin-reviews.error.subtask-pending" });
   }
-  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "这一轮跑的目录已不是这个项目的默认工作目录");
+  if (run.frozen.directory?.canonical_path !== output.canonical_path) throw new ActionError("actions.conflict", "Run directory differs from the current default workspace", { text_key: "workbench.plugin-reviews.error.default-changed" });
   const frozen = run.frozen.subagent_workspaces?.find(entry => entry.directory.canonical_path === child.workspace_path);
-  if (!frozen || !child.workspace_path) throw new ActionError("actions.conflict", "子任务的目录已不是这一轮为它建的");
+  if (!frozen || !child.workspace_path) throw new ActionError("actions.conflict", "Subagent workspace does not match the frozen run", { text_key: "workbench.plugin-reviews.error.subtask-folder-changed" });
   await runtime.assertDirectoriesIdle([output.canonical_path, child.workspace_path]);
   return { directory: child.workspace_path };
 }
@@ -444,11 +444,11 @@ async function resolveSourceRun(ports: PluginReviewsHostPorts, projectId: string
 export function pluginSourceRunResolver(ports: () => PluginReviewsHostPorts | undefined) {
   return Object.freeze({
     async resolveSourceRun(caller: { readonly plugin_id: string; readonly install_id: string; readonly project_id: string | null }, source_run: PluginVcsSourceRun): Promise<{ readonly directory: string }> {
-      if (!caller.project_id) throw new ActionError("actions.forbidden", "来源只能在项目里读取");
+      if (!caller.project_id) throw new ActionError("actions.forbidden", "Source lookup requires a project", { text_key: "common.error.forbidden" });
       const found = ports();
-      if (!found) throw new ActionError("actions.connection_required", "这个 Home 的审查服务尚未接通");
+      if (!found) throw new ActionError("actions.connection_required", "Review service is unavailable", { text_key: "common.error.unavailable" });
       const output = await found.defaultDirectory(caller.project_id);
-      if (!output) throw new ActionError("actions.conflict", "项目还没有默认工作目录");
+      if (!output) throw new ActionError("actions.conflict", "Project has no default workspace", { text_key: "workbench.plugin-reviews.error.no-default" });
       return resolveSourceRun(found, caller.project_id, sourceRunOf(source_run), { plugin_id: caller.plugin_id, install_id: caller.install_id }, output);
     },
   });

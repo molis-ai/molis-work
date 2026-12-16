@@ -1,10 +1,10 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { existingPartitionPluginHost, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
+import { STATUS_CODES } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,6 +14,7 @@ import type { PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/pla
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { installRecordsOf } from "./fixtures/plugin-installations.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 /**
  * The HTTP operations every Runtime plugin shares (restart, release-quarantine, upgrade, "not running", then the
@@ -22,6 +23,7 @@ import { installRecordsOf } from "./fixtures/plugin-installations.js";
  * as the plugin, before and after the code moved out of the Coding surface into the project's entry (`project-plugin-http.ts`).
  */
 const CODING = "4195638c-0ef3-4d89-9f95-e97baad5e8c8";
+const zh = pageTextForPacks("zh", chinesePagePacks());
 
 /** A project with Coding enabled whose install failed to start, behind the product's web server. */
 async function withCrashedCoding(run: (api: {
@@ -58,6 +60,7 @@ async function withCrashedCoding(run: (api: {
     const runtime = new PluginRuntime(repository, undefined, { owners: HOST_CODE_OWNERS, maxRecoveryAttempts: 1, assertPresentation: () => undefined });
     const installed = runtime.install({ definition: registerHostCode(failing), deployment: "local", grants: failing.manifest.permissions.map(p => p.permission) }).install;
     await assert.rejects(runtime.start(installed.install_id), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
+    assert.equal(repository.get(installed.install_id)!.state, "crashed");
     repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });
     await run({ base: `/projects/${projectId}`, projectId, root, request, repository, installId: installed.install_id });
   } finally {
@@ -68,33 +71,37 @@ async function withCrashedCoding(run: (api: {
 }
 
 test("a plugin that is not running answers 503 with its own reason, a retry needs a POST, and the restart brings it back (route operations)", async () => {
-  await withCrashedCoding(async ({ base, projectId, root, request, installId }) => {
+  await withCrashedCoding(async ({ base, request, root, projectId, installId }) => {
     const route = (operation: string) => `${base}/api/plugins/${CODING}/${operation}`;
     // The first request starts the project's platform; the plugin comes up crashed and says why.
     // The page says it in the platform's words, not the message the start threw (12-05 security review).
-    const pageBefore = await (await request(base)).text();
+    const startFailed = "workbench.project-plugin-stages.start-failed";
+    assert.ok((await (await request(base)).text()).includes(zh(startFailed)));
     const platform = existingPartitionPluginHost(root)!.platform(CODING, projectId)!;
-    const reason = runWithLocale("zh", () => uiText.text("workbench.project-plugin-stages.start-failed"));
-    assert.ok(pageBefore.includes(reason));
-    assert.equal(platform.supervisor.state(CODING)?.code, "plugin.state_invalid");
-    assert.equal(platform.supervisor.state(CODING)?.text_key, "workbench.project-plugin-stages.start-failed");
-    {
-      const operation = "state";
-      const notRunning = await request(route(operation));
-      assert.equal(notRunning.status, 503, `${operation} while the plugin is not running`);
-      assert.equal((await notRunning.json()).error, reason);
-    }
-    for (const [operation, sentence] of [["restart", "重试必须通过 POST 确认"], ["release-quarantine", "重试必须通过 POST 确认"], ["upgrade", "升级必须通过 POST 确认"]]) {
+    const checkStopped = async () => {
+      const notRunning = await request(route("state"));
+      assert.equal(notRunning.status, 503);
+      assert.deepEqual(await notRunning.json(), { code: "actions.plugin_unavailable", text_key: startFailed, error: zh(startFailed) });
+      assert.equal(platform.installRecords.get(installId)!.state, "crashed");
+    };
+    await checkStopped();
+    for (const operation of ["restart", "release-quarantine", "upgrade"]) {
       const refused = await request(route(operation));
       assert.equal(refused.status, 405, operation);
-      assert.deepEqual(await refused.json(), { error: sentence });
+      const method = STATUS_CODES[405]!;
+      assert.deepEqual(await refused.json(), { error: method.charAt(0) + method.slice(1).toLowerCase() });
     }
-    // The project's instance keeps the plugin's lifecycle (batch 109): its state route says what the Home's install row does not.
-    assert.equal((await (await request(route("state"))).json()).error, reason);
-    assert.equal(platform.installRecords.get(installId)?.state, "crashed", "a refused retry changes nothing");
+    await checkStopped(); // None of the wrong methods changed the partition's instance.
     const restarted = await request(route("restart"), "POST", {});
     assert.equal(restarted.status, 200, await restarted.clone().text());
     assert.equal((await restarted.json()).state.status, "running");
+    const release = await request(route("release-quarantine"), "POST", {});
+    assert.equal(release.status, 409);
+    const key = "workbench.plugin-route.error.not-quarantined";
+    assert.partialDeepStrictEqual(await release.json(), {
+      code: "actions.conflict", text_key: key, error: zh(key),
+      state: { status: "failed", code: "plugin.state_invalid", message: zh(key) },
+    });
     assert.equal((await request(route("state"))).status, 200, "the restarted plugin answers its state route");
     // The Coding surface follows the restart: the page that showed the failure shows the plugin.
     const page = await (await request(base)).text();
@@ -118,8 +125,9 @@ test("an upgrade that does not happen answers 409 with the supervisor's reason a
     const before = repository.get(installId)!;
     const refused = await request(upgrade, "POST", {});
     assert.equal(refused.status, 409);
-    const reason = runWithLocale("zh", () => uiText.text("workbench.plugin-runtime.error.upgrade-blocked"));
-    assert.deepEqual(await refused.json(), { error: reason, code: "plugin.state_invalid" });
+    const key = "workbench.project-plugin-stages.quarantined";
+    assert.deepEqual(await refused.json(), { code: "plugin.state_invalid", text_key: key, error: zh(key) });
+    assert.equal(platform.installRecords.get(installId)!.state, "quarantined");
     assert.equal(repository.get(installId)!.manifest_digest, before.manifest_digest);
   });
 });

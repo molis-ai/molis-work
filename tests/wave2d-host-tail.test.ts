@@ -343,7 +343,7 @@ test("P1-27 assertSafeRegexPattern blocks optional-inside-repeat exponential ReD
     "^https://([a-z]?[a-z])+\\.example\\.com$",
     "^https://(a+)+\\.example\\.com$",
   ]) {
-    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid" }, bad);
+    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" }, bad);
   }
   assert.doesNotThrow(() => assertSafeRegexPattern("^https://(?:sandbox/)?[a-z0-9-]+\\.example\\.com$", "test"));
 });

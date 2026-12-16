@@ -141,8 +141,8 @@ interface Page {
   selection?: PageSelection;
   surfaceSlots?: ReturnType<typeof pageSurfaceSlotState>;
 }
-const refused = () => new ActionError("actions.forbidden", "插件页面权限已失效或未声明此入口");
-const cancelled = () => new ActionError("actions.cancelled", "插件页面已关闭，这次请求已结束");
+const refused = () => new ActionError("actions.forbidden", "Plugin page authority expired or does not cover this entry", { text_key: "workbench.plugin-page.error.access" });
+const cancelled = () => new ActionError("actions.cancelled", "Request cancelled when the plugin page closed", { text_key: "workbench.plugin-page.error.closed" });
 const homes = new Map<string, PluginPageAuthority>();
 const hostBindings = new WeakMap<PluginPageAuthority, number>();
 const requests = new WeakMap<IncomingMessage, { page: Page; check(): void; pageCurrent(): void; signal: AbortSignal; surfaceSlot: boolean; checkSource(source: unknown): void }>();
@@ -260,7 +260,7 @@ export class PluginPageAuthority {
     const id = randomUUID(), origin_page = randomUUID();
     const match = pluginRouteMatcher(activation.manifest);
     const owner = this.slots.capture(() => this.close(id));
-    if (!owner) throw new ActionError("actions.unavailable", "打开的插件页面过多，请关闭不用的页面");
+    if (!owner) throw new ActionError("actions.unavailable", "Plugin page limit reached", { text_key: "workbench.plugin-page.error.too-many" });
     const refreshOwner = this.owners.get(activation)!;
     this.pages.set(id, { origin_page, refreshOwner, activation, project_id: projectId, requests: new Set(), owner, match, assertScope, selection: selected });
     return { page_id: id, ...(this.teamDrafts && projectId && manifest.realtime?.rooms === true ? {realtime: true as const} : {}), ...(this.teamDrafts ? {team_drafts: true as const} : {}), refresh: { origin_page, activation: refreshOwner.generation, partition_id: activation.project_id,

@@ -3,9 +3,8 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginExecutionControl, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginPlatform } from "./plugin-platform.js";
-import type { PluginRouteRouter } from "@molis-ai/molis-work-plugin-runtime";
+import type { PluginRouteRouter, PluginSupervisorState } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { offerRoutedMaterialLink, offerRoutedNamedSkills, offerRoutedOriginalFile, offerRoutedOriginalInput } from "./plugin-actions-client.js";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
@@ -15,7 +14,7 @@ import { offeredOriginalFile } from "./material-original-entry.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
 import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
-import { readLocalWebJson, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { runningPluginText } from "./running-plugin-text.js";
 import { withPluginRefusalWords } from "./ui-error-words.js";
 
@@ -54,11 +53,11 @@ interface RuntimePluginRouteControls {
 function takeOriginalInput(body: unknown, installId: string | null | undefined, control: PluginExecutionControl | undefined): unknown {
   if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "original_input")) return body;
   const { original_input: offered, ...input } = body as Record<string, unknown>;
-  if (!installId || !control || !offered || typeof offered !== "object" || Array.isArray(offered)) throw new ActionError("actions.input_invalid", "原始输入信封无效");
+  if (!installId || !control || !offered || typeof offered !== "object" || Array.isArray(offered)) throw new ActionError("actions.input_invalid", "Invalid original input envelope", { text_key: "common.error.invalid" });
   const value = offered as Record<string, unknown>;
   if (Object.keys(value).some(key => key !== "input_id" && key !== "text" && key !== "use") || typeof value.input_id !== "string"
     || value.use !== undefined && value.use !== "supplement" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(value.input_id) || typeof value.text !== "string" || !value.text.trim()) {
-    throw new ActionError("actions.input_invalid", "原始输入信封无效");
+    throw new ActionError("actions.input_invalid", "Invalid original input envelope", { text_key: "common.error.invalid" });
   }
   offerRoutedOriginalInput(control, { ...(value.use === "supplement" ? { use: "supplement" as const } : {}), install_id: installId, input_id: value.input_id, text: value.text, written_by: "person", occurred_at: new Date().toISOString() });
   return input;
@@ -72,11 +71,11 @@ function takeOriginalInput(body: unknown, installId: string | null | undefined, 
 function takeNamedSkills(body: unknown, installId: string | null | undefined, control: PluginExecutionControl | undefined): unknown {
   if (!body || typeof body !== "object" || Array.isArray(body) || !Object.hasOwn(body, "named_skills")) return body;
   const { named_skills: offered, ...input } = body as Record<string, unknown>;
-  if (!installId || !control) throw new ActionError("actions.input_invalid", "点名信封无效");
+  if (!installId || !control) throw new ActionError("actions.input_invalid", "Invalid named skills envelope", { text_key: "common.error.invalid" });
   // A field a ref does not declare is dropped here, as on the action chain (batch 113 W1-b): only the declared ref reaches the named list.
   let refs: SkillSelection[];
   try { refs = assertActionInput({ type: "array", items: SKILL_SELECTION_SCHEMA }, offered) as SkillSelection[]; }
-  catch { throw new ActionError("actions.input_invalid", "点名信封无效"); }
+  catch { throw new ActionError("actions.input_invalid", "Invalid named skills envelope", { text_key: "common.error.invalid" }); }
   const own = refs.filter(ref => ref.install_id === installId);
   if (own.length) offerRoutedNamedSkills(control, own);
   return input;
@@ -100,9 +99,17 @@ export function matchPluginRoute<Match extends { readonly plugin_id: string }>(
       try { return encodeURIComponent(decodeURIComponent(part)); } catch { return encodeURIComponent(part); }
     }).join("/");
     const declared = match(method, literal);
-    if (declared && declared.plugin_id === pluginId) throw hostErrors.request_path_invalid("请求路径里有无效的编码");
+    if (declared && declared.plugin_id === pluginId) throw hostErrors.request_path_invalid("Malformed percent encoding in plugin route", { key: "common.error.invalid" });
     return null;
   }
+}
+
+/** The page needs the installation's state, never the diagnostic from the failed start. */
+function stoppedPluginKey(state: PluginSupervisorState, quarantined: boolean) {
+  if (state.status === "starting") return "workbench.project-plugin-stages.starting";
+  if (state.status === "blocked") return "workbench.project-plugin-stages.blocked";
+  if (state.code === "plugin.revoked") return "workbench.home-plugin-page.plugin-disabled";
+  return quarantined || state.code === "plugin.quarantined" ? "workbench.project-plugin-stages.quarantined" : "workbench.project-plugin-stages.start-failed";
 }
 
 /**
@@ -125,27 +132,45 @@ export async function dispatchRuntimePluginRoute(
   if (records.length > 0 && records.every(record => record.state === "uninstalled")) {
     // Its own routes answer that it is not installed, as a Home plugin's do (BL-755); a lifecycle operation is another handler's.
     if (PLUGIN_MANAGEMENT_OPERATIONS.has(operation)) return false;
-    const missing = actionErrorResponse(new ActionError("actions.missing", "这个插件未安装"));
-    sendLocalWebJson(response, missing.status, missing.body);
+    sendLocalWebRefusal(response, new ActionError("actions.missing", "Plugin is not installed", { text_key: "workbench.installed-plugin.not-found" }));
     return true;
   }
+  const quarantined = records.some(record => record.state === "quarantined");
   if (operation === "restart" || operation === "release-quarantine") {
-    if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "重试必须通过 POST 确认" }); return true; }
+    if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
     const state = await platform.supervisor.restart(pluginId, { release_quarantine: operation === "release-quarantine" });
-    sendLocalWebJson(response, state.status === "running" ? 200 : 409, { state });
-    return true;
-  }
-  if (operation === "upgrade") {
-    if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "升级必须通过 POST 确认" }); return true; }
-    const state = await platform.upgrade(pluginId);
-    if (!state || state.status !== "running") {
-      sendLocalWebJson(response, 409, { error: state?.message ?? "插件升级失败", code: state?.code ?? "plugin_upgrade_failed" });
+    if (state.status !== "running") {
+      const refusal = new ActionError("actions.conflict", "Plugin restart failed", {
+        text_key: operation === "release-quarantine" && state.code === "plugin.state_invalid" && !quarantined
+          ? "workbench.plugin-route.error.not-quarantined" : stoppedPluginKey(state, quarantined),
+      });
+      respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status,
+        { ...body, state: { ...state, message: body.error } }) }, refusal);
       return true;
     }
     sendLocalWebJson(response, 200, { state });
     return true;
   }
-  if (active.status !== "running") { sendLocalWebJson(response, 503, { error: active.message ?? "插件未能启动" }); return true; }
+  if (operation === "upgrade") {
+    if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    const state = await platform.upgrade(pluginId);
+    if (!state || state.status !== "running") {
+      const refusal = new ActionError("actions.conflict", "Plugin upgrade failed", {
+        text_key: quarantined ? "workbench.project-plugin-stages.quarantined" : "workbench.plugin-workbench.plugin-upgrade-failed",
+      });
+      // The upgrade route reports the supervisor's code, including codes outside the action vocabulary.
+      respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status,
+        { ...body, code: state?.code ?? "plugin_upgrade_failed" }) }, refusal);
+      return true;
+    }
+    sendLocalWebJson(response, 200, { state });
+    return true;
+  }
+  if (active.status !== "running") {
+    sendLocalWebRefusal(response, new ActionError("actions.plugin_unavailable", "Plugin is not running",
+      { text_key: stoppedPluginKey(active, quarantined) }));
+    return true;
+  }
   const installId = active.install_id;
   return answerPluginRoute({ ...(installId ? { install_id: installId } : {}), router: platform.router(),
     // A route's own permission is the installation's, asked of the permission service now, whoever calls and whatever else they hold:
@@ -193,9 +218,7 @@ export async function answerPluginRoute(target: RoutedInstallation, pluginId: st
       body = takeNamedSkills(takeOriginalInput(body, installId, controls.execution), installId, controls.execution);
     }
     catch (error) {
-      if (!(error instanceof ActionError)) throw error;
-      const refusal = actionErrorResponse(error);
-      sendLocalWebJson(response, refusal.status, refusal.body);
+      sendLocalWebRefusal(response, error);
       return true;
     }
   }

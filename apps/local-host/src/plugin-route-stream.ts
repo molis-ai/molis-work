@@ -73,7 +73,7 @@ export async function answerPluginRouteStream(response: ServerResponse,
     await waitDrained();
     if (!result) {
       markMutationResponseFailed(response);
-      write(errorLine(new ActionError("actions.missing", readErrorWord("common.error.endpoint-not-found"))));
+      write(errorLine(new ActionError("actions.missing", "Streamed plugin route not found", { text_key: "common.error.endpoint-not-found" })));
     } else if (result.status >= 200 && result.status < 300) {
       write({ type: "result", result: withPluginInteraction(result.body) });
     } else {

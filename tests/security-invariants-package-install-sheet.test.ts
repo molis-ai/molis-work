@@ -39,7 +39,12 @@ async function sheetHome(t: TestContext) {
 async function refusedWith(response: Response, status: number, code: string) {
   const text = await response.text();
   assert.equal(response.status, status, text);
-  assert.equal((JSON.parse(text) as { code?: string }).code, code, text);
+  const refusal = JSON.parse(text);
+  assert.equal(refusal.code, code, text);
+  if (code === "host.package_install.preview_unknown") {
+    assert.equal(refusal.text_key, "workbench.plugin-page.error.preview-expired");
+    assert.equal(refusal.details.install_phase, "install");
+  }
 }
 
 interface View { preview_id: string; plugin_id: string; replacing: boolean; runtime_scope: string; replacing_author?: string; publisher: { label: string };

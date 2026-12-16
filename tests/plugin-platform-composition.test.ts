@@ -364,7 +364,7 @@ test('committed changes to a port\'s process item refresh existing inputs across
     await afterWatcher(); assert.equal(refreshes, 0, 'another project does not invalidate this input graph');
     assert.throws(() => createPluginPlatform({ actions: pluginActions(store, DEMO_PROJECT_ID), project_id: DEMO_PROJECT_ID,
       actor_id: 'tester', db: store.db, journal: other, artifacts, processItems, ui: new UiHost(), home: null,
-      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), /当前项目连接/u);
+      privateStorageFor: () => ({ get: () => null, set: () => {}, delete: () => false }) }), { name: "Error", message: /journal\.db.*project.*connection/iu });
     store.db.exec('BEGIN IMMEDIATE');
     const rolledBackHeard = heard();
     processItems.commands.markUnavailable({ actor_id: 'tester', ...first, reason: 'rolled back' });

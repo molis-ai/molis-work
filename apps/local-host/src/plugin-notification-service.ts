@@ -21,24 +21,24 @@ export function pluginNotificationsFor(manifest: PluginManifest, context: Plugin
     assertActive(); context.requireGrant(NOTIFICATIONS_WRITE_PERMISSION);
     const current = record();
     if (!generation || current?.installation_generation !== generation || current.state !== "running") {
-      throw new ActionError("actions.forbidden", "通知所属安装已停止或撤权");
+      throw new ActionError("actions.forbidden", "Notification sender stopped or lost permission", { text_key: "common.error.forbidden" });
     }
     if (!scope || scope.caller.project_id !== projectId || pluginInvocationReadOnly(scope)) {
-      throw new ActionError("actions.forbidden", "通知投递需要当前项目中的可写插件调用");
+      throw new ActionError("actions.forbidden", "Notifications require a writable call in the current project", { text_key: "common.error.forbidden" });
     }
     assertCapturedPluginActionCurrent(scope, context);
     if ("scene" in scope || "definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION))
-      || "job" in scope && !scope.caller.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION)) throw new ActionError("actions.forbidden", "通知投递需要可等待的并行动作");
+      || "job" in scope && !scope.caller.permissions.includes(NOTIFICATIONS_WRITE_PERMISSION)) throw new ActionError("actions.forbidden", "Notification sender lacks a concurrent action or job with write permission", { text_key: "common.error.forbidden" });
   };
   const validateTarget = (input: PluginNotificationInput): string => {
     for (const field of ["key", "title", "summary", "body"] as const) {
       if (typeof input[field] !== "string" || (field !== "summary" && !input[field].trim())) {
-        throw new ActionError("actions.input_invalid", "通知字段无效：" + field);
+        throw new ActionError("actions.input_invalid", `Invalid notification field: ${field}`, { text_key: "common.error.invalid" });
       }
     }
     const target = input.open_plugin_id ?? manifest.plugin_uuid;
     if (typeof target !== "string" || target !== manifest.plugin_uuid && !installations?.list().some(item => item.plugin_id === target)) {
-      throw new ActionError("actions.input_invalid", "通知只能打开当前项目中已安装的插件");
+      throw new ActionError("actions.input_invalid", "Notification target is not installed in this project", { text_key: "workbench.plugin-notification.error.target-missing" });
     }
     return target;
   };

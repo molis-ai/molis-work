@@ -585,7 +585,7 @@ test("P1FX3-01 plugin pages and word grants share slots only within the issuing 
 
   const open = () => pages.open(manifest.plugin_uuid, null, source.actor_id);
   const grant = () => pages.grantText(null, source, new Set(["title"]), () => {});
-  const full = { code: "actions.unavailable", message: /打开的插件页面过多/u };
+  const full = { code: "actions.unavailable", text_key: "workbench.plugin-page.error.too-many" };
   for (const kind of ["native", "browser"] as const) {
     const issuer = pageIssuer(sessions, kind);
     withWebSessionRequest(issuer, () => {

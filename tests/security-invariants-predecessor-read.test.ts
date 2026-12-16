@@ -25,6 +25,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { codeBundle, packageAuthor } from "./fixtures/code-package.js";
 
+const noAccess = { name: "ActionError", code: "actions.forbidden", text_key: "workbench.plugin-predecessor.error.no-access" };
 const PREDECESSOR_UUID = "11111111-1111-4111-8111-111111111111";
 const SUCCESSOR_UUID = "22222222-2222-4222-8222-222222222222";
 const OTHER_UUID = "33333333-3333-4333-8333-333333333333";
@@ -164,12 +165,12 @@ test("S-predecessor-read refuses predecessor access without explicit install con
     capability: capability.readPredecessor(PREDECESSOR_UUID),
     enabled: false,
   });
-  assert.throws(() => reader.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
-  assert.throws(() => reader.all("SELECT body FROM notes"), /已撤销|未获授权/);
-  assert.throws(() => handle.client.database(), /已撤销|未获授权/);
-  assert.throws(() => handle.client.files!.read("export.txt"), /已撤销|未获授权/);
-  assert.throws(() => handle.client.files!.stat("export.txt"), /已撤销|未获授权/);
-  assert.throws(() => handle.client.files!.list(""), /已撤销|未获授权/);
+  assert.throws(() => reader.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
+  assert.throws(() => reader.all("SELECT body FROM notes"), noAccess);
+  assert.throws(() => handle.client.database(), noAccess);
+  assert.throws(() => handle.client.files!.read("export.txt"), noAccess);
+  assert.throws(() => handle.client.files!.stat("export.txt"), noAccess);
+  assert.throws(() => handle.client.files!.list(""), noAccess);
   handle.dispose();
 
   // Re-granting allows a fresh activation; disabling the plugin immediately refuses held handles too (C-09).
@@ -191,8 +192,8 @@ test("S-predecessor-read refuses predecessor access without explicit install con
   assert.equal(reader3.get("SELECT body FROM notes WHERE id = ?", ["n1"])?.body, "secret-a");
 
   active.get(PROJECT_A)!.delete(SUCCESSOR_UUID);
-  assert.throws(() => reader3.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /未获授权|已撤销/);
-  assert.throws(() => handle3.client.files!.read("export.txt"), /未获授权|已撤销/);
+  assert.throws(() => reader3.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
+  assert.throws(() => handle3.client.files!.read("export.txt"), noAccess);
   isActive = false;
   handle3.dispose();
 });
@@ -646,14 +647,14 @@ test("P1-11 home-scoped supersedes plugin records consent in home scope, reads p
     effect: "deny",
     source: "ui_toggle",
   });
-  assert.throws(() => readerA.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  assert.throws(() => readerA.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
   assert.deepEqual(readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), { body: "home-note-b" }, "partition A deny does not break partition B");
 
   // Partition disablement immediately refuses reads in partition B and latches the held handle closed (C-09).
   active.get(PROJECT_B)!.delete(SUCCESSOR_UUID);
-  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
+  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
   active.get(PROJECT_B)!.add(SUCCESSOR_UUID);
-  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/, "revoked handle stays permanently closed even after re-enabling");
+  assert.throws(() => readerB.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess, "revoked handle stays permanently closed even after re-enabling");
 
   // Fail closed: any UPS refusal floor other than `permissions.deny.predecessor_not_held` refuses even when Home consent exists.
   const otherFloorPermissions = {
@@ -681,6 +682,6 @@ test("P1-11 home-scoped supersedes plugin records consent in home scope, reads p
     capability: capability.readPredecessor(PREDECESSOR_UUID),
     enabled: false,
   });
-  assert.throws(() => readerB2.get("SELECT body FROM notes WHERE id = ?", ["n1"]), /已撤销|未获授权/);
-  assert.throws(() => handleB2.client.files!.read("export.txt"), /已撤销|未获授权/);
+  assert.throws(() => readerB2.get("SELECT body FROM notes WHERE id = ?", ["n1"]), noAccess);
+  assert.throws(() => handleB2.client.files!.read("export.txt"), noAccess);
 });

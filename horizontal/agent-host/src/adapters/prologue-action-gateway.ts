@@ -24,8 +24,8 @@ import { actionClientFailure, modelActionFailure, runActionTool, UnknownSkillHan
 import { accountPostQuery, actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
-/** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
-export function businessChildTools(parentNames: readonly string[], execution: string): string[] {
+/** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
+export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
   const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
   const tools = parentNames.filter(name => allowed.includes(name));
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);

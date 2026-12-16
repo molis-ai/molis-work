@@ -1,5 +1,5 @@
 import {
-  SUBMIT_RESULT_TOOL, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS,
+  SUBMIT_RESULT_TOOL, SUBAGENT_HOST_TOOLS,
   type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -136,7 +136,7 @@ function reviewRoles(agent: AgentManifest, promptIds: ReadonlySet<string>): Revi
   return { problems, ids, workspaceParents };
 }
 
-/** One role that passed the identity check: its workspace, execution and prompts. */
+/** One role that passed the identity check: its execution, tools and prompts. */
 function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, promptIds: ReadonlySet<string>): string[] {
   const problems: string[] = [];
   if (Boolean(role.host_tools?.includes(SUBMIT_RESULT_TOOL)) !== (role.result_schema !== undefined)
@@ -150,20 +150,11 @@ function agentRoleProblems(agent: AgentManifest, role: AgentRoleDeclaration, pro
     && typeof ref.source.plugin_id === "string" && Boolean(ref.source.plugin_id) && validToken(ref.skill_id)))) {
     problems.push(`Agent 角色 ${role.role_id} 的技能需写成 { source: { kind: "plugin", plugin_id }, skill_id }`);
   }
-  if (role.workspace !== undefined && role.workspace !== "required" && role.workspace !== "none" && role.workspace !== "business") {
-    problems.push(`Agent 角色 ${role.role_id} 的工作区声明无效`);
+  if (role.execution !== undefined && role.execution !== "read-only" && role.execution !== "text-edit" && role.execution !== "operate") {
+    problems.push(`Agent 角色 ${role.role_id} 的执行方式无效`);
   }
-  if (role.workspace === "business" && (!["read-only", "operate"].includes(role.execution ?? "read-only")
-    || role.host_tools?.some(tool => !([...BUSINESS_HOST_TOOLS, ...(agent.subagents?.parent_role_ids.includes(role.role_id) ? BUSINESS_SUBAGENT_HOST_TOOLS : [])] as readonly string[]).includes(tool))
-    || role.subagent_workspaces)) {
-    problems.push(`业务角色 ${role.role_id} 只能只读或经审查操作，工具限于无目录业务工具；派发须显式声明子角色`);
-  }
-  if (role.execution === "operate" && role.workspace !== "business") {
-    problems.push(`Agent 角色 ${role.role_id} 的 operate 执行方式只用于业务角色`);
-  }
-  if (role.workspace === "none" && ((role.execution ?? "read-only") !== "read-only" || role.host_tools?.length || role.skills?.length
-    || role.subagent_workspaces || agent.subagents?.parent_role_ids.includes(role.role_id))) {
-    problems.push(`无工作区角色 ${role.role_id} 必须为不使用工具、技能或子任务的只读推理`);
+  if (role.host_tools?.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) && !agent.subagents?.parent_role_ids.includes(role.role_id)) {
+    problems.push(`Agent 角色 ${role.role_id} 没有声明子角色，不能持有分派子任务的工具`);
   }
   // A role must resolve to at least one prompt: either the ones it names, or
   // — for a role that names none — a prompt sharing its id. A role running
@@ -279,7 +270,7 @@ function subagentRoleProblems(
   // A child that can write files works only in its own directory. One that only runs commands (each a Host review)
   // may work in the main workspace, as a reviewer running the checks does.
   const writesFiles = child.host_tools === undefined || child.host_tools.some((tool) => tool === "write" || tool === "edit-file");
-  if (child.execution === "workspace-write" && writesFiles) {
+  if ((child.execution ?? "read-only") !== "read-only" && writesFiles) {
     const parents = child.parent_role_ids ?? subagents.parent_role_ids ?? [];
     const allOwnWorkspaces = parents.length > 0
       && parents.every((parent) => workspaceParents.has(parent));

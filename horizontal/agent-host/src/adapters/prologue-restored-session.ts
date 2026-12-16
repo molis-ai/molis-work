@@ -10,11 +10,11 @@ import { applyRunEvent, classifyPrologueStopReason, closeInterruptedPrologueStre
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 export function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
-  const session: SessionRecord = { title: restored.title, owner: restored.owner, workspace: restored.workspace ?? "required", runs: [],
+  const session: SessionRecord = { title: restored.title, owner: restored.owner, runs: [],
     ...(restored.recovery ? { recovery: restored.recovery } : {}) };
   const records: RunRecord[] = [];
   for (const saved of restored.runs) {
-    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), restored.workspace === "business");
+    const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), Boolean(saved.frozen.action_gateway || saved.frozen.action_tools?.length));
     // Replayed records are immutable observations. A new Run continues the
     // same SDK session; old control handles cannot be resurrected.
     const unavailable = (): never => { throw agentErrors.capability_unavailable("历史执行没有活动控制句柄，不能重放停止、回答或继续指令"); };
@@ -32,9 +32,9 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
 }
 
 /** One interpretation of persisted progress for both the directory and full history. */
-export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], business = false) {
+export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
-  const facts = business ? emptyRoundFacts() : undefined;
+  const facts = actions ? emptyRoundFacts() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;

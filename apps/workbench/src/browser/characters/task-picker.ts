@@ -1,5 +1,4 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { BUSINESS_HOST_TOOLS } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { CharacterDefaultSelection, CharacterRoleAvailability, CharacterRoleCatalog, CharacterRoleContent, PersonalCharacterRef, ProjectCharacterMemberRef } from "@molis-ai/molis-work-contracts/modules/characters";
 import type { AssistantCharacter } from "@molis-ai/molis-work-contracts/services/assistant";
 import { listArg, escapeHtml as esc, renderAlert, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -15,14 +14,14 @@ const ROLE_REASON = {
 
 type Ref = PersonalCharacterRef | ProjectCharacterMemberRef;
 type Row = AssistantCharacter & Pick<CharacterRoleContent, "host_tools"> & { availability: CharacterRoleAvailability };
-type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean };
+/** `role_tools`: the tools of the role a chosen Character runs as, as the opener read them from the Host; a Character asking for more is not offered. */
+type PickerRequest = { target: string; project_id: string | null; selection?: Ref | null; required?: boolean; new_work?: boolean; role_tools: readonly string[] };
 type Mode = "task" | "project" | "personal";
 const say = (key: string, values?: Record<string, string>): string => globalThis.t.text(key, values);
 const keyOf = (ref: Ref): string => ref.kind === "personal" ? "personal:" + ref.character_id : "project:" + ref.member_id;
-const toolSet: ReadonlySet<string> = new Set(BUSINESS_HOST_TOOLS);
-function reason(row: Row): string {
+function reason(row: Row, roleTools: readonly string[]): string {
   if (!row.availability.available) return say(ROLE_REASON[row.availability.reason]);
-  const missing = row.host_tools?.filter(tool => !toolSet.has(tool));
+  const missing = row.host_tools?.filter(tool => !roleTools.includes(tool));
   return missing?.length ? globalThis.t.text("workbench.characters.unsupported-tools", { tools: listArg(missing) }) : "";
 }
 
@@ -104,7 +103,7 @@ class TaskRolePicker {
     if (ended) { hint.innerHTML = renderAlert({ tone: "warning", title: say("workbench.roles.default-off-title", { name: ended.title }) }); return; }
     const row = resolved.kind === "role" ? rowsOf(catalog, resolved.role.kind).find(entry => keyOf(entry.ref) === keyOf(resolved.role)) : undefined;
     const source = resolved.source === "project" ? say("workbench.assistant-choosers.project-default") : resolved.source === "personal" ? say("workbench.assistant-choosers.my-default") : assistant;
-    hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row)].filter(Boolean).join(" · ");
+    hint.textContent = [source, row?.title ?? (resolved.source === "project" ? assistant : ""), row && reason(row, this.input.role_tools)].filter(Boolean).join(" · ");
   }
 
   private render(value?: string): void {
@@ -115,7 +114,7 @@ class TaskRolePicker {
     const option = (id: string, text: string, unavailable = false) => `<option value="${esc(id)}"${id === current ? " selected" : ""}${unavailable ? " disabled" : ""}>${esc(text)}</option>`;
     const rows = this.rows();
     const options = rows.map(row => {
-      const id = keyOf(row.ref), why = reason(row);
+      const id = keyOf(row.ref), why = reason(row, this.input.role_tools);
       const tag = id === storedDefault(catalog!, "project") ? say("workbench.assistant-choosers.project-default") : id === storedDefault(catalog!, "personal") ? say("workbench.assistant-choosers.my-default") : "";
       return option(id, [row.title, tag, why].filter(Boolean).join(" · "), Boolean(why));
     }).join("");
@@ -165,7 +164,7 @@ class TaskRolePicker {
     const row = this.rows().find(one => keyOf(one.ref) === value);
     if (act === "project" || act === "personal") {
       this.mode = act;
-      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry));
+      const candidate = row && rowsOf(this.catalog, act).find(entry => entry.character_id === row.character_id && !reason(entry, this.input.role_tools));
       this.render(candidate ? keyOf(candidate.ref) : undefined);
       this.select()?.focus();
       return;

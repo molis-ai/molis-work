@@ -15,7 +15,7 @@ import { assistantRelatedRegistration, relatedWorks, type RelatedWorksSource } f
 import { executorInputActions } from "./assistant-executor-input.js";
 import { AssistantThreads } from "./assistant-threads.js";
 import { assistantThreadActions, assistantThreadRegistration } from "./assistant-thread-actions.js";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -581,10 +581,12 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         // The personal Assistant panel on Home shows the objects of the personal space.
         return { status: 200, body: await relatedWorks(relatedSource(service), (await pagePartition()).project_id, { kind, id }) };
       }
-      // Characters the person may choose here: for a work (its own project), or for a new work on this page.
+      // Characters the person may choose here: for a work (its own project), or for a new work on this page. A Character runs as the
+      // Assistant's role and keeps within its tools (the Host refuses one that asks for more), so the page is told the role's own list.
       if (method === "GET" && parts.length === 1 && parts[0] === "characters") {
         const work = url.searchParams.get("work") ?? undefined;
-        return { status: 200, body: { catalog: await service.characters(work, ports.projectRef) } };
+        const role_tools = ASSISTANT_AGENT.roles.find(role => role.role_id === ASSISTANT_ROLE_ID)?.host_tools ?? [];
+        return { status: 200, body: { catalog: await service.characters(work, ports.projectRef), role_tools } };
       }
       // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
       if (method === "GET" && parts.length === 1 && parts[0] === "executors") {

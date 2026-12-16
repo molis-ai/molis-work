@@ -34,6 +34,15 @@ const sameReference = (a: ExactActionReference, b: ExactActionReference) => a.ca
  * plugin tells a round or takes back. Every write checks the call is still current right before it, and once more right before
  * the runtime keeps a supplement whose round ended, or gives one back: a cancelled or revoked call writes nothing.
  */
+
+/**
+ * Whether the round was given anything to act on (a folder, actions, MCP, a tool): only such a round reads a long supplement by range.
+ * A pure inference round has no reader of its own, so its long supplement travels whole (`prologue-run.ts` `reachOf`).
+ */
+function givenAnything(frozen: import("@molis-ai/molis-work-contracts/services/agent-host").AgentFrozenStart): boolean {
+  return Boolean(frozen.directory || frozen.action_gateway || frozen.action_tools?.length || frozen.host_tools.length || frozen.mcp_tools.length);
+}
+
 export function registerSessionActions<C extends Call>(register: Register<C>, ports: SessionActionPorts<C>): Array<() => void> {
   const fresh = async (call: C) => { await call.invocation.beforeEffect(); call.invocation.assertAuthorityCurrent(); };
   return [
@@ -79,7 +88,7 @@ export function registerSessionActions<C extends Call>(register: Register<C>, po
       const adapter = ports.adapter(call, runtime_id);
       if (!adapter.inputs) throw agentErrors.capability_unavailable("当前运行时不能向一轮补充要求");
       const canReadOriginal = runtime_id === PROLOGUE_RUNTIME_ID && offered?.use === "supplement" && send.text.length > AGENT_TEXT_MATERIAL_CHARS
-        && (await adapter.read(run)).frozen.workspace !== "none";
+        && givenAnything((await adapter.read(run)).frozen);
       await fresh(call);
       try {
         return await adapter.inputs.send(run, trustedSupplementInput(send, offered, session.owner.install_id, canReadOriginal), () => call.invocation.assertAuthorityCurrent());

@@ -7,7 +7,7 @@ import { defaultPagingOutputReserve, reservedOutputTokens } from "./prologue-run
 import type { ModelThinking } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import { randomUUID } from "node:crypto";
-import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentCreateSessionRequest, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { RUN_MATERIAL_BYTES, AGENT_REASONING_EFFORTS, agentTextMaterialContent, onDemandTextMaterial, planTextMaterial, type AgentRunBudget, type AgentImageMaterial, type AgentRunView, type AgentStartRequest, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { promptLayerOf } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import { type PrologueModelConfiguration } from "./prologue.js";
 
@@ -130,7 +130,7 @@ export function freezeRunStart(input: { request: AgentStartRequest; role: NonNul
     ...(request.reasoning_effort ? { reasoning_effort: request.reasoning_effort } : {}),
     ...(modelContext ? { model_context: modelContext } : {}),
     budget: request.execution_plan ? { ...request.budget, max_turns: request.budget?.max_turns ?? Math.min(Number.MAX_SAFE_INTEGER, budgets.planBaseTurns + request.execution_plan.steps.length * budgets.planTurnsPerStep) } : request.budget ?? null,
-    ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { directory: structuredClone(request.directory) }),
+    ...(request.directory ? { directory: structuredClone(request.directory) } : {}),
   };
 }
 
@@ -150,7 +150,7 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   const pin = request.execution_plan?.source;
   const textMaterials = (request.text_materials ?? []).map(item => {
     if (pin && item.source_version_uuid === pin.version_uuid) return planTextMaterial(item, budgets.untrustedChars);
-    if (request.workspace !== "business" || item.read_by_range || item.source_version_uuid !== undefined) return item;
+    if (item.read_by_range || item.source_version_uuid !== undefined) return item;
     if (agentTextMaterialContent(item, Number.MAX_SAFE_INTEGER).length <= budgets.untrustedChars) return item;
     return onDemandTextMaterial(item);
   });
@@ -164,7 +164,6 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   for (const item of textMaterials) {
     bytes = addMaterialBytes(bytes, agentTextMaterialContent(item, budgets.untrustedChars));
     if (item.read_by_range) {
-      if (request.workspace === "none" && item.material_id !== taskMaterialId) throw new ActionError("actions.input_invalid", "无工具会话不能按需读取原文");
       bytes = addMaterialBytes(bytes, item.title + "\n\n" + item.text);
     }
     if (ids.has(item.material_id)) throw new ActionError("actions.input_invalid", "文本材料选择重复");
@@ -177,11 +176,3 @@ export function validateRunAttachments(request: AgentStartRequest, supportsImage
   return { textMaterials, imageMaterials, taskMaterialId };
 }
 
-export function assertSessionCreation(input: AgentCreateSessionRequest, workspaceNone: boolean | undefined, workspaceBusiness: boolean | undefined): void {
-  if (input.workspace === "none" && (!workspaceNone || input.directory !== undefined || !input.actor_id?.trim())) {
-    throw agentErrors.capability_unavailable("当前运行时不能创建此无工作区会话");
-  }
-  if (input.workspace === "business" && (!workspaceBusiness || input.directory !== undefined || !input.actor_id?.trim())) {
-    throw agentErrors.capability_unavailable("当前运行时不能创建此业务会话");
-  }
-}

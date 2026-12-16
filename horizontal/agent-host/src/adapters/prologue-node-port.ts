@@ -11,7 +11,7 @@ import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { matchCommandReceipts, readCommandReceipt } from "./prologue-command-receipts.js";
 import { personalContinuationOpenings } from "./prologue-session-opening.js";
-import { bindBusinessSubagent } from "./prologue-business-child.js";
+import { bindChildGateway } from "./prologue-child-setup.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
 import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
@@ -340,7 +340,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
     },
     create: (input, execution) => deps.effects.start(execution, async () => {
       const session = await deps.runtime.sessions.create();
-      try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title, workspace: input.workspace ?? "required",
+      try { await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: session.ref, title: input.title,
         owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id }, attempts: [] }); }
       catch (error) {
         try {
@@ -507,7 +507,7 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("当前用户不能更新原子任务的目录授权");
   const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!, child.workspace?.id) : undefined;
   if (directory && !directoryProof) await assertContinuationDirectory(deps, parent.owner, directory);
-  const writes = role.execution === "workspace-write" || role.execution === "text-edit";
+  const writes = role.execution === "operate" || role.execution === "text-edit";
   const canWrite = child.envelope?.sandbox === "workspace-write" || child.envelope?.sandbox === "danger-full-access";
   const renewed = renew ? await renewContinuationDirectory(deps, directory!, writes && canWrite ? "workspace-write" : "read-only") : undefined;
   return { childIndex, baseFrozen, directory, directoryProof, rootRef: renewed?.ref ?? currentRoot?.ref, renewedRoot: renewed ? { previous: child.root!, current: renewed.ref } : undefined };
@@ -570,9 +570,10 @@ async function continueSubagentAttempt(
   deps.effects.assertCurrent();
   execution?.assertSubagent?.(role);
   const { childIndex, baseFrozen, directory, directoryProof, rootRef, renewedRoot } = await prepareContinuationWorkspace(deps, input, parentIndex, parentAttempt, role);
-  const business = parentAttempt.frozen.workspace === "business";
+  // A child of a round that worked through the gateway continues through a gateway of its own.
+  const gatewayParent = parentAttempt.frozen.action_gateway === true;
   const delivery = childPromptDelivery(role, parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets);
-  if (child.character) await restoreRole(child.character, role, child, business, delivery);
+  if (child.character) await restoreRole(child.character, role, child, gatewayParent, delivery);
   const dispatch = state.childPromptDispatch?.(parentIndex.owner.plugin_id, role);
   prepareToolClauses(child.tools ?? [], dispatch?.select);
   const labels = new Map<string, ActionLabels>();
@@ -585,10 +586,10 @@ async function continueSubagentAttempt(
   const { assertCurrent, control, bound } = authority;
   const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
     parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys()), dispatch?.select) : undefined;
-  if (business) {
-    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("业务子任务接续需要当前宿主动作授权");
+  if (gatewayParent) {
+    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("子任务接续需要当前宿主动作授权");
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
-    const effects = await bindBusinessSubagent(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
+    const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     labels.set(child.session.id, effects);
     const stopGuard = state.stopGuards.get(child.session.id);
@@ -706,7 +707,7 @@ async function continueSubagentAttempt(
       (attempt.subagent_retry_tasks ??= {})[newRunId] = opening;
       if (opening.kind === "continue") (attempt.subagent_person_continuations ??= []).push(newRunId);
     });
-    if (childIndex && baseFrozen && (rootRef || baseFrozen.workspace === "business")) {
+    if (childIndex && baseFrozen && (rootRef || baseFrozen.action_gateway)) {
       await deps.index.update(child.session.id, saved => {
         saved.attempts.push({ started_at: new Date().toISOString(), task: opening.text, task_spans: opening.task_spans, run_id: newRunId, ...(rootRef ? { root_ref: rootRef } : {}), frozen: structuredClone(baseFrozen) });
       });
@@ -725,7 +726,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
   const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
   const port = createPrologueSubagents(deps.runtime, async run => {
       const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
-      if (!attempt || !attempt.frozen.directory && attempt.frozen.workspace !== "business") throw agentErrors.directory_unauthorized("原父任务没有工作区或业务归属");
+      if (!attempt || !attempt.frozen.directory && !attempt.frozen.action_gateway) throw agentErrors.directory_unauthorized("原父任务没有工作区或能力网关");
       return {
         child_openings: attempts.length === 1 && !attempt.refused ? attempt.child_openings : undefined,
         path: attempt.frozen.directory?.canonical_path ?? null,
@@ -904,8 +905,6 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),
     recovery: deps.recovery.port,
     ...(deps.options.reviewQueue ? { subagents: nodeSubagentsPort(deps) } : {}),
-    workspaceNone: true,
-    workspaceBusiness: true,
     inlineMethods: true,
     compaction: true,
     ...(deps.checkpoints ? { checkpoints: deps.checkpoints } : {}),

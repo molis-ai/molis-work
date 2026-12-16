@@ -107,7 +107,7 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
       await readScopedSession(context, session);
       const authority = await ports.authority(context);
       const role = authority.manifest.roles.find(role => role.role_id === roleId);
-      if (!role || !["text-edit", "workspace-write"].includes(role.execution ?? "read-only")) throw agentErrors.capability_unavailable("当前方式不能回退文件，请选择修改文件或执行");
+      if (!role || !["text-edit", "operate"].includes(role.execution ?? "read-only")) throw agentErrors.capability_unavailable("当前方式不能回退文件，请选择修改文件或执行");
       const checkpoints = ports.agentHost(context).adapter(session.runtime_id).checkpoints;
       if (!checkpoints) throw agentErrors.capability_unavailable("当前运行时未接通检查点回退");
       const checkpoint = (await checkpoints.list(session)).find(item => item.checkpoint_id === checkpointId);

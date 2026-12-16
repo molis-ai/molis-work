@@ -296,7 +296,8 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
     roundCodeRevision(a, beforeWrite, workspace.workspace_id, tree),
   ]);
   const selectedActions = withKnowledgeTools(chosenActions, offered, characterTools);
-  if (role === "planner" && (chosenMcpTools.length || selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
+  // Which MCP tools a read-only role may use is the Host's to judge, per tool (a trusted read is allowed); actions are checked here first.
+  if (role === "planner" && (selectedActions.some(tool => !offered.some(action => action.capability_id === tool.capability_id
     && action.provider.provider_id === tool.provider_id && action.operation === "query")))) throw codingFailure("coding.server.plan-tools");
   const action_tools = withSkillTools(selectedActions, offered, characterTools, roundSkills);
   // Validate the session's Goal, picked materials and reask source before listing project knowledge so unreadable picks fail fast.
@@ -319,7 +320,7 @@ export const startRound = async (a: CodingActivation, record: CodingSessionRecor
   if (skills) text_materials.push(skills);
   await beforeWrite(); beforeWrite.assert_current();
   const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
-    : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { directory, title: record.title }]);
+    : await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
   if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
   // A long session carries its earlier rounds as a digest once replaying them verbatim would crowd out this round,
   // or when the person asked for it; if the runtime still finds the replay too large, the round starts from the digest.

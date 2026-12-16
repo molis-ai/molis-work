@@ -62,12 +62,11 @@ export interface AgentWorkingDirectory {
   realpath_verified: boolean;
 }
 
-/** Absent means required, the default mode: the request names its directory. No process cwd fallback is permitted. */
-export type AgentWorkspace =
-  | { workspace?: "required"; directory: AgentWorkingDirectory }
-  | { workspace: "none"; directory?: never }
-  /** Business work: no directory; the Host gives it unified actions (by effect) and root-free tools only. */
-  | { workspace: "business"; directory?: never };
+/**
+ * The folder a round works in, when it is given one: authorized by the Host when the round starts and frozen with it. A round without
+ * one has no folder at all (no process cwd fallback); the same session may be given a folder in a later round.
+ */
+export interface AgentWorkspace { directory?: AgentWorkingDirectory }
 
 /** A material read out of one fixed version names it by the version's UUID (batch 111). */
 type AgentMaterialSource =
@@ -394,12 +393,8 @@ export interface AgentSessionOwner {
   actor_id: string;
 }
 
-/** What a plugin asks a session to be created with (`agent.session.create`). */
-export type AgentCreateSessionInput = { title: string } & (
-  | { workspace?: "required"; directory: AgentWorkingDirectory; role_id?: string }
-  | { workspace: "none"; directory?: never; role_id: string }
-  | { workspace: "business"; directory?: never; role_id: string }
-);
+/** What a plugin asks a session to be created with (`agent.session.create`). Where its rounds work is each round's own choice. */
+export interface AgentCreateSessionInput { title: string; role_id?: string }
 
 /** The Host's request to a runtime: the plugin's input and who it is for, from the call. Host and adapters only. */
 export type AgentCreateSessionRequest = AgentCreateSessionInput & AgentSessionOwner;
@@ -604,7 +599,6 @@ export interface AgentFrozenRole {
   result_schema?: AgentRoleDeclaration["result_schema"];
   /** Trusted Host composition only: the memories this run is given (from the platform memory's recall for its consumer). */
   memory?: AgentRecalledMemory;
-  workspace?: "required" | "none" | "business";
   /** Trusted Host composition only. `operate` lets the gateway request changes; reads are always allowed. */
   action_gateway?: { client: AgentActionClient; operate: boolean; report?: AgentRoundReport };
   /** Trusted Host composition only. Never serialized into run history. */
@@ -650,9 +644,9 @@ interface AgentStartInputFields extends MaterialNotices {
   continued_from?: import("./agent-host-runtime.js").AgentRunRef;
   action_tools?: ExactActionReference[];
   /**
-   * Business roles only: instead of one tool per action, the Host's gateway — find the actions in scope, run a read,
-   * or request a change (held for review). The directory is read at every call, so installing, upgrading or switching
-   * off an action takes effect at once. Exclusive with `action_tools`.
+   * Instead of one tool per action, the Host's gateway — find the actions in scope, run a read, or request a change (held for review,
+   * and only for a role that may operate). The action directory is read at every call, so installing, upgrading or switching off an
+   * action takes effect at once. Exclusive with `action_tools`.
    */
   action_gateway?: boolean;
   /** Explicit subset of the selected Character's imported Skills. Empty uses rules only. */
@@ -670,7 +664,7 @@ interface AgentStartInputFields extends MaterialNotices {
   session_title?: string;
   /**
    * `false`: this round gets no side panel browser even where its project has one (specs/archive/side-panel) — e.g. a delegated
-   * work running beside its parent. Absent: a business round in a project with a browser may use it.
+   * work running beside its parent. Absent: a round in a project with a browser may use it (a read-only round only looks).
    */
   browser?: false;
   /**

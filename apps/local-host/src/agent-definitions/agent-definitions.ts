@@ -197,7 +197,7 @@ export class AgentDefinitions {
       if (owner.work_policies) for (const { owner_id, prompt_id } of WORK_POLICIES) prompt_keys.push(keyOf(owner_id, prompt_id));
       const edited = prompt_keys.some(key => this.prompts.edit(key) !== null);
       return { key: keyOf(owner.owner_id, `role:${role.role_id}`), owner_id: owner.owner_id, source: structuredClone(owner.source), role_id: role.role_id,
-        name: role.name, purpose: role.purpose, execution: role.execution, workspace: role.workspace, subagent: Boolean(role.subagent),
+        name: role.name, purpose: role.purpose, execution: role.execution, subagent: Boolean(role.subagent),
         prompt_keys, edited };
     }));
   }
@@ -247,7 +247,6 @@ export class AgentDefinitions {
 const EXECUTION_LABELS: Record<AgentRoleRegistration["execution"], string> = {
   "read-only": "workbench.characters.execution-read-only",
   "text-edit": "workbench.characters.execution-text-edit",
-  "workspace-write": "workbench.characters.execution-workspace-write",
   operate: "workbench.characters.execution-operate",
 };
 
@@ -261,19 +260,18 @@ export function agentRegistration(ownerId: string, source: AgentDefinitionSource
   const roles: AgentRoleRegistration[] = manifest.roles.map(role => {
     const prompt_ids = role.prompts ?? composable.map(prompt => prompt.prompt_id);
     const execution = role.execution ?? "read-only";
-    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution,
-      workspace: role.workspace ?? "required", prompt_ids };
+    return { role_id: role.role_id, name: role.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution, prompt_ids };
   });
   for (const child of manifest.subagents?.roles ?? []) {
     const execution = child.execution ?? "read-only";
-    // A delegated Work and an SDK child can share the same business role and prompt in Settings.
-    const businessRole = roles.find(role => role.role_id === child.role_id && role.workspace === "business");
-    if (businessRole?.execution === execution && businessRole.prompt_ids.includes(child.role_id)) {
-      businessRole.subagent = true;
+    // A role declared both on its own (a delegated Work starts it) and as a child shares one entry and prompt in Settings.
+    const sameRole = roles.find(role => role.role_id === child.role_id);
+    if (sameRole?.execution === execution && sameRole.prompt_ids.includes(child.role_id)) {
+      sameRole.subagent = true;
       continue;
     }
     roles.push({ role_id: child.role_id, name: child.name, purpose: readWorkbenchText(EXECUTION_LABELS[execution], "en"), execution,
-      workspace: "required", prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
+      prompt_ids: prompts.some(prompt => prompt.prompt_id === child.role_id) ? [child.role_id] : [], subagent: true });
   }
   return { owner_id: ownerId, source, prompts, roles, ...(manifest.work_policies ? { work_policies: true } : {}) };
 }

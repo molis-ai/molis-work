@@ -15,7 +15,8 @@ import { locallyChecked, structuredRoute, toolFreeInstructions } from "./prologu
  */
 
 export interface EndingRound {
-  readonly business: boolean;
+  /** The round acted through the Host's actions: its claims include memories kept or forgotten and buttons offered. */
+  readonly actions: boolean;
   readonly reply: string;
   readonly facts: RoundFacts;
   /** Whether the round could keep memories: given and on, switched off by the person, or handed down without the tool. */
@@ -39,9 +40,9 @@ export interface ReviewModel {
 /** The review's time: well inside the stop hook's own (a hook that does not answer holds the ending). */
 export const REVIEW_TIMEOUT_MS = 30_000;
 
-const BUSINESS_CLAIMS = ["changed", "kept", "forgot", "button"] as const;
-const CODING_CLAIMS = ["changed"] as const;
-export type EndingClaim = typeof BUSINESS_CLAIMS[number] | "will_do";
+const ACTION_CLAIMS = ["changed", "kept", "forgot", "button"] as const;
+const CHANGE_CLAIMS = ["changed"] as const;
+export type EndingClaim = typeof ACTION_CLAIMS[number] | "will_do";
 
 /** The last `chars` characters of a text (whole code points) and how many leading characters were left out. */
 function tailOf(text: string, chars: number): { text: string; omitted: number } {
@@ -64,7 +65,7 @@ export async function reviewEnding(runtime: Runtime, model: ReviewModel, round: 
     ...(earlier.trim() ? { earlier: before.text, ...(before.omitted ? { earlier_omitted_leading_chars: before.omitted } : {}) } : {}),
     facts: { tools, ...(round.memory ? { memory: round.memory } : {}), ...(round.materials.length ? { materials: round.materials } : {}) } };
   try {
-    const fields = round.business ? BUSINESS_CLAIMS : CODING_CLAIMS;
+    const fields = round.actions ? ACTION_CLAIMS : CHANGE_CLAIMS;
     const schema = { type: "object", properties: {
       last: { type: "string", enum: ["next_step", "question", "blocker", "result", "answer"] },
       ...Object.fromEntries(fields.map(field => [field, { type: "string" }])),

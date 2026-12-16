@@ -15,10 +15,10 @@ export interface AgentRoundSkillCatalog {
   /** The round's frozen named list (`ActionCallContext.skill_round.named`): what `frozen.skills[].named` records. */
   readonly named: readonly SkillSelection[];
   /**
-   * Who reads Skills in this plugin's workspace rounds, as the Host bound it: the plugin's declared scene (its Manifest's `memory_scene`), or
-   * `agent` when it declares none. A round that does not work in a workspace reads as `agent` (BL-b44-coding-scene-enum).
+   * Who reads Skills in this plugin's rounds, as the Host bound it: the plugin's declared scene (its Manifest's `memory_scene`), or `agent`
+   * when it declares none (BL-b44-coding-scene-enum). Whether the round works in a folder does not change who reads.
    */
-  readonly workspaceConsumer: string;
+  readonly consumer: string;
   list(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillSelection[]): Promise<SkillCatalogEntry[]>;
   readBodies(consumer: NonNullable<ActionSkillRound["consumer"]>, refs: readonly SkillSelection[]): Promise<SkillBodyReadResult[]>;
 }

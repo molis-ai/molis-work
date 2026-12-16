@@ -38,7 +38,7 @@ function countingCatalog(tools: (skill: SkillSelection) => string[] = () => ["re
   const calls = { list: 0, readBodies: 0, refs: [] as number[] };
   const catalog: AgentRoundSkillCatalog = {
     named: [],
-    workspaceConsumer: "agent",
+    consumer: "agent",
     list: async (_consumer, refs) => { calls.list++; return refs.map(skill => entry(skill, tools(skill))); },
     readBodies: async (_consumer, refs) => { calls.readBodies++; calls.refs.push(refs.length); return refs.map(read); },
   };
@@ -98,7 +98,7 @@ test("SKC-07: five Skills the Host's delegation named and five the page chose ar
   const plugin: ActionCallContext = { actor_id: `plugin:${builtinPluginUuid("coding")}`, project_id: "project", audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [SKILLS_READ_PERMISSION] };
   const person: ActionCallContext = { actor_id: "person", project_id: "project", audience: "agent", principal: { kind: "assistant" }, permissions: [] };
   const delegated = Array.from({ length: 5 }, (_, n) => ref(n)), chosen = Array.from({ length: 5 }, (_, n) => ref(n + 5));
-  const catalog = roundSkillCatalog({ client, plugin, delegated: { person, refs: delegated }, named: delegated, workspaceConsumer: "coding" });
+  const catalog = roundSkillCatalog({ client, plugin, delegated: { person, refs: delegated }, named: delegated, consumer: "coding" });
   const { adapter } = recordingAdapter();
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
   const run = await host.start("probe", startRequest([...delegated, ...chosen]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog });
@@ -235,7 +235,7 @@ test("SKP-10: a coding round's tool calls carry its Skill consumer and the named
   const selected = { capability_id: "demo.read", provider_id: "demo" };
   const lookups: unknown[] = [];
   const authority = { manifest: { ...manifest, roles: [{ ...manifest.roles[0]!, workspace: "required" as const }] }, authorizedDirectories: [DIRECTORY],
-    skillCatalog: { ...countingCatalog().catalog, workspaceConsumer: "coding" },
+    skillCatalog: { ...countingCatalog().catalog, consumer: "coding" },
     actions: async (...args: unknown[]) => { seen.push(args); return {
       discover: async () => assert.fail("a fixed tool needs no directory"),
       discoverOne: async (ref: unknown) => { lookups.push(ref); return view; }, invoke: async () => ({}),

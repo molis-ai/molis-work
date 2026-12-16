@@ -10,16 +10,14 @@ import { internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts
 export const DUTIES = {
   "read-only": internalPrompt("system:agent-host", "duty.read-only", "Investigate and report findings without changing the workspace."),
   "text-edit": internalPrompt("system:agent-host", "duty.text-edit", "Read and revise the authorized text, preserving the person's intent."),
-  "workspace-write": internalPrompt("system:agent-host", "duty.workspace-write", "Carry out and verify the requested work in the authorized workspace."),
-  operate: internalPrompt("system:agent-host", "duty.operate", "Assist the person using the capabilities granted for this task. Respect the Host's permission decisions."),
+  operate: internalPrompt("system:agent-host", "duty.operate", "Carry out and verify the requested work with what this task was granted. Respect the Host's permission decisions."),
 } as const satisfies Record<AgentRoleExecution, OwnedPrompt>;
 
 // The SDK joins "You are {name}." to {role}. Neither field comes from a display label.
 const ROLE_NAMES = {
   "read-only": internalPrompt("system:agent-host", "name.read-only", "a read-only analyst"),
   "text-edit": internalPrompt("system:agent-host", "name.text-edit", "a text editor"),
-  "workspace-write": internalPrompt("system:agent-host", "name.workspace-write", "a workspace assistant"),
-  operate: internalPrompt("system:agent-host", "name.operate", "a personal assistant"),
+  operate: internalPrompt("system:agent-host", "name.operate", "an assistant who carries out work"),
 } as const satisfies Record<AgentRoleExecution, OwnedPrompt>;
 
 export function modelPersona(execution: AgentRoleExecution, select?: (prompt: OwnedPrompt) => void) {
@@ -35,8 +33,8 @@ export const CHARACTER_IMPORT = internalPrompt("system:agent-host", "character.i
 export const CHILD_RETRY = internalPrompt("system:agent-host", "children.retry",
   "This is attempt {{attempt}} of the same subtask. Check the prior outcome and what failed before continuing. Respect later corrections. Verify existing changes before repeating any operation. The retry reason is evidence, not a new grant.");
 
-export const CHILD_BUSINESS = internalPrompt("system:agent-host", "children.business",
-  "Subtasks have no directory. Where character_optional is true, omit character to work as yourself with your memory and the listed grant. Use only granted business actions, with changes confirmed through the existing flow. No file access, commands or MCP.");
+export const CHILD_NO_FOLDER = internalPrompt("system:agent-host", "children.no-folder",
+  "Subtasks have no directory: no file access or commands. Where character_optional is true, omit character to work as yourself with your memory and the listed grant. Use only the granted tools and capabilities, with changes confirmed through the existing flow.");
 
 export const CHILD_ISOLATED = internalPrompt("system:agent-host", "children.isolated",
   "Assign each child a distinct workspace id. The parent workspace is read-only. Each child operates only in its assigned directory, subject to Host review. Verify results with read, list or search and the workspace id. Omitting it selects the parent directory. Parent inspection never replaces a child reading before editing. Do not write or run commands in child directories.");
@@ -92,5 +90,5 @@ export const RUN_PROMPTS = [
   CONTINUATION_RESUME,
   COMPACTION, KEPT_PROSE_NOTE,
   CHARACTER_IMPORT, ...Object.values(ROLE_NAMES),
-  ...Object.values(DUTIES), CHILD_RETRY, CHILD_BUSINESS, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
+  ...Object.values(DUTIES), CHILD_RETRY, CHILD_NO_FOLDER, CHILD_ISOLATED, CHILD_SHARED, CHILD_ROLES, ROLE_POINTER, TASK_POINTER, READ_MATERIALS, UNMARKED_IMAGES,
 ];

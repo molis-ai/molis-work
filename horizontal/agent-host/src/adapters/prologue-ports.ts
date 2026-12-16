@@ -66,7 +66,7 @@ export interface PrologueAdapterPorts {
   stopHeld?(runId: string): { target: string; summary: string } | undefined;
   /** True when the run was held for only saying what it would do, and called nothing after its one continuation. */
   endedOnPromise?(runId: string, sessionId: string): boolean;
-  /** Sanitizes leaked internal identifiers inline on a person-facing business reply (`D-61` / `D18`, never denies/rewrites). */
+  /** Sanitizes leaked internal identifiers inline on a person-facing reply of a round that acts through actions (`D-61` / `D18`, never denies/rewrites). */
   sanitizeReply?(runId: string, sessionId: string, text: string): string;
   /** Project actual SDK Context receipts into the App's existing memory ledger. Never a model tool. */
   memoryUsage?(receipt: AgentMemoryUseReceipt): void | Promise<void>;
@@ -119,8 +119,6 @@ export interface PrologueStartInput {
     paged_task?: { id: string; opening: string; use?: import("@molis-ai/molis-work-contracts/platform/model-prompts").PromptUse };
     task_spans?: readonly import("../model-dispatch.js").MaterialSpan[] };
   session_id: string;
-  /** Authorized root this Run may touch, already resolved by the Host. `business`: no root, the App's actions only. */
-  workspace?: "required" | "none" | "business";
   root_path?: string;
   model: PrologueModelConfiguration;
   model_selection?: AgentStartRequest["model_selection"];
@@ -173,10 +171,6 @@ export interface PrologueRunTiming {
 
 export interface PrologueRuntimePort {
   budgets?: import("@molis-ai/molis-work-contracts/services/assistant-budgets").AssistantBudgets;
-  /** The SDK path really runs with no authorized root and no tools. */
-  workspaceNone?: boolean;
-  /** The SDK runs App-tools work (`workspace: "app"`): no root, the session pack's actions and root-free tools. */
-  workspaceBusiness?: boolean;
   actionTools?: boolean;
   /** The window the runtime packs against when a model states none; a configured window is capped by it. */
   defaultContextWindowTokens?: number;
@@ -255,7 +249,6 @@ export interface PrologueRuntimePort {
 }
 
 export interface PrologueRestoredSession {
-  workspace?: "required" | "none" | "business";
   title: string;
   owner: AgentSessionView["owner"];
   recovery?: AgentSessionView["recovery"];

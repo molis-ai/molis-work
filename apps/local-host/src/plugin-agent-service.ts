@@ -4,7 +4,7 @@ import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, Plug
 import { isTerminalAgentPhase, type AgentRunHandle, type AgentRunView, type AgentRuntimeAdapter, type AgentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, markPluginActionChecked, pluginActivationOpen, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
-import { PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
+import { PROLOGUE_RUNTIME_ID, roleWorksInFolder } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
 import { pluginAgentRuntime, type PluginPlatformHome } from "./home-side.js";
 import { hostLog } from "./host-log.js";
@@ -36,8 +36,8 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const reports = input.report_action !== undefined;
       if (reports && (typeof input.report_action !== "string" || !input.report_action)) throw new ActionError("actions.input_invalid", "报告动作名称无效");
       const reads = role.execution === "read-only";
-      if (reports && (role.execution !== undefined && !reads || role.workspace === "none")) {
-        throw new ActionError("actions.forbidden", "报告动作只用于可使用工具的只读角色");
+      if (reports && role.execution !== undefined && !reads) {
+        throw new ActionError("actions.forbidden", "报告动作只用于只读角色");
       }
       let continuation: RetainedActionAuthority | undefined;
       let authorityScope = scope;
@@ -88,9 +88,10 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
           accept: output => { report = output; },
         })); assertCurrent();
         let workspace: AgentWorkspace;
-        if (role.workspace === "none" || role.workspace === "business") {
-          if (input.workspace_id !== undefined) throw new ActionError("actions.input_invalid", "此角色不接收工作区");
-          workspace = { workspace: role.workspace };
+        // A role with no tool that works in a folder runs without one; any other runs in the folder it names or the default directory.
+        if (!roleWorksInFolder(role)) {
+          if (input.workspace_id !== undefined) throw new ActionError("actions.input_invalid", "此角色不在目录里工作，不接收工作区");
+          workspace = {};
         } else {
           // What names no folder runs in the default directory (SSC-17); a named read-only folder is refused when the round starts (SSC-15).
           const chosen = input.workspace_id ? prepared.workspaces.find(item => item.workspace_id === input.workspace_id) : prepared.output;

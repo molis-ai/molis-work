@@ -1,6 +1,6 @@
 import { methodBody } from "./native-markdown.js";
 import { TODO_PLUGIN_ID } from "./contract.js";
-import { BUSINESS_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { CONVERSATION_HOST_TOOLS, type AgentManifest, type PluginMethodDefinition } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 
 export const TODO_ORGANIZER_ROLE = "organizer";
 
@@ -10,8 +10,8 @@ export const TODO_ORGANIZER_ROLE = "organizer";
  */
 export const todoAgentManifest: AgentManifest = {
   roles: [
-    { role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate", workspace: "business",
-      prompts: ["todo-organizer"], host_tools: [...BUSINESS_HOST_TOOLS],
+    { role_id: TODO_ORGANIZER_ROLE, name: "待办整理师", execution: "operate",
+      prompts: ["todo-organizer"], host_tools: [...CONVERSATION_HOST_TOOLS],
       skills: ["todo-organize", "todo-advance", "todo-find-work"].map(skill_id => ({ source: { kind: "plugin" as const, plugin_id: TODO_PLUGIN_ID }, skill_id })) },
   ],
 };

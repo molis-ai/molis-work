@@ -73,7 +73,6 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("此运行时尚未接通 MCP 审查");
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("上下文整理尚未接通");
   if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime");
-  if (role.action_gateway && request.workspace !== "business" && role.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务会话或只读角色");
   return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
@@ -101,7 +100,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     disposeDispatch: execution?.disposeDispatch,
     provenance,
     session_id: request.session.session_id,
-    ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { root_path: request.directory.canonical_path }),
+    ...(request.directory ? { root_path: request.directory.canonical_path } : {}),
     model,
     ...(request.model_selection ? { model_selection: structuredClone(request.model_selection) } : {}),
     character: {
@@ -117,7 +116,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
     ...(role.subagents ? { subagents: structuredClone(role.subagents) } : {}),
     ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
-    ...(role.instructions_trusted === true && request.workspace !== "none" && request.workspace !== "business" ? { project_trusted: true as const } : {}),
+    ...(role.instructions_trusted === true && request.directory ? { project_trusted: true as const } : {}),
     text_materials: materials.text_materials,
     ...(materials.image_materials?.length ? { image_materials: materials.image_materials } : {}),
     skills: role.skills ?? [],

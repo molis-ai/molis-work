@@ -6,7 +6,7 @@ import test from "node:test";
 import { AGENT_RUNTIME, AGENT_TOOLS, AgentHost, emptyCapabilityMatrix, isAgentTool, RUNTIME_TOOLS_NOT_OFFERED, worksOnBoard } from "@molis-ai/molis-work-service-agent-host";
 import { BUILTIN_PLUGIN_CATALOG } from "@molis-ai/molis-work-app-workbench";
 import { KIT_TOOL_ORIGINS } from "@molis-ai/molis-work-contracts/platform/kit-report";
-import { BUSINESS_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { CONVERSATION_HOST_TOOLS, SKILL_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
@@ -41,7 +41,7 @@ test("CPK-07: the tool set matches the SDK's tools — each runtime tool exists 
 });
 
 test("CPK-07: the contract's two tool lists, and every role of the built-in plugins, name only tools in the set", () => {
-  assert.deepEqual([...BUSINESS_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
+  assert.deepEqual([...CONVERSATION_HOST_TOOLS, ...SKILL_TOOLS].filter(name => !isAgentTool(name)), []);
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(probe());
   for (const { manifest } of BUILTIN_PLUGIN_CATALOG) {
     if (!manifest.agent) continue;

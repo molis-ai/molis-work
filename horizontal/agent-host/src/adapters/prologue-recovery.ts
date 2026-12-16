@@ -105,7 +105,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
     if (!index) return undefined;
     const session = await runtime.sessions.open(index.ref);
     if (!session) throw new Error("SDK 会话已不可读，保留原引用，不能创建新会话替代");
-    if (index.workspace !== "none" && index.workspace !== "business") await deps.checkpoints?.restore(id);
+    if (index.attempts.some(attempt => attempt.root_ref !== undefined)) await deps.checkpoints?.restore(id);
     const terminal = await session.terminalRuns();
     const open = await runtime.listOpenWork();
     const uncertainRuns = new Set(runtime.effects.openEffects().filter(effect => effect.proposal.origin?.session === id)
@@ -144,7 +144,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
           .map(event => projectPeerNotice(runtime, session.ref, event)) });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, workspace: index.workspace ?? "required", runs,
+    return { title: index.title, owner: index.owner, runs,
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join("；") } } : {}) };
   };

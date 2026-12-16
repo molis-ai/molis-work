@@ -14,8 +14,8 @@ export interface RoundExtensionPrepareContext {
   readonly options: PrologueNodeAdapterOptions;
   readonly input: Pick<PrologueStartInput, "action_gateway" | "actions" | "root_path" | "session_id" | "selectPrompt">
     & { character: Pick<PrologueStartInput["character"], "tools"> };
-  readonly none: boolean;
-  readonly hasGateway: boolean;
+  /** The round was given nothing to act on (pure inference): no extension adds a tool to it. */
+  readonly bare: boolean;
   readonly packScope: string | undefined;
   readonly signal?: AbortSignal;
 }
@@ -52,15 +52,14 @@ export interface RoundExtension {
 /**
  * Workspace code intelligence + pre-review write-check hook extension.
  *
- * The symbol tool is always declared to a role that names `find-symbol` in a workspace round (without a gateway):
+ * The symbol tool is always declared to a role that names `find-symbol` in a round given a folder, whatever else it holds:
  * a person with no language server configured gets an explicit error rather than a silently vanishing tool.
  * Servers start on first use and are closed idempotently when the round ends or fails setup.
  */
 export const codeIntelligenceRoundExtension: RoundExtension = {
   id: "code-intelligence",
   contributesTools(context) {
-    return !context.none
-      && !context.hasGateway
+    return !context.bare
       && context.input.root_path !== undefined
       && context.input.character.tools.includes(FIND_SYMBOL_HOST_TOOL);
   },

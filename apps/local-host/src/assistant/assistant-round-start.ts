@@ -37,7 +37,7 @@ export function roundStartInput(work: StoredWork, round: {
   const { materials } = round;
   return {
     project_id: ownerOf(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: round.actor_id,
-    session: round.session, role_id: round.role_id, workspace: "business", task: round.task.text,
+    session: round.session, role_id: round.role_id, task: round.task.text,
     ...(round.task.material_notice_offsets ? { material_notice_offsets: round.task.material_notice_offsets } : {}),
     action_gateway: !work.reply_target,
     text_materials: round.text_materials,
@@ -48,7 +48,7 @@ export function roundStartInput(work: StoredWork, round: {
     // Pictures the person added: the Agent Host reads them from the platform's attachments and the runtime shows them to the model in this round (refused if the model cannot see).
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
-    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), mcp_tools: [], mcp_sources: [], session_title: work.title,
+    history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
     // The project's side panel browser is the person's work surface: a work delegated in the background never drives it.
     ...(work.delegated_by || work.reply_target || round.report_only ? { browser: false as const } : {}),
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.

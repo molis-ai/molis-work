@@ -37,7 +37,7 @@ export const runtimeSessionOf = async (a: CodingActivation, record: CodingSessio
   const workspaces = await projectFolders(api);
   const workspace = workspaces.find(entry => entry.workspace_id === chosen && entry.realpath_verified) ?? workspaces.find(entry => entry.realpath_verified);
   if (!workspace) throw codingFailure("coding.server.authorize-workspace");
-  const session = await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { directory: { canonical_path: workspace.canonical_path, realpath_verified: true }, title: record.title }]);
+  const session = await codingActions(a.context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
   await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
   return session.session_id;
 };

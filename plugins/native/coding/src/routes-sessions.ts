@@ -374,7 +374,7 @@ const ROUTES: RouteMaker[] = [
           const materials = materialSelection(body.materials ?? savedMaterials(context, record.session_id));
           await resolveMaterials(context, materials, codingActionControl(beforeWrite));
           const session = record.runtime_session_id ? { runtime_id: record.runtime_id, session_id: record.runtime_session_id }
-            : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { directory: { canonical_path: directory, realpath_verified: true }, title: record.title }]);
+            : await codingActions(context, beforeWrite).invoke(agent.createSession, [record.runtime_id, { title: record.title }]);
           if (!record.runtime_session_id) await execution.sessions.setRuntimeSession(beforeWrite, projectId, record.session_id, session.session_id, new Date().toISOString());
           const { wait_for: _dropped, ...sent } = body;
           // What the person chose goes with the queued round now (materials-ui-contract §2): an explicit choice as sent, else the draft as

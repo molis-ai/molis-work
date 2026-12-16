@@ -25,7 +25,7 @@ type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : neve
 export function roundGateway(
   deps: Pick<RunDeps, "state" | "runtime" | "options" | "index">,
   input: RoundExtensionPrepareContext["input"] & Pick<PrologueStartInput, "assertBeforeDispatch" | "text_materials"> & Partial<Pick<PrologueStartInput, "provenance">>,
-  none: boolean,
+  bare: boolean,
   stopping: () => boolean,
   work: PrologueWorkDelegation | undefined,
   mcp: RoundMcp | undefined,
@@ -73,7 +73,7 @@ export function roundGateway(
       ...(memory.propose ? { propose: memory.propose.bind(memory) } : {}),
     } } : {}),
   } } : input.action_gateway;
-  const pinnedRevisions = none ? undefined : pinnedMaterialRevisions(input.text_materials);
+  const pinnedRevisions = bare ? undefined : pinnedMaterialRevisions(input.text_materials);
   const results = roundReadResults(actionController.signal, deps.options.budgets?.observationBytes, async (id, page, check) => {
     // Large reads keep only their names and identities beside the SDK ledger. The ledger owns success or failure.
     const origin = callOrigins.get(page.call_id);
@@ -89,15 +89,15 @@ export function roundGateway(
       (attempt.skill_read_pages ??= {})[id] = page;
     });
   }, feedback, input);
-  const gatewayTools = none || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
-  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, none, hasGateway: gatewayTools !== undefined };
-  const hasExtensionTools = !none && gatewayTools === undefined && extensions.some(extension => extension.contributesTools(extensionContext));
+  const gatewayTools = bare || !gatewayForRun ? undefined : prologueActionGateway(gatewayForRun, runtime.tools.limits.maxTimeoutMs, actionController.signal, reviews, pinnedRevisions, refusedInTool, results);
+  const extensionContext = { runtime, state, signal: actionController.signal, options: deps.options, input, bare };
+  const hasExtensionTools = !bare && extensions.some(extension => extension.contributesTools(extensionContext));
   // Fixed tools can retry only this round's own queries. No directory or other changes are offered.
   const execution = input.provenance?.frozen.execution;
   const queries = input.actions?.tools.filter(accountPostQuery);
-  const queryGateway = input.actions && queries?.length && (execution === "workspace-write" || execution === "operate")
+  const queryGateway = input.actions && queries?.length && execution === "operate"
     ? { operate: true, feedback, client: { ...input.actions.client, discover: async () => queries } } : undefined;
-  const actionTools = none ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
+  const actionTools = bare ? undefined : gatewayTools ? { ...gatewayTools, scope: "gateway" }
     : prologueActionTools(input.actions, runtime.tools.limits.maxTimeoutMs, actionController.signal, input.character.tools.includes(SUGGEST_HOST_TOOL),
       // Extension tools are part of this pack's identity (the catalog allows one registration per name and `prepare` compares content).
       hasExtensionTools, reviews, pinnedRevisions, results, feedback, queryGateway);

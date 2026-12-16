@@ -1,8 +1,8 @@
 import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { assertChildRoleTools, childRoleToolsFit } from "./child-role-tools.js";
-import { isAgentTool } from "./tool-catalog.js";
+import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
+import { isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -14,7 +14,7 @@ import type {
   AgentRoleDeclaration,
   AgentRoleExecution,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { SUBAGENT_HOST_TOOLS, SUBMIT_RESULT_TOOL, orderPromptsByLayer } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type {
   AgentActionClient,
   AgentActionOffer,
@@ -25,7 +25,6 @@ import type {
   AgentRunHandle,
   AgentRuntimeAdapter,
   AgentRoundSkill,
-  AgentRuntimeCapability,
   AgentSessionRef,
   AgentSessionView,
   AgentSkillOwner,
@@ -44,14 +43,10 @@ import type { AgentStartAuthority } from "./index.js";
 
 type FrozenRole = NonNullable<AgentStartRequest["role"]>;
 
-/** Capabilities a role needs before it may run. Omitted execution means read-only. */
-export const EXECUTION_CAPABILITIES: Readonly<Record<AgentRoleExecution, AgentRuntimeCapability[]>> = {
-  "read-only": [],
-  "text-edit": ["text-edit"],
-  "workspace-write": ["text-edit", "command"],
-  // Business commands are unified actions under the effect policy, not files or shell commands.
-  operate: [],
-};
+/** The Runtime capabilities a set of tools needs that this Runtime does not have; an empty list means it can carry them. */
+export function missingRuntimeCapabilities(adapter: AgentRuntimeAdapter, tools: readonly string[]): string[] {
+  return runtimeCapabilitiesFor(tools).filter(capability => adapter.descriptor.capabilities[capability] === "unsupported");
+}
 
 /** The round's prompts once the Host resolved them: each body is the one in force. */
 export interface PromptAuthority extends Pick<AgentStartAuthority, "manifest" | "project_prompts" | "reply_language"> {
@@ -135,30 +130,19 @@ export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: Agent
   if (unknown !== undefined) throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 声明的工具 ${unknown} 不在 Agent 工具全集里`);
 }
 
+/** Whether a role has a tool that works in a folder, so a round of it may be given one. */
+export function roleWorksInFolder(role: Pick<AgentRoleDeclaration, "host_tools">): boolean {
+  return Boolean(role.host_tools?.some(worksInFolder));
+}
+
 /** Omitting `execution` means read-only. Callers must not reimplement this default. */
 export function roleExecution(role: AgentRoleDeclaration): AgentRoleExecution {
   return role.execution ?? "read-only";
 }
 
-export function assertInferenceRole(role: AgentRoleDeclaration, manifest: AgentManifest): void {
-  if (role.workspace !== "none" || roleExecution(role) !== "read-only" || role.host_tools?.length
-    || role.subagent_workspaces || manifest.subagents?.parent_role_ids.includes(role.role_id)) {
-    throw agentErrors.role_execution_exceeded("此角色没有声明无工作区、无工具的推理方式");
-  }
-}
-
-/** A business role: root-free tools, with dispatch only for explicitly declared child roles. */
-export function assertBusinessRole(role: AgentRoleDeclaration, manifest: AgentManifest): void {
-  const tools: readonly string[] = [...BUSINESS_HOST_TOOLS, ...(manifest.subagents?.parent_role_ids.includes(role.role_id) ? BUSINESS_SUBAGENT_HOST_TOOLS : [])];
-  if (role.workspace !== "business" || !["read-only", "operate"].includes(roleExecution(role))
-    || role.host_tools?.some(tool => !tools.includes(tool)) || role.subagent_workspaces) {
-    throw agentErrors.role_execution_exceeded("此角色没有声明无目录的业务执行方式");
-  }
-}
-
 /** Suggesting offers the person one of the round's own actions as a button: only a role that may change things may do it. */
 export function assertMaySuggest(hostTools: readonly string[], execution: string | undefined): void {
-  if (hostTools.includes(SUGGEST_HOST_TOOL) && execution !== "workspace-write" && execution !== "operate") {
+  if (hostTools.includes(SUGGEST_HOST_TOOL) && execution !== "operate") {
     throw agentErrors.role_execution_exceeded("当前执行方式只读，不能向人建议操作，请更换执行方式");
   }
 }
@@ -224,7 +208,11 @@ export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirec
     read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }
 
-/** The role is declared, the runtime carries what it needs, and the request's workspace is the one the role declares. */
+/**
+ * The role is declared and the Runtime carries what its tools need. A folder is the round's own choice: a round may be given one
+ * (authorized now, `placeOf`) when its role has a tool that works in one, and none otherwise — the same session can start without a
+ * folder and be given one in a later round.
+ */
 export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, request: AgentStartRequest, authority: AgentStartAuthority, worktrees: readonly AgentHostWorktree[] = []) {
   const role = authority.manifest.roles.find((item) => item.role_id === request.role_id);
   if (!role) {
@@ -232,38 +220,21 @@ export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, 
   }
   assertKnownRoleTools(role, authority.manifest);
   const execution = roleExecution(role);
-  const missing = EXECUTION_CAPABILITIES[execution]
-    .filter((capability) => adapter.descriptor.capabilities[capability] === "unsupported");
+  const missing = missingRuntimeCapabilities(adapter, role.host_tools ?? []);
   if (missing.length > 0) {
     throw agentErrors.capability_unavailable(`${runtimeId} 不支持 ${missing.join("、")}，角色 ${role.role_id} 不能在它上面运行`);
   }
-  const workspace = role.workspace ?? "required";
-  if (workspace !== (request.workspace ?? "required")) throw agentErrors.directory_unauthorized("请求与角色的工作区方式不一致");
-  if (request.workspace === "none") {
-    assertInferenceRole(role, authority.manifest);
-    if (!adapter.descriptor.supports_workspace_none) throw agentErrors.capability_unavailable("当前运行时尚未接通无工作区推理");
-    if (request.directory !== undefined || request.action_tools?.length || request.mcp_tools?.length || request.mcp_sources?.length
-      || request.subagent_workspaces?.length || request.execution_plan || request.skills?.length) {
-      throw agentErrors.role_execution_exceeded("无工作区推理不能选择目录、工具、工作区方法或子任务");
-    }
-  } else if (request.workspace === "business") {
-    assertBusinessRole(role, authority.manifest);
-    if (!adapter.descriptor.supports_workspace_business) throw agentErrors.capability_unavailable("当前运行时尚未接通无目录的业务执行");
-    if (request.directory !== undefined || request.mcp_tools?.length || request.mcp_sources?.length
-      || request.subagent_workspaces?.length || request.execution_plan) {
-      throw agentErrors.role_execution_exceeded("业务执行不能选择目录、MCP、子任务目录或执行计划");
-    }
-  } else return { role, execution, workspace, place: placeOf(request.directory, authority, worktrees, "这个目录没有被授权给当前插件") };
-  return { role, execution, workspace, place: undefined };
+  if (request.directory === undefined) return { role, execution, place: undefined };
+  if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`角色 ${role.role_id} 不在目录里工作，不能为它选择目录`);
+  return { role, execution, place: placeOf(request.directory, authority, worktrees, "这个目录没有被授权给当前插件") };
 }
 
-/** The round is for the session it names, on this runtime, and the session is the requester's with the role's workspace. */
-export function checkStartSession(session: AgentSessionView, request: AgentStartRequest, runtimeId: string, workspace: string): void {
+/** The round is for the session it names, on this runtime, and the session is the requester's. */
+export function checkStartSession(session: AgentSessionView, request: AgentStartRequest, runtimeId: string): void {
   if (request.session.runtime_id !== runtimeId || session.session.runtime_id !== runtimeId || session.session.session_id !== request.session.session_id
     || session.owner.project_id !== request.project_id || session.owner.plugin_id !== request.plugin_id || session.owner.install_id !== request.install_id
-    || session.owner.actor_id !== request.actor_id
-    || (session.workspace ?? "required") !== workspace) {
-    throw agentErrors.session_unknown("执行请求与原会话的身份或工作区方式不一致");
+    || session.owner.actor_id !== request.actor_id) {
+    throw agentErrors.session_unknown("执行请求与原会话的身份不一致");
   }
 }
 
@@ -373,22 +344,24 @@ export async function frozenActions(source: ActionSource, actionRefs: readonly E
     const view = directory ? actionViewFor(directory, ref) : await exactBoundActionView(client, ref);
     if (!view || !view.action.audiences.includes("agent")) throw agentErrors.capability_unavailable("原能力或提供方已不可用，或尚未授权给内置 Agent");
     if (!view.availability.available) throw agentErrors.capability_unavailable(view.availability.reason);
-    if (execution !== "workspace-write" && execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("当前执行方式只允许查询能力，请移除操作能力或更换执行方式");
+    if (execution !== "operate" && view.operation !== "query") throw agentErrors.role_execution_exceeded("当前执行方式只允许查询能力，请移除操作能力或更换执行方式");
     tools.push(structuredClone(view));
   }
   return { tools, client };
 }
 
-/** The gateway replaces per-action tools for business roles and read-only project roles (D-23): the directory is read at each call, never frozen here. */
-export async function frozenGateway(source: ActionSource, workspace: string): Promise<FrozenRole["action_gateway"]> {
-  if (workspace !== "business" && source.execution !== "read-only") throw agentErrors.capability_unavailable("能力网关只用于业务角色或只读角色");
+/**
+ * The capability gateway, the round's other way to the actions in scope (D-23): found, read and changed at each call, never frozen here,
+ * so installing, upgrading or switching an action off takes effect at once. Any role may use it; only one that may operate requests changes.
+ */
+export async function frozenGateway(source: ActionSource): Promise<FrozenRole["action_gateway"]> {
   const { validateCharacter } = source;
   assertActionsSupported(source);
   const granted = await grantedActions(source);
-  if (granted.bindRoundReport && (source.execution !== "read-only" || workspace === "none")) {
-    throw agentErrors.role_execution_exceeded("只有可使用工具的只读角色能绑定报告动作");
+  if (granted.bindRoundReport && source.execution !== "read-only") {
+    throw agentErrors.role_execution_exceeded("只有只读角色能绑定报告动作");
   }
-  return { operate: workspace === "business" && source.execution === "operate",
+  return { operate: source.execution === "operate",
     ...(granted.bindRoundReport ? { report: await granted.bindRoundReport() } : {}), client: {
     ...frozenActionClient(granted, validateCharacter),
     ...(granted.offer ? { offer: (offer: AgentActionOffer) => { validateCharacter?.(); return granted.offer!(offer); } } : {}),
@@ -406,7 +379,7 @@ export async function frozenMcp(request: AgentStartRequest, execution: AgentRole
   let mcp = request.mcp_tools ?? [];
   if (!Array.isArray(mcp) || mcp.length > 100 || new Set(mcp.map(ref => JSON.stringify([ref.server, ref.tool]))).size !== mcp.length) throw agentErrors.capability_unavailable("MCP 选择重复或超过数量限制");
   if (mcp.length) {
-    if (execution !== "workspace-write") throw agentErrors.role_execution_exceeded("MCP 可能产生外部操作，请选择执行方式后使用；调用仍需逐笔审查");
+    if (execution !== "operate") throw agentErrors.role_execution_exceeded("MCP 可能产生外部操作，请选择执行方式后使用；调用仍需逐笔审查");
     const { library, owner } = mcpLibrary();
     mcp = await library.validate(owner, mcp);
   }
@@ -480,13 +453,13 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
     subagents = declared.flatMap(child => {
       const tools = child.host_tools ?? [];
       const childExecution = child.execution ?? "read-only";
-      const business = role.workspace === "business", ownWorkspace = Boolean(childWorkspaces);
+      const ownFolder = Boolean(childWorkspaces), folder = request.directory !== undefined;
+      const parent = (held: readonly string[]): ChildParent => ({ tools: held, execution, folder });
       // A Character only narrows what its round may do: a child that needs a tool the Character left out is not handed out this
       // round, and the round still runs. A child the role's own declaration cannot hold is the Plugin's mistake, and refused.
-      if (!childRoleToolsFit(childExecution, tools, ownWorkspace, hostTools, business) && childRoleToolsFit(childExecution, tools, ownWorkspace, role.host_tools ?? [], business)) return [];
-      assertChildRoleTools(childExecution, tools, ownWorkspace, hostTools, business);
-      if (role.workspace === "business" && execution === "read-only" && childExecution !== "read-only") throw agentErrors.role_execution_exceeded("只读父角色不能派出业务操作子角色");
-      if (EXECUTION_CAPABILITIES[childExecution].some(capability => adapter.descriptor.capabilities[capability] === "unsupported")) throw agentErrors.capability_unavailable("运行时不能执行声明的子角色操作");
+      if (!childRoleToolsFit(childExecution, tools, ownFolder, parent(hostTools)) && childRoleToolsFit(childExecution, tools, ownFolder, parent(role.host_tools ?? []))) return [];
+      assertChildRoleTools(childExecution, tools, ownFolder, parent(hostTools));
+      if (missingRuntimeCapabilities(adapter, tools).length) throw agentErrors.capability_unavailable("运行时不能执行声明的子角色操作");
       const prompt = authority.prompts?.find(prompt => prompt.prompt_id === child.role_id);
       if (!prompt) throw agentErrors.role_not_declared("子角色缺少正文");
       return [{ role_id: child.role_id, name: child.name, execution: childExecution, host_tools: [...tools],
@@ -494,8 +467,8 @@ export function frozenSubagents(adapter: AgentRuntimeAdapter, role: AgentRoleDec
     });
     if (!declared.length) throw agentErrors.role_not_declared("没有可分派的子角色");
     // Every child left out by the Character: this round hands nothing out, so it holds no tool to hand work out with.
-    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
-  } else if (hostTools.some(tool => (BUSINESS_SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
+    if (!subagents.length) return { subagents: undefined, childWorkspaces, hostTools: hostTools.filter(tool => !(SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool)) };
+  } else if (hostTools.some(tool => (SUBAGENT_HOST_TOOLS as readonly string[]).includes(tool))) throw agentErrors.role_not_declared("没有声明子角色的执行方式不能分派子任务");
   return { subagents, childWorkspaces, hostTools: [...hostTools] };
 }
 
@@ -505,7 +478,6 @@ export interface StartFrozen {
   role: AgentRoleDeclaration;
   execution: AgentRoleExecution;
   memory?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory | null;
-  workspace: string;
   actionRefs: readonly ExactActionReference[];
   gateway: unknown;
   character: AgentFrozenCharacter | undefined;
@@ -546,10 +518,9 @@ function compactionMatches(
  * wider authority.
  */
 export function widensFrozen(handle: AgentRunHandle, expected: StartFrozen): boolean {
-  const { request, role, execution, workspace, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
-  return (handle.frozen.workspace ?? "required") !== workspace
-    || JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
-    || workspace === "none" && handle.frozen.host_tools.length !== 0
+  const { request, role, execution, actionRefs, gateway, character, characterSkillIds, childWorkspaces, hostTools, mcp, sources, compaction, skills, replyLocale } = expected;
+  return JSON.stringify(handle.frozen.directory) !== JSON.stringify(request.directory)
+    || hostTools.length === 0 && handle.frozen.host_tools.length !== 0
     || JSON.stringify(handle.frozen.action_tools ?? []) !== JSON.stringify(actionRefs)
     || Boolean(handle.frozen.action_gateway) !== Boolean(gateway)
     || JSON.stringify(handle.frozen.character) !== JSON.stringify(character)

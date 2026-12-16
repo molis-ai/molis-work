@@ -65,9 +65,6 @@ export type AgentRuntimeCapabilityMatrix = Record<AgentRuntimeCapability, AgentC
 
 export interface AgentRuntimeDescriptor {
   supports_action_tools?: boolean;
-  supports_workspace_none?: boolean;
-  /** Runs business roles: no directory, the unified actions given at start and the root-free host tools. */
-  supports_workspace_business?: boolean;
   /** Has verified a Character's tool limits (its host tools and its actions) against the Runtime's own tool gates; a Runtime without this refuses a Character instead of running it unlimited. */
   supports_character_limits?: boolean;
   runtime_id: string;

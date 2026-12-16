@@ -17,7 +17,7 @@ interface BuiltinRole {
   source: { kind: string; title: string };
 }
 
-const EXECUTION: Record<string, string> = { "read-only": "workbench.characters.execution-read-only", "text-edit": "workbench.characters.execution-text-edit", "workspace-write": "workbench.characters.execution-workspace-write", operate: "workbench.characters.execution-operate" };
+const EXECUTION: Record<string, string> = { "read-only": "workbench.characters.execution-read-only", "text-edit": "workbench.characters.execution-text-edit", operate: "workbench.characters.execution-operate" };
 
 const isSystem = (role: BuiltinRole): boolean => role.source.kind === "system";
 

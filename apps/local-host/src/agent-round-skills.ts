@@ -31,8 +31,8 @@ export interface RoundSkillReaders {
   /** The Host's delegation that started this call named these: they are read as the delegating person (§3.1, the one exception). */
   delegated?: { person: ActionCallContext; refs: readonly SkillSelection[] };
   named: readonly SkillSelection[];
-  /** The starting plugin's declared scene, or `agent` (`AgentRoundSkillCatalog.workspaceConsumer`). */
-  workspaceConsumer: string;
+  /** The starting plugin's declared scene, or `agent` (`AgentRoundSkillCatalog.consumer`). */
+  consumer: string;
 }
 
 /** A round's own catalog call: `skill_round` is written only here, so nothing a plugin or a model sends can carry it. */
@@ -60,7 +60,7 @@ export function roundSkillCatalog(readers: RoundSkillReaders): AgentRoundSkillCa
   const read = { capability_id: skillCatalogActions.readBodies.capability_id, provider_id: SKILLS_PROVIDER_ID };
   return {
     named: readers.named,
-    workspaceConsumer: readers.workspaceConsumer,
+    consumer: readers.consumer,
     list: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>
       (await readers.client.invoke(reading(group.caller, consumer), list, { view: "model" }) as { skills: SkillCatalogEntry[] }).skills))).flat(),
     readBodies: async (consumer, refs) => (await Promise.all(groups(refs).map(async group =>

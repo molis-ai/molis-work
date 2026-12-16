@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
@@ -19,6 +20,32 @@ test("every tool a business round can be given reads in the person's words in th
     const line = process.activityLine(shown);
     assert.ok(line.toLowerCase().includes("workbench.assistant-process." + shown.verb + "."), `the panel has no words for ${shown.verb} (${name})`);
   }
+});
+
+test("child steps and diagnostics use the current language and distinguish all terminal states", () => {
+  const panel = assistantModule("process", { t: uiText }).createProcess({});
+  const activity = (["started", "completed", "failed", "failed", "unknown"] as const).map((state, index) => ({
+    call_id: "child-" + index, name: "subagent", target: "reviewer", state, at: null, summary: "",
+    ...(index === 3 ? { error_code: "CANCELLED" } : {}),
+  }));
+  const shown = presentActivity(activity, undefined);
+  assert.equal(shown.length, 5);
+  const languages = new Set<string>();
+  for (const locale of ["zh","en","ja"] as const) runWithLocale(locale, () => withPageText(locale, [], () => {
+    const words = [uiText.text("workbench.assistant-process.child.started"), uiText.text("workbench.assistant-process.child.completed"),
+      uiText.text("workbench.assistant-process.child.failed"), uiText.text("workbench.assistant-process.child.cancelled"),
+      uiText.text("workbench.assistant-process.child.unknown")];
+    languages.add(words.join(" "));
+    assert.equal(new Set(words).size, 5);
+    assert.deepEqual(shown.map(item => panel.activityLine(item)), words.map(word => word + " reviewer"));
+    const diag = roundDiagnostics(
+      { work_id: "w-1", title: "Review", session_id: "s-1", scope: { project_id: null } } as never,
+      { run_id: "r-1", started_at: "2026-12-13T00:00:00.000Z", materials: [] } as never,
+      { phase: "failed", ended_at: "2026-12-13T00:00:01.000Z", stop_reason: null, activity } as never,
+    );
+    assert.deepEqual(diag.failures.map(failure => failure.summary), words.slice(2));
+  }));
+  assert.equal(languages.size, 3);
 });
 
 function played(events: PrologueEvent[]) {

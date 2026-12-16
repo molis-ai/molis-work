@@ -56,8 +56,9 @@ const KINDS: Record<string, string> = {
   "[data-work-state]": "work state",
   "button[data-dialog-open]": "open conversation",
 };
-/** The parts of the Assistant's composer that exist only in some states; the base screens do not show them. */
-const LINE_KINDS = ["work chip clear", "strip chip", "composer more", "composer control", "delivery toggle", "stop"];
+/** The parts of the Assistant's composer that exist only in some states; the base screens do not show them. The receiver is one
+ * of them: a new conversation has none on its line and names one through 更多 (work-line spec §4). */
+const LINE_KINDS = ["assistant receiver", "work chip clear", "strip chip", "composer more", "composer control", "delivery toggle", "stop"];
 
 /** A page object on show, with a passage of it selected: the strip above the line offers the object as a dashed chip with + and
  * carries the passage as a chip with ×, so both of its buttons are measured. */
@@ -723,7 +724,7 @@ export function testTouchTargets(scheme: "light" | "dark") {
     // The Assistant's composer stays a 44px input with room to type, and its ＋ and send keep their size while typing.
     await w.evaluate(`(() => { const input = document.querySelector('[data-assistant-composer] .mw-composer__input'); input.focus(); input.value = '整理一下本周的待办'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
     const typing = (await w.evaluate<Control[]>(SHELL_CONTROLS)).filter(control => control.kind.startsWith("assistant"));
-    assert.deepEqual(typing.map(control => control.kind).sort(), ["assistant attach", "assistant input", "assistant receiver", "assistant send"], "B10-R6: input, attach, receiver and send are all there while typing");
+    assert.deepEqual(typing.map(control => control.kind).sort(), ["assistant attach", "assistant input", "assistant send"], "B10-R6: input, attach and send are all there while typing");
     assert.deepEqual(typing.filter(control => w.short(control) < 44), [], "and are still 44px");
     assert.ok(typing.find(control => control.kind === "assistant input")!.w >= 120, "the input keeps room to type");
 

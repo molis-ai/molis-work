@@ -76,7 +76,7 @@ ${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;b
 ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--bar-h) - var(--foot-fade)),transparent calc(100% - var(--bar-h) + 8px));mask-clip:no-clip}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
    in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
@@ -215,8 +215,9 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:11px;line-height:18px;text-align:center}
 .plugin-rail-update-count[hidden]{display:none}
 
-/* Narrower: the circles and the tools give the input their room; under 900 the tools take two lines. */
-@media (min-width:761px) and (max-width:899px){
+/* Narrower: the circles and the tools give the input their room; under 900 the tools take two lines. A finger's 44px circles
+   keep the wider sides. */
+@media (min-width:761px) and (max-width:899px) and (pointer:fine){
   ${BAR} .work-line-row{grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 316px)) minmax(0,1fr)}
 }
 /* A phone: the circles and one tool over the input, the block beneath the sheet, one page in front. */
@@ -233,14 +234,19 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .mw-bar-circles{justify-self:start;margin:0 0 8px 4px}
   ${BAR} .mw-bar-tools{grid-column:2;padding:0 4px 8px}
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
-  ${BAR} .mw-bar-tool[data-side-more]{width:38px;height:38px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
+  ${BAR} .mw-bar-tool[data-side-more]{width:44px;height:44px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
 @media (max-width:600px),(pointer:coarse){${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-key:44px}}
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
-  ${TOP} .mw-btn{min-width:44px}
+  ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}
+  ${TOP} :is(.titlebar-start,.titlebar-layout) .mw-btn{width:44px;height:44px}
+  /* A tab's close mark stays small; a finger reaches it through the ring around it. */
+  ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){position:relative;width:24px;height:24px}
+  ${PAGE} .tab-strip .tab-item .tab-item-close{margin-right:-8px}
+  ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close)::after{content:"";position:absolute;inset:-10px}
   ${PAGE}{--strip-keys:144px}
 }
 @media (prefers-reduced-motion:reduce){

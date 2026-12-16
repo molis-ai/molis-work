@@ -40,8 +40,12 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   const MOD=/Mac|iPhone|iPad/.test(navigator.platform)?'⌘':'Ctrl';
   const choices=new Map(),deckPages=new Map(),deckFolded=new Set(),deckOpen=new Set(),deckReturned=new Map(),deckStatus=new Map(),deckBusy=new Set();
   const choiceKey=id=>'molis-review-choice:'+host.route('/api/agent/reviews')+':'+id;
-  const readChoice=id=>{if(choices.has(id))return choices.get(id);let value=null;try{value=JSON.parse(sessionStorage.getItem(choiceKey(id))||'null');}catch{value=null;}choices.set(id,value);return value;};
-  const saveChoice=(id,value)=>{choices.set(id,value);try{if(value)sessionStorage.setItem(choiceKey(id),JSON.stringify(value));else sessionStorage.removeItem(choiceKey(id));}catch{/* The answer stays for this page only. */}};
+  const readDraft=key=>{if(choices.has(key))return choices.get(key);let value=null;try{value=JSON.parse(sessionStorage.getItem(key)||'null');}catch{value=null;}choices.set(key,value);return value;};
+  const saveDraft=(key,value)=>{choices.set(key,value);try{if(value)sessionStorage.setItem(key,JSON.stringify(value));else sessionStorage.removeItem(key);}catch{/* The draft stays for this page only. */}};
+  const readChoice=id=>readDraft(choiceKey(id)),saveChoice=(id,value)=>saveDraft(choiceKey(id),value);
+  // Retain only the opaque submission id, scoped to the page route and the exact proposal version.
+  const submissionKey=item=>'molis-review-submission:'+JSON.stringify([host.route('/api/agent/reviews'),item.review_id,item.version]);
+  const pendingKey=item=>readDraft(submissionKey(item));
   const deckCards=deck=>[...deck.querySelectorAll('[data-deck-card]')];
   const cardId=card=>card.dataset.agentReviewItem;
   const cardChoice=card=>{
@@ -91,7 +95,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     const fold=deck.querySelector('[data-deck-fold]');
     if(fold){const label=deckT(folded?"workbench.agent-review.deck-expand":"workbench.agent-review.deck-collapse");fold.setAttribute('aria-expanded',String(!folded));fold.setAttribute('aria-label',label);fold.title=label;const words=fold.querySelector('.mw-sr-only');if(words)words.textContent=label;}
     const body=deck.querySelector('[data-deck-body]');if(body)body.hidden=folded;
-    const status=deck.querySelector('[data-deck-status]'),said=deckStatus.get(run);
+    const checking=cards.some(card=>cardChoice(card) && cardChoice(card)!=='later' && pendingKey({review_id:cardId(card),version:card.dataset.agentReviewVersion}));
+    const status=deck.querySelector('[data-deck-status]'),said=deckStatus.get(run) || (checking?{text:deckT("common.error.outcome-unknown"),alert:true}:null);
     if(status){status.hidden=!said;status.setAttribute('role',said?.alert?'alert':'status');status.textContent=said?.text || '';}
     const sheet=deck.querySelector('[data-deck-sheet]'),summary=deck.querySelector('[data-deck-summary]');
     if(sheet)sheet.hidden=page==='summary';if(summary)summary.hidden=page!=='summary';
@@ -155,7 +160,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       const submit=summary.querySelector('[data-deck-submit]');
       if(submit){
         if(!submit.hasAttribute('aria-busy'))submit.disabled=submitting || !count;
-        const words=submit.querySelector('[data-slot=button-label]');if(words)words.textContent=deckT("workbench.agent-review.deck-submit",{n:count});
+        const words=submit.querySelector('[data-slot=button-label]');if(words)words.textContent=checking?deckT("workbench.agent-review.deck-check-submission"):deckT("workbench.agent-review.deck-submit",{n:count});
         const key=submit.querySelector('.mw-btn__key');if(key)key.textContent=MOD+'↵';
       }
       const back=summary.querySelector('[data-deck-page=back]');if(back)back.disabled=submitting;
@@ -201,21 +206,39 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     const {lifetime,signal}=control;
     const deciding=path==='/api/agent/reviews/decide' && body;
     const options={headers:host.headers?.(),scope:control.requestLifetime,signal:body?lifetime.signal:signal,fallback:globalThis.t.text("workbench.agent-review.unavailable")};
-    const key=deciding && !host.decide?crypto.randomUUID():undefined;
+    const items=deciding && !host.decide ? body.items || [body] : [];
+    const previous=items.map(pendingKey).find(Boolean);
+    const key=previous || (items.length?crypto.randomUUID():undefined);
+    const lookup=async error=>{
+      const selected=previous?items.filter(item=>pendingKey(item)===key):items;
+      const query=new URLSearchParams({submission_key:key});
+      for(const item of selected){
+        saveDraft(submissionKey(item),key);
+        query.append("review_id",item.review_id);
+      }
+      lifetime.assertCurrent();
+      // A second transport failure leaves the write unknown. The next attempt checks the same submission, without a POST.
+      let saved;
+      try{saved=await molisWorkRequest(host.route('/api/agent/reviews?'+query),options);}
+      catch(failure){if(failure?.name==='AbortError')throw failure;throw error;}
+      if(!Array.isArray(saved?.results))throw error;
+      const byId=new Map(saved.results.map(row=>[row.review_id,row]));
+      const results=selected.map(item=>{
+        const row=byId.get(item.review_id),matched=row?.receipt && row.version===item.version;
+        // An immediate empty lookup can race a save. Keep its id for a later explicit check.
+        if((matched || previous) && pendingKey(item)===key)saveDraft(submissionKey(item),null);
+        return matched?row:{review_id:item.review_id,code:error.code,reason:error.message};
+      });
+      if(!results.some(row=>row.receipt))throw error;
+      return body.items?{results}:results[0];
+    };
     let data;
-    try{
+    if(previous)data=await lookup(Object.assign(new Error(deckT("common.error.outcome-unknown")),{code:"${UI_HOST_CLIENT_CODES.outcomeUnknown}"}));
+    else try{
       data=deciding && host.decide?await host.decide(body,lifetime.signal):await molisWorkRequest(host.route(path),{...options,body,key});
     }catch(error){
       if(!key || !["${UI_HOST_CLIENT_CODES.outcomeUnknown}","${UI_HOST_CLIENT_CODES.invalidResponse}"].includes(error?.code))throw error;
-      lifetime.assertCurrent();
-      // A lost response is never retried as a write. Only decisions saved by this submission count.
-      const query=new URLSearchParams({submission_key:key}),items=body.items || [body];
-      for(const item of items)query.append("review_id",item.review_id);
-      const saved=await molisWorkRequest(host.route('/api/agent/reviews?'+query),options);
-      const results=items.map(item=>saved.results.find(row=>row.review_id===item.review_id && row.version===item.version)
-        || {review_id:item.review_id,code:error.code,reason:error.message});
-      if(!results.some(row=>row.receipt))throw error;
-      data=body.items?{results}:results[0];
+      data=await lookup(error);
     }
     lifetime.assertCurrent(body?undefined:signal);return data;
   };
@@ -267,7 +290,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         const results=[];let failure=null;
         const one=async input=>{
           try{const {receipt}=await read('/api/agent/reviews/decide',input,control);return {review_id:input.review_id,receipt};}
-          catch(error){if(error?.name==='AbortError')throw error;return {review_id:input.review_id,code:error?.code || '',reason:error?.message || ''};}
+          catch(error){if(error?.name==='AbortError' || pendingKey(input))throw error;return {review_id:input.review_id,code:error?.code || '',reason:error?.message || ''};}
         };
         const work=async()=>{
           if(plan.items.length){const data=await read('/api/agent/reviews/decide',{items:plan.items},control);results.push(...(Array.isArray(data?.results)?data.results:[]));}

@@ -68,7 +68,7 @@ test("105-1b: a command can be remembered only within scope, and a deletion has 
   assert.equal(cards.removal.note, false);
 });
 
-test("105-1b: typing replaces a lasting approval even when paging without pressing send, and refresh stays in the same round", async t => {
+for (const lookup of ["saved", "offline", "empty"]) test(`105-1b: preserve the typed objection and round focus, recover the original submission (first lookup ${lookup})`, async t => {
   const browser = await chrome.harness();
   assert.ok(browser);
   const context = await browser.context();
@@ -109,12 +109,14 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
       const query = new URL(path,"https://test.invalid").searchParams;
       if (query.has("submission_key")) {
         lookups.push([!!submission && query.get("submission_key") === submission, query.getAll("review_id")]);
+        if (lookups.length === 1 && ${lookup === "offline"}) throw new Error("Read unavailable");
+        if (lookups.length === 1 && ${lookup === "empty"}) return {results:[]};
         return {results:posts[0].items.map(({review_id,version})=>({review_id,version,receipt:{review_id,status:"rejected"}}))};
       }
       return {html,reviews:[1,2,3,4,5,6]};
     };
     const lifetime = {alive:true,visible:true,listen:(node,name,fn)=>node.addEventListener(name,fn),own(){},assertCurrent(){},signal:new AbortController().signal};
-    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:()=>lifetime,route:p=>p,onDecision:({receipt})=>decisions.push(receipt?.review_id)});
+    const show = (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT})({mountPluginClient:()=>lifetime,route:p=>p,onDecision:({receipt,error})=>decisions.push(receipt?.review_id ?? error)});
     const root = document.createElement("div");
     document.body.appendChild(root);
     const draw = async next => {html = next ?? html + " "; await show(root,[],"s-1",undefined,undefined,{lifetime});};
@@ -173,7 +175,14 @@ test("105-1b: typing replaces a lasting approval even when paging without pressi
   assert.ok((await page.evaluate<string>("deck('run-a').querySelector('[data-deck-summary]').textContent")).includes(note.trim()));
   await press("[data-deck-submit]");
   assert.deepEqual(await page.evaluate("lookups"), [[true,["test","edit"]]]);
-  assert.deepEqual(await page.evaluate("decisions"), ["test","edit"]);
+  if (lookup !== "saved") {
+    assert.deepEqual(await page.evaluate("decisions"), ["Lost response"]);
+    await page.evaluate("draw()");
+    assert.equal(await page.evaluate("deck('run-a').querySelector('[data-deck-status]').getAttribute('role')"), "alert");
+    await press("[data-deck-submit]");
+    assert.deepEqual(await page.evaluate("lookups"), [[true,["test","edit"]], [true,["test","edit"]]]);
+  }
+  assert.deepEqual(await page.evaluate("decisions"), [...(lookup === "saved" ? [] : ["Lost response"]), "test","edit"]);
   assert.deepEqual(await page.evaluate("posts"),[{items:[
     {review_id:"test",version:"shown-version",decision:"reject",note:note.trim()},
     {review_id:"edit",version:"shown-version",decision:"reject"}

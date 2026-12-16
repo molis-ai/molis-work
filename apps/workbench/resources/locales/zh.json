@@ -1779,6 +1779,7 @@
     "workbench.agent-review.deck-sum-none": "都留到稍后了，没有要提交的。",
     "workbench.agent-review.deck-sum-delete": "含删除",
     "workbench.agent-review.deck-back": "返回",
+    "workbench.agent-review.deck-check-submission": "核对上次提交",
     "workbench.agent-review.deck-submit": "提交 {n} 项",
     "workbench.agent-review.deck-confirm": "提交这 {n} 项决定？",
     "workbench.agent-review.deck-saving": "正在保存 {n} 项决定…",

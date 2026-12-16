@@ -956,7 +956,8 @@ test("a plugin can tell an empty text reply from a provider outage while keeping
       await assert.rejects(f.complete(model, {}), (error: PluginModelFailure) => {
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "plugin.model_failed");
-        assert.equal(error.text_key, empty ? "common.error.upstream" : "common.error.model-unavailable");
+        // Each has its own sentence: an empty reply says the model returned no text, an outage that the service is unavailable.
+        assert.equal(error.text_key, empty ? "workbench.host-complete-text.error.empty-answer" : "common.error.model-unavailable");
         assert.equal(error.details?.reason, empty ? "agent.inference.empty" : "model_provider.provider_failed");
         assert.ok(error.execution);
         assert.deepEqual(error.execution, f.receipts.at(-1));

@@ -43,6 +43,7 @@ export function createJourney(host: JourneyHost) {
   const { clearJourneyUploads, restoreUploadFiles, dropUploadFiles } = host.store;
   const { sessionsNext, refreshSessions, useSessions } = host.sessions;
   const desktop = document.documentElement.dataset.nativeDesktop === "true";
+  const missingUpload = () => picked().some((s) => !directory(s) && s.metadata?.files.length && !ready(s));
 
   let timer = 0,
     authTimer = 0,
@@ -191,7 +192,7 @@ export function createJourney(host: JourneyHost) {
       }
       progress.preparing = "";
       selection.journey!.previewed = true;
-      page.reviewFiles = false;
+      page.reviewFiles = missingUpload();
       await save();
       const mail = source("mail");
       if (
@@ -313,6 +314,10 @@ export function createJourney(host: JourneyHost) {
       if (loaded.phase === "selecting") {
         loaded.sources = kinds.map((kind) => loaded.sources.find((s) => s.kind === kind) || { kind, selected: false, days: 30 });
         await restoreUploadFiles();
+        if (missingUpload()) {
+          if (loaded.previewed) page.reviewFiles = true;
+          else page.error = globalThis.t.text("workbench.context-onboarding.last-time-s-materials-can-t-be-reused");
+        }
       }
       await refreshSessions();
       if (selection.journey!.phase === "selecting" && selection.journey!.existing && params.get("sessions") === "1") {

@@ -237,6 +237,27 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   const one = await embed("firstSlot"), two = await embed("secondSlot", 240);
   const first = await place(one), second = await place(two);
   assert.deepEqual([first, second], [`embed:${original}/0`, `embed:${original}/1`]);
+  await t.test("an embedded view cannot reopen an ancestor, but a different record on that surface can open", async () => {
+    const open = (frame: typeof left, surface: string, itemId: string) => frame.evaluate<string | null>(`(() => {
+      const slot = window.nestedSlot = document.body.appendChild(document.createElement("div"));
+      slot.style.cssText = "position:fixed;inset:0;width:160px;height:100px";
+      window.nested = pageHost.view.embed(slot, ${JSON.stringify({ surface, itemId })});
+      return nested.ready.then(() => null, error => error.message);
+    })()`);
+    const cycle = await open(one, plugin, "CORE");
+    assert.match(cycle ?? "", /循环/);
+    assert.equal(await open(one, pages, itemId), cycle, "direct self-embedding explains the same failure");
+    assert.equal(await browser.evaluate("document.querySelectorAll('[data-plugin-embedded]').length"), 2);
+    assert.equal(await open(one, plugin, "V1"), null);
+    const nested = await pluginFrameBrowser(t, browser, plugin, undefined,
+      `[data-plugin-embedded="${plugin}"] > [data-surface-host] > iframe[data-plugin-frame="${plugin}"]`);
+    await nested.waitFor("window.pageHost");
+    assert.equal(await open(nested, pages, itemId), cycle, "the intermediate page is also an ancestor");
+    assert.equal(await open(nested, pages, otherId), null);
+    await nested.evaluate("pageHost.openItem(pageHost.pluginId, 'CORE', 'Core')");
+    await one.waitFor(`nestedSlot.textContent === ${JSON.stringify(cycle)}`);
+    await browser.waitFor("document.querySelectorAll('[data-plugin-embedded]').length === 2");
+  });
   await one.evaluate("localStorage.setItem('filter:' + pageHost.placeKey, 'first')");
   await two.evaluate("localStorage.setItem('filter:' + pageHost.placeKey, 'second')");
   const filter = "localStorage.getItem('filter:' + pageHost.placeKey)";

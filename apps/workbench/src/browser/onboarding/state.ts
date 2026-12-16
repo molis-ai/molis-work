@@ -1,5 +1,5 @@
 import type { Config, Journey, NotTaken, SourceKind } from "./types.js";
-import type { Scan, Grant } from "./files.js";
+import type { Scan, Grant, UploadFile } from "./files.js";
 
 export type Problem = string | (object & { callId: unknown });
 export type Intro = "opening" | "language" | "appearance" | null;
@@ -17,7 +17,7 @@ export class Selection {
   journey: Journey | null = null;
   sessions: SessionCounts | null = null;
   grants: Partial<Record<SourceKind, Grant>> = {};
-  uploads = new Map<SourceKind, File[]>();
+  uploads = new Map<SourceKind, UploadFile[]>();
   source = (kind: string) => this.journey!.sources.find((s) => s.kind === kind);
   existing = () => Boolean(this.journey?.existing);
   picked = () => this.journey!.sources.filter((s) => s.selected && (s.kind !== "sessions" || this.existing()));

@@ -769,7 +769,7 @@ test("a new project begun from the chooser starts at the sources, a blank start 
   await waitFor("document.querySelector('.chooser')");
 });
 
-test("a file chosen before reload reaches the Host with its original contents", { timeout: 90_000 }, async t => {
+test("files and a whole folder chosen before reload reach the Host with their original paths and contents", { timeout: 90_000 }, async t => {
   const journey = await openJourneyBrowser(t, true);
   if (!journey) return;
   const { view, go, setFiles, waitFor, evaluate, click, navigate, command, sessionId, homeDirectory } = journey;
@@ -778,12 +778,21 @@ test("a file chosen before reload reaches the Host with its original contents", 
   const text = "# 项目笔记\n\n这是刷新后继续带入的文件。";
   const path = join(dir, "笔记.md");
   await writeFile(path, text);
+  const folder = join(dir, "资料");
+  const parts = ["甲", "乙"];
+  for (const part of parts) {
+    await mkdir(join(folder, part), { recursive: true });
+    await writeFile(join(folder, part, "笔记.md"), text + part);
+  }
   await view(1440);
   await go("/onboarding?mode=new-project");
   await waitFor(obView("sources"));
   const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
   await setFiles("#cx-upload-files", [path]);
-  const listed = "document.querySelector('.ob-right [data-group=files] .mw-file-row')?.textContent.includes('笔记.md')";
+  const listedFile = "document.querySelector('.ob-right [data-group=files] .mw-file-row')?.textContent.includes('笔记.md')";
+  await waitFor(listedFile);
+  await setFiles("#cx-upload-directory", [folder]);
+  const listed = listedFile + " && document.querySelectorAll('.ob-right [data-group=directory] .mw-file-row').length === 2";
   await waitFor(listed);
   await navigate(() => command("Page.reload", {}, sessionId));
   await waitFor(listed);
@@ -791,8 +800,73 @@ test("a file chosen before reload reaches the Host with its original contents", 
   await waitFor(obView("model"));
   await click("[data-action=start]");
   await waitFor(obView("materials"), 20_000);
-  const source = withContextJourneys(homeDirectory, store => store.get(id)).sources.find(s => s.kind === "files");
-  assert.equal(source?.references?.[0]?.original.sha256, createHash("sha256").update(text).digest("hex"));
+  const { sources } = withContextJourneys(homeDirectory, store => store.get(id));
+  const digest = (body: string) => createHash("sha256").update(body).digest("hex");
+  assert.equal(sources.find(s => s.kind === "files")?.references?.[0]?.original.sha256, digest(text));
+  const refs = sources.find(s => s.kind === "directory")?.references ?? [];
+  assert.deepEqual(new Map(refs.map(ref => [ref.path, ref.original.sha256])), new Map(parts.map(part => [`资料/${part}/笔记.md`, digest(text + part)])));
+});
+
+test("a folder with only a saved listing asks for the originals again", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { seed, go, waitFor, evaluate, click } = journey;
+  const id = seed(item => {
+    item.sources = [{ kind: "directory", selected: true, metadata: { files: fileMeta(1), skipped: 0, truncated: false } }];
+  });
+  await go(`/onboarding?mode=new-project&journey=${id}`);
+  await waitFor(obView("sources"));
+  assert.match(await evaluate<string>("document.querySelector('.cx-error').textContent"), /重新选择/);
+  await click("[data-action=prepare]");
+  await waitFor(obView("preview"));
+  assert.match(await evaluate<string>("document.querySelector('.mw-file-group').textContent"), /重新选择/);
+  await click("[data-add=directory]");
+  await waitFor("document.querySelector('#cx-upload-directory')");
+});
+
+test("a dropped folder resumes both sides of a paused scan after reload", { timeout: 90_000 }, async t => {
+  const journey = await openJourneyBrowser(t, true);
+  if (!journey) return;
+  const { go, waitFor, evaluate, click, navigate, command, sessionId, homeDirectory } = journey;
+  await go("/onboarding?mode=new-project");
+  await waitFor(obView("sources"));
+  const id = await evaluate<string>("new URL(location.href).searchParams.get('journey')");
+  // Stop on the first visible batch. Only the two notes straddling the checkpoint should be uploaded.
+  await evaluate(`(() => {
+    const stop = new MutationObserver(() => {
+      const button = document.querySelector('[data-action=stop-scan]');
+      if (button) { stop.disconnect(); button.click(); }
+    });
+    stop.observe(document.body, { childList: true, subtree: true });
+    const file = (path, body) => ({ isFile: true, fullPath: '/资料/' + path,
+      file: resolve => resolve(new File([body], path.split('/').at(-1))) });
+    const batch = [file('甲/笔记.md', 'first note'),
+      ...Array.from({ length: 2499 }, (_, i) => file('node_modules/' + i + '.md', 'ignored')),
+      file('乙/笔记.md', 'second note')];
+    const folder = { isDirectory: true, createReader: () => ({ readEntries: resolve => resolve(batch.splice(0)) }) };
+    const drop = new Event('drop', { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, 'dataTransfer', { value: { types: ['Files'],
+      items: [{ kind: 'file', webkitGetAsEntry: () => folder, getAsFile: () => null }] } });
+    document.querySelector('.ob-sources').dispatchEvent(drop);
+  })()`);
+  await waitFor("document.querySelector('[data-action=continue-scan]')");
+  await navigate(() => command("Page.reload", {}, sessionId));
+  await waitFor("document.querySelector('.ob-right [data-group=directory] .mw-file-row')");
+  await click("[data-action=prepare]");
+  await waitFor(obView("model"));
+  await click("[data-action=model-back]");
+  await waitFor("document.querySelector('[data-continue-upload=directory]')");
+  await click("[data-continue-upload=directory]");
+  await waitFor("document.querySelectorAll('[data-file=directory]').length === 2 && !document.querySelector('[data-continue-upload]')");
+  await click("[data-action=model]");
+  await waitFor(obView("model"));
+  await click("[data-action=start]");
+  await waitFor(obView("materials"), 20_000);
+  const source = withContextJourneys(homeDirectory, store => store.get(id)).sources.find(s => s.kind === "directory");
+  assert.deepEqual(source?.references?.map(ref => [ref.path, ref.original.sha256]), [
+    ["资料/甲/笔记.md", createHash("sha256").update("first note").digest("hex")],
+    ["资料/乙/笔记.md", createHash("sha256").update("second note").digest("hex")],
+  ]);
 });
 
 test("a new project keeps its session choice through reload and continues it after a blank start", { timeout: 90_000 }, async t => {

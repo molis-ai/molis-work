@@ -35,7 +35,7 @@ export interface Draft {
   pending?: { request_id?: unknown; fingerprint?: unknown } | null;
 }
 
-/** The parts of the page the server drew that every module works with. */
+/** Elements shared by the page modules after mounting. */
 export interface Elements {
   readonly compose: HTMLFormElement;
   readonly prompt: HTMLTextAreaElement;

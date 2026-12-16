@@ -83,6 +83,11 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     : "例如：清晨的书桌，一杯咖啡和翻开的书，阳光从左侧照入，胶片摄影，暖色调。");
   const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
   assert.ok(text.includes(locale === "zh" ? "描述你想要的图片" : "Describe your image"));
+  if (locale === "en") {
+    const labels = await evaluate<string>(`[...document.querySelectorAll("[data-images=workbench] [placeholder], [data-images=workbench] [aria-label], [data-images=workbench] [title]")]
+      .flatMap(control => ["placeholder", "aria-label", "title"].map(name => control.getAttribute(name))).join(" ")`);
+    assert.doesNotMatch(text + labels, /\p{Script=Han}/u, "the initial English page and its controls use the selected locale");
+  }
   const { connection: chosen } = await api("POST", "/connections", { name: "当前生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
   pinImageAccountByCard(homeDirectory, chosen, auth.connection_id);
   const { connection: backup } = await api("POST", "/connections", { name: "备用生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });

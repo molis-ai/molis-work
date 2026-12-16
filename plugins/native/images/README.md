@@ -69,7 +69,7 @@ Manifest 的 `ui.locales` 声明[中文](locales/zh.json)、[英文](locales/en.
 - 首次连接与可见对象定向回归（需要本机 Chrome）：`node scripts/run-tests.mjs tests/images-actions.e2e.test.ts tests/security-invariants-connection-card.e2e.test.ts`（使用受控 HTTPS provider：只信测试进程里的隔离 CA、只解析固定测试域名，连接由本人经连接卡钉上；不调用真实厂商）。
 - 相关手册：[docs/platform/PROLOGUE-AI.md](../../../docs/platform/PROLOGUE-AI.md)、[skills/molis-prologue-ai/SKILL.md](../../../skills/molis-prologue-ai/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
-页面客户端是 `src/browser/` 的 TypeScript（`tsconfig.browser.json` 类型检查），构建时由 esbuild 打成 `dist/images-client.js`，`src/client.ts` 读取它；请求只经共同的 `molisWorkRequest`，不直接 `fetch`。
+`tsconfig.browser.json` 检查 `src/browser/` 下的页面代码，esbuild 将它打包为 `dist/client.mjs`。`src/registration.ts` 登记模块地址，页面打开时由隔离框加载。请求统一走 `molisWorkRequest`。
 
 目录首次显示时读取本地数据，也支持手动刷新。目录在挂载时注册 `host.onRefresh`，收到变更推送或切回目录时复核。这些读取能看到执行权限变化后仅存在于内存的中断状态。生成任务提交后的状态变更按记录 ID 更新目录、总览、搜索和主线，生图服务配置和账号绑定只更新目录中的服务列表。没有指定对象时，目录重新读取已展开的历史、当前选中记录和服务。卸载页面或撤权会中止关联请求。刷新只读本地数据。
 

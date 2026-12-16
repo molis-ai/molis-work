@@ -74,7 +74,10 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   git("config", "user.name", "Test"); git("config", "user.email", "test@example.com");
   git("add", "."); git("commit", "-q", "-m", "first"); await writeFile(join(repo, "note.md"), "first\nsecond\n");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/" }, browser.sessionId));
-  await browser.click("[data-project-panel] [data-directory-open=project-settings]"); await browser.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
+  await browser.click("[data-bar-menu=projects]"); await browser.click("[data-project-panel] [data-directory-open=project-settings]");
+  // The settings' own list stands in the directory once the cover is up.
+  const section = "[data-directory-panel=project-settings] [data-settings-section=workspaces]";
+  await browser.waitFor(`document.querySelector(${JSON.stringify(section)})?.checkVisibility()`); await browser.click(section);
   await browser.waitFor("document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await browser.evaluate(`document.querySelector('[data-directories-add] [name=path]').value=${JSON.stringify(repo)}`);
   await browser.click("[data-directories-add] [type=submit]");

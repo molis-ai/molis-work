@@ -60,6 +60,11 @@ export function createLayout({ paintStrip, syncComposer, side, sideToggle, displ
   // The person widens or narrows the right column: the conversation's room follows.
   const column = document.getElementById("side-panel");
   if (column) new ResizeObserver(changed).observe(column);
-  island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("pointerdown", (event) => { if (!beside && display.drawerOpen && !sideToggle?.contains(event.target as Node)) { display.drawerOpen = false; paintLayout(); } });
+  // Wait for the click to land. Folding the drawer on pointerdown moves the head's buttons out from under the pointer.
+  island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("click", (event) => {
+    if (beside || !display.drawerOpen || sideToggle?.contains(event.target as Node)) return;
+    display.drawerOpen = false;
+    paintLayout();
+  }, { capture: true });
   return { spacious, paintLayout, sideOpen };
 }

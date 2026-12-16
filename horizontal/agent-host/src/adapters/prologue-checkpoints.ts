@@ -8,6 +8,7 @@ import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { prologueReviewReference } from "./prologue-review-decisions.js";
 import { inspectReviewEffect } from "./prologue-review-effects.js";
+import { savedRefusal } from "./prologue-refusals.js";
 
 /** Host-owned provenance only. Execution and content remain in SDK Effects/Resources. */
 export interface PrologueRewindIntent {
@@ -66,17 +67,19 @@ async function settleRewind(runtime: Runtime, queue: AgentReviewQueue, uncertain
   const sessionId = effect?.proposal.origin?.session;
   if (!effect || dispatch.state === "unknown" || effect?.state === "reconcile-required" || effect?.state === "dispatching") {
     if (sessionId) uncertain.add(sessionId);
-    queue.uncertain(reviewId, "回退结果仍不确定。请核对文件，不能重复执行；命令和外部操作不会被撤销。");
+    queue.uncertain(reviewId, { code: "actions.outcome_unknown", text_key: "workbench.agent-host.error.rewind-unknown" });
   } else if (receipt?.status === "approved") {
     if (effect?.state === "completed" && dispatch.state === "dispatched" && dispatch.ok === true) queue.settle(reviewId, { ok: true });
     else if (["failed", "denied", "cancelled"].includes(effect?.state ?? "")) {
-      const error = (failure as { code?: string })?.code === "CHECKPOINT_STALE" ? "预览后文件已变化，本次没有写入。请重新预览并核对最新内容。" : failure instanceof Error ? failure.message : "回退没有完成，不会自动重试；请重新核对当前文件";
+      const cause = savedRefusal(failure);
+      const error = { ...cause, text_key: cause.code === "CHECKPOINT_STALE" ? "workbench.agent-host.error.rewind-stale"
+        : cause.text_key ?? "workbench.agent-host.error.rewind-failed" };
       if (dispatch.state === "not-dispatched") queue.settleNotDispatched(reviewId, error);
       else queue.settle(reviewId, { ok: false, error });
     }
-    else { if (sessionId) uncertain.add(sessionId); queue.uncertain(reviewId, "尚无可确认的回退结果，不能重复执行"); }
+    else { if (sessionId) uncertain.add(sessionId); queue.uncertain(reviewId, { code: "actions.outcome_unknown", text_key: "workbench.agent-host.error.rewind-unknown" }); }
   } else if (["cancelled", "denied", "failed"].includes(effect?.state ?? "")) {
-    if (receipt?.status === "pending") queue.cancel(reviewId, "回退已结束，未获得可继续的批准");
+    if (receipt?.status === "pending") queue.cancel(reviewId, { code: "agent.review_not_approved", text_key: "workbench.agent-host.error.rewind-ended" });
     queue.confirmDecisionClosed(reviewId);
   }
   const request = queue.get(reviewId);
@@ -141,7 +144,7 @@ async function answerRewind(ports: Ports, decision: AgentReviewDecisionInput, re
     if (!answered.authorized && decision.decision === "approve") throw agentErrors.review_not_approved("The rewind approval was not accepted", { key: "workbench.agent-host.error.rewind-not-approved" });
     return queue.receipt(request.review_id)!;
   } catch (error) {
-    queue.deliveryFailed(request.review_id, error instanceof Error ? error.message : "决定未送达执行方");
+    queue.deliveryFailed(request.review_id, { code: "actions.delivery_unknown", text_key: "workbench.prologue.error.decision-undelivered" });
     await runtime.effects.cancel(effect.ref).catch(() => {});
     throw error;
   }

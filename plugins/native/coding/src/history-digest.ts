@@ -4,6 +4,7 @@ import type { AgentDraftTextResult, AgentRunView } from "@molis-ai/molis-work-co
 import { HISTORY_DIGEST_MARKER, HISTORY_DIGEST_TASK_HEAD } from "./continuation.js";
 import { personalSupplement, roundTaskText, type CodingRunView } from "./rounds.js";
 import { planTextMaterial, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { codingRefusalText } from "./words.js";
 import { activeLeafSteps } from "./recovery-parts.js";
 
 /**
@@ -244,7 +245,7 @@ export async function writeHistoryDigest(runs: readonly CodingRunView[], task: M
       ? make(runs.map(run => run.round?.model_origin ? { ...run, round: { ...run.round, model_origin: undefined } } : run)) : sent;
     return { account: account.text, rounds: runs.length, ...withDigest(sent, task) };
   };
-  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: error instanceof Error ? error.message : "模型没有写出摘要" });
+  const fromRecords = (error: unknown): HistoryDigest => ({ ...told(recordsAccount), source: "records", truncated: false, problem: codingRefusalText(error, "coding.error.digest-failed") });
   let answer: AgentDraftTextResult | undefined, failure: unknown;
   try { answer = await draft(historySummaryMaterial(runs)); } catch (error) { failure = error; }
   await beforeWrite();

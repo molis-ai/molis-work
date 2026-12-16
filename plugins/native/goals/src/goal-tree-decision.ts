@@ -9,7 +9,7 @@ import type { GoalTreeQueryApplication } from "./goal-tree-query.js";
 import type { GoalTreeInputReader } from "./goal-tree-inputs.js";
 import type { GoalTreeDecisionNormalizer, NormalizedGoalTreeProposalDecision } from "./goal-tree-decision-inputs.js";
 import type { NormalizedGoalTreeProposalItem } from "./proposal-normalizer.js";
-import type { GoalTreeMaterializationConflicts } from "./goal-tree-materialization-conflicts.js";
+import { goalTreeConflict, type GoalTreeMaterializationConflicts } from "./goal-tree-materialization-conflicts.js";
 import type { GoalTreeMaterializationApplication } from "./goal-tree-materialization.js";
 import type { GoalTreeDecisionFollowup } from "./goal-tree-decision-followup.js";
 import { GoalTreeDecisionPlan } from "./goal-tree-decision-plan.js";
@@ -96,15 +96,13 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
         if (decision.decision === "revise") continue;
         const planningConflict = planningConflicts.get(item.item_id);
         if (planningConflict) {
-          if (wholeConfirmation) {
-            this.plan.abortWholeConfirmation(item, {
-              code: planningConflict.code,
-              message: planningConflict.message,
-              goal_ids: planningConflict.goal_ids,
-              relation_ids: planningConflict.relation_ids,
-              path: planningConflict.path,
-            });
-          }
+          const conflict = {
+            ...goalTreeConflict(planningConflict.code, planningErrors[planningConflict.code].key),
+            goal_ids: planningConflict.goal_ids,
+            relation_ids: planningConflict.relation_ids,
+            path: planningConflict.path,
+          };
+          if (wholeConfirmation) this.plan.abortWholeConfirmation(item, conflict);
           this.ports.governance.records.recordGoalTreeItemDecision({
             project_id: input.project_id,
             proposal_id: proposal.proposal_id,
@@ -114,13 +112,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
             authority,
             runtime_actor_id: runtimeActorId,
             reason: decision.reason,
-            conflict: {
-              code: planningConflict.code,
-              message: planningConflict.message,
-              goal_ids: planningConflict.goal_ids,
-              relation_ids: planningConflict.relation_ids,
-              path: planningConflict.path,
-            },
+            conflict,
             materialized_objects: [],
             revision_proposal_id: null,
             at: now,
@@ -133,7 +125,7 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
           if (wholeConfirmation) {
             this.plan.abortWholeConfirmation(item, {
               code: "goals.goal_tree_proposal.baseline_changed",
-              message: "条目依赖的 Molis Work 事实已经变化",
+              message: "Proposal item baseline changed",
               objects: conflicts,
             });
           }
@@ -194,9 +186,8 @@ export class GoalTreeDecisionApplication implements Pick<GoalTreeApplicationApi,
           } catch (error) {
             if (wholeConfirmation && error instanceof ActionError) {
               this.plan.abortWholeConfirmation(entry.item, {
-                code: error.code,
-                message: error.message,
-                ...(error.details ?? {}),
+                ...error.details,
+                ...goalTreeConflict(error.code, error.text_key ?? "common.error.invalid", error.text_args),
               });
             }
             throw error;

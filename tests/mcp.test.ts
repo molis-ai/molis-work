@@ -349,6 +349,9 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
       ].sort());
       assert.ok(listedPayload.projects.every((project) => project.database_path === undefined));
 
+      await assert.rejects(runtime.callTool("molis_work_v1_context_bind", { project_id: ` ${removable.project_id}` }),
+        { code: "actions.input_invalid", text_key: "common.error.invalid" });
+      assert.equal(readConnection(), null);
       const bound = await call(runtime, "molis_work_v1_context_bind", {
         project_id: removable.project_id,
       });

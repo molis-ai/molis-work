@@ -32,14 +32,14 @@ export function questionUnavailable(pending: { state: string }, live: boolean) {
  * the page says it in the person's words, without the refusal's internal text. */
 export function withInteractionRepairLimit(stop: (category: "question-unreadable" | "suggestion-unreadable", reason: string) => void,
   listener: (event: ModelEvent) => void) {
-  const failures = new Map<string, Set<string>>();
+  const invalidCalls = new Map<string, Set<string>>();
   return (event: ModelEvent) => {
     listener(event);
     if (event.type !== "tool-result" || !["ask-user", "suggest-action"].includes(event.name)) return;
-    if (event.outcome === "returned" && !event.errorCode) failures.delete(event.name);
+    if (event.outcome === "returned" && !event.errorCode) invalidCalls.delete(event.name);
     if (event.errorCode !== "TOOL_ARGUMENTS_INVALID") return;
-    const calls = failures.get(event.name) ?? new Set<string>();
-    calls.add(event.callId); failures.set(event.name, calls);
+    const calls = invalidCalls.get(event.name) ?? new Set<string>();
+    calls.add(event.callId); invalidCalls.set(event.name, calls);
     if (calls.size >= 2) {
       stop(event.name === "ask-user" ? "question-unreadable" : "suggestion-unreadable", `${event.name} arguments were invalid twice in a row`);
     }

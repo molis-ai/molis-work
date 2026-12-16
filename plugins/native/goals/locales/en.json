@@ -299,6 +299,7 @@
     "goals.error.goal.archive-state-unchanged": "This goal is already in that archive state",
     "goals.error.goal.archived": "An archived goal must be restored first",
     "goals.error.goal.exists": "This goal already exists",
+    "goals.error.goal.other-project": "Choose a goal in this project. Goals in other projects can’t be linked here.",
     "goals.error.goal.title-required": "A goal needs a name",
     "goals.error.goal.trashed": "A goal in the trash must be restored first",
     "goals.error.not-found": "This goal could not be found",

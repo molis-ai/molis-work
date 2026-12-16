@@ -92,22 +92,22 @@ const diagramErrors = defineErrorCodes("coding.diagram", { duplicate_node: "inva
  * would show a graph that is not the one the run meant.
  */
 export function inspectDiagram(diagram: CodingDiagram): ActionError[] {
-  const errors: ActionError[] = [];
+  const violations: ActionError[] = [];
   const seen = new Set<string>();
   for (const node of diagram.nodes) {
     if (seen.has(node.node_id)) {
-      errors.push(diagramErrors.duplicate_node(`Duplicate diagram node: ${node.node_id}`, { key: "common.error.invalid" }));
+      violations.push(diagramErrors.duplicate_node(`Duplicate diagram node: ${node.node_id}`, { key: "common.error.invalid" }));
     }
     seen.add(node.node_id);
   }
   for (const edge of diagram.edges) {
     for (const endpoint of [edge.from, edge.to]) {
       if (!seen.has(endpoint)) {
-        errors.push(diagramErrors.unknown_node(`Unknown diagram endpoint: ${endpoint}`, { key: "common.error.invalid" }));
+        violations.push(diagramErrors.unknown_node(`Unknown diagram endpoint: ${endpoint}`, { key: "common.error.invalid" }));
       }
     }
   }
-  return errors;
+  return violations;
 }
 
 /** Coding consumes project artifacts; a Home activation must fail explicitly instead of borrowing a project. */

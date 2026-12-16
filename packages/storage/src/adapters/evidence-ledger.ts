@@ -156,7 +156,7 @@ export class EvidenceLedger {
   private drain(content: Pick<EvidenceContentStore, "collect">, requested: readonly string[]): { deleted: string[]; kept: string[] } {
     const own = new Set(requested);
     const receipt = { deleted: [] as string[], kept: [] as string[] };
-    const failures: unknown[] = [];
+    const collectionFailures: unknown[] = [];
     withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => {
       const pending = db.prepare("SELECT content_ref FROM evidence_collection_pending").all();
       const done = db.prepare("DELETE FROM evidence_collection_pending WHERE content_ref = ?");
@@ -166,7 +166,7 @@ export class EvidenceLedger {
         try {
           result = content.collect({ candidates: [ref], isReferenced: candidate => heldIn(db, candidate) });
         } catch (error) {
-          if (own.has(ref)) failures.push(error);
+          if (own.has(ref)) collectionFailures.push(error);
           continue;
         }
         done.run(ref);
@@ -176,7 +176,7 @@ export class EvidenceLedger {
         }
       }
     });
-    if (failures.length) throw failures[0];
+    if (collectionFailures.length) throw collectionFailures[0];
     return receipt;
   }
 

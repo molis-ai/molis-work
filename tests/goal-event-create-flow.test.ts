@@ -153,12 +153,12 @@ test("listGoals continues from saved sort keys after the cursor goal changes", (
     for (const after_cursor of ["not-a-cursor", "not-a-date|PAGE-B", "2026-09-10T00:00:00.000Z|"]) {
       assert.throws(
         () => later.goalEvents.listGoals({ project_id: "board", limit: 2, after_cursor }),
-        /游标|cursor|invalid/i,
+        { code: "goals.goal_list.invalid_cursor", text_key: "common.error.invalid" },
       );
     }
     assert.throws(
       () => later.goalEvents.listGoals({ project_id: "board", work_status: "not-a-work-status" as "open" }),
-      /状态|status|invalid/i,
+      { code: "goals.goal_list.invalid_status", text_key: "goals.error.status-invalid" },
     );
     assert.deepEqual(boardSnapshot(store, "board"), before);
   } finally {

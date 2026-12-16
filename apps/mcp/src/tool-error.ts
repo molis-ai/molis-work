@@ -1,4 +1,16 @@
-import { actionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isSharedRefusalTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorBody, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+
+/** Without the Host's provider directory only platform words can be attributed to their owner. */
+export function mcpRefusalWords(error: unknown): string {
+  if (error instanceof ActionError && error.text_key && (error.text_key.startsWith("workbench.") || isSharedRefusalTextKey(error.text_key))) {
+    const words = tryUiText(error.text_key, error.text_args);
+    if (words) return words;
+  }
+  const key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)];
+  return tryUiText(key) ?? key;
+}
 
 /**
  * One wire error for ordinary actions, context tools and management tools. The Host supplies a recorded diagnostic id and the words the

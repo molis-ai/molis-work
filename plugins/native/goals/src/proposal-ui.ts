@@ -83,11 +83,10 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
   for (const item of undecidedItems) {
     if (item.state !== "conflict") continue;
     const conflict = item.conflict;
-    const described = conflict && !("message_text" in conflict) ? conflict : null;
     const words = storedTextRefOf(conflict?.message_text, GOALS_PLUGIN_ID);
     issuesByItem.set(item.item_id, [{
-      message: words ? say.text(words) : String(described?.message ?? uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely")),
-      recovery: String(described?.recovery ?? uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise")),
+      message: words ? say.text(words) : uiText.text("goals.proposal-ui.some-parts-proposal-still-cannot-be-written-safely"),
+      recovery: uiText.text("goals.proposal-ui.current-goal-tree-stays-unchanged-runtime-will-revise"),
     }]);
   }
   const invalidItemCount = issuesByItem.size;
@@ -112,7 +111,7 @@ function renderGoalTreeProposalDecision(proposal: GoalTreeProposalRecord, view: 
     const title = semanticItemCopies.get(item.item_id)?.title ?? "";
     const issues = issuesByItem.get(item.item_id) ?? [];
     return issues
-      .map((issue) => issue.message.trim())
+      .map((issue) => issue.message)
       .filter(Boolean)
       .map((message) => title ? uiText.text("common.punctuation.label-value", { label: title, value: message }) : message);
   }))].join("\n");

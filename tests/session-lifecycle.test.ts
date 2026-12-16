@@ -12,7 +12,7 @@ import { DatabaseSync } from "node:sqlite";
 import { createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { AssistantService, AssistantStore, composeAgentHost, LocalProjectDatabase, MolisWorkLocalHost, molisWorkHostProjectReference, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentDelegationActions, agentHostCapabilities as agent, type AgentSessionRef, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { MEMORY_PERMISSIONS, MEMORY_PROVIDER_ID, memoryActions } from "@molis-ai/molis-work-contracts/services/memory";
@@ -166,8 +166,11 @@ test("MEM-V0-A4-L Coding second-side failure retains canonical archive and expli
   const f = await codingProductHost(t, () => cogniaModelResponse("已检查。")), work = await codingRound(f), change = person(f);
   const adapter = ensureSystemAgentService(f.host, f.home).agentHost.adapter("prologue"), lifecycle = adapter.sessionLifecycle!, archive = lifecycle.archive.bind(lifecycle);
   const write = t.mock.method(lifecycle, "archive", async (ref: AgentSessionRef) => { const result = await archive(ref); throw new Error("response lost after canonical archive " + result.state); });
-  await assert.rejects(change(true, work.id), (error: Error & { code?: string; details?: Record<string, unknown> }) => {
-    assert.equal(error.code, "coding.lifecycle_incomplete"); assert.equal((error as { text_key?: string }).text_key, "coding.session.archive-incomplete");
+  await assert.rejects(change(true, work.id), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "coding.lifecycle_incomplete");
+    assert.equal(error.kind, "conflict");
+    assert.equal(error.text_key, "coding.session.archive-incomplete");
     assert.deepEqual(error.details?.lifecycle, { business: "active", execution: "archived" }); return true;
   });
   assert.equal((await lifecycle.read(work.ref)).view.state, "archived");

@@ -11,5 +11,5 @@ export function codingRefusalText(error: unknown, fallback: string): string {
     const words = tryUiText(error.text_key, error.text_args);
     if (words) return words;
   }
-  return codingText(fallback);
+  return tryUiText(fallback) ?? (error instanceof ActionError ? error.code : "actions.execution_failed");
 }

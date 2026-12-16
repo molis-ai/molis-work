@@ -74,7 +74,7 @@ test("actual MCP event handlers finish one Goal without the retired claim/run pr
       () => runV1Cli(["select-goal", "--db", databasePath, "--json", JSON.stringify({
         project_id: projectId, goal_id, actor_id: "executor", idempotency_key: "retired",
       })], { localHost: host }),
-      /未知 V1 operation: select-goal/,
+      { code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op", text_args: { operation: "select-goal" } },
     );
 
     // The MCP session's report is its own word (PWA-144): the person accepts the requirement on the platform before closing.

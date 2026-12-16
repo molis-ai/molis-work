@@ -299,6 +299,7 @@
     "goals.error.goal.archive-state-unchanged": "この目標はすでにそのアーカイブ状態です",
     "goals.error.goal.archived": "アーカイブした目標は先に復元してください",
     "goals.error.goal.exists": "この目標はすでに存在します",
+    "goals.error.goal.other-project": "ほかのプロジェクトの目標は参照できません。このプロジェクトの目標を選んでください。",
     "goals.error.goal.title-required": "目標には名前が必要です",
     "goals.error.goal.trashed": "ごみ箱の目標は先に復元してください",
     "goals.error.not-found": "この目標が見つかりません",

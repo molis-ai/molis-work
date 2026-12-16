@@ -170,11 +170,10 @@ function queryAuthority(caller: ActionCallContext, sources: readonly SourceView[
   // A reader this caller may not use (any more) is left out of the query: told by the refusal's kind (its own, or the platform table's for a
   // platform code), never by an owner's code. Anything else its check throws ends the query.
   const revokedReader = (error: unknown): error is ActionError => error instanceof ActionError && (error.kind ?? platformErrorKind(error.code)) === "forbidden";
-  // A discarded reader leaves one trace with its code only: its plugin id goes in the outlet's `where`, never its message, the query or
-  // an object (the rule the call log follows: who and what failed, not what was asked or returned).
+  // Keep only the code from the refusal. The shared key is fixed: no source message, arguments, query or object reaches the outlet.
   const discard = (reader: { view: ActionView; valid: boolean }, error: ActionError) => {
     reader.valid = false;
-    report(new ActionError(error.code, ""), "search.reader:" + (reader.view.provider.plugin_id ?? reader.view.provider.provider_id));
+    report(new ActionError(error.code, "", { text_key: "common.error.forbidden" }), "search.reader:" + (reader.view.provider.plugin_id ?? reader.view.provider.provider_id));
   };
   return {
     validate: async () => {

@@ -115,12 +115,12 @@ export function createPrologueNodeAdapter(
     return pending;
   };
   const closePending = async () => {
-    const failures: unknown[] = [];
+    const cleanupFailures: unknown[] = [];
     for (const close of [...cleanup].reverse()) {
       if (close === storageCleanup && [...cleanup].some(other => other !== storageCleanup)) continue;
-      try { await close(); } catch (failure) { failures.push(failure); }
+      try { await close(); } catch (failure) { cleanupFailures.push(failure); }
     }
-    return failures;
+    return cleanupFailures;
   };
   const relinquish = () => { release?.(); release = undefined; };
   const initialized = (async () => {
@@ -360,19 +360,19 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     assertDirectoriesIdle, withEffect: effects.call });
 }
 
-function rememberSurfaceFailures(error: unknown, failures: Set<unknown>): void {
-  if (error instanceof AggregateError) for (const cause of error.errors) rememberSurfaceFailures(cause, failures);
-  else failures.add(error);
+function rememberSurfaceFailures(error: unknown, causes: Set<unknown>): void {
+  if (error instanceof AggregateError) for (const cause of error.errors) rememberSurfaceFailures(cause, causes);
+  else causes.add(error);
 }
 
 /** Surface cleanup can fail after an unknown write; other owners must finish before the Runtime they depend on closes. */
 async function closeNodeResources(closeSurfaces: () => Promise<void>, closers: readonly (() => Promise<void>)[]): Promise<void> {
-  const failures: unknown[] = [];
-  try { await closeSurfaces(); } catch (error) { failures.push(error); }
+  const closeFailures: unknown[] = [];
+  try { await closeSurfaces(); } catch (error) { closeFailures.push(error); }
   try { for (const close of closers) await close(); }
-  catch (error) { failures.push(error); }
-  if (failures.length === 1) throw failures[0];
-  if (failures.length) throw new AggregateError(failures, "Agent shutdown incomplete, unresolved effects still require reconciliation");
+  catch (error) { closeFailures.push(error); }
+  if (closeFailures.length === 1) throw closeFailures[0];
+  if (closeFailures.length) throw new AggregateError(closeFailures, "Agent shutdown incomplete, unresolved effects still require reconciliation");
 }
 
 /** The runtime's own receipts, as the developer diagnostics page shows them. */

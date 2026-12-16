@@ -173,16 +173,16 @@ export function prepareRoundExtensions(
     async close() {
       if (closed) return;
       closed = true;
-      const failures: unknown[] = [];
+      const cleanupFailures: unknown[] = [];
       for (const item of [...prepared].reverse()) {
         try {
           await item.close();
         } catch (failure) {
-          failures.push(failure);
+          cleanupFailures.push(failure);
         }
       }
-      if (failures.length === 1) throw failures[0];
-      if (failures.length > 1) throw new AggregateError(failures, "Round extension cleanup failed");
+      if (cleanupFailures.length === 1) throw cleanupFailures[0];
+      if (cleanupFailures.length > 1) throw new AggregateError(cleanupFailures, "Round extension cleanup failed");
     },
   };
 }

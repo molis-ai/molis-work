@@ -21,7 +21,7 @@ import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView
 import { agentCollaborationActions } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { agentInputActions } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { isValidFibonacciStoryPoints } from "./plan-content.js";
-import { codingErrors, codingText } from "./words.js";
+import { codingErrors, codingRefusalText, codingText } from "./words.js";
 
 /** Coding routes for a session's timeline: its rounds as they run and as recorded, the TaskBoard, recovery and rewind, messages and background commands. */
 
@@ -116,7 +116,7 @@ const subagentGroups = async (a: CodingActivation, beforeWrite: CodingBeforeWrit
         const saved = context.services!.storage!.get(`subagent-verdict:${sessionId}:${run.ref.run_id}:${child.subagent_id}`);
         return { ...child, integration_available: run.frozen.role_id === "writers" && Boolean(run.frozen.subagent_workspaces?.some(workspace => workspace.directory.canonical_path === child.workspace_path)), verdict: typeof saved === "string" ? JSON.parse(saved) : null };
       }) });
-    } catch (error) { groups.push({ run_id: run.ref.run_id, children: [], error: error instanceof Error ? error.message : codingText("coding.server.subtasks-unreadable") }); }
+    } catch (error) { groups.push({ run_id: run.ref.run_id, children: [], error: codingRefusalText(error, "coding.server.subtasks-unreadable") }); }
   }
   return groups;
 };
@@ -300,7 +300,7 @@ const ROUTES: RouteMaker[] = [
       const note = codingData("plan_amendment", { amendment: facts, affected_title: (before ?? board).nodes.find(node => node.id === affected)?.title,
         taskboard_id: board.taskboard_id, version: board.version, refresh: "board-read" });
       try { await context.services!.actions!.invoke(agentInputActions.send, { ...session, run_id: ref.run_id, source: "host", ...note }, codingActionControl(beforeWrite)); return { board, steered: true }; }
-      catch (error) { return { board, steered: false, steer_error: error instanceof Error ? error.message : String(error) }; }
+      catch (error) { return { board, steered: false, steer_error: codingRefusalText(error, "coding.error.round-unreachable") }; }
     });
   },
   (a) => {

@@ -1,4 +1,3 @@
-import { refusalWords } from "./prologue-refusals.js";
 import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
@@ -357,7 +356,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
 }
 
 /** The runtime ended an unanswered wait itself (a stopped run, an expiry); no person decided. */
-const EXECUTOR_ENDED = "执行方已结束这笔操作";
+const EXECUTOR_ENDED = { code: "agent.pending_not_open", text_key: "workbench.agent-review.no-waiter" } as const;
 
 /**
  * A project's review history read back once after a restart, then kept in step with the runtime's effects on each refresh. The decision
@@ -388,7 +387,8 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
           project_id: projectId, plugin_id: index.owner.plugin_id, kind: document.kind, document, requested_at: new Date(effect.preparedAtMs).toISOString() };
         // No decision was saved: the runtime either ended the wait itself (as a live refresh reports it) or it was left unanswered.
         return { request, decision: { status: "cancelled" as const, decided_by: null, decided_at: null,
-          note: ["cancelled", "denied"].includes(effect.state) ? EXECUTOR_ENDED : "历史操作没有可恢复的批准；保留原提案供核对，不会重新执行" } };
+          note: ["cancelled", "denied"].includes(effect.state) ? EXECUTOR_ENDED
+            : { code: "agent.review_not_approved", text_key: "workbench.agent-host.error.approval-unconfirmed" } } };
       };
       let recorded;
       try { recorded = await deps.decisions.read(reference); }
@@ -426,12 +426,12 @@ export function restoreReviewHistory(deps: ReviewDeps, pendings: ProloguePending
       } else if (receipt?.status === "approved") {
         if (effect.state === "reconcile-required" || dispatched.state === "unknown") {
           if (["reconcile-required", "completed", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);
-          queue.uncertain(request.review_id, refusalWords("workbench.assistant-card-view.status-unknown"));
+          queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
         } else if (effect.state === "completed" && dispatched.state === "dispatched" && dispatched.ok === true) {
           queue.settle(request.review_id, { ok: true });
         } else if (["failed", "denied", "cancelled"].includes(effect.state)) {
-          if (dispatched.state === "not-dispatched") queue.settleNotDispatched(request.review_id, refusalWords("workbench.prologue.error.not-run"));
-          else queue.settle(request.review_id, { ok: false, error: refusalWords("workbench.prologue.error.result-incomplete") });
+          if (dispatched.state === "not-dispatched") queue.settleNotDispatched(request.review_id, { code: "actions.execution_failed", text_key: "workbench.prologue.error.not-run" });
+          else queue.settle(request.review_id, { ok: false, error: { code: "actions.execution_failed", text_key: "workbench.prologue.error.result-incomplete" } });
         }
       }
       if (receipt?.status === "rejected" && ["denied", "cancelled", "failed"].includes(effect.state)) queue.confirmDecisionClosed(request.review_id);

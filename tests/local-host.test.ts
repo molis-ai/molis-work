@@ -235,7 +235,7 @@ test("CLI snapshot, MCP intent, and Workbench-style client share one writer and 
   try {
     await assert.rejects(
       () => runV1Cli(["create-goal", "--db", databasePath, "--json", JSON.stringify(intent)], { localHost: host }),
-      /未知 V1 operation: create-goal/,
+      { code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op", text_args: { operation: "create-goal" } },
     );
 
     const reference = molisWorkHostProjectReference({ databasePath, projectId });

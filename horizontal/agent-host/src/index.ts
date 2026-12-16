@@ -414,8 +414,8 @@ export class AgentHost implements AgentHostApi {
     const adapter = this.adapter(runtimeId), capabilities = adapter.descriptor.capabilities;
     return manifest.roles.map(role => {
       const role_id = role.role_id;
-      const unavailable = (reason: string, code = "agent.capability_unavailable", text_key = "workbench.agent-host.error.role-unsupported") =>
-        ({ role_id, available: false as const, code, reason, text_key });
+      const unavailable = (reason: string, code = "agent.capability_unavailable", text_key = "workbench.agent-host.error.role-unsupported", text_args?: ActionError["text_args"]) =>
+        ({ role_id, available: false as const, code, reason, text_key, ...(text_args ? { text_args } : {}) });
       try {
         assertKnownRoleTools(role, manifest);
         if (role.workspace === "none") {
@@ -427,7 +427,7 @@ export class AgentHost implements AgentHostApi {
           if (!adapter.descriptor.supports_workspace_business) return unavailable("Runtime does not support business execution");
         }
       } catch (error) {
-        if (error instanceof ActionError) return unavailable(error.message, error.code, error.text_key);
+        if (error instanceof ActionError) return unavailable(error.message, error.code, error.text_key, error.text_args);
         return unavailable("Role validation failed");
       }
       if (role.subagent_workspaces && (!adapter.subagents?.workspaces || !manifest.subagents?.parent_role_ids.includes(role_id))

@@ -1,3 +1,4 @@
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingSyncProjection } from "./session-replication.js";
 import { tellSessionChanged } from "./session-notice.js";
 import { HOST_AGENT_CONTINUATION_READY_EVENT, type HostAgentContinuationReadyPayload } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -84,8 +85,8 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       // Honest about the one thing that decides whether a Run can start at all.
       const capabilities = context.services?.actions;
       return capabilities === undefined
-        ? { ok: false, message: "宿主没有提供能力入口，起不了 Run" }
-        : { ok: true, message: "就绪" };
+        ? { ok: false, message: tryUiText("common.error.unavailable") ?? "actions.unredeemed" }
+        : { ok: true, message: tryUiText("coding.env.badge.ready") ?? "Ready" };
     },
   };
 }

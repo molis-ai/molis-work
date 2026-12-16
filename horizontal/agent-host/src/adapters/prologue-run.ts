@@ -1237,7 +1237,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     runDone.abort();
     onAborted();
     actionController?.abort();
-    const failures: unknown[] = [error];
+    const startFailures: unknown[] = [error];
     let lifecycleDisposed = false;
     let cancelFailed = false;
     if (accepted) {
@@ -1251,7 +1251,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       } catch (failure) {
         cancelFailed = true;
         lifecycle?.markReady();
-        failures.push(failure);
+        startFailures.push(failure);
       }
     }
     if (!accepted || lifecycleDisposed) unsubMcp?.();
@@ -1263,13 +1263,13 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
         state.gatewayHooks.delete(input.session_id);
       }
       if (surface) {
-        try { await surface.release("failed"); } catch (failure) { failures.push(failure); }
+        try { await surface.release("failed"); } catch (failure) { startFailures.push(failure); }
       }
       if (extensions) {
-        try { await extensions.close(); } catch (failure) { failures.push(failure); }
+        try { await extensions.close(); } catch (failure) { startFailures.push(failure); }
       }
     }
-    if (failures.length > 1) throw new AggregateError(failures, "Run start and cleanup failed");
+    if (startFailures.length > 1) throw new AggregateError(startFailures, "Run start and cleanup failed");
     throw error;
   }
 }

@@ -63,8 +63,8 @@ export async function withInferenceImages<T>(runtime: Runtime, images: readonly 
       if (batch.state === "published") await Promise.all(batch.items.map(item => runtime.resources.revoke(item.ref)));
       else await batch.cancel();
     }));
-    const errors = cleanup.filter((result): result is PromiseRejectedResult => result.status === "rejected");
-    if (errors.length) throw new AggregateError(errors.map(result => result.reason), "Failed to release staged images");
+    const rejected = cleanup.filter((result): result is PromiseRejectedResult => result.status === "rejected");
+    if (rejected.length) throw new AggregateError(rejected.map(result => result.reason), "Failed to release staged images");
   }
 }
 

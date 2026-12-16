@@ -6,12 +6,11 @@
  * should not start on its own (specs/prologue-adoption §4.6.10).
  */
 import { setTimeout as rest } from "node:timers/promises";
-import { ActionError, platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorKind, pluginMayNameTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginJobControl, PluginKeptJob, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentCollaborationActions as collaboration } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingRefusalText } from "./words.js";
 import type { CodingSessionRecord } from "./store.js";
 import { codingActions, codingActionControl, codingJobWrite, type CodingBeforeWrite } from "./route-entry.js";
 import { holdReason, isHeldWait, openWait, waitViewOf, wakeBodyOf, type CodingWaitView } from "./waits.js";
@@ -47,21 +46,18 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
   const noteOf = (waitId: string) => {
     const raw = storage()?.get(noteKey(waitId));
     if (!raw) return undefined;
-    if (raw.startsWith("{")) {
-      try {
-        const parsed = JSON.parse(raw) as { key?: unknown; reason?: unknown };
-        if (parsed.key === "coding.wait.auto-start-failed" && typeof parsed.reason === "string") {
-          return tryUiText("coding.wait.auto-start-failed", { reason: parsed.reason }) ?? parsed.reason;
-        }
-      } catch { /* plain text note */ }
-    }
-    return raw;
+    const failure = JSON.parse(raw) as Pick<ActionError, "code" | "text_key" | "text_args">;
+    const reason = (failure.text_key && pluginMayNameTextKey(failure.text_key, "coding") ? tryUiText(failure.text_key, failure.text_args) : undefined)
+      ?? tryUiText("coding.server.answer-followup-unknown") ?? failure.code;
+    return tryUiText("coding.wait.auto-start-failed", { reason }) ?? reason;
   };
-  const hold = (waitId: string, note: string) => storage()!.set(noteKey(waitId), note);
-  const holdChecked = async (control: PluginJobControl, waitId: string, note: string): Promise<"held" | "refused"> => {
+  const holdChecked = async (control: PluginJobControl, waitId: string, failure: unknown): Promise<"held" | "refused"> => {
     try {
       await control.beforeEffect();
-      hold(waitId, note);
+      const note = failure instanceof ActionError
+        ? { code: failure.code, text_key: failure.text_key, text_args: failure.text_args }
+        : { code: "actions.execution_failed" };
+      storage()!.set(noteKey(waitId), JSON.stringify(note));
       return "held";
     } catch (error) {
       if (refused(error, control.signal)) return "refused";
@@ -114,7 +110,7 @@ export function codingWakeLoop<Execution>(deps: CodingWakeDeps<Execution>) {
       // The round it waited in may still be closing: try again shortly rather than give up.
       if (code === "agent.session_busy" || code === "coding.session_busy") return "later";
       if (refused(error, control.signal)) return "refused";
-      return holdChecked(control, view.wait.wait_id, JSON.stringify({ key: "coding.wait.auto-start-failed", reason: codingRefusalText(error, "coding.server.answer-followup-unknown") }));
+      return holdChecked(control, view.wait.wait_id, error);
     } finally { deps.busy.delete(found.session_id); }
   };
   /** The Host's word that one of this installation's sessions may go on (`host.agent.continuation.ready@1`), by runtime. */

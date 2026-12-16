@@ -293,13 +293,13 @@ export async function precompileActionSchemas(definitions: ActionContracts): Pro
 
 export function validateActionValue(validate: ActionValidator, value: unknown, side: "input" | "output", classify?: (errors: readonly ErrorObject[]) => void): void {
   if (validate(value)) return;
-  const errors = validate.errors ?? [];
-  classify?.(errors);
+  const violations = validate.errors ?? [];
+  classify?.(violations);
   // Report paths and constraints, never the user's values or credentials.
-  const detail = errors.map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
+  const detail = violations.map(e => `${e.instancePath || "/"} ${e.keyword}`).join(", ");
   // An input is the caller's to fix, so it also names the shared words that say which field and why (a mismatch of the whole input, the
   // kind's own sentence), and an exit reads those, never this sentence; a result that does not fit is ours.
-  const inputError = side === "input" ? errors.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? errors[0] : undefined;
+  const inputError = side === "input" ? violations.find(row => !GATHERING_KEYWORDS.has(row.keyword)) ?? violations[0] : undefined;
   const words = side === "input" ? inputMismatchWords(inputError) ?? { text_key: "common.error.invalid" } : { text_key: "common.error.internal" };
   throw new ActionError(`actions.${side}_invalid`, `Action ${side} failed validation: ${detail}`, {
     ...words, ...(inputError ? { details: { instance_path: inputError.instancePath } } : {}),

@@ -620,7 +620,9 @@ test("the control surface owns the run state, not the event stream", async () =>
   assert.deepEqual(rig.stops, ["stopped"]);
   assert.equal((await adapter.read(handle.ref)).phase, "running", "停止请求不能冒充已落账的终态");
   assert.equal((await adapter.read(handle.ref)).ended_at, null);
-  assert.match((await adapter.read(handle.ref)).stop_reason ?? "", /Stop requested; saving the execution record/);
+  const stopping = await adapter.read(handle.ref);
+  assert.equal(stopping.stop_reason_code, undefined);
+  assert.match(stopping.stop_reason ?? "", /Stop requested.*saving the execution record/);
 
   // A late `completed` on the stream must not turn a stopped run into a success.
   rig.emit({ type: "completed" });

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { requestData } from "./coding-request-data.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -67,7 +68,10 @@ test("plan changes are checked, applied through the Host's revise action, and to
 
     steerFails = true;
     const skipped = await post({ amendment: { kind: "skip", node: "step-2", reason: "这次不做" } });
-    assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false); assert.match(skipped.body.steer_error, /not accepting input/, "a graph change stands even when the round could not be told; the person is told so");
+    assert.equal(skipped.status, 200); assert.equal(skipped.body.steered, false);
+    assert.equal(skipped.body.board.version, 6, "the graph change stands even when the round could not be told");
+    assert.equal(skipped.body.steer_error, pageText("zh", "coding")("coding.error.round-unreachable"));
+    assert.doesNotMatch(skipped.body.steer_error, /not accepting input/);
     steerFails = false;
     const skippedNoReason = await post({ amendment: { kind: "skip", node: "step-2", reason: "  " } });
     assert.equal(skippedNoReason.status, 200, "a skip reason is optional (Decision 70)");

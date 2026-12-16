@@ -180,8 +180,14 @@ const subjectCheckCaller = (request: AgentReviewRequest): PermissionCaller => ({
 });
 
 // The queue keeps its own notices as facts. Operator notes and reports supplied by an execution owner are their original text.
-interface ReviewNotice { readonly code: string; readonly text_key: string }
-const noticeFields = ["note", "decision_save_error", "delivery_error", "remember_error", "effect_error"] as const;
+interface ReviewNotice {
+  readonly code: string;
+  readonly text_key: string;
+  readonly text_args?: ActionError["text_args"];
+  /** A confirmed non-execution can include the original refusal, also read in the current language. */
+  readonly reason?: Pick<ActionError, "code" | "text_key" | "text_args">;
+}
+const noticeFields = ["note", "decision_save_error", "delivery_error", "remember_error", "effect_error", "effect_uncertain"] as const;
 type StoredReceipt = { [K in keyof AgentReviewReceipt]: K extends typeof noticeFields[number] ? AgentReviewReceipt[K] | ReviewNotice : AgentReviewReceipt[K] };
 const failedEffect = { code: "actions.execution_failed", text_key: "workbench.agent-review.error.effect-failed" } as const;
 
@@ -190,7 +196,11 @@ function receiptView(receipt: StoredReceipt): AgentReviewReceipt {
   const view = structuredClone(receipt);
   for (const field of noticeFields) {
     const notice = view[field];
-    if (notice && typeof notice !== "string") view[field] = tryUiText(notice.text_key) ?? notice.code;
+    if (notice && typeof notice !== "string") {
+      const reason = notice.reason;
+      const args = reason?.text_key ? { reason: tryUiText(reason.text_key, reason.text_args) ?? reason.code } : notice.text_args;
+      view[field] = tryUiText(notice.text_key, args) ?? notice.code;
+    }
   }
   return view as AgentReviewReceipt;
 }
@@ -200,7 +210,7 @@ interface ReviewRow {
   receipt: StoredReceipt;
   decision?: NonNullable<AgentReviewRow["decision"]>;
 }
-type HistoricalDecision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">;
+type HistoricalDecision = Pick<StoredReceipt, "status" | "decided_by" | "decided_at" | "note">;
 interface DecisionClaim {
   unknown: boolean;
   cancelled: boolean;
@@ -1040,17 +1050,17 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   }
 
   /** Record what really happened after an approved effect ran. */
-  settle(reviewId: string, outcome: { ok: boolean; error?: string }, options?: { restored?: boolean }): AgentReviewReceipt {
+  settle(reviewId: string, outcome: { ok: boolean; error?: string | ReviewNotice }, options?: { restored?: boolean }): AgentReviewReceipt {
     return this.#settle(reviewId, outcome, !options?.restored);
   }
 
   /** The execution owner verified cancellation AND a not-dispatched receipt; no workspace change was possible. */
-  settleNotDispatched(reviewId: string, error: string): AgentReviewReceipt {
+  settleNotDispatched(reviewId: string, error: string | ReviewNotice): AgentReviewReceipt {
     if (this.#rows.get(reviewId)?.receipt.status === "approved") this.#consumed.add(reviewId);
     return this.#settle(reviewId, { ok: false, error }, false);
   }
 
-  #settle(reviewId: string, outcome: { ok: boolean; error?: string }, notify: boolean): AgentReviewReceipt {
+  #settle(reviewId: string, outcome: { ok: boolean; error?: string | ReviewNotice }, notify: boolean): AgentReviewReceipt {
     const row = this.#rows.get(reviewId);
     if (!row) {
       throw agentErrors.review_unknown("Review not found", { key: "workbench.agent-review.review-missing" });
@@ -1060,7 +1070,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     }
     const effectError = outcome.ok ? null : outcome.error ?? failedEffect;
     if (row.receipt.effect_settled || row.receipt.effect_error !== null) {
-      if (row.receipt.effect_settled !== outcome.ok || row.receipt.effect_error !== effectError) {
+      if (row.receipt.effect_settled !== outcome.ok || !isDeepStrictEqual(row.receipt.effect_error, effectError)) {
         throw agentErrors.review_already_decided("Recorded outcome cannot be replaced", { key: "workbench.agent-review.error.result-final" });
       }
       return receiptView(row.receipt);
@@ -1077,16 +1087,16 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     return receiptView(row.receipt);
   }
 
-  uncertain(reviewId: string, reason: string, options?: { restored?: boolean }): void {
+  uncertain(reviewId: string, reason: string | ReviewNotice, options?: { restored?: boolean }): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.effect_settled || row.receipt.effect_error !== null) return;
-    if (row.receipt.effect_uncertain === reason) return;
+    if (isDeepStrictEqual(row.receipt.effect_uncertain, reason)) return;
     row.receipt.effect_uncertain = reason;
     if (!options?.restored) this.#notifySettlement(row);
   }
 
   /** SUP-04: undo a manual not-happened closure, returning the review to uncertain state without replaying the effect. */
-  reopenReconciliation(reviewId: string, reason: string, options?: { restored?: boolean }): void {
+  reopenReconciliation(reviewId: string, reason: string | ReviewNotice, options?: { restored?: boolean }): void {
     const row = this.#rows.get(reviewId);
     if (!row || row.receipt.status !== "approved" || row.receipt.effect_settled || !row.receipt.reconciliation) return;
     delete row.receipt.reconciliation;

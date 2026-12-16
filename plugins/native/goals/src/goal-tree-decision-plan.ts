@@ -55,7 +55,7 @@ export class GoalTreeDecisionPlan {
       if (existingConflict) {
         this.abortWholeConfirmation(existingConflict, existingConflict.conflict ?? {
           code: "goals.goal_tree_proposal.item_conflict",
-          message: "条目与当前 Molis Work 事实不一致",
+          message: "Proposal item conflicts with current facts",
         });
       }
       const sharedReason = (input.reason ?? "").trim();

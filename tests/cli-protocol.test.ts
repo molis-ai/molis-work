@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
+import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -37,7 +37,15 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
   assert.deepEqual(errors, []);
 
   // The error line is the caller's catalog sentence (Local Host passes the Workbench's), filled with the failure.
-  const say = (key: string, values?: Readonly<Record<string, string | number>>) => `${key}: ${values?.message ?? ""}`;
+  const say: CliTextFn = (key, values) => `${key}: ${values?.message ?? ""}`;
+  const command = "unknown-" + "🐎".repeat(250);
+  const seen: unknown[] = [];
+  assert.equal(await withCliText((key, values) => {
+    seen.push([key, values?.command ?? values?.message]); return key;
+  }, () => dispatchCli([command], ports)), 1);
+  assert.deepEqual(seen, [["workbench.cli.unknown-command", command], ["workbench.cli.error-prefix", "workbench.cli.unknown-command"]]);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix"]);
+
   ports.plugin = () => { throw new Error("sync failure"); };
   assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
   assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: sync failure"]);
@@ -101,7 +109,7 @@ test("CLI help and failed input retain storage side effects, error order and inj
     // PEQ-15: the Goals commands are gone; each is an unknown operation now.
     for (const operation of ["unknown", "init", "snapshot", "active-goal", "goal-tree-propose", "goal-tree-read", "goal-tree-check"]) {
       await assert.rejects(runV1Cli([operation, "--db", databasePath, "--project-id", projectId], { localHost: host }), {
-        message: `未知 V1 operation: ${operation}`,
+        code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op", text_args: { operation },
       }, operation);
     }
     assert.equal(host.status().state, "running", "the injected Host outlives the commands");

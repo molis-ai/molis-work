@@ -299,6 +299,7 @@
     "goals.error.goal.archive-state-unchanged": "这个目标已经是这个归档状态",
     "goals.error.goal.archived": "已归档的目标需要先恢复",
     "goals.error.goal.exists": "这个目标已经存在",
+    "goals.error.goal.other-project": "不能引用其他项目的目标，请选择当前项目中的目标。",
     "goals.error.goal.title-required": "目标必须有名称",
     "goals.error.goal.trashed": "回收站中的目标需要先恢复",
     "goals.error.not-found": "找不到这个目标",

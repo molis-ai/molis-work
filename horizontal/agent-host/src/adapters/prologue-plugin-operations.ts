@@ -1,4 +1,4 @@
-import { refusalWords, savedRefusal, savedRefusalWords, type SavedRefusal } from "./prologue-refusals.js";
+import { savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
 import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -74,6 +74,7 @@ async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | nul
 function operationFailure(error: Error): SavedRefusal {
   const failure = savedRefusal(error);
   if (failure.text_key) return failure;
+  if (failure.code === "projects.directory_read_only") return { ...failure, text_key: "workbench.agent-review.error.folder-read-only" };
   if (failure.code === "vcs.index_locked") return { ...failure, text_key: "workbench.prologue.error.index-busy" };
   return error instanceof ActionError && error.kind ? { ...failure, text_key: ACTION_ERROR_TEXT_KEYS[error.kind] } : failure;
 }
@@ -93,33 +94,33 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     const saved = receipt?.status === "approved" ? await readProjection().catch(() => undefined) : undefined;
     const failure = inspectionFailure instanceof Error ? operationFailure(inspectionFailure)
       : error instanceof Error ? operationFailure(error) : saved?.failure;
-    const reason = failure?.text_key ? savedRefusalWords(failure)
-      : receipt?.effect_uncertain ?? refusalWords("workbench.assistant-card-view.status-unknown");
-    queue.uncertain(request.review_id, reason, { restored });
+    if (failure?.text_key) queue.uncertain(request.review_id, { ...failure, text_key: failure.text_key }, { restored });
+    else if (!receipt?.effect_uncertain) queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" }, { restored });
     return;
   }
   if (receipt?.status === "approved") {
     // The outcome projection only adds what was learned afterwards (a failure reason, a reconciliation); an unreadable one adds nothing.
     const saved = await readProjection().catch(() => undefined);
     if (current.state === "failed" && dispatch.state === "not-dispatched" && saved?.reconciliation_undone && !saved?.reconciliation) {
-      queue.uncertain(request.review_id, refusalWords("workbench.prologue.error.recheck-operation"), { restored });
+      queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.prologue.error.recheck-operation" }, { restored });
       return;
     }
     const reconciled = current.state === "failed" && dispatch.state === "not-dispatched" ? saved?.reconciliation : undefined;
     const failure = error instanceof Error ? operationFailure(error) : saved?.failure;
-    const reason = failure?.text_key ? savedRefusalWords(failure) : undefined;
+    const code = failure?.code ?? "actions.execution_failed";
     if (dispatch.state === "not-dispatched" && !reconciled) {
-      queue.settleNotDispatched(request.review_id, reason
-        ? refusalWords("workbench.prologue.error.not-run-reason", { reason }) : refusalWords("workbench.prologue.error.not-run"));
+      queue.settleNotDispatched(request.review_id, failure?.text_key
+        ? { code, text_key: "workbench.prologue.error.not-run-reason", reason: failure }
+        : { code, text_key: "workbench.prologue.error.not-run" });
     } else {
       const outcome = current.state === "completed" && dispatch.state === "dispatched" && dispatch.ok === true
-        ? { ok: true } : { ok: false, error: reconciled ? refusalWords("workbench.agent-review.not-happened")
-          : reason ?? refusalWords("workbench.prologue.error.operation-failed") };
+        ? { ok: true } : { ok: false, error: reconciled ? { code, text_key: "workbench.agent-review.not-happened" }
+          : { ...failure, code, text_key: failure?.text_key ?? "workbench.prologue.error.operation-failed" } };
       queue.settle(request.review_id, outcome, { restored });
     }
     if (reconciled) queue.recordReconciliation(request.review_id, reconciled);
   } else if (["cancelled", "denied", "failed"].includes(current.state)) {
-    queue.cancel(request.review_id, refusalWords("workbench.prologue.error.withdrawn")); queue.confirmDecisionClosed(request.review_id);
+    queue.cancel(request.review_id, { code: "actions.cancelled", text_key: "workbench.prologue.error.withdrawn" }); queue.confirmDecisionClosed(request.review_id);
   }
 }
 
@@ -281,19 +282,15 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
                   assertExecutionCurrent(); await execution.execute(assertExecutionCurrent);
                 } }); }
               catch (error) {
-                let failure = changed ?? error;
-                if (failure instanceof Error) {
-                  const facts = operationFailure(failure);
-                  try { await commit.effect(() => ports.saveFailure(key, facts)); }
-                  // The reason still reaches the person now; only that it may not survive a restart is added.
-                  catch { failure = agentErrors.review_unreadable("Failed to persist the operation refusal", { key: "workbench.prologue.error.reason-unsaved", args: { reason: savedRefusalWords(facts) } }); }
-                }
+                const failure = changed ?? error;
+                // The receipt keeps the real refusal either way; only a restart's reconciliation could miss its details if this save fails.
+                if (failure instanceof Error) await commit.effect(() => ports.saveFailure(key, operationFailure(failure))).catch(() => undefined);
                 await settle(effect, request, failure); return queue.receipt(request.review_id)!;
               }
             }
             await settle(effect, request); return queue.receipt(request.review_id)!;
           } catch (error) {
-            queue.deliveryFailed(request.review_id, refusalWords("workbench.prologue.error.decision-undelivered"));
+            queue.deliveryFailed(request.review_id, { code: "actions.delivery_unknown", text_key: "workbench.prologue.error.decision-undelivered" });
             try {
               if (["prepared", "awaiting-approval", "authorized"].includes(runtime.effects.get(effect.ref)?.state ?? "")) await runtime.effects.cancel(effect.ref);
             } finally { await settle(effect, request, error); }
@@ -315,7 +312,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     await Promise.allSettled(working.values());
     const report = await runtime.effects.readRecovery();
     for (const effect of report.effects) if (live.has(effect.ref.id) && ["prepared", "awaiting-approval", "authorized"].includes(effect.state)) {
-      await runtime.effects.cancel(effect.ref); if (effect.pending) queue.cancel(`prologue-plugin:${effect.pending.ref.id}`, refusalWords("workbench.prologue.error.withdrawn"));
+      await runtime.effects.cancel(effect.ref); if (effect.pending) queue.cancel(`prologue-plugin:${effect.pending.ref.id}`, { code: "actions.cancelled", text_key: "workbench.prologue.error.withdrawn" });
     }
     // Decisions and recovery already in progress own their final receipts; keep storage and notification origins until they settle.
     await Promise.allSettled(settling);

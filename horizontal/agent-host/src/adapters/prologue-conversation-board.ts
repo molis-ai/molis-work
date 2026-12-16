@@ -397,7 +397,7 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
      * project cell again. Boards are found by their keys; a conversation the index no longer has is left alone.
      */
     async resync(): Promise<Array<{ board: string; error: string }>> {
-      const failures: Array<{ board: string; error: string }> = [];
+      const resyncFailures: Array<{ board: string; error: string }> = [];
       for (const ref of runtime.boards.refs()) {
         const key = runtime.boards.get(ref).key;
         if (key.startsWith(PROJECT)) {
@@ -412,10 +412,10 @@ export function createConversationBoards(runtime: Runtime, index: SessionIndexSt
         try { await project.sync(saved.owner.project_id, session); }
         catch (error) {
           const code = codeOf(error);
-          failures.push({ board: ref.id, error: typeof code === "string" ? code : "Board resync failed" });
+          resyncFailures.push({ board: ref.id, error: typeof code === "string" ? code : "Board resync failed" });
         }
       }
-      return failures;
+      return resyncFailures;
     },
     project,
     /**

@@ -98,11 +98,11 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     }
   };
   /** What could not be written, as the diagnostics page lists it: the step is ended when the Host next starts. */
-  const failures: Array<{ kind: string; code: string | null; detail: string | null }> = [];
+  const stepFailures: Array<{ kind: string; code: string | null; detail: string | null }> = [];
   const failed = (error: unknown, graph: string, node: string) => {
-    failures.push({ kind: "work-graph-step-end-failed", code: typeof codeOf(error) === "string" ? codeOf(error) as string : null,
+    stepFailures.push({ kind: "work-graph-step-end-failed", code: typeof codeOf(error) === "string" ? codeOf(error) as string : null,
       detail: `step "${node}" of work graph ${graph}: ${(error instanceof Error ? error.message : String(error))}` });
-    failures.splice(0, Math.max(0, failures.length - 50));
+    stepFailures.splice(0, Math.max(0, stepFailures.length - 50));
   };
   /** How a round of `session` ended, read back from its session after a restart; unknown while it has not ended. */
   const endOf = async (session: ExactRef<"session">, run: ExactRef<"run">): Promise<TerminalRunState | undefined> => {
@@ -153,7 +153,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
 
   return {
     port,
-    failures: () => [...failures],
+    failures: () => [...stepFailures],
     /**
      * Where a round of `session` stands: where its conversation board puts it, else, for a work's own session, on the
      * work's root step, as its rounds stand there while the work goes on (hand-outs and their waits hang on it). A root

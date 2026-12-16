@@ -27,5 +27,5 @@ export function controlFailure(error: unknown): ActionError {
   if (error instanceof ActionError) return error;
   const runtimeCode = isPrologueError(error) ? error.code : undefined;
   const raised = (runtimeCode && SDK_CONTROL_CODES[runtimeCode]?.()) || agentErrors.control_failed("Run control failed", { key: "common.error.internal" });
-  return new ActionError(raised.code, raised.message, { kind: raised.kind, text_key: raised.text_key, text_args: raised.text_args, cause: error, ...(runtimeCode ? { details: { runtime_code: runtimeCode } } : {}) });
+  return new ActionError(raised.code, raised.message, { kind: raised.kind, text_key: raised.text_key ?? "common.error.internal", text_args: raised.text_args, cause: error, ...(runtimeCode ? { details: { runtime_code: runtimeCode } } : {}) });
 }

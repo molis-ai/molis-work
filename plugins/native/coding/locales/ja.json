@@ -655,6 +655,8 @@
     "coding.error.session-unreadable": "元のセッションを読み込めませんでした。更新してから再度お試しください。",
     "coding.error.split-changed": "セッションまたはメインワークスペースが変更されました。分担画面を開き直してください",
     "coding.error.worktree-changed": "セッションが変更されました。独立ワークツリーを開き直してください",
+    "coding.error.digest-failed": "要約を作成できなかったため、会話の記録を使いました。",
+    "coding.error.round-unreachable": "進行中のラウンドに連絡がつきません",
     "coding.executor.mode-edit": "編集",
     "coding.executor.mode-execute": "実行",
     "coding.face.artifacts": "成果物",

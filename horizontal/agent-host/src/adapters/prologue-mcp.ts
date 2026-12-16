@@ -243,8 +243,8 @@ async function closeConnections(state: Pick<McpState, "runtime" | "transports" |
   if (firstError !== undefined) throw firstError;
 }
 
-function serverView(runtime: Runtime, saved: Saved, version: number, busy: ReadonlyMap<string, { action: string }>, errors: ReadonlyMap<string, McpFailure>): AgentMcpServerView {
-  const failure = errors.get(saved.id);
+function serverView(runtime: Runtime, saved: Saved, version: number, busy: ReadonlyMap<string, { action: string }>, serverFailures: ReadonlyMap<string, McpFailure>): AgentMcpServerView {
+  const failure = serverFailures.get(saved.id);
   const conn = findConnection(runtime, mcpConnectionId({ server: saved.id, configuration_version: version }));
   const tools = conn?.health === "connected" ? runtime.mcp.snapshotOf(conn.ref).tools.map(tool => ({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, description: tool.description })) : [];
   return { id: saved.id, version, label: saved.label, enabled: saved.enabled, transport: saved.transport, timeout_ms: saved.timeout_ms,
@@ -456,15 +456,15 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
   const transports = new Map<string, McpTransport>();
   const invalidated = new Set<string>();
   const busy = new Map<string, { action: string; abort: AbortController }>();
-  const errors = new Map<string, McpFailure>();
+  const serverFailures = new Map<string, McpFailure>();
   const connection = (id: string) => findConnection(runtime, id);
   const held = (owner: AgentSkillOwner, id: string) => heldConfiguration(runtime, owner, id);
-  const view = (saved: Saved, version: number) => serverView(runtime, saved, version, busy, errors);
+  const view = (saved: Saved, version: number) => serverView(runtime, saved, version, busy, serverFailures);
   const close = (id: string, control?: ReviewDecisionControl) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id, control);
   const unsubscribe = options.subscribeConnections?.(account => {
     for (const [id, link] of linked) if (link.account === account) {
       invalidated.add(id);
-      void close(id).catch(() => { errors.set(id, { code: "agent.mcp_refused", text_key: "workbench.agent-host.error.service-account-changed" }); });
+      void close(id).catch(() => { serverFailures.set(id, { code: "agent.mcp_refused", text_key: "workbench.agent-host.error.service-account-changed" }); });
     }
   });
   const resolveHost = (saved: Saved, control?: McpControl) => resolveHostCredential(options, saved, control);
@@ -506,12 +506,12 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     const result = (previous ?? Promise.resolve()).then(async () => {
       const abort = new AbortController();
       busy.set(id, { action, abort });
-      errors.delete(id);
+      serverFailures.delete(id);
       try { return await work(abort); }
       catch (error) {
         const failure = mcpFailure(error);
         // Keep facts only. The next list request may be in a different language.
-        errors.set(id, failure instanceof ActionError
+        serverFailures.set(id, failure instanceof ActionError
           ? { code: failure.code, text_key: failure.text_key, text_args: failure.text_args }
           : { code: "actions.execution_failed", text_key: "common.error.internal" });
         throw failure;

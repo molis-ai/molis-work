@@ -221,18 +221,18 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
       revocationSeq += 1;
       for (const row of rows) lastRevokedAt.set(keyOf(row.scope_key, row.subject_key, row.capability), revocationSeq);
     }
-    const failures: unknown[] = [];
+    const listenerFailures: unknown[] = [];
     for (const row of rows) {
       const event: PermissionRevokedEvent = { scopeKey: row.scope_key as PermissionScopeKey, subjectKey: row.subject_key, capability: row.capability, grantId: row.grant_id };
       for (const listener of [...listeners]) {
         try {
           listener(event, pending && (ended => { pending.push(ended); }));
         } catch (error) {
-          failures.push(error);
+          listenerFailures.push(error);
         }
       }
     }
-    for (const error of failures) {
+    for (const error of listenerFailures) {
       process.emitWarning(`a listener of onRevoked failed: ${error instanceof Error ? error.message : String(error)}`,
         { code: REVOKE_LISTENER_FAILED, detail: error instanceof Error ? error.stack : undefined });
     }

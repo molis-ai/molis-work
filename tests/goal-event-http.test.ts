@@ -1219,7 +1219,8 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
     const updated = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(child.goal.goal_id)}`)).text(), builtinPluginUuid("goals"));
     const reason = updated.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<textarea name="reason"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
     assert.ok(reason.includes(pageText("zh", "goals")(key)));
-    assert.ok(!reason.includes(String(conflict?.message)));
+    assert.ok(conflict && !("message" in conflict) && !("recovery" in conflict));
+    assert.ok(!reason.includes(conflict.code));
   } finally {
     store.close();
   }

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { pluginActions, withFakeAgentHost } from "./fixtures/plugin-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -41,7 +42,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
   actions.registry.registerProvider({ provider: { provider_id: "agent-fixture", title: "Agent", kind: "system" }, definitions: [agent.draftText],
     handlers: [{ ...agent.draftText, handle: (_caller, input) => {
       drafts.push(structuredClone(input as AgentDraftTextRequest));
-      if (draftFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
+      if (draftFails) throw new ActionError("actions.timeout", "Summary draft timed out", { text_key: "common.error.timeout" });
       return { text: summary, truncated: drafts.length === 1, usage: { input: 5000, output: 400 } };
     } }] });
   const host = () => ({ store, ...openProjectVersionStores(store), homeDirectory: root, projectId: DEMO_PROJECT_ID, actions: actions as unknown as ReturnType<typeof pluginActions>, actorId: "web-user",
@@ -102,7 +103,7 @@ test("整理前面的对话由模型写摘要：接着上次的摘要写，宿�
     draftFails = true;
     const third = await send("收尾");
     assert.equal(third.status, 200, JSON.stringify(third.body));
-    assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: "模型两分钟内没有写完，已停止" });
+    assert.deepEqual(third.body.digest, { source: "records", truncated: false, problem: pageText("zh", "coding")("common.error.timeout") });
     assert.ok(starts[2]!.task.startsWith(HISTORY_DIGEST_MARKER + "本会话前 3 轮的记录由宿主根据执行记录整理"));
 
     // What the summaries cost is the session's: two calls, counted in its usage beside the rounds.
@@ -135,7 +136,7 @@ test("a round whose digest the model is still writing runs beside the project's 
   // The draft is the Host's action (PG-035), registered on its action seam like the composition root registers it.
   localHost.registerAction(agent.draftText, async () => {
     asked.resolve(); await gate.promise;
-    if (modelFails) throw new ActionError("actions.timeout", "模型两分钟内没有写完，已停止");
+    if (modelFails) throw new ActionError("actions.timeout", "Summary draft timed out", { text_key: "common.error.timeout" });
     return { text: "1. 目标与要求：给习惯加归档。", truncated: false, usage: { input: 5000, output: 400 } };
   });
   // The page's own request can be cancelled: the signal reaches the action's call context.

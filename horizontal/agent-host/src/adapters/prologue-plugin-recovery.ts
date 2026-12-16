@@ -1,5 +1,5 @@
 import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { refusalWords, savedRefusal } from "./prologue-refusals.js";
+import { savedRefusal } from "./prologue-refusals.js";
 import type { Effect, Runtime } from "@prologue/sdk";
 import type { AgentReviewObservation, AgentReviewReceipt, AgentReviewRecoveryView, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { pluginOperationOf, type AgentReviewQueue } from "../reviews.js";
@@ -78,7 +78,7 @@ export function bindPluginRecovery({ runtime, queue, saveReconciliation, undoRec
         }
         if (!input.actor_id.trim()) throw new Error("Missing actor for reconciliation undo");
         await undoReconciliation(effect.proposal.inputFingerprint, { actor_id: input.actor_id, at: new Date().toISOString() }, control);
-        queue.reopenReconciliation(request.review_id, refusalWords("workbench.prologue.error.recheck-operation"));
+        queue.reopenReconciliation(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.prologue.error.recheck-operation" });
       } else {
         const receipt = queue.receipt(request.review_id);
         if (!receipt || !isUncertain(current, dispatch, receipt)) throw agentErrors.recovery_refused("Operation outcome already settled", { key: "workbench.agent-review.recovery-settled" });

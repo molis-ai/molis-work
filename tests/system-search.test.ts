@@ -882,10 +882,13 @@ test("a declaration of the retired on-demand source protocol is refused, and can
   const f = await fixture(t);
   assert.match(inspectActionDeclarations([retiredQuery], undefined).join(), /搜索来源协议/, "the old declaration no longer passes as a source");
   assert.throws(() => f.actions.registerProvider({ provider: { provider_id: "memos", plugin_id: "memos", title: "备忘插件", kind: "plugin" }, definitions: [retiredQuery],
-    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }),
-    // The Host refuses with `actions.definition_invalid`; the problem naming the search source protocol rides in `cause`.
-    (error: unknown) => error instanceof ActionError && error.code === "actions.definition_invalid" && error.text_key === "common.error.invalid"
-      && Array.isArray(error.cause) && error.cause.some(problem => typeof problem === "string" && /搜索来源协议/u.test(problem)));
+    handlers: [{ capability_id: retiredQuery.capability_id, handle: () => ({ hits: [] }) }] }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "actions.definition_invalid");
+    assert.equal(error.text_key, "common.error.invalid");
+    assert.ok(Array.isArray(error.cause) && error.cause.some(problem => /搜索来源协议/u.test(problem)));
+    return true;
+  });
 });
 
 test("an action shaped like the retired query source is an ordinary action: the search lists the owner's entries and never calls it", async t => {
@@ -966,23 +969,24 @@ for (const where of ["validate_authority", "assert_authority_current"] as const)
   });
 }
 
-// RAC-2737: the trace carries the code only. A discarded reader's own details, cause, kind and message must not reach the outlet: the
-// record is exactly the plain error shape, so its own property names are the assertion that pins what is absent.
+// RAC-2737: only the code comes from the source. Even the words are fixed so a reader cannot send data to the outlet through them.
 test("RAC-2737 a discarded reader's record carries the code only, never the details or cause it was refused with", async t => {
   const records: Array<{ error: unknown; where: string }> = [];
   const f = await fixture(t, { onError: (error, where) => { records.push({ error, where }); } });
   register(f.actions, source([{ id: "a1", title: "A 项目合同", body: "甲方付款条款", version: 1 }]),
     { provider_id: "notes", project_id: "a", plugin_id: "3fa81c26-b3c3-4aa7-acca-772ed57b1d6c" });
   const original = new ActionError("fixture.reader_withheld", "不再交给这个调用者",
-    { kind: "forbidden", details: { ids: ["a1"] }, cause: new Error("the notes store broke") });
+    { kind: "forbidden", details: { ids: ["a1"] }, cause: new Error("the notes store broke"),
+      text_key: "fixture.error.private", text_args: { query: "合同" } });
   await ask(f, readerRefusing("validate_authority", original), "合同");
   assert.equal(records.length, 1, "one trace for the one discarded reader");
   const record = records[0]!;
   assert.ok(record.error instanceof ActionError, "the record carries the error's code");
   assert.equal(record.error.code, "fixture.reader_withheld");
   assert.equal(record.error.message, "");
-  assert.deepEqual(Object.getOwnPropertyNames(record.error).sort(), ["code", "message", "name", "stack"],
-    "only the plain error shape: no details, cause or kind from the refusal");
+  assert.equal(record.error.text_key, "common.error.forbidden");
+  assert.deepEqual(Object.getOwnPropertyNames(record.error).sort(), ["code", "message", "name", "stack", "text_key"],
+    "no details, cause, kind or arguments from the refusal");
   assert.equal("details" in record.error, false, "the refusal's details are not carried");
   assert.equal("cause" in record.error, false, "the refusal's cause is not carried");
 });

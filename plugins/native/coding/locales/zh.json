@@ -635,6 +635,8 @@
     "coding.error.session-unreadable": "原会话暂不可读，请刷新后重试。",
     "coding.error.split-changed": "会话或主工作区已改变，请重新打开分工",
     "coding.error.worktree-changed": "会话已改变，请重新打开独立工作树",
+    "coding.error.digest-failed": "没能生成摘要，已改用对话记录。",
+    "coding.error.round-unreachable": "暂时联系不上正在执行的这一轮",
     "coding.executor.mode-edit": "修改",
     "coding.executor.mode-execute": "执行",
     "coding.face.artifacts": "产物",

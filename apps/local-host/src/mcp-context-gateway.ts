@@ -15,7 +15,7 @@ import { createRuntimePanelSessionLinker } from "./runtime-panel-session.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { ProjectDeletionService, type ProjectDeletionPorts } from "./project-deletion-service.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalGatewayJson as sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
@@ -54,12 +54,12 @@ export async function serveRuntimeContext(request: IncomingMessage, response: Se
         sendLocalWebJson(response, 200, { instance_id: instance, result, cache });
       } catch (error) {
         const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home), invokedErrorOptions);
-        if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
+        if (!response.destroyed) writeLocalJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
       }
     });
   } catch (error) {
     const failed = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
-    if (!response.destroyed) sendLocalWebJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
+    if (!response.destroyed) writeLocalJson(response, failed.status, { ...failed.body, instance_id: instance, cache });
   } finally { disconnected.dispose(); }
 }
 

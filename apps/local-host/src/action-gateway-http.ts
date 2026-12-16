@@ -10,7 +10,7 @@ import { actionClientAudience } from "./mcp-client-calls.js";
 import { authenticateMcpClientProof } from "./mcp-client-credentials.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, sendLocalGatewayJson as sendJson, writeLocalJson } from "./web-http.js";
 import { gatewayActionErrorResponse, type GatewayActionErrorOptions } from "./ui-error-words.js";
 import { lastUsedLocale } from "./ui-locale-memory.js";
 import { runBackgroundWork } from "./web-locale.js";
@@ -41,8 +41,9 @@ export async function handleActionGatewayHttp(request: IncomingMessage, response
   if (url.pathname !== ACTION_GATEWAY_PATH) return false;
   if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   const fail = (error: unknown) => {
+    // Its words are already chosen with the refusing plugin's own reader: written as they are, not read again without it.
     const failure = gatewayActionErrorResponse(error, lastUsedLocale(owner.home));
-    if (!response.destroyed) sendJson(response, failure.status, failure.body);
+    if (!response.destroyed) writeLocalJson(response, failure.status, failure.body);
   };
   const operation = actionGatewayOperation(request);
   // Attaching to the current account is the installation's, answered before any Home's Host (`space-web-server.ts`).
@@ -67,7 +68,7 @@ async function serveActions(request: IncomingMessage, response: ServerResponse, 
   const abortSignal = disconnected.signal;
   const fail = (error: unknown, options?: GatewayActionErrorOptions) => {
     const failure = gatewayActionErrorResponse(error, lastUsedLocale(home), options);
-    if (!response.destroyed) sendJson(response, failure.status, failure.body);
+    if (!response.destroyed) writeLocalJson(response, failure.status, failure.body);
   };
   try {
     if (typeof body.home_id !== "string") throw new ActionError("actions.input_invalid", "Missing gateway Home id", { text_key: "common.error.invalid" });

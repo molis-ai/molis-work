@@ -130,13 +130,13 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
 test("PRR-12 工作台按声明挂上灵光工作面和右栏入口", () => {
   const html = renderMolisWorkWeb(hostFacts(emptyView()));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`));
-  const stack = owner.slice(owner.indexOf("data-work-bar")).split("<script")[0]!;
+  const stack = html.split("data-work-bar")[1]!.split("<script")[0]!;
   const tabs = [...stack.matchAll(/data-side-tool="([^"]+)"/g)].map(match => match[1]);
   assert.deepEqual(tabs.slice(0, 6), [`plugin:${SHELF_PLUGIN_ID}/side`, `plugin:${LINGGUANG_PLUGIN_ID}/side`, "files", "browser", "computer", "discussion"], "侧栏的格按 order 排：Shelf（平台部件）、灵光、文件、浏览器、电脑、讨论，没写 order 的插件格排在后面");
   assert.match(stack, /data-assistant-island/);
   assert.match(stack, /data-assistant-composer/);
   // #1761（BL-953）把输入框改成一行起步的 textarea，才能保留多行粘贴的换行。
-  // K3: the Dock's input is the platform's unified composer, still a one-line textarea to start.
+  // K3: the bar uses the platform's unified composer, still a one-line textarea to start.
   assert.match(stack, /<textarea class="mw-composer__input"[^>]*\brows="1"/);
   assert.doesNotMatch(stack, /assistant-composer-toolbar/);
   assert.doesNotMatch(stack, /<input class="mw-composer__input"/);

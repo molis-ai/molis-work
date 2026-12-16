@@ -70,7 +70,7 @@ import { actionErrorKind, questionAnswer } from "@molis-ai/molis-work-plugin-sdk
 import { questionErrors } from "../agent-question-card.js";
 import { AssistantQuestionDrafts } from "./assistant-questions.js";
 import { followAssistantWork } from "./assistant-stream.js";
-import { checkDelivery } from "./assistant-inputs.js";
+import { checkDelivery, requireComposerQuestion } from "./assistant-inputs.js";
 import { readableWorkPartitions, withAssistantPageRead, withAssistantWork } from "./assistant-work-access.js";
 import { drawAssistantReply, drawAssistantRounds } from "./assistant-view-html.js";
 import { recordAssistantWorkStep } from "./assistant-work-records.js";
@@ -465,8 +465,18 @@ export const assistantPanelActions = {
     pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantSubtaskResumeAnswer>(input.body), {
       ...entry.language(), beforeStart: async () => { await assistantPermissionCaller(caller, entry.page).beforeEffect(); }, assertBeforeStart: assistantPermissionCaller(caller, entry.page).assertCurrent,
     })),
-  questionDraft: panel("works.question_draft", "local_write", "保存问题的草稿", ofWork, (entry, input) => ({ ok: true,
-    ...questionDrafts(of(entry).store).save(input.work_id, String(input.body.pending_id ?? ""), input.body.values, input.body.draft_revision) }), false, true),
+  questionDraft: panel("works.question_draft", "local_write", "保存问题的草稿", ofWork, async (entry, { work_id, body }, caller) => {
+    const { store, service } = of(entry);
+    // Autosave never consumes the composer's words. A move does, so check its exact destination first.
+    if (body.draft_revision !== undefined) {
+      const control = assistantPermissionCaller(caller, entry.page);
+      await control.beforeEffect();
+      const round = await service.reads.composerRun(work_id);
+      control.assertCurrent();
+      requireComposerQuestion(round, pageBody<NonNullable<AssistantSendInput["answer_to"]>>(body), "draft");
+    }
+    return { ok: true, ...questionDrafts(store).save(work_id, String(body.pending_id ?? ""), body.values, body.draft_revision) };
+  }, false, true),
   runCard: panel("works.cards.run", "local_write", "执行一张操作卡", ofItem,
     async (entry, input, caller) => of(entry).service.offers.runCard(input.work_id, input.item, { revision: Number(input.body.revision), values: input.body.values }, cardDecision(entry, caller))),
   dismissCard: panel("works.cards.dismiss", "local_write", "收起一张操作卡", ofItem, (entry, input) => of(entry).service.offers.dismissCard(input.work_id, input.item)),

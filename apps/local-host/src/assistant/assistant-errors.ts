@@ -13,6 +13,8 @@ export const assistantErrors = defineErrorCodes("assistant", {
   pending_request: "check_result", needs_check: "check_result",
 });
 
+export const reaskBusy = () => assistantErrors.state("An input or round is in progress", { key: "workbench.assistant.error.reask-later" });
+
 /** The control was handed to the owner. Only the original receipt can settle the request. */
 export function pendingSubtaskReceipt(cause: unknown, message = "Check the original subtask request before continuing."): ActionError {
   const failure = assistantErrors.pending_request(message, { key: "workbench.subtask-conversation.unknown" });

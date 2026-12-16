@@ -19,7 +19,7 @@ import { ExecutorSessions } from "./assistant-executor-session.js";
 import { identity } from "./assistant-relations.js";
 import { changeIdentity, type AssistantStore, type StoredRound, type StoredWork } from "./assistant-store.js";
 import { reportOnlyAuthority } from "./assistant-task-reports.js";
-import { assistantErrors } from "./assistant-errors.js";
+import { assistantErrors, controlRefused, reaskBusy } from "./assistant-errors.js";
 import { assertStoredCharacter } from "./assistant-characters.js";
 import { randomUUID } from "node:crypto";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
@@ -49,6 +49,8 @@ function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null
   if (intent?.schedule_label && latest && !isTerminalAgentPhase(latest.phase))
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
+  if (intent?.steer_run_id && intent.steer_run_id !== latest?.ref.run_id)
+    throw assistantErrors.stale("The addressed run is no longer current", { key: "workbench.assistant-send.run-changed" });
   if (intent?.resume_answer && (!latest || latest.ref.run_id !== intent.resume_answer.run_id || !isTerminalAgentPhase(latest.phase)))
     throw assistantErrors.stale("Answer claimed by another round", { key: "workbench.assistant.error.answer-taken" });
   assertRoundToAddress(Boolean(latest), intent);
@@ -106,6 +108,20 @@ export class AssistantDispatch {
   /** Where the person's words to a round under way go: its open question, or a supplement. */
   private readonly inputs = new AssistantInputs();
   private readonly sessions = new ExecutorSessions();
+
+  // An executor can expose a run to session.read before run.start tells us its ID.
+  // Keep reads live, but don't publish its assembled task as the person's own words.
+  private readonly startingRuns = new Set<{ work: string; session: string; previous?: string }>();
+
+  startingAt(work: string, session: string, runs: readonly AgentRunView[]): number {
+    let boundary = runs.length;
+    for (const call of this.startingRuns) {
+      if (call.work !== work || call.session !== session) continue;
+      const before = runs.findIndex(run => run.ref.run_id === call.previous);
+      boundary = Math.min(boundary, before + 1);
+    }
+    return boundary;
+  }
 
   /**
    * The plugin that carries a work and its session: the one it is handed to, or, for a work handed back to the Assistant, the one whose
@@ -267,13 +283,11 @@ export class AssistantDispatch {
       // The executor's own control carries both: every answer with the revision it answers, every supplement with its receipt and its source, so words a page wrote reach the round as a note (BL-144).
       const deliver = async (control: ExecutorRunControl) => {
         assertCurrent();
-        let response: Awaited<ReturnType<WorkExecutor["control"]>> | undefined;
-        try { response = await executor.control(sessionId, latest.ref.run_id, control); }
-        finally {
-          // A lost reply can still mean accepted. Only an explicit refusal lets the sender reuse this key.
-          if (response?.accepted !== false) intent?.handed?.();
-        }
-        if (!response.accepted) throw assistantErrors.state(control.kind === "answer" ? "Executor rejected answer" : "Executor rejected supplement", { key: control.kind === "answer" ? "workbench.assistant.error.answer-declined" : "workbench.assistant.error.supplement-declined" });
+        const response = await executor.control(sessionId, latest.ref.run_id, control).catch(error => {
+          if (!controlRefused(error)) intent?.handed?.();
+          throw error;
+        });
+        intent?.handed?.();
         handoff?.accepted(latest.ref.run_id);
         return response.receipt;
       };
@@ -293,12 +307,19 @@ export class AssistantDispatch {
     const task = openingTask();
     assertCurrent();
     intent?.handed?.();
-    const runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
-    handoff?.accepted(runId);
-    // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
-    assertCurrent();
-    if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
-    this.store.addRound(work.work_id, { run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
+    const call = { work: work.work_id, session: sessionId, previous: latest?.ref.run_id };
+    this.startingRuns.add(call);
+    let runId: string;
+    try {
+      runId = await executor.start(sessionId, task, skills, intent?.resume_answer, material);
+      handoff?.accepted(runId);
+      // The command may have run, so keep its request claimed, but a late result cannot mutate a withdrawn work.
+      assertCurrent();
+      if (handover) work = this.store.update(this.actorId, work.work_id, null, { pending_handover: undefined }, false);
+      this.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: runId, executor: "plugin", text, materials, context, started_at: this.now().toISOString(), ...(handover ? { handover: true } : {}), ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title) });
+    } finally {
+      this.startingRuns.delete(call);
+    }
     return this.result(work, "started", runId, stillCurrent, intent?.draftCurrent);
   }
 
@@ -384,8 +405,18 @@ export class AssistantDispatch {
     if (latest && (!isTerminalAgentPhase(latest.phase) || intent?.about || addressesRound(intent))) {
       if (latest.phase === "reconcile-required") throw assistantErrors.needs_check("Previous turn has an unconfirmed outcome", { key: "workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first" }, { action: readWorkbenchText("workbench.assistant.error.check-work") });
       // Never turn an unconfirmed draft or the translated button label into a supplement for another round.
-      if (intent?.reask) throw assistantErrors.state("Reask blocked by active round", { key: "workbench.assistant.error.reask-later" });
-      const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, { answer: control => inAssistantWorkEffect(adapter, inputEffect, () => adapter.control(latest.ref, control)), send: async input => {
+      if (intent?.reask) throw reaskBusy();
+      const outcome = await this.inputs.deliver(intent?.answer_to ? await adapter.read(latest.ref) : latest, text, materials, context, {
+        answer: control => inAssistantWorkEffect(adapter, inputEffect, async () => {
+          try { await adapter.control(latest.ref, control); }
+          catch (error) {
+            if (!controlRefused(error)) intent?.handed?.();
+            throw error;
+          }
+          intent?.handed?.();
+          handoff.accepted(latest.ref.run_id);
+        }),
+        send: async input => {
           await authority.beforeStart?.();
           const assertCurrent = () => { requireSynchronous(authority.assertBeforeStart?.(), "Final authority check must be synchronous"); assertSendCurrent(stillCurrent); handoff.assertCurrent(); };
           assertCurrent();
@@ -472,7 +503,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { ...(intent?.submission_id ? { submission_id: intent.submission_id } : {}), run_id: handle.ref.run_id, ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

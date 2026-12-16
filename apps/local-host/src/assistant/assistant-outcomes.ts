@@ -4,7 +4,8 @@ import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 import { isDeepStrictEqual } from "node:util";
 import { type AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { recordAssistantResultCard } from "./assistant-result-card.js";
-import { type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { AGENT_QUESTION_UNAVAILABLE_KEYS } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionResultSubject, declaredUndo, requireSynchronous, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { identity, revisionOf } from "./assistant-relations.js";
@@ -60,25 +61,31 @@ export class AssistantOutcomes {
       requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     };
     const beforeEffect = async () => { await caller.beforeStart?.(); await execution?.beforeEffect(); assertCurrent(); };
+    const questionIn = (run: AgentRunView | undefined) => {
+      const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
+      if (!question || run?.phase !== answerablePhase(question) ||
+        (input.pending_revision !== undefined && input.pending_revision !== question.pending_revision)) {
+        throw assistantErrors.stale("The original question is no longer open at this revision.", { key: "common.agent.question.closed" });
+      }
+      if (question.answerable === false) throw assistantErrors.state("The question cannot take an answer right now.",
+        { key: AGENT_QUESTION_UNAVAILABLE_KEYS[question.unavailable_code ?? "unreadable"] });
+      return question;
+    };
     if (work.executor.kind === "plugin") {
       const executor = await this.link.executorOf(work, undefined, { control: { beforeEffect, assert_authority_current: assertCurrent } });
       const run = work.executor.session_id ? (await executor.read(work.executor.session_id, 6)).runs.find(item => item.ref.run_id === input.run_id) : undefined;
-      const question = run?.awaiting_input.find(item => item.pending_id === input.pending_id);
-      if (!run || !question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
+      const pending_revision = exactRevision(input.pending_revision, questionIn(run).pending_revision);
       await beforeEffect(); execution?.handed();
-      const result = await executor.control(work.executor.session_id!, run.ref.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision: exactRevision(input.pending_revision, question.pending_revision),
+      await executor.control(work.executor.session_id!, input.run_id, { kind: "answer", pending_id: input.pending_id, pending_revision,
         ...(execution ? { continue_after_answer: false } : {}),
         ...(input.text !== undefined ? { text: input.text } : {}), ...(input.answers ? { answers: input.answers } : {}) });
-      if (!result.accepted) throw assistantErrors.state("Executor declined the answer", { key: "workbench.assistant.error.answer-declined" }, { answer_accepted: false });
       execution?.accepted();
       return this.link.read(workId);
     }
     if (!this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Question belongs to another work", { key: "workbench.assistant.error.question-scope" });
     const adapter = host.adapter(RUNTIME);
     const run = await adapter.read({ session_id: work.session_id!, run_id: input.run_id });
-    const question = run.awaiting_input.find(item => item.pending_id === input.pending_id);
-    // A late answer to a question that is already closed or replaced starts nothing; one parked at a restart ends its round.
-    if (!question || run.phase !== answerablePhase(question)) throw assistantErrors.stale("Original question changed or ended", { key: "workbench.assistant.error.question-changed" });
+    const question = questionIn(run);
     let commitChoice: (() => void) | undefined;
     if (question.questions?.some(item => isAccountQuestionId(item.id))) {
       if (!("allowConnectionChoice" in caller) || !caller.allowConnectionChoice || caller.project_ref.project_id !== workPartition(work))

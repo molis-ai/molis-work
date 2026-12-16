@@ -124,6 +124,16 @@ for (const { boundary, action } of scenarios) {
         assert.equal(receipt.phase, "reconcile-required", "the dispatched write has no owner result at Stop");
         assert.ok(receipt.ended_at, "the original Run has ended");
         assert.equal(captured?.[0].signal?.aborted, true, "the held owner can no longer commit");
+        const owner = system.agentHost.workDelegations("prologue")!;
+        const unavailable = t.mock.method(owner, "read", async () => { throw new Error("Stop receipt unavailable"); });
+        try {
+          const checking = await home.web.get<AssistantWorkView>(`/api/assistant/works/${sent.work.work_id}`);
+          assert.equal(checking.work.state, "needs-check", "a missing stop receipt proves no final outcome");
+          const original = checking.rounds.find(row => row.run_id === sent.run_id);
+          assert.equal(original?.phase, "reconcile-required");
+          assert.equal(original.text, text, "history remains readable while the owner receipt is missing");
+        } finally { unavailable.mock.restore(); }
+        assert.equal((await current.service.read(sent.work.work_id)).work.state, "stopped");
       }
     } else if (action === "withdraw" || action === "withdraw-unrelated") {
       const withdrawnId = action === "withdraw" ? inputId! : unrelatedId!;

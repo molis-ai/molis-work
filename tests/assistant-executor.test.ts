@@ -22,7 +22,7 @@ import { grantPartitionFixture } from "./fixtures/home-runtime.js";
 // found by the roles' types and kept by the plugin's id. These tests speak the protocol with a plugin that is not Coding.
 
 const PLUGIN = "ee15f276-2976-4326-b3cc-91b03be09a8e", KIND = "fixture_session", MODES = EXECUTOR_MODES;
-type Session = { mode: string | null; runs: AgentRunView[] };
+type Session = { mode: string | null; runs: AgentRunView[]; queued_inputs?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInput[] };
 type Input = Record<string, unknown>;
 type Call = { role: WorkExecutorRole; input: Input };
 const PROJECT_REF = { project_id: "project", storage_key: "memory:project" };
@@ -33,7 +33,7 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
   const calls: Call[] = [];
   const started: Array<{ session_id: string; task: string; mode: string }> = [];
   // What the executor's control says became of a supplement: the round took it, unless a test says it had just ended.
-  const receipt = { delivered: "run" as "run" | "queued", accepted: true, onControl: undefined as (() => Promise<void>) | undefined };
+  const receipt = { delivered: "run" as "run" | "queued", accepted: true, omitReceipt: false, beforeStartedReply: undefined as (() => Promise<void>) | undefined, onControl: undefined as (() => Promise<void>) | undefined };
   const views = roleViews(pluginId, "样例 Agent", kind);
   const run = (id: string, task: string): AgentRunView => ({ ref: { run_id: id }, phase: "completed", turns: [{ turn_id: "u", kind: "user", text: task }],
     activity: [], awaiting_input: [], usage: {}, started_at: "2026-09-28T00:00:00.000Z", ended_at: "2026-09-28T00:00:01.000Z" }) as unknown as AgentRunView;
@@ -47,17 +47,18 @@ function fakeExecutor(pluginId = PLUGIN, kind = KIND, onStart?: () => Promise<vo
     switch (role) {
       case "state": return { modes: MODES, default_mode: "execute", images: false, workspace_id: "workspace", workspaces: [{ workspace_id: "workspace", name: "项目目录", path: "/work" }] };
       case "session.open": { if (mode) refuse(mode); const id = `session-${sessions.size + 1}`; sessions.set(id, { mode, runs: [] }); return { session_id: id }; }
-      case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, runtime_session_id: null, recovery: null };
+      case "session.read": return { session_id: sessionId, title: "会话", mode: session!.mode, runs: session!.runs, queued_inputs: session!.queued_inputs, runtime_session_id: null, recovery: null };
       case "session.update": refuse(mode!); session!.mode = mode; return { session_id: sessionId, mode };
       case "run.start": {
         await onStart?.();
         const run_id = `run-${session!.runs.length + 1}`, task = String(input.task);
         session!.runs.push(run(run_id, task)); started.push({ session_id: sessionId, task, mode: session!.mode ?? "execute" });
+        await receipt.beforeStartedReply?.();
         return { run_id };
       }
       case "run.control":
         await receipt.onControl?.();
-        return input.kind === "steer" && receipt.accepted ? { accepted: true, receipt: { input_id: "steer-1", replayed: false, delivered: receipt.delivered } } : { accepted: receipt.accepted };
+        return input.kind === "steer" && receipt.accepted && !receipt.omitReceipt ? { accepted: true, receipt: { input_id: "steer-1", replayed: false, delivered: receipt.delivered } } : { accepted: receipt.accepted };
     }
   };
   const actions: BoundActionClient = fakeBoundActionClient({ discover: async () => views,
@@ -139,6 +140,31 @@ test("RAC-432 a new work names its executor by plugin id; an id nobody offers is
     (error: unknown) => (error as { code?: string }).code === "assistant.executor_unavailable");
   assert.equal(store.list("web-user").length, 0, "no work was left behind");
   await assert.rejects(service.send({ executor: { kind: "plugin" } as never, scope: project, text: "做点什么", request_id: randomUUID() }, caller), (error: unknown) => (error as { code?: string }).code === "assistant.invalid");
+});
+
+test("CUI-18: a scheduled plugin turn visible before its receipt never speaks as the person", async t => {
+  const { exec, service, caller, plugin, project } = fixture();
+  const first = await service.send({ executor: plugin, scope: project, text: "Before", request_id: randomUUID() }, caller);
+  const work_id = first.work.work_id;
+  const published = Promise.withResolvers<void>(), reply = Promise.withResolvers<void>();
+  t.after(() => reply.resolve());
+  exec.receipt.beforeStartedReply = () => { published.resolve(); return reply.promise; };
+  const scheduled = service.send({ work_id, text: "Quarterly report", request_id: randomUUID() },
+    { ...caller, schedule_label: "Due this week" }, "host");
+  await Promise.race([published.promise, scheduled.then(() => assert.fail("missing executor receipt barrier"))]);
+  try {
+    const pending = await service.read(work_id);
+    assert.deepEqual(pending.rounds.map(round => round.text), ["Before"], "the plugin task is not a person-authored entry");
+    assert.notEqual(pending.work.state, "completed");
+  } finally { reply.resolve(); }
+  const receipt = await scheduled;
+  const complete = await service.read(work_id);
+  assert.equal(complete.rounds.length, 2);
+  const last = complete.rounds.at(-1)!;
+  assert.equal(last.run_id, receipt.run_id);
+  assert.equal(last.written_by, "host");
+  assert.ok(last.text.includes("Due this week") && last.text.includes("Quarterly report"));
+  assert.equal(complete.work.state, "completed");
 });
 
 test("a plugin work keeps its mode on the executor's own session, so the bottom bar and the plugin's page start rounds alike", async () => {
@@ -754,6 +780,39 @@ test("CHO-04 an executor that cannot be found says why: a version short of the p
   assert.equal(new Set(reasons).size, 3, "three causes, three different sentences");
 });
 
+test("CUI-17/18: handover keeps historical rounds but only the current executor's queue can be withdrawn", async t => {
+  const { service, store, host, plugin, project, caller, exec } = fixture();
+  t.after(() => service.continuations.close());
+  const sent = await service.send({ executor: plugin, scope: project, text: "检查差异", request_id: randomUUID() }, caller);
+  const workId = sent.work.work_id;
+  const previous = [...exec.sessions.values()][0]!;
+  const waiting = { input_id: "next", source: "person" as const, text: "等下一轮再补充" };
+  store.update("web-user", workId, null, { session_id: "assistant-session" }, false);
+  const withdrawals: Array<[string, string, string]> = [];
+  host.adapter = () => ({ readSession: async () => ({ queued_inputs: [waiting] }), read: async () => null,
+    inputs: { withdraw: async (ref: { session_id: string; run_id: string }, input: string, guard: () => void) => {
+      guard();
+      withdrawals.push([ref.session_id, ref.run_id, input]);
+    } },
+  });
+  previous.queued_inputs = [];
+  const returned = await service.dispatcher.handover(workId, { to: { kind: "assistant" } });
+  assert.equal(returned.rounds[0]?.executor, "plugin");
+  assert.deepEqual(returned.queued_inputs, [waiting], "an old empty queue must not hide a current supplement");
+  const control = { kind: "withdraw" as const, run_id: returned.rounds[0]!.run_id, input_id: waiting.input_id };
+  await assert.rejects(service.control(workId, control), { code: "assistant.scope" });
+  store.addRound(workId, { run_id: "own", text: "上轮", materials: [], context: null, started_at: "2026-09-01T00:00:00.000Z" });
+  await service.control(workId, { ...control, run_id: "own" });
+  assert.deepEqual(withdrawals, [["assistant-session", "own", "next"]]);
+  const carried = await service.dispatcher.handover(workId, { to: plugin });
+  assert.deepEqual(carried.queued_inputs, [], "an empty current queue is a genuine empty result");
+  await assert.rejects(service.control(workId, { ...control, run_id: "own" }), { code: "assistant.scope" });
+  assert.equal(exec.controls().length, 0, "a foreign withdrawal cannot reach the plugin");
+  previous.queued_inputs = undefined;
+  previous.runs.at(-1)!.phase = "running";
+  assert.equal((await service.read(workId)).queued_inputs, undefined, "a running executor sees no other session's queue");
+});
+
 test("SAI-08/09: request recovery follows original executor relations after handover and rejects a foreign Host Session", async t => {
   const f = fixture(), installId = "fixture-install";
   for (const view of f.exec.views) (view.provider as { plugin_install_id?: string }).plugin_install_id = installId;
@@ -791,6 +850,9 @@ test("SAI-06: an executor's explicit answer refusal cannot become an answered re
   const session = [...exec.sessions.values()][0]!, run = session.runs[0]!;
   run.phase = "awaiting-input";
   run.awaiting_input = [{ pending_id: "original-question", pending_revision: 1, kind: "clarification", prompt: "What next?", options: [], allows_free_text: true, answerable: true }];
+  await assert.rejects(service.outcomes.answer(sent.work.work_id, { run_id: run.ref.run_id, pending_id: "original-question", pending_revision: 2, text: "Changed" }, caller),
+    { code: "assistant.stale" });
+  assert.equal(exec.controls().length, 0, "a different edition cannot reach the executor");
   exec.receipt.accepted = false;
   let accepted = 0;
   await assert.rejects(service.outcomes.answer(sent.work.work_id, { run_id: run.ref.run_id, pending_id: "original-question", pending_revision: 1, text: "Proceed" }, caller,
@@ -798,4 +860,80 @@ test("SAI-06: an executor's explicit answer refusal cannot become an answered re
   assert.equal(accepted, 0);
   assert.equal(exec.controls().at(-1)!.input.continue_after_answer, false);
   assert.equal(exec.started.length, 1, "an answer-only refusal starts no next round");
+});
+
+test("a plugin's explicit refusal never confirms stopping, pausing, resuming or withdrawing", async t => {
+  const { service, exec, caller, plugin, project } = fixture();
+  t.after(() => service.continuations.close());
+  const sent = await service.send({ executor: plugin, scope: project, text: "Plan", request_id: randomUUID() }, caller);
+  const run = [...exec.sessions.values()][0]!.runs[0]!;
+  exec.receipt.accepted = false;
+  for (const kind of ["stop", "pause", "resume", "withdraw"] as const) {
+    run.phase = kind === "resume" ? "paused" : "running";
+    const control = kind === "withdraw" ? { kind, run_id: run.ref.run_id, input_id: "mine" } : { kind };
+    await assert.rejects(service.control(sent.work.work_id, control), { code: "assistant.state", details: { control_accepted: false } });
+    assert.equal(exec.controls().at(-1)!.input.kind, kind);
+    assert.equal(exec.controls().at(-1)!.input.run_id, run.ref.run_id);
+  }
+});
+
+test("a disconnected page cannot erase a plugin delivery receipt or clear the next draft", async t => {
+  const { service, store, exec, caller, plugin, project } = fixture();
+  t.after(() => service.continuations.close());
+  const sent = await service.send({ executor: plugin, scope: project, text: "Plan", request_id: randomUUID() }, caller);
+  const round = [...exec.sessions.values()][0]!.runs[0]!;
+  round.phase = "running";
+  const work_id = sent.work.work_id, page = new AbortController();
+  exec.receipt.delivered = "queued";
+  exec.receipt.onControl = async () => {
+    store.update("web-user", work_id, null, { draft: "B 仍在编辑" }, false);
+    page.abort();
+  };
+  const send = { work_id, request_id: randomUUID(), submission_id: "initial-input-01", text: "A 下一轮执行", delivery: "after-run" as const };
+  const current = () => { page.signal.throwIfAborted(); return true; };
+  await assert.rejects(service.send(send, { ...caller, assertBeforeStart: current }, undefined, current), { name: "AbortError" });
+  const proof = store.requests.read("web-user", send.request_id);
+  assert.equal(proof.state, "sent");
+  assert.equal(proof.result.outcome, "queued");
+  assert.equal(proof.result.submission_id, send.submission_id);
+  assert.equal(proof.result.work.draft, "B 仍在编辑");
+  assert.equal((await service.send(send, caller)).outcome, "repeated");
+  assert.equal(exec.controls().length, 1);
+  assert.equal(store.get("web-user", work_id).draft, "B 仍在编辑");
+});
+
+test("an accepted supplement whose work refresh fails is checked by its original receipt", async t => {
+  const { service, store, exec, caller, plugin, project } = fixture();
+  t.after(() => service.continuations.close());
+  const sent = await service.send({ executor: plugin, scope: project, text: "Plan", request_id: randomUUID() }, caller);
+  const work_id = sent.work.work_id;
+  [...exec.sessions.values()][0]!.runs[0]!.phase = "running";
+  const lost = new Error("work reader offline");
+  exec.receipt.onControl = async () => {
+    store.update("web-user", work_id, null, { draft: "下一句" }, false);
+    t.mock.method(service.reads, "summary", async () => { throw lost; });
+  };
+  const input = { work_id, request_id: randomUUID(), submission_id: "first-input", text: "这一句", draft_revision: sent.work.draft_revision };
+  await assert.rejects(service.send(input, caller), { code: "assistant.pending_request", recovery: "check_result", cause: lost });
+  const receipt = store.requests.read("web-user", input.request_id);
+  assert.equal(receipt.state, "sent");
+  assert.equal(receipt.result.outcome, "steered");
+  assert.equal(receipt.result.submission_id, "first-input");
+  assert.equal(receipt.result.work.draft, "下一句");
+  assert.equal(exec.controls().length, 1);
+});
+
+test("an accepted plugin supplement with no delivery receipt cannot be counted as steered or silently resent", async t => {
+  const { service, store, exec, caller, plugin, project } = fixture();
+  t.after(() => service.continuations.close());
+  const sent = await service.send({ executor: plugin, scope: project, text: "Plan", request_id: randomUUID() }, caller);
+  const round = [...exec.sessions.values()][0]!.runs[0]!;
+  round.phase = "running";
+  exec.receipt.omitReceipt = true;
+  const send = { work_id: sent.work.work_id, request_id: randomUUID(), text: "下一轮启动", delivery: "after-run" as const };
+  await assert.rejects(service.send(send, caller), { code: "assistant.pending_request" });
+  assert.equal(store.requests.read("web-user", send.request_id).state, "unknown");
+  await assert.rejects(service.send(send, caller), { code: "assistant.pending_request" });
+  assert.equal(exec.controls().length, 1);
+  assert.equal(exec.controls()[0]!.input.mode, "after-run");
 });

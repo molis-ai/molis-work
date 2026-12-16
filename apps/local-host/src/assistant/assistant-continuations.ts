@@ -4,7 +4,7 @@ import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef }
 import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { whenThere } from "./assistant-errors.js";
+import { reaskBusy, whenThere } from "./assistant-errors.js";
 import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
@@ -36,6 +36,7 @@ export class AssistantContinuations {
   private readonly busy = new Map<string, number>();
   private readonly starts = new Map<string, { requestKey: string; promise: Promise<AgentContinuationStartAnswer> }>();
   /** The runtime could not be reached to serve the starter: written when it starts failing, again once it has been served. */
+  private readonly stopReads = repeatingFailure("assistant", "stop_receipt_unreadable");
   private readonly starterFailures = repeatingFailure("assistant", "continuation_starter_failed");
   /** A work that could not be taken up stays where it was; said once per work until one take-up of it works again. */
   private readonly takeUpFailures = repeatingFailure("assistant", "continuation_take_up_failed");
@@ -86,8 +87,16 @@ export class AssistantContinuations {
       // A stop can be final while a separate operation (including a memory
       // write) still needs checking. Only the owner's receipt proves the stop.
       if (hold !== "stopped") return fallback;
-      const end = await assistantWorkEnding(await this.ports.host(), work)?.read();
-      return end?.lifecycle === "ended" && end.ended_reason === "stopped" ? "stopped" : fallback;
+      try {
+        const end = await assistantWorkEnding(await this.ports.host(), work)?.read();
+        this.stopReads.worked("home");
+        return end?.lifecycle === "ended" && end.ended_reason === "stopped" ? "stopped" : fallback;
+      } catch (error) {
+        // Only the display label depends on this receipt. Keep the original
+        // failure or unresolved operation visible until the owner confirms.
+        this.stopReads.failed("home", error, { work_id: work.work_id });
+        return fallback;
+      }
     }
     // The hold blocks a stale continuation, but a failed first start has no turn to pause (ASC-34).
     if (hold === "input" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
@@ -100,16 +109,22 @@ export class AssistantContinuations {
       : view?.continuation && ["blocked", "needs-reconciliation"].includes(view.continuation.state) ? "needs-check" : fallback;
   }
   /** A user Send invalidates a start being prepared, even before its first await. Its SDK wait is withdrawn separately. */
-  begin(work: StoredWork, text: string, writeDraft = true) {
+  begin(work: StoredWork, text?: string, writeDraft = true) {
+    // Re-asking an old card is never an instruction to replace a send in progress.
+    if (text === undefined && this.inputs.has(work.work_id)) throw reaskBusy();
     const token = Symbol(); this.inputs.set(work.work_id, token);
     this.enter(work.work_id);
     const current = () => this.inputs.get(work.work_id) === token;
     const end = () => { if (current()) this.inputs.delete(work.work_id); this.end(work.work_id); };
     try {
       const before = work.continuation_hold;
-      const updated = this.ports.store.update(this.ports.actorId, work.work_id, null, { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
+      // A re-ask brings the question's saved fields, not new composer words.
+      // Only acceptance may lift the previous pause or stop. A refusal leaves it intact.
+      const updated = text === undefined ? work : this.ports.store.update(this.ports.actorId, work.work_id, null,
+        { ...(writeDraft ? { draft: text } : {}), continuation_hold: "input", step_gate: undefined }, false);
       const settle = (to: StoredWork["continuation_hold"]) => {
-        if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
+        if (current() && updated.continuation_hold !== to
+          && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === updated.continuation_hold)
           this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);
       };
       // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation with no session yet is as

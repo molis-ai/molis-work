@@ -47,7 +47,7 @@ export interface AssistantRunSource {
   project(view: AgentRunView): AssistantRound;
 }
 
-export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
+export type AssistantWorkReadsLinks = Pick<AssistantOutcomes, "capabilityTitles"> & Pick<AssistantDispatch, "executorOf" | "startingAt"> & Pick<AssistantMaterialAccess, "holdsImage"> & { continuations: Pick<AssistantContinuations, "state">; delegations: Pick<AssistantDelegations, "shown"> };
 
 /** R8, §7 C2: initial display size only. Earlier rounds and the remaining objects have continuation cursors. */
 const WORK_VIEW_PAGE = 30;
@@ -108,13 +108,15 @@ export class AssistantWorkReads {
   }
 
   /** The rounds run in the executor's session the work carries, read through the executor's own actions. */
-  async executorPart(work: StoredWork, carried: { plugin_id: string; session_id: string }): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; recovery: boolean; unreadable?: boolean;
+  async executorPart(work: StoredWork, carried: { plugin_id: string; session_id: string }): Promise<{ rounds: AssistantRound[]; reviews: AssistantPendingReview[]; recovery: boolean; starting: boolean; unreadable?: boolean;
     mode?: string; queued_inputs?: AssistantWorkView["queued_inputs"]; problem?: { message: string; action?: string } }> {
     let read: WorkExecutorSession;
     try { read = await (await this.link.executorOf(work, carried.plugin_id)).read(carried.session_id, 6); }
-    catch { return { rounds: [], reviews: [], recovery: false, unreadable: true, problem: { message: readWorkbenchText("workbench.assistant.error.executor-session") } }; }
+    catch { return { rounds: [], reviews: [], recovery: false, starting: false, unreadable: true, problem: { message: readWorkbenchText("workbench.assistant.error.executor-session") } }; }
     const stored = new Map(this.store.rounds(work.work_id).map(round => [round.run_id, round]));
-    const rounds: AssistantRound[] = read.runs.map(run => {
+    const boundary = this.link.startingAt(work.work_id, carried.session_id, read.runs);
+    const visible = read.runs.filter((run, index) => index < boundary || stored.has(run.ref.run_id));
+    const rounds: AssistantRound[] = visible.map(run => {
       const own = stored.get(run.ref.run_id);
       const first = run.turns.find(turn => turn.kind === "user")?.text ?? "";
       const view = this.roundView(own ?? { run_id: run.ref.run_id, text: first, materials: [], context: null, started_at: run.started_at }, run, undefined);
@@ -124,7 +126,7 @@ export class AssistantWorkReads {
     const host = await this.ports.host();
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     const reviews = read.runtime_session_id ? (await this.reviewsFor(host, { ...work, session_id: read.runtime_session_id })).filter(review => review.run_id !== null && waiting.has(review.run_id)) : [];
-    return { rounds, reviews, recovery: Boolean(read.recovery), ...(read.mode ? { mode: read.mode } : {}), ...queuedInputs(read),
+    return { rounds, reviews, starting: visible.length !== read.runs.length, recovery: Boolean(read.recovery), ...(read.mode ? { mode: read.mode } : {}), ...queuedInputs(read),
       ...(read.recovery ? { problem: { message: readWorkbenchText("workbench.assistant.error.executor-check"), action: uiText.text("workbench.assistant-work-reads.check-executor-s-page") } } : {}) };
   }
 
@@ -294,6 +296,19 @@ export class AssistantWorkReads {
     return out.sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   }
 
+  /** Read only the current turn's actual fields before a move consumes a composer draft. */
+  async composerRun(workId: string): Promise<AgentRunView | undefined> {
+    const work = this.store.get(this.actorId, workId);
+    if (work.archived || work.delegated_by?.taken_back_at) return;
+    if (work.executor.kind === "plugin") {
+      if (!work.executor.session_id) return;
+      const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
+      return read.runs.at(-1);
+    }
+    const round = this.store.rounds(workId, 1).at(-1);
+    if (work.session_id && round) return (await this.ports.host()).adapter(RUNTIME).read({ session_id: work.session_id, run_id: round.run_id });
+  }
+
   async latestRun(host: AgentHost, work: StoredWork): Promise<AgentRunView | null> {
     if (!work.session_id) return null;
     return (await host.adapter(RUNTIME).readSession(sessionRef(work))).latest_run;
@@ -305,7 +320,8 @@ export class AssistantWorkReads {
       try {
         const read = await (await this.link.executorOf(work)).read(work.executor.session_id, 1);
         this.stateReads.worked(work.work_id);
-        return stateOf(read.runs.at(-1)?.phase, Boolean(read.recovery));
+        const starting = this.link.startingAt(work.work_id, work.executor.session_id, read.runs) < read.runs.length;
+        return stateOf(starting ? "starting" : read.runs.at(-1)?.phase, Boolean(read.recovery));
       } catch (error) { return this.unreadable(work, error); }
     }
     if (!work.session_id) return "idle";

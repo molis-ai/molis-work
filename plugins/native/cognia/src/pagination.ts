@@ -10,7 +10,7 @@ function decode(cursor: string, count: number): (string | null)[] {
     const parts: unknown = JSON.parse(cursor);
     if (Array.isArray(parts) && parts.length === count && parts.every(v => v === null || typeof v === "string")) return parts;
   } catch { /* invalid cursor */ }
-  throw cogniaErrors.invalid("分页游标无效");
+  throw cogniaErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
 }
 
 /** SQLite's lower() is ASCII-only. Match the original Unicode search in bounded batches, before counting matches. */
@@ -19,7 +19,7 @@ export function materialPage(db: CogniaSql, filters: Filters, page: PageRequest)
   const terms = query.toLocaleLowerCase().trim().split(/\s+/u).filter(Boolean);
   const size = sizeOf(page), batch = Math.min(size + 1, 100);
   let after = page.cursor == null ? null : decode(page.cursor, 2);
-  requireCognia(!after || after.every(value => typeof value === "string"), "分页游标无效");
+  requireCognia(!after || after.every(value => typeof value === "string"), "Invalid material cursor", { key: "common.error.invalid" });
   const items: Material[] = [];
   for (;;) {
     const where: string[] = [], args: CogniaSqlValue[] = [];

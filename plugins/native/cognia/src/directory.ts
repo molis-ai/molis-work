@@ -8,19 +8,24 @@ import { SKIP_REASON } from "./import-reasons.js";
  * `node:fs`. `grant_id` comes from the Host's user-only authorization route; the Host decides the root, symlinks and limits.
  */
 export async function scanCogniaDirectory(directory: PluginDirectoryService | undefined, grantId: string, path: string, signal?: AbortSignal): Promise<{ locator: string; name: string; files: ImportFile[] }> {
-  requireCognia(directory, "平台目录服务不可用，请升级 Molis Work", cogniaErrors.directory_unavailable);
+  requireCognia(directory, "Cognia needs the directory service", { key: "common.error.unavailable" }, cogniaErrors.directory_unavailable);
   const segments = path === "." ? [] : path.split("/").filter(Boolean);
   requireCognia(path === "." || (path.startsWith("/") === false && segments.length > 0 && segments.every(segment => segment !== "." && segment !== ".." && !segment.includes("\\"))),
-    "目录路径要是授权目录下的相对路径");
+    "Scan path must be relative to the granted folder", { key: "cognia.error.path-outside-grant" });
   const files: ImportFile[] = [];
   let total = 0;
-  const append = (file: ImportFile) => { requireCognia(files.length < COGNIA_LIMITS.files, "每批最多 1000 个文件，请选择较小目录", cogniaErrors.too_large); files.push(file); };
+  const append = (file: ImportFile) => {
+    requireCognia(files.length < COGNIA_LIMITS.files, "Import exceeds the file count limit", { key: "cognia.import.too-many" }, cogniaErrors.too_large);
+    files.push(file);
+  };
   const walk = async (relative: readonly string[]): Promise<void> => {
     let cursor: string | null = null;
     do {
       signal?.throwIfAborted();
       const listing = await directory!.read({ grant_id: grantId, path: relative, kind: "directory", cursor }, signal);
-      requireCognia(listing.outcome === "directory", "目录读不出来，请重新授权", listing.outcome === "too-large" ? cogniaErrors.too_large : cogniaErrors.directory_unavailable);
+      const tooLarge = listing.outcome === "too-large";
+      requireCognia(listing.outcome === "directory", "Could not list the granted folder",
+        { key: tooLarge ? "common.error.too-large" : "cognia.error.directory-unreadable" }, tooLarge ? cogniaErrors.too_large : cogniaErrors.directory_unavailable);
       for (const entry of listing.items) {
         signal?.throwIfAborted();
         const filePath = [...relative, entry.name].join("/");

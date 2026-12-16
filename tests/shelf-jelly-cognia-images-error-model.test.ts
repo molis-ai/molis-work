@@ -59,7 +59,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
     conflict: 409, corrupt: 500, invalid: 400, not_found: 404,
   } },
   cognia: { holder: cogniaPlugin, status: {
-    cancelled: 499, conflict: 409, directory_unavailable: 503, invalid: 400, model_invalid: 502, model_unavailable: 503, not_found: 404, too_large: 413,
+    cancelled: 499, conflict: 409, directory_unavailable: 503, invalid: 400, model_invalid: 502, not_found: 404, too_large: 413,
   } },
   images: { holder: imagesPlugin, status: {
     // address_person_only: only the person changes a saved address (user decision 108; batch 113 P3).

@@ -394,7 +394,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
 
-用 `await host.view.readData({ input, signal })` 刷新，`input` 只传 `stage_data.input` 允许的字符串参数。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
+用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
 ## 状态与状态机
 

@@ -44,7 +44,7 @@ function parameterNames(segments: readonly Segment[], query: readonly string[]):
   return [...segments.flatMap(segment => typeof segment === "string" ? [] : [segment.param]), ...query];
 }
 
-/** The refusals for `ui.page_routes` and for the `stage_data.input` that names its parameters. Never throws. */
+/** Validate page routes, their forwarded inputs and parameters reserved for explicit frame reads. Never throws. */
 export function pageRouteProblems(manifest: PluginManifest): string[] {
   const declared: unknown = manifest.ui.page_routes;
   const problems: string[] = [];
@@ -83,17 +83,19 @@ export function pageRouteProblems(manifest: PluginManifest): string[] {
     }
   }
   for (const view of Array.isArray(manifest.ui.views) ? manifest.ui.views : []) {
-    const input: unknown = (view.stage_data as { input?: unknown } | undefined)?.input;
-    if (input === undefined) continue;
-    const names = Array.isArray(input) ? input as unknown[] : null;
-    if (!names || names.length === 0 || names.length > PAGE_ROUTE_LIMITS.input || names.some(name => typeof name !== "string")) {
-      problems.push(`视图 ${view.view_id} 的 stage_data.input 必须是 1 到 ${PAGE_ROUTE_LIMITS.input} 个参数名`);
-      continue;
-    }
-    if (new Set(names).size !== names.length) problems.push(`视图 ${view.view_id} 的 stage_data.input 有重复的参数名`);
-    for (const name of names as string[]) {
-      if (TRUSTED_PARAMS.includes(name)) problems.push(`视图 ${view.view_id} 的 stage_data.input 不能声明可信字段 ${name}`);
-      if (!known.has(name)) problems.push(`视图 ${view.view_id} 的 stage_data.input 指向 ${name}，本 Manifest 的 page_routes 没有这个参数`);
+    for (const field of ["input", "read_input"] as const) {
+      const names: unknown = view.stage_data?.[field];
+      if (names === undefined) continue;
+      const path = `视图 ${view.view_id} 的 stage_data.${field}`;
+      if (!Array.isArray(names) || !names.length || names.length > PAGE_ROUTE_LIMITS.input || names.some(name => typeof name !== "string" || !PARAM_NAME.test(name))) {
+        problems.push(`${path} 必须是 1 到 ${PAGE_ROUTE_LIMITS.input} 个参数名`);
+        continue;
+      }
+      if (new Set(names).size !== names.length) problems.push(`${path} 有重复的参数名`);
+      for (const name of names) {
+        if (TRUSTED_PARAMS.includes(name)) problems.push(`${path} 不能声明可信字段 ${name}`);
+        if (field === "input" && !known.has(name)) problems.push(`${path} 指向 ${name}，本 Manifest 的 page_routes 没有这个参数`);
+      }
     }
   }
   return problems;

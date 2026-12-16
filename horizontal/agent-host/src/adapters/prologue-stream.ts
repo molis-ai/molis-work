@@ -776,7 +776,7 @@ function applySubagent(state: PrologueStreamState, event: PrologueEvent, at: str
   const call_id = `subagent-${child.ref.id}`, step = state.activity.find(item => item.call_id === call_id);
   if (child.type === "subagent-started") {
     if (step) return false;
-    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", state: "started", summary: "Child Agent working in its own session", at, sequence: state.next_sequence++ });
+    state.activity.push({ call_id, name: "subagent", target: child.character ?? "", state: "started", summary: "", at, sequence: state.next_sequence++ });
     return true;
   }
   if (step?.state !== "started") return false;

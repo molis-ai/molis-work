@@ -268,7 +268,7 @@ export class ArtifactsService<
           normalized.artifact_id,
           normalized.supersedes_version,
         )) {
-          throw artifactErrors.supersession_missing("Superseded artifact version not found", { key: "workbench.browser-ui.artifact-version-not-found" });
+          throw artifactErrors.supersession_missing("Superseded artifact version not found", { key: "common.artifact.artifact-version-not-found" });
         }
       }
 
@@ -396,7 +396,7 @@ export class ArtifactsService<
 
   private requireVersion(projectId: string, reference: ArtifactReference): R {
     const artifact = this.getVersionByUuid(projectId, reference?.version_uuid);
-    if (!artifact) throw artifactErrors.not_found("Artifact version not found", { key: "workbench.browser-ui.artifact-version-not-found" });
+    if (!artifact) throw artifactErrors.not_found("Artifact version not found", { key: "common.artifact.artifact-version-not-found" });
     return artifact;
   }
 

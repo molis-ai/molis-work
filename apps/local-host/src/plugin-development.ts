@@ -49,7 +49,7 @@ async function developmentLanguages(directory: string, manifest: PluginManifest,
   return { locale, words };
 }
 
-/** The language the run renders in: `--locale`, or the plugin's default. One the plugin does not declare is refused, saying which it has. */
+/** The language the run checks: `--locale`, or the plugin's default. One the plugin does not declare is refused, saying which it has. */
 function developmentLocale(manifest: PluginManifest, requested: string | undefined): string | null {
   const declared = manifest.ui?.locales;
   if (declared === undefined) {
@@ -118,11 +118,11 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
       health = { ok: true, status: "connected", message: "Plugin started" };
       poll = { ok: true, mode: "live", events: [], cursor_after: null };
     }
-    const rendered_ui = options.ui.list().filter(value => value.plugin_id === definition.manifest.plugin_uuid)
-      .flatMap(value => (value.surfaces ?? []).map(surface => ({ contribution_id: value.contribution_id,
-        surface: surface.surface_id, html: runDevelopmentText(locale, () => options.ui.render({ contribution_id: value.contribution_id, surface: surface.surface_id, model: null })) })));
+    const pages = (contribution.views ?? []).flatMap(({ descriptor }) => (descriptor.surfaces ?? []).map(surface => ({
+      contribution_id: descriptor.contribution_id, surface: surface.surface_id,
+    })));
     // A personal 成果 belongs to the Home's person, so the run's own versions are told apart by who produced them, not by owner.
-    result = { health, poll, rendered_ui, artifacts: options.artifacts.query.listArtifacts(options.project_id)
+    result = { health, poll, locale, pages, artifacts: options.artifacts.query.listArtifacts(options.project_id)
       .filter(value => value.producer_plugin_id === definition.manifest.plugin_uuid
         && value.producer_binding_signature === definition.manifest.plugin_uuid && value.created_by === options.actor_id) };
   } finally {

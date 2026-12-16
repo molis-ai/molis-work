@@ -19,6 +19,7 @@ export function ensureContext(page: ImagesPage): void {
   s.olderPage = undefined;
   s.selectedJob = null;
   s.jobId = "";
+  s.openerJobId = undefined;
   s.pending = null;
   s.submitting = false;
   s.cancelling = false;

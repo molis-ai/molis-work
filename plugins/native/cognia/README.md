@@ -69,6 +69,6 @@ Acceptance uses the actual desktop and narrow-screen UI for preview, explicit co
 
 目录导入：可以上传目录文件；未上传时，「预览导入」打开宿主系统目录选择器。界面不能提交绝对路径来取得授权。系统选择后得到的 grant 只供当前插件激活实例、当前项目及调用者使用，取消、撤权、重启和项目删除使其失效（SYS-15）。
 
-页面客户端是 `src/browser/` 的 TypeScript（`tsconfig.browser.json` 类型检查），构建时由 esbuild 打成 `dist/cognia-client.js`，`src/client.ts` 读取它；请求只经共同的 `molisWorkRequest`，不直接 `fetch`。插件路径取自 `host.pluginRoute`。界面文字用 `cognia.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
+Cognia 的列表、阅读区和导入弹窗共用一个隔离框。浏览器按需加载 `dist/client.mjs`，入口为 `src/browser/factory.ts`，由 `tsconfig.browser.json` 检查类型。请求只经共同的 `molisWorkRequest`，不直接 `fetch`。插件路径取自 `host.pluginRoute`。界面文字用 `cognia.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
 
 项目回收检查：项目里的知识在该项目的分区库里，随项目删除；个人空间里的不受影响。材料或成果来源引用不改变所有权。

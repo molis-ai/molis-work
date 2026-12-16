@@ -48,7 +48,7 @@ export function requireArtifactAnalysisRecord(
   record: ArtifactVersionRecord | null,
   access: { project_id: string; reference: ArtifactReference },
 ): ArtifactVersionRecord {
-  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) throw new ActionError("actions.subject_unavailable", "Artifact version not found in this project", { text_key: "workbench.browser-ui.artifact-version-not-found" });
+  if (!record || record.project_id !== access.project_id || record.version_uuid !== access.reference.version_uuid) throw new ActionError("actions.subject_unavailable", "Artifact version not found in this project", { text_key: "common.artifact.artifact-version-not-found" });
   if (record.lifecycle_state !== "active" || record.availability !== "available") {
     throw new ActionError("actions.subject_unavailable", "Artifact version archived or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
   }
@@ -129,6 +129,6 @@ export function artifactVersionPath(reference: ArtifactReference): string {
 
 /** Read-only local interchange; no publication, registration or state change. */
 export function exportArtifactVersion(artifact: ArtifactVersionRecord | null): string {
-  if (!artifact) throw artifactsErrors.version_not_found("Artifact version not found in this project", { key: "workbench.browser-ui.artifact-version-not-found" });
+  if (!artifact) throw artifactsErrors.version_not_found("Artifact version not found in this project", { key: "common.artifact.artifact-version-not-found" });
   return `${JSON.stringify(artifact, null, 2)}\n`;
 }

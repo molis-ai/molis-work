@@ -74,7 +74,7 @@ export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePr
       ? '<a class="side-files-link" download href="' +
         esc(safeFileUrl) +
         '">' +
-        esc(readText("workbench.browser-ui.download-original-file")) +
+        esc(readText("common.artifact.download-original-file")) +
         "</a>"
       : "";
   const head =

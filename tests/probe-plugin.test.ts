@@ -1,60 +1,12 @@
 // RAC-579 / RAC-792. Run one notes plugin through both distribution paths and compare what the Host exposes.
 import assert from "node:assert/strict";
-import { execFileSync, spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
-import { appendFileSync, cpSync, writeFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync } from "node:fs";
-import { createRequire } from "node:module";
+import { appendFileSync, cpSync, writeFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
 import { isDeepStrictEqual } from "node:util";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const PROBE = "plugins/native/probe";
-const GENERATED = ["apps/local-host/src/plugin-registry.generated.ts", "apps/workbench/src/builtin-plugins.ts"];
-const MANIFESTS = ["apps/local-host/package.json", "apps/workbench/package.json", "package.json"];
-
-/** A copy of the checkout without its Git data; on macOS a clone of each file (APFS), elsewhere a copy-on-write copy where the disk can. */
-function copyRepository(target: string) {
-  mkdirSync(target);
-  for (const entry of readdirSync(root).filter(name => name !== ".git")) {
-    if (process.platform === "darwin") execFileSync("cp", ["-cR", path.join(root, entry), path.join(target, entry)]);
-    else execFileSync("cp", ["-a", "--reflink=auto", path.join(root, entry), path.join(target, entry)]);
-  }
-}
-/** Each tracked path's content (a symbolic link by where it points; a submodule is a directory and is not read). */
-function digestOf(file: string) {
-  if (!existsSync(file)) return null;
-  const stat = lstatSync(file);
-  if (stat.isSymbolicLink()) return `link:${readlinkSync(file)}`;
-  return stat.isFile() ? createHash("sha256").update(readFileSync(file)).digest("hex") : "directory";
-}
-const digests = (repository: string, files: readonly string[]) => new Map(files.map(file => [file, digestOf(path.join(repository, file))]));
-function hostEsbuildBinary(): string | undefined {
-  if (process.env.ESBUILD_BINARY_PATH) return process.env.ESBUILD_BINARY_PATH;
-  const req = createRequire(import.meta.url);
-  const pkg = `@esbuild/${process.platform}-${process.arch}`;
-  const bin = process.platform === "win32" ? "esbuild.exe" : "bin/esbuild";
-  try {
-    return createRequire(req.resolve("esbuild")).resolve(`${pkg}/${bin}`);
-  } catch { return undefined; }
-}
-const ESBUILD_BINARY_PATH = hostEsbuildBinary();
-function run(repository: string, command: string, args: readonly string[], home?: string) {
-  const result = spawnSync(command, args, { cwd: repository, encoding: "utf8", timeout: 240_000,
-    env: { ...process.env, ...(home ? { MOLIS_WORK_HOME: home } : {}), CI: process.env.CI ?? "", ...(ESBUILD_BINARY_PATH ? { ESBUILD_BINARY_PATH } : {}) } });
-  assert.equal(result.status, 0, `${command} ${args.join(" ")}\n${result.stdout}\n${result.stderr}`);
-  return result.stdout;
-}
-const build = (repository: string, project: string) => run(repository, process.execPath, [path.join(repository, "node_modules/typescript/bin/tsc"), "-p", `${project}/tsconfig.json`]);
-
-function buildProbe(repository: string, file: string) {
-  run(repository, process.execPath, ["scripts/build-builtin-plugins.mjs"]);
-  run(repository, process.execPath, [PROBE + "/prepare-package.mjs"]);
-  run(repository, process.execPath, ["tooling/plugin-cli/bin/molis-work-plugin.mjs", "pack", PROBE, file]);
-}
+import { build, buildProbe, prepareProbe, PROBE, root, run } from "./fixtures/probe-repository.js";
 
 type Walk = Record<string, unknown>;
 function phase(repository: string, mode: "shipped" | "installed" | "personal", scratch: string, restart?: Walk): Walk {
@@ -80,10 +32,9 @@ const KNOWN_DIFFERENCES = {
     installed: { route: 404, code: "actions.missing", actions: [], methods: [] } },
   official: { shipped: true, installed: null }, // 4.x
   package_digest: { shipped: false, installed: true }, // 4.x
-  // The workbench supplies one document directly and loads the other from a pinned installation.
-  frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] }, // 3.x
-  client: { shipped: null, installed: [page + "/client.mjs?v=digest&k=key", 200] }, // 3.x
-  marker: { shipped: { document: true, script: true, module: false }, installed: { document: false, script: false, module: true } }, // 3.x
+  // 129-6 owns the different locations of built assets and installation-pinned packages.
+  frame: { shipped: null, installed: [page + "?frame=workbench&installation=project", 200, 200] },
+  client: { shipped: [assets + id + ".js", 200], installed: [page + "/client.mjs?v=digest&k=key", 200] },
   // Re-enabling a shipped registration after uninstall leaves it uninstalled. Only content packages can be exported.
   export_enabled: { shipped: unavailable("host_build"), installed: unavailable("not_content_package") }, // 4.x
   reinstalled: { shipped: { status: 404, code: "actions.missing", state: "uninstalled" },
@@ -107,7 +58,7 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
   const expected = {
     enabled: 200, accountRead: { first: { title: "/first" }, second: { title: "/second" } }, service, serviceAgain: service, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
     side: ["/projects/:project/side/" + id + "/aside", 200], label: "探针笔记",
-    style: [assets + id + ".css", 200], script: [assets + id + ".js", 200],
+    style: ["/assets/molis-work-plugin-base.css", 200], query: true,
     locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },
     settings_listed: { personal: false, project: true, page: 200 },
     settings: [{ source: "provider_default", value: "Notes" }, { source: "personal", value: "Mine" },
@@ -132,22 +83,9 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
 }
 
 test("RAC-579 RAC-792 the same notes plugin shipped and installed through the resident Host", { timeout: 600_000 }, () => {
-  const scratch = mkdtempSync(path.join(tmpdir(), "probe-plugin-")), repository = path.join(scratch, "repo");
+  const scratch = mkdtempSync(path.join(tmpdir(), "probe-plugin-"));
   try {
-    copyRepository(repository);
-    const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split("\n").filter(Boolean);
-    const before = digests(repository, tracked);
-    cpSync(path.join(root, "examples/probe-plugin"), path.join(repository, PROBE), { recursive: true });
-    run(repository, process.execPath, ["scripts/generate-plugin-registry.mjs"]);
-    run(repository, "pnpm", ["install", "--offline", "--frozen-lockfile=false", "--config.confirmModulesPurge=false"]);
-    const changed = [...digests(repository, tracked)].filter(([file, digest]) => before.get(file) !== digest).map(([file]) => file).sort();
-    assert.deepEqual(changed, [...GENERATED, ...MANIFESTS, "pnpm-lock.yaml"].sort(),
-      "outside the probe's package only the generator's two files, the three manifests and the lockfile change");
-    run(repository, process.execPath, ["scripts/generate-plugin-registry.mjs", "--check"]);
-    const initial = path.join(scratch, "initial.json");
-    build(repository, PROBE);
-    for (const project of ["apps/workbench", "apps/local-host"]) build(repository, project);
-    buildProbe(repository, initial);
+    const { repository, initial } = prepareProbe(scratch);
     const first = phase(repository, "shipped", scratch);
 
     appendFileSync(path.join(repository, PROBE, "src/manifest.ts"), '\nprobeManifest.name += " (rebuilt)";\n');

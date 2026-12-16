@@ -420,6 +420,8 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       if (!entry) {
         const node = document.createElement("span"); node.toggleAttribute(value.target ? "data-placement-target" : "data-placement-slot", true);
         if (!value.saved) node.dataset.placementSaved = "off";
+        // Measure the proxy here, but leave keyboard interaction to the button inside the frame.
+        node.inert = true;
         node.setAttribute("aria-hidden", "true"); node.style.cssText = "position:absolute;opacity:0;pointer-events:none";
         root.append(node); entry = { node, html: "" }; slots.set(value.id, entry);
       }

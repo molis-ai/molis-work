@@ -102,13 +102,22 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
     return;
   }
   if (receipt?.status === "approved") {
-    // The outcome projection only adds what was learned afterwards (a failure reason, a reconciliation); an unreadable one adds nothing.
-    const saved = await readProjection().catch(() => undefined);
-    if (current.state === "failed" && dispatch.state === "not-dispatched" && saved?.reconciliation_undone && !saved?.reconciliation) {
+    // Automatic and manual refresh both need the original reconciliation or its undo: an unreadable record keeps just this operation
+    // unresolved. Other outcomes use the projection only for what was learned afterwards (a failure reason).
+    const mayHaveReconciliation = current.state === "failed" && dispatch.state === "not-dispatched";
+    let saved: Decision | undefined;
+    try { saved = await readProjection(); }
+    catch {
+      if (mayHaveReconciliation) {
+        if (!receipt.effect_uncertain) queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" }, { restored });
+        return;
+      }
+    }
+    if (mayHaveReconciliation && saved?.reconciliation_undone && !saved?.reconciliation) {
       queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.prologue.error.recheck-operation" }, { restored });
       return;
     }
-    const reconciled = current.state === "failed" && dispatch.state === "not-dispatched" ? saved?.reconciliation : undefined;
+    const reconciled = mayHaveReconciliation ? saved?.reconciliation : undefined;
     const failure = error instanceof Error ? operationFailure(error) : saved?.failure;
     const code = failure?.code ?? "actions.execution_failed";
     if (dispatch.state === "not-dispatched" && !reconciled) {
@@ -186,10 +195,11 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     return read;
   };
   const refresh = async (projectId: string) => {
+    // History settles each newly loaded item once. Retry an unresolved read only on a later refresh.
+    const previous = [...checking];
     await restore(projectId);
-    // Only live requests whose committed decision lost its return need checking.
-    // They keep no execution authority after the store resolves the unknown save.
-    for (const [reviewId, original] of checking) {
+    for (const [reviewId, original] of previous) {
+      if (checking.get(reviewId) !== original) continue;
       const effect = runtime.effects.get(original.effect.ref);
       if (!effect || recovering.has(effect.ref.id)) continue;
       const request = queue.get(reviewId);

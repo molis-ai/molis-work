@@ -6,17 +6,15 @@ import { installList } from "./list.js";
 import { createPage } from "./page.js";
 import { installStatus } from "./status.js";
 import { installTable } from "./table.js";
+import { mountDatasetWorkbench } from "./workbench.js";
 import type { DatasetHost } from "./types.js";
 
-/** The workbench calls this bundle as `(host) => …`: the build wraps the entry in that function. */
-declare const host: DatasetHost;
-
 /** Dataset's page: tables, their columns and rows, CSV, versions. The tables themselves belong to the local host. */
-function mountDataset(): void {
-  const bench = document.querySelector<HTMLElement>("[data-dataset=workbench]");
-  if (!bench) return;
+export default function mountDataset(host: DatasetHost): void {
+  const { root: bench } = host;
   const scope = host.mountPluginClient(bench);
   if (!scope) return;
+  mountDatasetWorkbench(bench);
   const page = createPage(host, scope, bench);
   installStatus(page);
   installTable(page);
@@ -27,5 +25,3 @@ function mountDataset(): void {
   installEvents(page);
   void page.loadList().catch((error: unknown) => { page.showFailure(error); page.listFailed(error); });
 }
-
-mountDataset();

@@ -1,5 +1,5 @@
 import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
@@ -10,8 +10,6 @@ const noteErrors = defineErrorCodes("notes", {
   setting_invalid: "invalid",
 });
 
-/** Where the sample says its results come from. */
-const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
 const resultMachine = defineStateMachine({
   ...manifest.state_machines[0],
   transitions: { save: { from: ["empty", "saved"], to: "saved" } },
@@ -55,21 +53,6 @@ export default definePlugin({
       storage.set("saved-count", String(version));
       return resultAt(artifact.version_uuid);
     }
-    // The standalone "plugin dev" preview. The workbench mounts the declared views returned below.
-    services.ui.register({
-      descriptor: {
-        contribution_id: manifest.ui.contributions[0],
-        kind: "primary-page", label: manifest.name, slots: [],
-        surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
-      },
-      render() {
-        // The words are in locales/<language>.json; `t` takes the language from the page. A name may hold ' and &: `t` escapes it for HTML.
-        const count = savedCount();
-        return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) })
-          + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
-      },
-    });
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
@@ -78,7 +61,7 @@ export default definePlugin({
     return {
       views: [{
         descriptor: {
-          contribution_id: manifest.ui.contributions[1],
+          contribution_id: manifest.ui.contributions[0],
           kind: "primary-page", label: manifest.name, slots: [],
           surfaces: [
             { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
@@ -86,8 +69,6 @@ export default definePlugin({
             { surface_id: "detail", target_slot_id: "workbench.side", format: "declarative-html" },
           ],
         },
-        // An installed code package draws its controls in client.mjs.
-        render: () => "",
       }],
       sources: {
         "sample-results": pollingSource({ manifest, createProvider: () => ({

@@ -49,6 +49,10 @@ test("a child Agent is one step from its start to its end, and an earlier view k
   assert.deepEqual(state.activity.map(step => [step.call_id, step.name, step.target, step.state, step.error_code]),
     [["subagent-a", "subagent", "reviewer", "completed", undefined], ["subagent-b", "subagent", "reviewer", "failed", "CANCELLED"]]);
   assert.equal(before?.state, "started", "the step a view already holds is replaced, not changed");
+  apply(state, started("c"), ended("c", "failed"));
+  assert.equal(state.activity.at(-1)?.state, "failed");
+  assert.equal(state.activity.at(-1)?.error_code, undefined);
+  assert.ok([before, ...state.activity].every(item => !item?.summary), "the reader supplies words from state and code");
   assert.equal(state.unknown_frames, 0);
 });
 

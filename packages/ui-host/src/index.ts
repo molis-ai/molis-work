@@ -17,7 +17,7 @@ export type { AssistantReviewDisplay, AssistantReviewField, AssistantReviewWords
 export type { WorkbenchAppearance, WorkbenchAppearanceChoices, WorkbenchAppearancePorts } from "./appearance-view.js";
 export type { UiDeclaredMountHost } from "./declared-mount-host.js";
 export { UiViewRegistry } from "./view-registry.js";
-export { directoryEntryEnabled, directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
+export { creatableKinds, directoryEntryEnabled, directoryRegistry, placedDirectoryViews, stageOnlyDirectoryViews, type DirectoryRegistry, type PlacedDirectoryView } from "./directory-placement.js";
 export { FRAME_VISIBILITY_RELAY_SCRIPT, UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "./client-lifecycle.js";
 export { shortCallId } from "./call-id.js";
 export { createUiFailureView, createUiRequest, UI_REQUEST_CLIENT_SCRIPT } from "./request-client.js";
@@ -71,7 +71,9 @@ export class UiHost implements UiHostApi {
     if (!contribution) {
       throw uiHostErrors.contribution_not_found(`Unknown UI contribution ${request.contribution_id}`, { key: "common.error.not-found" });
     }
-    return this.drawingAs(contribution.descriptor.plugin_id, () => contribution.render(request as UiRenderRequest<unknown>));
+    const render = contribution.render;
+    if (!render) throw uiHostErrors.surface_invalid("This view is drawn in its browser frame", { key: "common.error.invalid" });
+    return this.drawingAs(contribution.descriptor.plugin_id, () => render(request as UiRenderRequest<unknown>));
   }
 
   mount<TModel>(request: UiMountRequest<TModel>): UiMountResult {
@@ -95,7 +97,7 @@ export class UiHost implements UiHostApi {
       slot_id: request.slot.slot_id,
       contribution_id: contribution.descriptor.contribution_id,
       surface: surface.surface_id,
-      html: this.drawingAs(contribution.descriptor.plugin_id, () => contribution.render(request.contribution as UiRenderRequest<unknown>)),
+      html: this.render(request.contribution),
     };
   }
 

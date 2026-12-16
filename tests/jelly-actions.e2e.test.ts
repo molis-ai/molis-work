@@ -1,0 +1,38 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { JELLY_PLUGIN_ID as id } from "@molis-ai/molis-work-plugin-jelly";
+import { openGoalBrowser } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pageText } from "./fixtures/page-text.js";
+
+test("Jelly changes calendar mode and restores a saved note after reopening the page", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["jelly"] });
+  assert.ok(browser);
+  const { navigate, command, sessionId, projectId, origin } = browser;
+  const stage = await pluginFrameBrowser(t, browser, id);
+  await browser.setViewport(1440, 900);
+  const url = "/projects/" + projectId + "/?openPlugin=" + id;
+  const open = (lang: string) => navigate(() => command("Page.navigate", { url: origin + "/locale?lang=" + lang + "&next=" + encodeURIComponent(url) }, sessionId));
+  await open("en");
+  await stage.waitFor("document.querySelector('[data-jelly-mode=month]')?.ariaPressed === 'true'");
+  await stage.click("[data-jelly-mode=week]");
+  await stage.waitFor("document.querySelector('[data-jelly-mode=week]')?.ariaPressed === 'true'");
+  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-tab=notes]').textContent.trim()"), pageText("en", "jelly")("jelly.tab.notes"));
+  await stage.click("[data-jelly-tab=notes]");
+  await stage.waitFor("document.querySelector('[data-jelly-act=new-note]')?.checkVisibility()");
+  await stage.click("[data-jelly-act=new-note]");
+  await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
+  await stage.click("[data-jelly-note-body]");
+  const text = "Plan <b>one</b> & two";
+  await stage.frameCommand("Input.insertText", { text });
+  await stage.waitFor("document.querySelector('[data-jelly-note-status]')?.dataset.mwState === 'saved' && !!document.querySelector('[data-jelly-note]')");
+  await open("ja");
+  await stage.waitFor("document.querySelector('[data-jelly-tab=notes]')?.checkVisibility()");
+  await stage.click("[data-jelly-tab=notes]");
+  await stage.waitFor("document.querySelector('[data-jelly-note]')?.checkVisibility()");
+  await stage.click("[data-jelly-note]");
+  await stage.waitFor("document.querySelector('[data-jelly-note-mode=write]')?.checkVisibility()");
+  await stage.click("[data-jelly-note-mode=write]");
+  await stage.waitFor("document.querySelector('[data-jelly-note-body]')?.checkVisibility()");
+  assert.equal(await stage.evaluate("document.querySelector('[data-jelly-note-body]').value"), text);
+});

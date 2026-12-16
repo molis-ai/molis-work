@@ -6,15 +6,16 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import vm from "node:vm";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
-import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, renderDatasetWorkbench, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
+import { datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { datasetContent } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openDatasetStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
-import { installHostUiText, registeredBuiltinText, runWithLocale, runWithRegisteredText, withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
+import { withConnectorConnections, type HostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { currentPluginAction } from "@molis-ai/molis-work-plugin-runtime";
 import { chinesePagePacks, pageTextForPacks, pageTextScriptForPacks, shippedPagePack, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -541,7 +542,7 @@ test("B2-G5-M1: a CSV that fits the import but whose table would not fit its sav
   assert.deepEqual(after.dataset, before.dataset);
 });
 
-// --- Non-Chrome harness for shipped DATASET_CLIENT_FACTORY_SCRIPT (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---
+// --- Non-Chrome harness for the shipped Dataset module (F-plugins-rest-w2-13, W2-18-DATASET-01/02) ---
 
 const DATASET_VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
 const kebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
@@ -805,12 +806,8 @@ async function mountDatasetClient(
   };
 
   const body = new DatasetDomNode("body");
-  installHostUiText();
-  const datasetWords = registeredBuiltinText(datasetManifest)!;
-  const html = runWithLocale("zh", () => runWithRegisteredText(datasetWords, () => renderDatasetWorkbench({ primitives: { escape: String, text: String } })));
-  body.append(...parseDatasetHtml(html));
-  const bench = body.querySelector("[data-dataset=workbench]")!;
-  assert.ok(bench);
+  const bench = new DatasetDomNode("section");
+  body.append(bench);
 
   const winListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
   const docListeners = new Map<string, Array<(e: Record<string, unknown>) => void>>();
@@ -892,9 +889,10 @@ async function mountDatasetClient(
   fakeWindow.globalThis = fakeWindow;
   const ctx = vm.createContext(fakeWindow);
   vm.runInContext(pageTextScriptForPacks("zh", chinesePagePacks("dataset")), ctx);
-  const factory = vm.runInContext(`(${DATASET_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: unknown) => void;
+  const factory = vm.runInContext(pageClientScript("dataset"), ctx) as (host: unknown) => void;
   const prefix = `/projects/${encodeURIComponent(project.project_id)}/api/plugins/${DATASET_PLUGIN_ID}`;
   factory({
+    root: bench,
     pluginId: DATASET_PLUGIN_ID,
     projectId: () => project.project_id,
     pluginRoute: (path: string) => prefix + path,

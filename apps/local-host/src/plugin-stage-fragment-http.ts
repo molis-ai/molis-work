@@ -1,21 +1,27 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkWebView, WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
-import { stageObjectAction, stageDataAction, stageDataInput } from "@molis-ai/molis-work-app-workbench";
+import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import { stageArtifacts } from "./stage-artifacts.js";
+import type { ReadArtifactDisplay } from "./artifact-display-words.js";
+import { creatableKinds } from "@molis-ai/molis-work-ui-host";
+import { sanitizePluginDirectory, stageObjectAction, stageDataAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { readRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
-import { LOCAL_PAGE_CSP, requestAbortSignal, sendLocalWebRefusal } from "./web-http.js";
+import { LOCAL_PAGE_CSP, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
 
 export const PLUGIN_STAGE_PREFIX = "/api/stage/";
 
 export interface PluginStageFragmentPorts {
+  readonly readArtifactDisplay: ReadArtifactDisplay;
+  readonly homeDirectory?: string;
   readonly shown: () => Promise<readonly string[]>;
   readonly renderer: Pick<WorkbenchRenderer, "stageFragmentModel">;
   readonly invalidateWebView: () => void;
   readonly context: Pick<MolisWorkWebView, "route_prefix" | "project" | "demo" | "plugin_directory">;
   readonly owner: (projectPluginId: string) => Promise<RuntimeStageOwner | undefined>;
-  readonly bind: (action: ActionDefinition, owner: RuntimeStageOwner, signal: AbortSignal) => BoundActionClient;
+  readonly bind: (action: ActionDefinition, owner: RuntimeStageOwner, signal: AbortSignal, onRead: (check: () => void) => void) => BoundActionClient;
   /** Enforces UnifiedPermissionService / C-09 / C-11 authorization when a plugin iframe reads a stage `frame-block`. */
   readonly allowPluginStageRead?: (callingPluginUuid: string, callingProjectId: string | null, owner: RuntimeStageOwner, action: ActionDefinition) => boolean;
 }
@@ -68,17 +74,34 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
       throw new ActionError("actions.input_invalid", "Expected a single HTML surface on the main stage", { text_key: "common.error.invalid" });
     }
     const input: Record<string, string> = {};
-    const allowed = new Set(stageDataInput(owner.entry.manifest) ?? []);
+    const query = stageOpeningView(owner.entry.manifest)?.stage_data;
+    const allowed = new Set([...(query?.input ?? []), ...(query?.read_input ?? [])]);
     for (const [key, value] of url.searchParams) {
       if (target.object && key === "surface") continue;
-      if (!allowed.has(key) || key === "object_id" || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "Undeclared or invalid stage parameter", { text_key: "common.error.invalid" });
+      if (!allowed.has(key) || (target.object && key === "object_id") || Object.hasOwn(input, key) || value.length > 2000) throw new ActionError("actions.input_invalid", "Undeclared or invalid stage parameter", { text_key: "common.error.invalid" });
       input[key] = value;
     }
     signal.throwIfAborted();
     ports.invalidateWebView();
-    const data = await readRuntimeStageOwner(owner, (action, bound) => ports.bind(action, bound, signal), target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object));
+    const checks: (() => void)[] = [];
+    const bind = (action: ActionDefinition, bound: RuntimeStageOwner) => ports.bind(action, bound, signal, check => checks.push(check));
+    const data = await readRuntimeStageOwner(owner, bind, target.object ? { ...input, object_id: target.object.id } : input, Boolean(target.object), !target.object && Boolean(owner.view.render));
+    const facts = !target.object && query?.context;
+    const subjectId = data && typeof data === "object" && "artifact_subject_id" in data ? data.artifact_subject_id : undefined;
+    const artifacts = facts && facts.includes("artifacts") && typeof subjectId === "string" && subjectId
+      ? await stageArtifacts(subjectId, bind(artifactsActions.subjectEmbeds, owner), ports.readArtifactDisplay, ports.context.project?.project_id, ports.homeDirectory)
+      : undefined;
+    const context = facts ? { demo: ports.context.demo, artifacts,
+      creatable_kinds: facts.includes("creatable_kinds") ? creatableKinds(showing, sanitizePluginDirectory(ports.context.plugin_directory)) : [] } : undefined;
     if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "Plugin is no longer shown in this project", { text_key: "common.error.plugin-disabled" });
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
+    for (const check of checks) check();
+    if (!owner.view.render) {
+      response.setHeader("x-content-type-options", "nosniff");
+      response.setHeader("content-language", htmlLang());
+      sendLocalWebJson(response, 200, { producer: owner.producer, page: { data, request: input, object: target.object, context } });
+      return true;
+    }
     const model = ports.renderer.stageFragmentModel(pluginId, { ...ports.context, shown_plugins: showing }, data, target.object);
     owner.assertCurrent(); assertPluginReadAllowed();
     const html = owner.view.render({ contribution_id: owner.view.descriptor.contribution_id, surface, model });

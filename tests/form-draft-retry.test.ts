@@ -34,9 +34,12 @@ class NoteLine {
 
 const PROMPT = "另做一份培训反馈问卷，请先问我面向哪种学员和题量。";
 const REFUSED = pageText("zh", "form")("form.error.follow-up-incomplete");
-const CARD = "<section data-ix-card><fieldset data-ix-question=\"0\">面向哪种学员？</fieldset><fieldset data-ix-question=\"1\">要几题？</fieldset></section>";
+const CARD = {
+  id: "q-draft-2", kicker: "请确认", title: "培训反馈", footer: { note: "回答后继续", actions: [] },
+  fields: ["面向哪种学员？", "要几题？"].map((label, index) => ({ id: "q" + index, label, control: { kind: "text", value: "" } })),
+};
 const FORM = { id: "form-1", version: 3, title: "培训反馈", questions: ["你的部门", "总体满意度", "讲师表现", "其他建议"].map((title, index) => ({ id: `q${index}`, title, type: "text" })) };
-const NEEDS_INPUT = async () => ({ status: "needs_input", interaction: { interaction_id: "draft-2", html: CARD } });
+const NEEDS_INPUT = async () => ({ status: "needs_input", interaction: { interaction_id: "draft-2", view: CARD } });
 // Everything here is promise work, so one turn of the event loop lets a whole send run its course.
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
@@ -109,7 +112,10 @@ test("AC-26, QA-002: after a refused follow-up, the retry's card takes focus and
   for (const run of p.frames.splice(0)) run();
   assert.deepEqual(p.line, { text: "", error: false }, "QA-002 the old generation error is taken back once the new card stands");
   assert.equal(p.ask.hidden, false);
-  assert.deepEqual(p.ask.children.map(card => card.html), [CARD], "the new card is the one on the page");
+  assert.equal(p.ask.children.length, 1);
+  const { html } = p.ask.children[0]!;
+  assert.match(html, /data-ix-question="q-draft-2"/u);
+  for (const field of CARD.fields) assert.ok(html.includes(field.label));
   assert.equal(p.cards.length, 1);
   assert.equal(p.cards[0]!.card, p.ask.children[0], "and the shared client is bound to it");
   assert.deepEqual(p.cards[0]!.focused, ["q0"], "its first question takes focus");

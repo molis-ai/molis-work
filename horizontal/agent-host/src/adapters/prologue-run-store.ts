@@ -3,7 +3,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { restoredSessionRecords } from "./prologue-restored-session.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { agentErrors } from "../errors.js";
-import type { AgentCommandOutputRef, AgentRunRef, AgentRunView, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfiguration, PrologueRunPort, PrologueRunTiming, PrologueRuntimePort } from "./prologue-ports.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
@@ -351,7 +351,7 @@ export class PrologueRunStore {
       : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;
-    record.view = deepFreeze(withRunFacts(record.state, Boolean(executionEnded), {
+    record.view = freezeAgentRunView(withRunFacts(record.state, Boolean(executionEnded), {
       ...record.view,
       phase: phase === "starting" ? "running" : phase,
       turns: [...record.state.turns, ...(record.state.streaming === "" ? [] : [{
@@ -480,17 +480,6 @@ export function clearNotifyTimer(record: RunRecord): void {
 /** Every listener reads the same published view: it is frozen, so none can change what another sees. */
 function notify(record: RunRecord): void {
   for (const listener of [...record.listeners]) listener(record.view);
-}
-
-/**
- * A published view and everything in it is read-only. Its entries are shared with the run's state, which replaces an entry rather
- * than change it (`replaceActivity`), so each entry is frozen once and a frozen part is not walked again.
- */
-function deepFreeze<T>(value: T): T {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
-  Object.freeze(value);
-  for (const child of Object.values(value)) deepFreeze(child);
-  return value;
 }
 
 /** The open catch-all branch in `PrologueEvent` means narrowing needs a real guard. */

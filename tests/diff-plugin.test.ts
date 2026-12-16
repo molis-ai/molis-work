@@ -15,11 +15,10 @@ import {
   emptyDiff,
   recoveryMessage,
 } from "@molis-ai/molis-work-plugin-diff";
-import { compareHunks, countChangedLines, parseUnifiedDiff, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
+import { compareHunks, compareTexts, countChangedLines, parseUnifiedDiff, renderDiff } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import {
   DIFF_STEP_BUDGET,
   alignSplitRows,
-  compareTexts,
   reconstructSides,
   splitLines,
   textDiffRow,

@@ -206,6 +206,7 @@
     "coding.call.correct": "纠正工具调用",
     "coding.call.correct.count": "纠正工具调用 {count} 次",
     "coding.call.correct.doing": "正在纠正工具调用",
+    "coding.call.subagent.doing": "正在执行子任务",
     "coding.call.dispatch": "派出子任务",
     "coding.call.dispatch.count": "派出 {count} 个子任务",
     "coding.call.dispatch.doing": "正在派出子任务",

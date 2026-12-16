@@ -6,8 +6,9 @@ import { WORKBENCH_SURFACE_CATALOG } from "./host-surfaces.js";
 import { declaredStageContributionId } from "./declared-stages.js";
 import type { MolisWorkWebView } from "./page-view.js";
 import { createRendererHelpers, type RendererLocale } from "./renderer-helpers.js";
-import { createArtifactReferenceRenderer, mountContributionsOf, renderWorkbenchContribution } from "./ui-composition.js";
-import { creatableKinds, pluginDirectoryFor } from "./plugin-catalog.js";
+import { renderArtifactReference, mountContributionsOf, renderWorkbenchContribution } from "./ui-composition.js";
+import { creatableKinds } from "@molis-ai/molis-work-ui-host";
+import { pluginDirectoryFor } from "./plugin-catalog.js";
 import { shownPagePlugins } from "./page-plugin-visibility.js";
 
 /**
@@ -40,7 +41,7 @@ export function createWorkbenchStageRenderers(ports: {
       ...(view?.stage_request?.[pluginId] ? { request: view.stage_request[pluginId] } : {}), primitives,
       context: { project: view?.project ?? null, demo: view?.demo ?? false, cli_availability: view?.cli_availability ?? {} },
       drawing: { mount: mountContributionsOf(pluginId), currentLocale, formatDocumentDate: formatDate, renderList, prefixLocalLinks,
-        renderReference: createArtifactReferenceRenderer({ escape: escapeHtml, icon, text: readText }),
+        renderReference: renderArtifactReference,
         creatableKinds: creatableKinds(view ? shownPagePlugins(view) : [], directory),
         settingsContextHref: ports.settingsContextHref,
         renderHint: options => renderHint({ ...options, iconName: options.iconName as PluginIconName | undefined }) },
@@ -56,7 +57,7 @@ export function createWorkbenchStageRenderers(ports: {
     request: Readonly<Record<string, string>> = {}): string {
     if (view.plugin_stage_views) {
       const source = view.plugin_stage_views[`project:${pluginId}`];
-      return source?.render({ contribution_id: source.descriptor.contribution_id, surface,
+      return source?.render?.({ contribution_id: source.descriptor.contribution_id, surface,
         model: { ...sharedStageModel(pluginId, view), data, request } }) ?? "";
     }
     const entry = WORKBENCH_SURFACE_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);

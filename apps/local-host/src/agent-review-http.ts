@@ -14,6 +14,7 @@ import { ActionError, requireSynchronous, type ActionDefinition, PERSONAL_SPACE_
 import { reviewProjectFor, type ComputerRoundHolder } from "./computer/computer-policy.js";
 import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { localizeActionErrorResponse } from "./ui-error-words.js";
+import { entryUserAction } from "./entry-user-action.js";
 import { responseAbortSignal, webEntryDoor, webEntryProvider } from "./web-entry-actions.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { webEffectControl } from "./authorization-settings-control.js";
@@ -148,11 +149,11 @@ export const agentReviewActions = {
     assertCurrent();
     await queue.refresh(projectId);
     assertCurrent();
-    const boundary = { beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent };
+    const boundary = { submissionId: caller.user_action!.message_ref, beforeEffect: async () => { await caller.beforeEffect(); await page?.beforeEffect(); }, assertCurrent };
     try {
       if ("items" in input) {
         // The door binds the transport's one-time key to the person's action, independently of the body.
-        const results = await queue.respondMany({ items: input.items, actor_id: ports.actorId, submission_id: caller.user_action!.message_ref }, boundary);
+        const results = await queue.respondMany({ items: input.items, actor_id: ports.actorId, submission_id: boundary.submissionId }, boundary);
         assertCurrent();
         return { results };
       }
@@ -306,6 +307,28 @@ export async function handleAgentReviewHttp(
       .filter(review => runIds.length === 0 && !sessionId && !workspaceId && !runSessionId || review.run && runIds.includes(review.run.run_id)
         || runSessionId && review.run?.session_id === runSessionId
         || sessionId && review.operation?.session_id === sessionId || workspaceId && review.operation?.workspace_id === workspaceId);
+    const key = url.searchParams.get("submission_key");
+    if (key) {
+      // The frame proxy prefixes writes with its page id. The lookup is read-only and is
+      // still limited to the live page, project and person; the key grants nothing.
+      const page = pluginPageRequest(request), frame = page && request.headers["x-molis-plugin-page"];
+      const id = typeof frame === "string" ? frame + ":" + key : key;
+      const submission = entryUserAction("web", projectId, { id }).message_ref;
+      const selected = new Set(url.searchParams.getAll("review_id"));
+      const checked = await Promise.all(candidates.filter(item => selected.has(item.review_id)).map(async item => ({
+        item: { review_id: item.review_id, version: item.reference.version },
+        result: await ports.agentHost.reviews.submitted(item, submission, ports.actorId),
+      })));
+      page?.assertCurrent();
+      ports.assertAccountCurrent?.();
+      const current = page ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);
+      const visible = current === projectId ? checked : [];
+      sendLocalWebJson(response, 200, {
+        results: visible.flatMap(({ item, result }) => result && result !== "not_saved" ? [{ ...item, receipt: result }] : []),
+        not_saved: visible.flatMap(({ item, result }) => result === "not_saved" ? [item] : []),
+      });
+      return true;
+    }
     const projected = await ports.agentHost.reviews.readMany(candidates.map(review => review.review_id));
     pluginPageRequest(request)?.assertCurrent();
     const currentProject = pluginPageRequest(request) ? ports.projectId : reviewProjectFor(ports.projectId, runSessionId, ports.computerHolder?.() ?? null);

@@ -1,5 +1,6 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import vm from "node:vm";
 import { ActionError, bindActionClient, type ActionCallContext, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -19,6 +20,7 @@ import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { person, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageTextScript } from "./fixtures/page-text.js";
+import { settingsModule } from "./fixtures/workbench-browser-module.js";
 import { molisWorkHostProjectReference, pluginPagesFor } from "@molis-ai/molis-work-app-local-host";
 import { openSqliteConnection, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { partitionRoot } from "@molis-ai/molis-work-module-projects";
@@ -33,6 +35,13 @@ const code = async (operation: Promise<unknown>) => { try { await operation; ret
 /** Check the refusal and the sentence it names without depending on the reader's language. */
 const refusal = async (operation: Promise<unknown>) => { try { await operation; return ["accepted"]; } catch (error) { return error instanceof ActionError ? [error.code, error.text_key] : [String(error)]; } };
 const RISK_ID = "a2be2d9f-0fd8-4326-bf3a-fe0b50d0c1fe";
+
+function mountBriefModule(context: vm.Context, host: unknown) {
+  const url = workBriefWorkbench.clientFactory;
+  assert.ok(url instanceof URL);
+  const page = vm.runInContext(settingsModule(readFileSync(url, "utf8")), context);
+  page.default(host);
+}
 
 async function fixture(t: Parameters<typeof serveHomeRuntime>[0]) {
   const f = await serveHomeRuntime(t), { host } = f;
@@ -901,6 +910,7 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     addEventListener(type: string, fn: (event: unknown) => void) { (bodyListeners.get(type) ?? bodyListeners.set(type, []).get(type)!).push(fn); },
   };
   const rootNode = {
+    dataset: {},
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
     appendChild() {},
   };
@@ -915,7 +925,6 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
   const wbDoc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     activeElement: null,
-    querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
     createElement: () => makeStub(),
   });
   class FakeHtmlElement {}
@@ -952,12 +961,11 @@ test("WBR-11 what other plugins and drafts wrote is shown as text: markup in a t
     view: {
       surfaceSlot: (_el: unknown, spec: { slot_id: string; subjects: unknown[] }) => {
         slotCalls.push(spec);
-        return { dispose() {} };
+        return { ready: Promise.resolve(), dispose() {} };
       },
     },
   };
-  const clientFactory = workBriefWorkbench.clientFactory!;
-  (vm.runInContext(`(${clientFactory})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  mountBriefModule(wbCtx, wbHost);
   const waitUntil = async (ready: () => boolean, label: string, inspect: () => string) => {
     for (let i = 0; i < 200; i++) {
       if (ready()) return;
@@ -1396,6 +1404,7 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     configurable: true,
   });
   const rootNode = Object.assign(new EventTarget(), {
+    dataset: {},
     querySelector: (selector: string) => selector === "[data-work-brief-body]" ? bodyNode : null,
     appendChild() {},
   });
@@ -1417,7 +1426,6 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
     document: Object.assign(new EventTarget(), {
       documentElement: { lang: "zh" },
       activeElement: null,
-      querySelector: (selector: string) => selector === '[data-work-brief="workbench"]' ? rootNode : null,
       createElement: () => ({ textContent: "", innerHTML: "", className: "", setAttribute() {}, remove() {} }),
     }),
     HTMLElement: class FakeHtmlElement {},
@@ -1451,9 +1459,9 @@ test("P1-21: Work Brief client opens topic briefs and 111-2 saved copies via onO
       return call(def, input);
     },
     readRefusal: () => null,
-    view: { surfaceSlot: () => ({ dispose() {} }) },
+    view: { surfaceSlot: () => ({ ready: Promise.resolve(), dispose() {} }) },
   };
-  (vm.runInContext(`(${workBriefWorkbench.clientFactory!})`, wbCtx) as (host: typeof wbHost) => void)(wbHost);
+  mountBriefModule(wbCtx, wbHost);
   const waitUntil = async (ready: () => boolean, label: string) => {
     for (let i = 0; i < 200; i++) {
       if (ready()) return;

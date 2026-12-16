@@ -381,8 +381,13 @@ test("Form keeps the answer on a refused card in the current language until the 
     await browser.setViewport(width, 920);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${page}` }, sessionId));
     await browser.surfaceReady(FORM_PLUGIN_ID);
-    await click("[data-form-new]");
+    const create = '[data-form="directory"] .tree-create[data-form-new]';
+    assert.equal(await evaluate('document.querySelector(' + JSON.stringify(create) + ').textContent.trim()'), pageText(locale, "form")("form.action.new"));
+    await click(create);
     await idle();
+    assert.ok(await evaluate("document.querySelector('.form-identity [data-form-title]').checkVisibility()"));
+    assert.ok(await evaluate("document.querySelector('.form-prompt label [data-form-ai-prompt]').checkVisibility()"));
+    assert.equal(await evaluate("document.querySelector('[data-form-generate]').closest('label')"), null);
     await click("[data-form-ai-prompt]");
     await frameCommand("Input.insertText", { text: request });
     await click("[data-form-generate-ai]");

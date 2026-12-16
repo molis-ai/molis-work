@@ -5,11 +5,11 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { buildSync } from "esbuild";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { pageText } from "./fixtures/page-text.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, bindActionClient, type ActionCallContext, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -798,12 +798,6 @@ test("Wave 2C Risk: starts cleanly without services.fixedVersions and degrades g
 });
 
 test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts danger confirmation before calling risk.status.set", async () => {
-  const script = buildSync({
-    stdin: { contents: 'export { mountRisk } from "./client.ts";', resolveDir: join(process.cwd(), "plugins/native/risk/src/browser") },
-    bundle: true, platform: "browser", format: "iife", globalName: "riskClient", write: false,
-    define: { RISK_CSS: '""' },
-  }).outputFiles[0]!.text;
-  const word = pageText("zh", "risk");
   const riskRecord: RiskRecord = {
     risk_id: "r1", title: "关键风险", statement: "可能延期", impact: "high", likelihood: "medium",
     treatment: "", owner_name: null, status: "open", closed_at: null, revision: 1, created_by: "owner",
@@ -841,6 +835,7 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
   const controller = new AbortController();
   const host = {
     root: rootEl,
+    side: false,
     mountPluginClient: () => ({
       alive: true, signal: controller.signal, own() {},
       listen(target: unknown, name: string, cb: (event: unknown) => void) {
@@ -873,15 +868,14 @@ test("Wave 2C Risk UI (C-08): closing a risk with a scheduled review prompts dan
     projectTitle: () => "测试项目",
   };
   const ctx = {
-    t: { text: word },
     format: { date: (v: string) => v },
-    document: { activeElement: null, createElement: () => new FakeElement(), querySelector: () => rootEl, addEventListener() {}, removeEventListener() {} },
+    document: { documentElement: { lang: "zh" }, activeElement: null, createElement: () => new FakeElement(), addEventListener() {}, removeEventListener() {} },
     HTMLElement: FakeElement, HTMLInputElement: FakeElement, HTMLTextAreaElement: FakeElement,
     CSS: { escape: (s: string) => s },
     AbortController, CustomEvent, Event, setTimeout, clearTimeout,
   };
-  const mod = runInNewContext(script + "\nriskClient", ctx) as { mountRisk(h: typeof host): void };
-  mod.mountRisk(host);
+  const mount = runInNewContext(pageTextScript("zh", "risk") + "\n" + pageClientScript("risk"), ctx) as (h: typeof host) => void;
+  mount(host);
   const settle = async () => { for (let i = 0; i < 15; i += 1) await new Promise(resolve => setImmediate(resolve)); };
   await settle();
 

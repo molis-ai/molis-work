@@ -5,7 +5,7 @@ import { hasStoredPackage } from "./installed-release.js";
 import { runningInstallationMatches, sameInstalledRelease } from "./installed-stage-identity.js";
 import { hostSurfaceByManifestId } from "./host-surfaces.js";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
-import { pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
+import { pageMountSelection, pluginPageRequest, pluginPagesFor } from "./plugin-page-authority.js";
 import { changePageWorkspace } from "./plugin-page-workspaces.js";
 import { markSyncUnchanged, readLocalWebBody, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { WebRequestContext } from "./web-route-table.js";
@@ -16,8 +16,6 @@ import { runtimeSideView, runtimeStageOwner, stageEntryFor } from "./project-plu
 import { pageConnectionSlot } from "./plugin-connection-slots-http.js";
 import { pageConnectionNeed } from "./plugin-connection-need-http.js";
 import { PAGE_INSTALL_MAX_BYTES, pagePackageInstall } from "./plugin-page-install-http.js";
-import { stageObjectAction } from "@molis-ai/molis-work-app-workbench";
-import { stageOpeningView } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { TEAM_PAGE_DRAFT_BODY_BYTES, teamPageDraft } from './team-page-drafts.js';
 import { handlePageLocales } from "./web-ui-locales.js";
 import { localWebActionContext } from "./local-web-actions.js";
@@ -106,25 +104,15 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
     ? runtimeSideView(platform, stage, body.view_id) : undefined;
   const owner = target_slot_id === "workbench.side" ? side?.owner : state && stage && runtimeStageOwner(state, stage).owner;
   if (side && side.mount.surface !== surface) throw new ActionError("actions.forbidden", "Stage mount no longer matches the active view", { text_key: "workbench.plugin-page.error.unavailable" });
-  if (!owner || owner.view.descriptor.contribution_id !== contribution_id
-    || !owner.view.descriptor.surfaces?.some(item => item.surface_id === surface && item.target_slot_id === target_slot_id))
+  const mounted = owner?.view.descriptor.surfaces?.find(item => item.surface_id === surface && item.target_slot_id === target_slot_id);
+  if (!owner || !mounted || owner.view.descriptor.contribution_id !== contribution_id)
     throw new ActionError("actions.forbidden", "Stage mount no longer matches the active view", { text_key: "workbench.plugin-page.error.unavailable" });
   owner.assertCurrent();
   if (body.producer !== undefined && body.producer !== owner.producer)
     throw new ActionError("actions.provider_changed", "Stage provider changed", { text_key: "workbench.plugin-page.error.changed" });
-  const reader = stageObjectAction(owner.entry.manifest);
-  const manifestViews = owner.entry.manifest.ui.views ?? [];
-  const opening = stageOpeningView(owner.entry.manifest);
-  const slot = target_slot_id === "workbench.directory" ? "navigator" : target_slot_id === "workbench.side" ? "side" : undefined;
-  const candidates = manifestViews.filter(view => view.slot === slot && (view.contribution_id ?? owner.entry.manifest.plugin_uuid + "." + view.view_id) === contribution_id);
-  const mountedView = target_slot_id === "workbench.main" || target_slot_id === "workbench.overlay" ? opening
-    : candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined);
-  return { view_id: mountedView?.view_id, install_id: owner.install_id, installation_generation: owner.installation_generation,
-    project_id: owner.scope === "home" ? null : project?.project_id ?? null, assertCurrent: owner.assertCurrent,
-    ...(typeof surface === "string" && typeof target_slot_id === "string" && owner.view.descriptor.slots.some(slot => slot.accepts_forms?.length)
-      ? { surfaceSlotSource: { contribution_id: owner.view.descriptor.contribution_id, surface, target_slot_id, producer: owner.producer,
-        slots: owner.view.descriptor.slots, installation: owner.installation } } : {}),
-    ...(reader ? { objectPresentation: { permissions: [...reader.action.permissions], surfaces: (owner.view.descriptor.surfaces ?? []).filter(item => item.target_slot_id === "workbench.main" && item.format === "declarative-html").map(item => item.surface_id) } } : {}) };
+  return { ...pageMountSelection(owner, mounted, side && typeof body.view_id === "string" ? body.view_id : undefined),
+    install_id: owner.install_id, installation_generation: owner.installation_generation,
+    project_id: owner.scope === "home" ? null : project?.project_id ?? null, assertCurrent: owner.assertCurrent };
 }
 
 /** Only the trusted shell calls this, after the owner transport checks. It never hands the returned id to plugin JavaScript. */

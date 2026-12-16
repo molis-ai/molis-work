@@ -12,7 +12,7 @@ import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-w
 import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingUsageSummary } from "./usage.js";
 import { codingGoalVersionLabel } from "./goal-versions.js";
-import { codingErrors, codingText } from "./words.js";
+import { childStepLabel, codingErrors, codingText } from "./words.js";
 import { CODING_REPORT_TYPE, type CodingReport } from "./artifacts.js";
 
 import { readCodingChangeSet } from "./changeset.js";
@@ -114,7 +114,9 @@ export function createCodingExecutionReport(input: {
     return `${state}${output.truncated ? codingText("coding.report.doc.command-truncated") : ""}\n${literal(output.command)}\n${codingText("coding.report.doc.stdout")}\n${literal(output.stdout)}\n${codingText("coding.report.doc.stderr")}\n${literal(output.stderr)}`;
   }).join("\n\n");
   // Model reasoning is not evidence of anything done, so the report's activity lists only operations.
-  const activity = run.activity.filter(item => item.name !== "reasoning").map(item => `${item.name} · ${item.target} · ${
+  const activity = run.activity.filter(item => item.name !== "reasoning").map(item => item.name === "subagent"
+    ? `${codingText("coding.field.subtask")} · ${item.target} · ${childStepLabel(item)}`
+    : `${item.name} · ${item.target} · ${
     codingText(item.state === "completed" ? "coding.report.doc.activity-returned" : item.state === "failed" ? "coding.report.doc.activity-failed" : "coding.report.doc.activity-unknown")
   }`).join("\n");
   const changedFiles = [...new Set(run.activity.filter(item => ["edit", "write"].includes(item.name) && item.state === "completed" && item.target).map(item => item.target))];

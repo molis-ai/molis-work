@@ -1,4 +1,6 @@
 
+import type { InteractionQuestionView } from "../platform/ui-interaction.js";
+
 /** The kinds of question. A question that names no type is a choice question. */
 /** The identifier syntax accepted by the Agent runtime (QUESTION_ID_PATTERN). */
 export const AGENT_QUESTION_ID_PATTERN = "^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$";
@@ -148,8 +150,8 @@ export interface AgentPendingQuestion {
 /**
  * What a plugin action that asks the person first, without an Agent run, answers instead of its result
  * (specs/ai-interaction-experience S1): `{ status: "needs_input", interaction }`; it is called again with the answer. The plugin
- * keeps what it asked and checks the answer against it. On any plugin route the Host draws the questions as the shared question
- * card (`html`), and a refusal whose `details.problems` are `AgentQuestionProblem`s gets each field's line in the reader's
+ * keeps what it asked and checks the answer against it. On any plugin route the Host supplies the shared question
+ * view (`view`), and a refusal whose `details.problems` are `AgentQuestionProblem`s gets each field's line in the reader's
  * language (`details.errors`, keyed `q<index>`). Choice questions only, until every card draws the other types.
  */
 export interface InteractionRequest {
@@ -159,8 +161,8 @@ export interface InteractionRequest {
   questions: AgentQuestion[];
   /** What answering leads to, in the plugin's words: the card's footer line. */
   note?: string;
-  /** Added by the Host on the way out: the shared question card. */
-  html?: string;
+  /** Localized question data for the SDK browser renderer. */
+  view?: InteractionQuestionView;
 }
 export interface InteractionRequestResult { status: "needs_input"; interaction: InteractionRequest }
 

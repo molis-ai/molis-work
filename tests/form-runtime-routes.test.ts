@@ -1,3 +1,5 @@
+import type { InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import assert from "node:assert/strict";
@@ -76,7 +78,7 @@ test("W4-04-04 a page asking one project's Forms about another project is refuse
     { imported: 1, skipped: 0, rejected: [] });
 });
 
-test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the Host adds the shared question card, and the answer goes on to a draft", { timeout: 90_000 }, async t => {
+test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the browser draws the shared question card, and the answer goes on to a draft", { timeout: 90_000 }, async t => {
   const prompts: string[] = [];
   const home = await openTestHome(t, { host: { completeText: async prompt => {
     prompts.push(prompt);
@@ -86,11 +88,13 @@ test("W4-04-05 「AI 生成题目」 asks first through the Runtime route: the H
   const project = await home.createProject("Forms drafting", [builtinPluginUuid("form")]);
   const forms = `/projects/${project.project_id}/api/plugins/320281a5-951e-4d88-8059-982a0578e75e/forms`;
   const { form } = await home.web.post<{ form: FormRecord }>(forms, { title: "工具调研" });
-  const asked = await home.web.post<{ status: string; interaction: { interaction_id: string; html: string } }>(`${forms}/${form.id}/draft-questions`,
+  const asked = await home.web.post<InteractionRequestResult>(`${forms}/${form.id}/draft-questions`,
     { prompt: "问问大家的常用工具" });
   assert.equal(asked.status, "needs_input");
-  assert.match(asked.interaction.html, /data-ix-question/u, "the Runtime exit draws the same question card as the Assistant's");
-  assert.match(asked.interaction.html, /给谁填？/u);
+  assert.ok(!("html" in asked.interaction));
+  const html = renderInteractionQuestion(asked.interaction.view!);
+  assert.match(html, /data-ix-question/u);
+  assert.match(html, /给谁填？/u);
   const drafted = await home.web.post<{ status: string; form: FormRecord }>(`${forms}/${form.id}/draft-questions`,
     { prompt: "问问大家的常用工具", interaction: { interaction_id: asked.interaction.interaction_id, values: { q0: ["0"] } } });
   assert.equal(drafted.status, "done");

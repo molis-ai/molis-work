@@ -60,7 +60,7 @@ export function createClones(
     clone.setAttribute("data-deferred-surface", "");
     surface
       .querySelectorAll<HTMLTemplateElement>(
-        ":scope > script[data-plugin-document], :scope > script[data-plugin-help], :scope > template[data-deferred-content]",
+        ":scope > script[data-plugin-document], :scope > script[data-plugin-initial], :scope > script[data-plugin-help], :scope > template[data-deferred-content]",
       )
       .forEach((child) => {
         clone.append(child.cloneNode(true));

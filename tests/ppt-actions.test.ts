@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
@@ -574,7 +574,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
   const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
 
-  // Lightweight DOM tree parsed from the real PPT workbench markup so PPT_CLIENT_FACTORY_SCRIPT runs directly in node:vm.
+  // The shipped module builds its workbench in this test document.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
@@ -706,13 +706,9 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   }
   void toCamel;
 
-  const html = pptUiContribution.render({
-    contribution_id: pptUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
-  });
   const docRoot = new FakeEl("div");
-  docRoot.innerHTML = html;
+  const root = new FakeEl("section");
+  docRoot.appendChild(root);
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     querySelector: (s: string) => docRoot.querySelector(s),
@@ -780,6 +776,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {
+    root,
     pluginId: PPT_PLUGIN_ID,
     projectId: () => f.ref.project_id,
     pluginRoute: (path: string) => path,
@@ -789,7 +786,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     download: async () => {},
     confirmBox: async () => true,
   };
-  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
   const waitUntil = async (predicate: () => boolean, label: string) => {
     for (let i = 0; i < 100; i++) {
       if (predicate()) return;
@@ -889,7 +886,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   const confirmCalls: string[] = [];
 
-  // Reuse a minimal DOM parsed from real PPT workbench HTML so PPT_CLIENT_FACTORY_SCRIPT runs directly.
+  // The isolated module creates the stage and its controls.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
   const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
@@ -929,7 +926,11 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     get textContent(): string { return this._text + this.childNodes.map(c => c.textContent).join(""); }
     set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
     get innerHTML() { return this._text; }
-    set innerHTML(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    set innerHTML(v: string) {
+      this.childNodes.length = 0;
+      this._text = "";
+      parseInto(v, this);
+    }
     getAttribute(name: string) { return this.attrs.get(name) ?? null; }
     setAttribute(name: string, val: string) { this.attrs.set(name, String(val)); }
     removeAttribute(name: string) { this.attrs.delete(name); }
@@ -1020,11 +1021,8 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
       if (!selfClose) stack.push(el);
     }
   };
-  parseInto(runWithLocale("zh", () => pptUiContribution.render({
-    contribution_id: pptUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
-  })), docRoot);
+  const root = new FakeEl("section");
+  docRoot.append(root);
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
@@ -1079,6 +1077,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {
+    root,
     pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
@@ -1090,7 +1089,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
       return true;
     },
   };
-  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
   await settle();
 
   // Open deckA.

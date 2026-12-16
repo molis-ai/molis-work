@@ -11,7 +11,7 @@ import { locallyChecked, structuredRoute, submittedCall } from "./prologue-struc
 import { inferenceRefusal, inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { dispatchParts } from "../model-dispatch.js";
-import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
+import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
 
 
 /**
@@ -70,19 +70,22 @@ export function createPrologueInference(runtime: Runtime,
     void task.finally(() => { answered(); active.delete(controller); }).catch(() => {});
     return waitForInference(task, input.keep_partial_on_cancel ? controller.signal : signal);
   };
-  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback">, wait: InferenceWait,
+  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback" | "endpoint" | "model"> & { protocol?: string }, wait: InferenceWait,
     operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>,
-      fallback: readonly ModelTarget[]) => Promise<T>): Promise<T> => (async () => {
+      fallback: readonly ModelTarget[], targetOf: (callId: string) => PrologueAttemptReceipt["target"]) => Promise<T>): Promise<T> => (async () => {
     const { check, sent } = dispatchParts(input.beforeDispatch);
     const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
     // Each backup brings its own key (104-1). Before each send to it, its key and the caller's own check of it are run again, as the
     // primary's are before every send: a backup switched off, removed or given a new key during the default's retries is never sent to.
     const fallback: ModelTarget[] = [];
+    const destinations = new Map<string, PrologueAttemptReceipt["target"]>();
+    const primary = input.fallback?.length && input.protocol ? dispatchTargetKey({ protocol: input.protocol, endpoint: input.endpoint, model: input.model }) : undefined;
+    const targetOf = (id: string) => destinations.get(id) ?? (fallback.length ? "indeterminate" : "primary");
     const backupChecks = new Map<string, () => Promise<void>>();
     for (const target of input.fallback ?? []) {
       const { ref, assertCurrent } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
       fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
-      backupChecks.set(dispatchTargetKey(target.endpoint, target.model), async () => { await assertCurrent(); target.assertCurrent?.(); });
+      backupChecks.set(dispatchTargetKey(target), async () => { await assertCurrent(); target.assertCurrent?.(); });
     }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
@@ -105,14 +108,20 @@ export function createPrologueInference(runtime: Runtime,
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
       const approveModelAttempt = async (attempt: ModelDispatchAttempt) => {
-        const check = backupChecks.get(dispatchTargetKey(attempt.target.endpoint, attempt.target.model));
+        if (!fallback.length) return;
+        const key = dispatchTargetKey(attempt.target);
+        const check = backupChecks.get(key);
+        // The SDK starts a new logical call after reading material. Link the actual route to its
+        // usage event by handle, independently of attempt counters, retry kinds and reported names.
+        if (key === primary) destinations.set(attempt.callId, check ? "indeterminate" : "primary");
+        else if (check) destinations.set(attempt.callId, "fallback");
         if (!check) return;
         try { await waitForInference(check(), wait.signal); }
         catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
       };
       return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw inferenceRefusal("agent.inference.closed", "Inference service is closed", { key: "common.error.unavailable" }); } },
         async () => {
-          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback);
+          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback, targetOf);
           wait.answered();
           if (input.keep_partial_on_cancel && typeof value === "object" && value !== null && (value as { kept?: string }).kept === "cancelled") {
             await checkAuthorityOnly();
@@ -123,7 +132,7 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw inferenceRefusal("agent.inference.invalid_output_tokens", "Output token limit must be a positive integer", { key: "common.error.invalid" });
     }
@@ -207,10 +216,16 @@ export function createPrologueInference(runtime: Runtime,
             } else if (event.type === "model-reported") {
               streamedModels.add(event.model);
             } else if (event.type === "usage-recorded") {
-              streamedUsage.push(event.receipt);
-              if (event.attempt) attempts.push({ ...event.attempt, callId: event.callId, usage: event.receipt });
+              // A backup may count cached tokens differently from the default. Resolve the
+              // missing flag while the receipt is still paired with its actual protocol.
+              const receipt = event.attempt && event.receipt.promptIncludesCache === undefined
+                ? { ...event.receipt, promptIncludesCache: promptIncludesCache(event.attempt.protocol) } : event.receipt;
+              streamedUsage.push(receipt);
+              if (event.attempt) attempts.push({ ...event.attempt, run_ref: run.ref,
+                callId: event.callId, target: targetOf(event.callId), usage: receipt });
+              input.onProgress?.({ ...event, receipt });
             }
-            if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
+            if (event.type === "text-delta" || event.type === "model-reported") input.onProgress?.(event);
           } });
         } catch (error) {
           if (input.keep_partial_on_cancel && input.signal?.aborted && !wait.closeSignal.aborted && streamedText.trim()) {
@@ -224,7 +239,7 @@ export function createPrologueInference(runtime: Runtime,
         wait.answered();
         // Text past what the requested tokens or one string can hold does not end the run: it is stopped here, and what came is kept.
         if (result.truncated) await run.cancel();
-        const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: result.usage, attempts };
+        const execution = { run_ref: result.ref, state: result.state ?? "cancelled", configuredModel: input.model, reportedModels: result.reportedModels, usage: streamedUsage, attempts };
         input.onReceipt?.(execution);
         const value = readers.length ? result.text.slice(textBeforeLastRead) : result.text;
         const kept = (reason: NonNullable<PrologueTextResult["kept"]>, answer = value): PrologueTextResult => ({ ...execution, state: "completed", value: answer, kept: reason });
@@ -378,9 +393,9 @@ export function createPrologueInference(runtime: Runtime,
   };
 }
 /** Prologue reports a send's endpoint as scheme, host and path only (`ModelDispatchAttempt`); a backup is found by the same reading. */
-function dispatchTargetKey(endpoint: string, model: string): string {
+function dispatchTargetKey({ protocol, endpoint, model }: ModelDispatchAttempt["target"]): string {
   const url = new URL(endpoint);
-  return JSON.stringify([url.origin + url.pathname, model]);
+  return JSON.stringify([protocol, url.origin + url.pathname, model]);
 }
 
 /** Provider refusals already have words. For local failures, keep the original words when adding the run receipt. */

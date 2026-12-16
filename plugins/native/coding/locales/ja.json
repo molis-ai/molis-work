@@ -216,6 +216,7 @@
     "coding.call.correct": "ツール呼び出しを修正",
     "coding.call.correct.count": "ツール呼び出しを{count}回修正",
     "coding.call.correct.doing": "ツール呼び出しを修正しています",
+    "coding.call.subagent.doing": "サブタスクを実行中",
     "coding.call.dispatch": "サブタスクを割り当て",
     "coding.call.dispatch.count": "サブタスクを{count}件割り当て",
     "coding.call.dispatch.doing": "サブタスクを割り当てています",

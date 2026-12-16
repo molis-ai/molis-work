@@ -1,4 +1,5 @@
 // PA-22: base SDK adoption behavior and retained review/budget boundaries.
+import { reviewPrimitives as p, receipt, row } from "./fixtures/agent-review-row.js";
 import assert from "node:assert/strict";
 import nodeTest from "node:test";
 import { ensureSystemAgentService, installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
@@ -23,41 +24,10 @@ import {
   renderAgentReviewSurface,
   reviewPhase,
   reviewSourceSummary,
-  type AgentReviewPrimitives,
   type AgentReviewRow,
 } from "@molis-ai/molis-work-app-workbench";
 
 /** C4 的验收：批准不等于已发生，已决定的不能再决定一次。 */
-
-const p: AgentReviewPrimitives = {
-  escape: (value) => String(value)
-    .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"),
-  icon: (name) => `<i data-icon="${name}"></i>`,
-  formatDate: (value) => value.slice(0, 10),
-};
-
-function row(overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
-  return {
-    decisions: { approve: { available: true }, reject: { available: true } },
-    request: {
-      review_id: "r1",
-      reference: { owner: { kind: "agent-review", project_id: "board-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture" }, id: "r1", version: "shown-version" },
-      run: { run_id: "run-1", session_id: "s-1" },
-      project_id: "board-a",
-      plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-      kind: "text-edit",
-      document: {
-        kind: "text-edit",
-        target_path: "apps/local-host/src/connect.ts",
-        exists: true,
-        before_text: "old",
-        after_text: "new",
-      },
-      requested_at: "2026-09-19T14:00:00Z",
-    },
-    ...overrides,
-  };
-}
 
 test("C6: the assistant review and its task card carry every page, including a long single line and its original ending", () => {
   const edit = row();
@@ -111,19 +81,6 @@ nodeTest("SUP-09 the task card shows the full target of a pending edit", { timeo
   const decision = task?.decisions.find(item => item.id === reviewId);
   assert.equal(decision?.ask, target);
 });
-
-function receipt(overrides: Partial<AgentReviewRow["receipt"] & object> = {}) {
-  return {
-    review_id: "r1",
-    status: "approved" as const,
-    decided_by: "user",
-    decided_at: "2026-09-19T14:05:00Z",
-    note: null,
-    effect_settled: false,
-    effect_error: null,
-    ...overrides,
-  };
-}
 
 test("APR-12: persisted person and policy sources are distinct; historical actor text cannot invent a person source", () => {
   const personRow = row({ receipt: receipt({ source: { kind: "person", actor_id: "user" } }) });
@@ -455,84 +412,6 @@ test("A4-2: the file card's check line, the fix-first refusal and the text as wr
   assert.match(unchecked, /data-deck-default="approve"/, "nothing to fix: approving stays the default");
   const none = renderAgentReviewSurface({ rows: [row()], primitives: p });
   assert.doesNotMatch(none, /data-agent-review-checks/, "a card the check did not see has no line");
-});
-
-// 105-1b scheme D (docs/design/batch-review-105-1b; the person's decision of 2026-12-15 ①): what a round still asks is decided one card
-// at a time, the round's cards kept together; one card submits on its answer, several end in a summary that submits them together.
-function proposal(id: string, run: string, document: AgentReviewRow["request"]["document"], at: string, overrides: Partial<AgentReviewRow> = {}): AgentReviewRow {
-  const item = row(overrides);
-  item.request = { ...item.request, review_id: id, reference: { ...item.request.reference, id }, run: { run_id: run, session_id: "s-1" }, kind: document.kind, document, requested_at: at };
-  return item;
-}
-const deckOf = (html: string, run: string) => {
-  const start = html.indexOf(`data-agent-review-deck="${run}"`);
-  assert.ok(start >= 0, run);
-  return html.slice(start, html.indexOf("</template>", start));
-};
-const cardOf = (html: string, id: string) => {
-  const start = html.indexOf(`data-agent-review-item="${id}"`);
-  assert.ok(start >= 0, id);
-  return html.slice(start, html.indexOf("</article>", start));
-};
-const cardsIn = (deck: string) => [...deck.matchAll(/<article class="agent-review-card" data-agent-review-item="([^"]+)"[^>]*>/g)]
-  .map(match => ({ id: match[1]!, shown: !/\shidden(?=[\s>])/.test(match[0]) }));
-const answersOf = (card: string) => [...card.matchAll(/data-deck-choice="(\w+)" data-deck-key="opt-\w+:[^"]+"[^>]*aria-keyshortcuts="(\d)"/g)].map(match => `${match[2]}:${match[1]}`);
-const command = (extra: object = {}) => ({ kind: "command" as const, command: "pnpm", args: ["test"], cwd: ".", timeout_ms: 30000, escalate: false, ...extra });
-
-test("105-1b: a round's proposals are one deck shown a card at a time with a pager and a summary; a round's one proposal has neither", () => {
-  const t = pageText("zh");
-  const rows = [
-    proposal("install", "run-a", command({ grants: { paths: [], network: true } }), "2026-12-15T01:00:02Z"),
-    proposal("answered", "run-a", row().request.document, "2026-12-15T00:59:00Z", { receipt: receipt({ review_id: "answered", status: "rejected" }) }),
-    proposal("edit", "run-a", row().request.document, "2026-12-15T01:00:00Z"),
-    proposal("single", "run-b", command(), "2026-12-15T02:00:00Z"),
-    proposal("test", "run-a", command(), "2026-12-15T01:00:01Z"),
-  ];
-  const html = renderAgentReviewSurface({ rows, primitives: p });
-  const many = deckOf(html, "run-a"), one = deckOf(html, "run-b");
-  assert.deepEqual(cardsIn(many), [{ id: "edit", shown: true }, { id: "test", shown: false }, { id: "install", shown: false }], "in the order the round asked, one on screen");
-  assert.ok(many.includes(p.escape(t("workbench.agent-review.deck-title", { n: 3 }))));
-  assert.match(many, /data-deck-summary/);
-  assert.match(many, /class="agent-review-pager"/);
-  assert.deepEqual([...many.matchAll(/class="agent-review-pager__mark" data-deck-goto="([^"]+)"/g)].map(match => match[1]), ["edit", "test", "install"], "one mark per card");
-  assert.match(many, /data-deck-submit=""/);
-  assert.deepEqual(cardsIn(one), [{ id: "single", shown: true }]);
-  assert.doesNotMatch(one, /data-deck-summary|agent-review-pager|data-deck-submit/, "one card: its answer is the submission");
-  assert.match(one, /data-deck-choice="later"/, "and it can still be left for later");
-  assert.equal(html.match(/data-agent-review-deck=/g)?.length, 2);
-  assert.doesNotMatch(many, /data-agent-review-item="answered"/, "an answered proposal is its own result row, never a card");
-  assert.match(html, /<article class="agent-review-row" data-agent-review-item="answered"[^>]*data-agent-review-phase="rejected"/);
-  const hostOperation = row();
-  hostOperation.request = { ...hostOperation.request, run: null };
-  assert.doesNotMatch(renderAgentReviewSurface({ rows: [hostOperation], primitives: p }), /data-agent-review-deck/, "an operation with no round keeps its own card");
-});
-
-test("105-1b: answers follow the number keys; a deletion has no default, an in-boundary command may be kept, extra access is this time only", () => {
-  const t = pageText("zh");
-  const removal: AgentReviewRow["request"]["document"] = { kind: "file-changes", title_text: { literal: "清理旧缓存" }, action_text: { literal: "删除不再使用的缓存" },
-    files: [{ path: "tmp/old.json", before_text: "{}", before_mode: "100644", after_text: null, after_mode: null }] };
-  const html = renderAgentReviewSurface({ rows: [
-    proposal("kept", "run-a", command(), "2026-12-15T01:00:00Z"),
-    proposal("network", "run-a", command({ grants: { paths: [{ path: "/tmp/cache", access: "write" }], network: true } }), "2026-12-15T01:00:01Z"),
-    proposal("outside", "run-a", command({ escalate: true }), "2026-12-15T01:00:02Z"),
-    proposal("removal", "run-a", removal, "2026-12-15T01:00:03Z"),
-  ], primitives: p });
-  assert.deepEqual(answersOf(cardOf(html, "kept")), ["1:approve", "2:always", "3:skip"]);
-  assert.match(cardOf(html, "kept"), /data-deck-choice="always" [^>]*data-agent-review-approve="kept" data-agent-review-remember/, "the single card's lasting allow");
-  assert.match(cardOf(html, "kept"), /data-deck-default="approve"/);
-  for (const id of ["network", "outside"]) {
-    assert.deepEqual(answersOf(cardOf(html, id)), ["1:approve", "2:skip"], `${id} is never kept for good`);
-    assert.ok(cardOf(html, id).includes(p.escape(t("workbench.agent-review.deck-approve-extra"))), `${id}: approving says it is this time only`);
-    assert.ok(cardOf(html, id).includes(p.escape(t("workbench.agent-review.deck-once"))), `${id}: where it acts says so too`);
-  }
-  const deletion = cardOf(html, "removal");
-  assert.doesNotMatch(deletion, /data-deck-default=/, "↵ never approves a deletion");
-  assert.match(deletion, /data-deck-deletes/);
-  assert.match(deletion, /class="agent-review-op is-danger" data-deck-choice="approve"/);
-  assert.match(deletion, /class="agent-review-card__org" data-tone="danger"/);
-  assert.doesNotMatch(deletion, /data-deck-other/, "a plugin's file change takes no words back to a round (W5-01-CODING-48)");
-  assert.match(cardOf(html, "kept"), /<textarea[^>]*data-agent-review-feedback data-deck-other/, "a round's command does");
-  assert.doesNotMatch(cardOf(html, "kept"), /maxlength/, "the note is never cut (decision 91)");
 });
 
 test("105-1b: one submission sends only the answered cards, a lasting allow alone with remember, the person's note whole", () => {

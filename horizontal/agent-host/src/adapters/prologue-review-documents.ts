@@ -125,8 +125,8 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
     // What a decision on this command allows comes from the plan the runtime published, as published (105-1a).
     if (permit && index) permit(commandPermission(index.owner, { executable: review.executable, argv: review.argv, cwd: review.cwd,
       envAllowlist: review.envAllowlist, timeoutMs: review.timeoutMs, escalate: review.escalate, ...(review.grants !== undefined ? { grants: review.grants } : {}),
-      background: review.background === true, outlivesRun: review.outlivesRun === true, ...(childDirectory ? { workspacePath: childDirectory } : {}) },
-    Boolean(run?.stop && run.usePolicy && !run.workSelection)));
+      background: review.background === true, outlivesRun: review.outlivesRun === true, workspacePath: directory },
+    Boolean(directory && attempt?.frozen.directory?.realpath_verified && run?.stop && run.usePolicy && !run.workSelection)));
     if (hold && index && !index.parent_run && work && run?.useExact && directories && directory && !grants && review.escalate === false
       && !check && ordinary) {
       const input = reusableInput({ command: review.executable, args: review.argv, cwd: review.cwd, timeout_ms: review.timeoutMs,
@@ -139,7 +139,7 @@ async function workspaceCard(deps: ReviewDeps, pending: Pending, ref: ExactRef<"
         if (control) hold({ title: index.title, scope: { kind: "command-exact", workspace_id: tree ?? folder, workspace_path: directory, input_json: input }, control, work });
       }
     }
-    return { kind: "command", ...(childDirectory ? { workspace_path: childDirectory } : {}), command: review.executable, args: review.argv, cwd: review.cwd,
+    return { kind: "command", ...(directory ? { workspace_path: directory } : {}), command: review.executable, args: review.argv, cwd: review.cwd,
       timeout_ms: review.timeoutMs, env_allowlist: review.envAllowlist, escalate: review.escalate, ...(grants ? { grants } : {}),
       ...(review.background === true ? { background: true, outlives_run: review.outlivesRun === true } : {}),
       ...(check ? { after_write_check: { checker_id: check.checker_id, display_name: check.display_name, version: check.version } } : {}) };

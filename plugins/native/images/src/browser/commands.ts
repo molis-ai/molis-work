@@ -121,6 +121,7 @@ async function openJob(page: ImagesPage, id: string, quiet = false): Promise<voi
     quiet = false;
   }
   if (!current()) return;
+  s.openerJobId = job?.id;
   if (!job) {
     showCompose(page);
     page.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
@@ -141,6 +142,10 @@ function back(page: ImagesPage): void {
   page.root.dataset.expanded = "false";
   page.field("workspace").hidden = true;
   page.saveDraft();
+  // A refresh can replace the original button while the editor is open.
+  const id = page.s.openerJobId;
+  const row = id ? page.field("rows").querySelector<HTMLButtonElement>(`[data-images-job="${CSS.escape(id)}"]`) : null;
+  (row ?? page.field("new")).focus({ preventScroll: true });
 }
 
 const refresh: Run = (page, target) => whileBusy(page, target, async () => {
@@ -158,7 +163,7 @@ const COMMANDS: readonly { attr: string; run: Run }[] = [
   { attr: "data-images-edit-connection", run: (page, _target, value) => { if (!page.s.saving) editConnection(page, value); } },
   { attr: "data-images-delete-connection", run: (page, target, value) => deleteConnection(page, target, value) },
   { attr: "data-images-use-connection", run: (page, _target, value) => { page.s.cid = value; page.el.serviceMenu.open = false; syncParameters(page); page.saveDraft(); } },
-  { attr: "data-images-new", run: (page) => { page.say(""); showCompose(page, true); } },
+  { attr: "data-images-new", run: (page) => { page.s.openerJobId = undefined; page.say(""); showCompose(page, true); } },
   { attr: "data-images-back", run: (page) => back(page) },
   { attr: "data-images-refresh", run: refresh },
   { attr: "data-images-older", run: (page, target) => whileBusy(page, target, () => loadJobs(page, page.life.signal, { older: true })) },

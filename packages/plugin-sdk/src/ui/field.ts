@@ -298,10 +298,11 @@ export function renderToggle(options: {
 /**
  * A choice among a few options, shown side by side: a small white option that turns graphite and shows its
  * check when chosen. The onboarding steps and preference pickers use it; lists of many items do not.
- * `current` renders `aria-current` for links (a language, a route); buttons carry `aria-pressed`.
+ * Links use aria-current. Buttons expose their state as aria-checked in a radio group, aria-pressed otherwise.
  */
 export function renderChoice(options: {
   label: string;
+  role?: "radio";
   icon?: PluginIconName;
   selected?: boolean;
   href?: string;
@@ -314,5 +315,7 @@ export function renderChoice(options: {
   if (options.href) {
     return `<a class="${className}" data-slot="choice" href="${escapeHtml(options.href)}"${options.selected ? ' aria-current="true"' : ""}${renderAttrs(options.attrs)}>${body}</a>`;
   }
-  return `<button type="button" class="${className}" data-slot="choice" aria-pressed="${options.selected ? "true" : "false"}"${renderAttrs(options.attrs)}>${body}</button>`;
+  const selected = options.selected ? "true" : "false";
+  const state = options.role === "radio" ? `role="radio" aria-checked="${selected}"` : `aria-pressed="${selected}"`;
+  return `<button type="button" class="${className}" data-slot="choice" ${state}${renderAttrs(options.attrs)}>${body}</button>`;
 }

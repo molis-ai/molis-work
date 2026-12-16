@@ -297,6 +297,26 @@ test("105-1a #approval-checks: in real rounds another space's tier, a tier turne
   assert.equal(await starts(), "a\na\n", "nothing runs before the person decides");
 });
 
+test("105-1a: a remembered command survives restart in its folder and asks again in a different folder", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
+  const f = await commandRounds(t);
+  const command = { executable: "node", argv: ["--version"] };
+  const first = await f.start("Check version", [command]);
+  const { review } = await f.next(first);
+  assert.ok(review);
+  await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person", remember: "permanent" });
+  assert.equal((await f.next(first)).view?.phase, "completed");
+  await f.restart();
+  const same = await f.start("Check here again", [command]);
+  assert.equal((await f.next(same)).view?.phase, "completed");
+  const repeated = f.queue.list(f.owner.project_id).find(item => item.run?.run_id === same.run_id);
+  assert.ok(repeated);
+  const source = f.queue.receipt(repeated.review_id)?.source;
+  assert.ok(source?.kind === "policy" && source.owner === "agent.command-rule");
+  const other = await f.next(await f.start("Check elsewhere", [command], { workspace: "other" }));
+  assert.ok(other.review, "same project and cwd '.', different execution root");
+  assert.equal(f.queue.receipt(other.review.review_id)?.status, "pending");
+});
+
 // User 2026-12-15: a project instruction file keeps its card even in a read-write folder; later rounds read it as instructions.
 test("105-1: in a read-write folder an instruction file the AI writes is still asked, and nothing is written before the person decides", { skip: process.platform !== "darwin" && "needs the macOS system sandbox", timeout: 60_000 }, async t => {
   const f = await commandRounds(t);

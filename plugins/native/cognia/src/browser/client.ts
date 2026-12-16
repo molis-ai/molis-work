@@ -4,6 +4,7 @@ import { fold, openMaterial } from "./reading.js";
 import { load, reload } from "./list.js";
 import { cogniaPage, failure, q } from "./page.js";
 import { installSubmit } from "./submit.js";
+import { mountCogniaWorkbench } from "./workbench.js";
 import type { CogniaClientHost } from "./types.js";
 
 const SEARCH_DELAY_MS = 220;
@@ -11,12 +12,11 @@ const SEARCH_DELAY_MS = 220;
 /**
  * Cognia's page in the workbench: the library list with its filters and selection, the reader for one material, and the dialog
  * that imports a folder, adds or edits a material, and asks the model. The Host answers every request through the plugin's
- * library routes; the page keeps only what it shows. Built with esbuild into the plugin's client pack (src/client.ts reads
- * the bundle); type-checked by tsconfig.browser.json.
+ * library routes; the page keeps only what it shows.
  */
 export function cogniaClient(host: CogniaClientHost): void {
-  const root = document.querySelector<HTMLElement>("[data-cognia=workbench]");
-  if (!root) return;
+  const { root } = host;
+  mountCogniaWorkbench(root);
   const page = cogniaPage(host, root);
   installSubmit(page);
   installActions(page);

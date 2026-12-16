@@ -74,7 +74,7 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
     if (!scope) throw new ActionError("actions.forbidden", "Reading fixed content requires a plugin call in the project", { text_key: "common.error.forbidden" });
     return scope;
   };
-  const missing = () => new ActionError("actions.not_found", "Fixed version not found", { text_key: "workbench.browser-ui.artifact-version-not-found" });
+  const missing = () => new ActionError("actions.not_found", "Fixed version not found", { text_key: "common.artifact.artifact-version-not-found" });
   const open = (versionUuid: AssetUuid): BlobHandle => {
     const { caller } = readScope(), access = { homeDirectory: ports.homeDirectory, permissions: ports.permissions };
     if (reader.get(versionUuid)) return openAssetBlob(access, caller, versionUuid);

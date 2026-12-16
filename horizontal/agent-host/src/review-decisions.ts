@@ -94,8 +94,9 @@ export class ReviewDecisionStore {
     return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, write_id: value.write_id, record: structuredClone(value.record), request: structuredClone(value.request) };
   }
 
-  async read(owner: Pick<ReviewReference, "owner" | "id"> & Partial<Pick<ReviewReference, "version">>): Promise<StoredReviewDecision | undefined> {
+  async read(owner: Pick<ReviewReference, "owner" | "id"> & Partial<Pick<ReviewReference, "version">>, submissionId?: string): Promise<StoredReviewDecision | undefined> {
     const saved = await this.#read(reviewDecisionKey(owner), owner);
+    if (submissionId !== undefined && saved?.submission_id !== submissionId) return undefined;
     if (saved && owner.version !== undefined && saved.record.reference.version !== owner.version) throw agentErrors.review_version_changed("Stored decision does not match the proposal version", { key: "workbench.agent-review.error.decision-mismatch" });
     return saved && { record: saved.record, request: saved.request };
   }

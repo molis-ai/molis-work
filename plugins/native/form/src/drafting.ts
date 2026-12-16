@@ -13,13 +13,12 @@ import { formErrors } from "./error.js";
 interface RawReply { raw_reply: string; json_invalid: true; truncated?: true }
 
 /**
- * 「AI 生成题目」(specs/ai-interaction-experience S1): the model drafts a few questions from the person's request, or first
- * says what it needs to know (who fills it in, how many questions, what it is for) as a short set of choice questions. The
- * questions it asked are kept here, with the form they were asked about, until the person answers them in the shared
- * question card (contracts `InteractionRequest`; the Host draws it on the way out); the answer is checked against those exact
- * questions and goes back to the model once. This is not a durable wait: what was asked lives as long as this plugin runs (at
- * most a day). The drafted questions are paid for: a form edited meanwhile still gets them, added to its latest version. The
- * model only asks choice questions: that is what every question card draws today.
+ * For 「AI 生成题目」(specs/ai-interaction-experience S1), the model drafts questions from the person's request or first
+ * asks about the audience, number of questions and purpose through a short set of multiple-choice questions. The
+ * plugin keeps the questions with the form. The Host adds a localized view to the interaction. The form's browser frame
+ * draws the card with the SDK. The plugin checks the answer against the original questions before sending it to the model.
+ * The request lasts for this plugin run, up to one day. A form edited meanwhile still gets the paid draft, added to its
+ * latest version.
  */
 export type FormDraftResult = ({ status: "done"; form: FormRecord } & Partial<RawReply>) | { status: "needs_input"; interaction: InteractionRequest };
 

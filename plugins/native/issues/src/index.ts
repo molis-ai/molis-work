@@ -5,7 +5,6 @@ export * from "./actions.js";
 export * from "./manifest.js";
 export * from "./plugin.js";
 export * from "./ui.js";
-export * from "./client.js";
 export * from "./skills.js";
 export * from "./prompts.js";
 export { issueNamingErrors, type IssueNaming } from "./naming.js";

@@ -2,10 +2,10 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
-  builtinPluginDirectory, clientPluginDirectory, creatableKinds, islandEntries, pluginTabTitles, railEntries, settingsEntries,
+  builtinPluginDirectory, clientPluginDirectory, islandEntries, pluginTabTitles, railEntries, settingsEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
-import { UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
+import { creatableKinds, UiViewRegistry, type PluginDirectory } from "@molis-ai/molis-work-ui-host";
 
 const sharedId = testPluginUuid("selected");
 const directory: PluginDirectory = [

@@ -1,3 +1,4 @@
+import { resolve } from "node:path";
 import { createHash } from "node:crypto";
 import { capability, type EffectClass, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -36,7 +37,7 @@ export function folderWritePermission(owner: { project_id: string; plugin_id: st
     ...(byFolder ? { byFolder: true as const } : {}) };
 }
 
-/** A command as the runtime published it for review (the SDK's `CommandReview`), with the subtask directory it runs in, if any. */
+/** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */
 export interface CommandFacts {
   readonly executable: string;
   readonly argv: readonly string[];
@@ -64,7 +65,7 @@ export function commandPermission(owner: { project_id: string; plugin_id: string
     scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.exec(`cmd:${digest}`), effect: "exec",
     ...(inBoundary && rulesAllowed ? { lasting: {
       label: [command.executable, ...command.argv].join(" ").slice(0, 120),
-      coverage: { kind: "command", command: command.executable, args: [...command.argv], cwd: command.cwd || "." },
+      coverage: { kind: "command", command: command.executable, args: [...command.argv], cwd: command.workspacePath ? resolve(command.workspacePath, command.cwd) : command.cwd || "." },
     } } : {}),
   };
 }

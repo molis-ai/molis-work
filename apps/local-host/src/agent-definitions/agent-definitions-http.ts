@@ -23,7 +23,7 @@ export async function handleAgentDefinitionsHttp(request: IncomingMessage, respo
   // space switch, session revocation, or host shutdown during body read can never persist writes.
   const sessionCurrent = captureWebSessionAuthority();
   const assertCurrent = () => {
-    if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "请求已取消");
+    if (request.aborted || response.destroyed) throw new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" });
     sessionCurrent();
     requireSynchronous(options?.assertAccountCurrent?.());
     requireSynchronous(options?.assertHostRunning?.());

@@ -481,7 +481,7 @@ test("P2 declared-types refuses unsupervised writes for built-in plugins identic
       content: { kind: "inline", payload: { title: "变更集" } },
       ...pinnedArtifact("变更集", { kind: "fixture", id: "coding-unsupervised" }, "1"),
     }),
-    { code: "artifacts.artifact.type_undeclared", message: /没有找到这个项目的插件监督器/ },
+    { code: "artifacts.artifact.type_undeclared", kind: "invalid", details: { producer_plugin_id: coding.plugin_id, artifact_type_id: "coding.changeset.v1" } },
     "built-in plugin without a bound supervisor is refused on write just like an external plugin",
   );
 });

@@ -27,11 +27,11 @@ function workshopHandlers(workshop: SkillWorkshop): ActionHandlerBinding[] {
     bindActionHandler(skillWorkshopActions.listCases, (input, caller) => workshop.listCases(caller, input)),
     bindActionHandler(skillWorkshopActions.putCase, (input, caller) => workshop.putCase(caller, input)),
     bindActionHandler(skillWorkshopActions.removeCase, (input, caller) => workshop.removeCase(caller, input)),
-    { ...bindActionHandler(skillWorkshopActions.revise, (input, caller) => workshop.revise(caller, input)), availability: () => workshop.modelAvailability("改技能") },
+    { ...bindActionHandler(skillWorkshopActions.revise, (input, caller) => workshop.revise(caller, input)), availability: () => workshop.modelAvailability() },
     // A try is the Host's own trial: its action.call is kept apart from real work even though the kernel's exit runs after the
     // handler's `withObservationSource("trial")` scope closes. Only a `system` provider's binding is honored.
     { ...bindActionHandler(skillWorkshopActions.runTrial, (input, caller) => workshop.runTrial(caller, input)), observation_source: "trial" as const,
-      availability: () => workshop.modelAvailability("试用技能") },
+      availability: () => workshop.modelAvailability() },
     bindActionHandler(skillWorkshopActions.readSource, (input, caller) => workshop.readSource(caller, input)),
   ];
 }

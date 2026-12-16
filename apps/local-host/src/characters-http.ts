@@ -75,13 +75,13 @@ export async function handleCharactersHttp(request: IncomingMessage, response: S
   const matched = matchRoute(request.method, url.pathname.slice(PREFIX.length));
   if (!matched) return false;
   const abort = new AbortController();
-  const stop = () => abort.abort(new ActionError("actions.cancelled", "这次调用已结束"));
+  const stop = () => abort.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   request.once("aborted", stop); response.once("close", stop);
   try {
-    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "角色管理只对本人开放");
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Character management requires the person", { text_key: "workbench.characters.error.personal" });
     const raw = matched.route.method === "GET" ? {} : await readNativePluginJsonBody(request, LOCAL_JSON_CONTROL_BYTES);
     const body = (): Body => {
-      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ActionError("actions.input_invalid", "角色请求格式无效");
+      if (!raw || typeof raw !== "object" || Array.isArray(raw)) throw new ActionError("actions.input_invalid", "Invalid character request", { text_key: "common.error.invalid" });
       return raw;
     };
     const input = matched.route.input(body, decodeURIComponent(matched.id));

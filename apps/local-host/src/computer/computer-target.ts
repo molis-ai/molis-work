@@ -36,7 +36,7 @@ export function computerWindowTarget(value: unknown): ComputerWindowTarget {
       ...("document_hash" in value && typeof value.document_hash === "string" ? { document_hash: value.document_hash } : {}),
       ...("focus" in value && typeof value.focus === "string" ? { focus: value.focus } : {}) };
   }
-  throw refused("outside-target", "无法核对原应用窗口，请重新观察");
+  throw refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
 }
 
 export function sameComputerWindow(original: ComputerWindowTarget, current: ComputerWindowTarget): boolean {
@@ -48,10 +48,10 @@ export function sameComputerWindow(original: ComputerWindowTarget, current: Comp
 export function expectedComputerWindow(expected: HostSurfaceExpectedTarget, takeovers: number): ComputerWindowTarget | null {
   let parsed: unknown;
   try { parsed = JSON.parse(expected.identity); }
-  catch { throw refused("outside-target", "无法核对原应用窗口，请重新观察"); }
-  if (!Array.isArray(parsed) || parsed[1] !== takeovers) throw refused("outside-target", "原电脑观察已失效，请重新观察");
+  catch { throw refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" }); }
+  if (!Array.isArray(parsed) || parsed[1] !== takeovers) throw refused("outside-target", "Desktop observation expired", { key: "workbench.computer.error.observation-expired" });
   if (expected.scope === NO_APP_SCOPE && parsed[0] === null) return null;
   const window = computerWindowTarget(parsed[0]);
-  if (window.bundle_id !== expected.scope) throw refused("outside-target", "原应用已变化，请重新观察");
+  if (window.bundle_id !== expected.scope) throw refused("outside-target", "Target application changed", { key: "workbench.computer.error.app-changed" });
   return window;
 }

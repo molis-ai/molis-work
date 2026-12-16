@@ -1,3 +1,4 @@
+import { computerErrors } from "./computer-errors.js";
 import type { TreeNode } from "./computer-driver.js";
 
 /** AX sometimes supplies the protected role without the secure flag. Never expose its value or run OCR over it. */
@@ -37,7 +38,7 @@ type NodeTree = { nodes: TreeNode[] };
 function selector(trimmed: string): (node: TreeNode) => boolean {
   if (trimmed.startsWith("~")) {
     const fragment = trimmed.slice(1).trim().toLowerCase();
-    if (!fragment) throw new Error("「~」后面要写名称里的一段文字");
+    if (!fragment) throw computerErrors.invalid("Empty control name fragment", { key: "workbench.computer.error.name-fragment" });
     return node => (node.name ?? "").toLowerCase().includes(fragment);
   }
   const colon = trimmed.indexOf(":");
@@ -56,19 +57,19 @@ function selector(trimmed: string): (node: TreeNode) => boolean {
  */
 export function pointerFromNode(nodeId: string, tree: NodeTree, windowFrame: readonly [number, number, number, number]): { x: number; y: number } {
   const trimmed = nodeId.trim();
-  if (!trimmed) throw new Error("请给出节点编号或控件名称");
+  if (!trimmed) throw computerErrors.invalid("Missing control or node", { key: "workbench.computer.error.target-required" });
   const index = Number(/^\[(\d+)\]$/u.exec(trimmed)?.[1] ?? "");
   let node: TreeNode | undefined;
   if (Number.isInteger(index) && index >= 1) node = tree.nodes[index - 1];
   else {
     const match = selector(trimmed);
     const matches = tree.nodes.filter(one => nodeIsClickable(one) && match(one));
-    if (matches.length === 0) throw new Error(`这个窗口里没有「${trimmed}」这个可点的控件，请先重新观察`);
-    if (matches.length > 1) throw new Error(`「${trimmed}」在这个窗口里有 ${matches.length} 个可点的控件，请用「AX role:名称」或坐标说清是哪一个`);
+    if (matches.length === 0) throw computerErrors.not_found("No matching clickable control", { key: "workbench.computer.error.control-missing", args: { name: trimmed } });
+    if (matches.length > 1) throw computerErrors.invalid("Multiple matching clickable controls", { key: "workbench.computer.error.control-ambiguous", args: { name: trimmed, count: matches.length } });
     node = matches[0];
   }
   const frame = node?.frame;
-  if (!frame || frame[2] <= 0 || frame[3] <= 0) throw new Error("这个节点已经不在当前窗口里，请重新观察");
+  if (!frame || frame[2] <= 0 || frame[3] <= 0) throw computerErrors.not_found("Control no longer in the window", { key: "workbench.computer.error.control-changed" });
   const [ox, oy] = windowFrame;
   return { x: Math.round(frame[0] - ox + frame[2] / 2), y: Math.round(frame[1] - oy + frame[3] / 2) };
 }

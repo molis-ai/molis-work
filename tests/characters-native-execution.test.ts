@@ -11,6 +11,7 @@ import { ActionError, type ActionExecutionContext } from "@molis-ai/molis-work-c
 import { openCharacterRuns, openCharacters } from "./fixtures/characters-store.js";
 import { CHARACTER_ACTION_PERMISSIONS, type CharactersActionPorts, type CharacterNativeRun } from "@molis-ai/molis-work-module-characters";
 import type { CharacterContent } from "@molis-ai/molis-work-contracts/modules/characters";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { characterNativeExecution, characterNativeArgs } from "../apps/local-host/dist/character-native-execution.js";
 
 const storedRuns = (home: string, actorId: string, projectId: string) => {
@@ -30,7 +31,7 @@ test("native preparation saves exact files and provenance in Characters' own run
     writable: async () => true };
   const ports = characterNativeExecution(options);
   const input = { task: "Use my verifier", workspace_id: "ws", request_id: "b9a2b3d4-4333-4222-b555-987654321012" };
-  await assert.rejects(ports.launch(content, { ...input, workspace_id: "unknown" }), /已添加的目录/);
+  await assert.rejects(ports.launch(content, { ...input, workspace_id: "unknown" }), { code: "characters.invalid", text_key: "workbench.characters.error.choose-folder" });
   assert.deepEqual(await ports.runs("c"), []);
   const first = await ports.launch(content, input);
   assert.equal(spawned[0].command, "/known/codex"); assert.equal(spawned[0].sessionId, undefined, "the process is not tied to a recorded session");
@@ -49,17 +50,34 @@ test("native preparation saves exact files and provenance in Characters' own run
   const reopened = characterNativeExecution(options), replay = await reopened.launch(content, input);
   assert.equal(spawned.length, 1); assert.deepEqual(replay, first, "a lost response only reattaches the same run");
   assert.deepEqual(await reopened.runs("c"), [first.run]);
-  await assert.rejects(reopened.launch(content, { ...input, task: "different task" }), /其他任务/);
-  await assert.rejects(characterNativeExecution({ ...options, actorId: "other" }).launch(content, input), /其他任务/, "another person cannot take over a panel");
+  await assert.rejects(reopened.launch(content, { ...input, task: "different task" }), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" });
+  await assert.rejects(characterNativeExecution({ ...options, actorId: "other" }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.request-used" }, "another person cannot take over a panel");
   assert.deepEqual(await characterNativeExecution({ ...options, actorId: "other" }).runs("c"), []);
   assert.deepEqual(await characterNativeExecution({ ...options, projectId: "elsewhere" }).runs("c"), []);
-  await assert.rejects(characterNativeExecution({ ...options, executable: () => null }).launch(content, input), /未检测到对应的外部 AI 工具/);
+  await assert.rejects(characterNativeExecution({ ...options, executable: () => null }).launch(content, input), { code: "characters.invalid", text_key: "workbench.characters.error.install-tool" });
   // A terminal that refuses the process leaves the run marked failed; the person starts a new request.
-  const failing = characterNativeExecution({ ...options, spawn: () => { throw new Error("pty refused"); } });
+  const spawnError = new Error("pty refused");
+  const failing = characterNativeExecution({ ...options, spawn: () => { throw spawnError; } });
   const refused = { ...input, request_id: "c1a2b3d4-4333-4222-b555-987654321013" };
-  await assert.rejects(failing.launch(content, refused), /pty refused/);
+  await assert.rejects(failing.launch(content, refused), (error: unknown) => error instanceof ActionError
+    && error.code === "actions.execution_failed" && error.text_key === "workbench.characters.error.launch-failed" && error.cause === spawnError);
   const failed = (await ports.runs("c")).find((run: CharacterNativeRun) => run.panel_id === `character-${refused.request_id}`)!;
-  assert.equal(failed.status, "failed"); assert.match(failed.status_message!, /原生进程启动失败：pty refused/);
+  assert.equal(failed.status, "failed");
+  const failedStore = storedRuns(home, "user", "board");
+  try {
+    assert.deepEqual(JSON.parse(failedStore.byPanel(failed.panel_id)!.run.status_message!), {
+      code: "actions.execution_failed", text_key: "workbench.characters.error.launch-failed",
+    });
+  } finally { failedStore.close(); }
+  const reason = async (locale: "en" | "ja") => {
+    const replay = await runWithLocale(locale, () => reopened.launch(content, refused));
+    const listed = await runWithLocale(locale, () => reopened.runs("c"));
+    const message = listed.find(run => run.panel_id === failed.panel_id)!.status_message;
+    assert.ok(message && !message.includes("pty refused"));
+    assert.equal(message, replay.run.status_message);
+    return message;
+  };
+  assert.notEqual(await reason("en"), await reason("ja"));
   assert.equal((await ports.runs("c")).length, 2); assert.equal(spawned.length, 1);
   // A long task is kept as written (A7): no length cap.
   const long = { ...input, task: "长".repeat(20_001), request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
@@ -78,7 +96,8 @@ test("a native run refuses a package the scan marked incomplete, by its mark and
   const ports = characterNativeExecution({ home, actorId: "user", projectId: "board", spawn: (request: unknown) => { spawned.push(request); return { attached: false, started: true, replay: "" }; },
     workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex", writable: async () => true });
   const input = { task: "Use it", workspace_id: "ws", request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
-  await assert.rejects(ports.launch(contentWith([{ ...skill, incomplete: true }]), input), (error: unknown) => error instanceof ActionError && error.message.includes("partial"));
+  await assert.rejects(ports.launch(contentWith([{ ...skill, incomplete: true }]), input), (error: unknown) => error instanceof ActionError
+    && error.code === "characters.invalid" && error.text_key === "workbench.characters.error.incomplete" && error.text_args?.skills === skill.name);
   assert.equal(spawned.length, 0);
   // Only reads like the scan's note: not marked, so it starts.
   await ports.launch(contentWith([{ ...skill, reason: "部分资源未读取，详见发现警告；使用前需在原生环境核对。" }]), input);

@@ -177,7 +177,7 @@ test("RAC-105-A-12: Host close retries rejected initialization before releasing 
   assert.equal(fault.state.unsubscribes, 2); assert.equal(fault.state.subscriptions, 1); assert.equal(fault.state.detached, 1);
   assert.throws(() => acquireStorageOwner(f.root), { code: "storage.owner.busy" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(service.ready, /Agent 服务已关闭/);
+  await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
   const close = host.close(); assert.equal(host.close(), close); await close;
   assert.equal(fault.state.unsubscribes, 3); assert.equal(fault.state.detached, 1);
   const acquired = await peer.request("acquire");
@@ -228,7 +228,7 @@ test("RAC-105-A-12: close during initialization waits for that instance and neve
   assert.equal(service.agentHost.descriptors().some(item => item.runtime_id === "prologue"), false);
   assert.throws(() => owner.release(), { code: "storage.owner.borrowed" });
   assert.deepEqual(await peer.request("acquire"), { code: "storage.owner.busy" });
-  await assert.rejects(service.ready, /Agent 服务已关闭/);
+  await assert.rejects(service.ready, { code: "actions.host_closed", text_key: "common.error.unavailable" });
   allowed.resolve(); await disposal;
   assert.equal(unsubscribes, 1); owner.release();
   assert.equal((await peer.request("acquire")).state, "held"); await peer.stop();

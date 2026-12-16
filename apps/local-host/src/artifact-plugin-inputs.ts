@@ -35,12 +35,12 @@ export function artifactPluginInputs(platforms: readonly PluginPlatform[], artif
  */
 export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], artifact: ArtifactVersionRecord,
   input: { plugin_id: string; port: string; restore: boolean }, actorId: string, projectId: string): ArtifactPluginInput[] {
-  if (platforms.length === 0) throw new ActionError("artifacts.unavailable", "这里没有运行中的插件，不能改插件的输入");
+  if (platforms.length === 0) throw new ActionError("artifacts.unavailable", "No running plugin to bind the input", { text_key: "workbench.artifacts.error.no-plugin" });
   if (!artifactPluginInputs(platforms, artifact).some(row => row.plugin_id === input.plugin_id && row.port === input.port)) {
-    throw new ActionError("actions.input_invalid", "这个插件输入不接收这一版的类型");
+    throw new ActionError("actions.input_invalid", "Plugin input does not accept this artifact type", { text_key: "workbench.artifacts.error.input-type" });
   }
   const platform = platforms.find(item => item.wiring.view().plugins.some(plugin => plugin.plugin_id === input.plugin_id));
-  if (!platform) throw new ActionError("artifacts.unavailable", "这里没有运行中的插件，不能改插件的输入");
+  if (!platform) throw new ActionError("artifacts.unavailable", "No running plugin to bind the input", { text_key: "workbench.artifacts.error.no-plugin" });
   try {
     if (input.restore) {
       // Only an input that still reads this very version is put back: a page that is out of date must not undo a later choice.
@@ -54,7 +54,7 @@ export function bindArtifactPluginInput(platforms: readonly PluginPlatform[], ar
       platform.wiring.evaluate(input.plugin_id);
     }
   } catch (error) {
-    if (error instanceof PluginWiringError) throw new ActionError("actions.input_invalid", error.message);
+    if (error instanceof PluginWiringError) throw new ActionError("actions.input_invalid", "Invalid artifact input binding", { text_key: "common.error.invalid" });
     throw error;
   }
   return artifactPluginInputs(platforms, artifact);

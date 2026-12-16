@@ -143,7 +143,8 @@ test("manual import excludes credentials and dependencies, and reports unreadabl
   assert.ok(candidate.warnings.some(warning => warning.includes("leak.txt")));
   const refusal = candidate.warnings.find(warning => warning.includes("too-big.txt"));
   assert.ok(refusal?.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)), "the reason identifies the buffer's byte limit");
-  assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid" }); assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid" });
+  assert.throws(() => discover.discover({ config_root: root }), { code: "characters.invalid", text_key: "workbench.characters.choose-before-config" });
+  assert.throws(() => discover.discover({ runtime_id: "codex", config_root: "relative" }), { code: "characters.invalid", text_key: "workbench.characters.error.config-folder" });
   const snapshot = candidate.snapshot;
   assert.throws(() => parseCharacterImportSnapshot({ ...snapshot, rules: [{ ...snapshot.rules[0], content: oversized }] }),
     error => error instanceof Error && error.message.includes(String(CHARACTER_IMPORT_LIMITS.fileBytes)));

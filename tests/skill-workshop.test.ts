@@ -37,7 +37,8 @@ test("a category ends before the next word of the author’s sentence", () => {
 const ref = (action: { capability_id: string }) => ({ capability_id: action.capability_id });
 const fields = (name: string, extra: Partial<SkillAuthoredFields> = {}): SkillAuthoredFields =>
   ({ name, description: `用户要${name}时使用。`, applies_to: "assistant", body: `# ${name}\n\n1. 先问清楚。\n2. 再动手。`, ...extra });
-const refused = (code: string, field?: string) => (error: unknown) => error instanceof ActionError && error.code === code
+const refused = (code: string, field?: string, key?: string) => (error: unknown) => error instanceof ActionError && error.code === code
+  && (key === undefined || error.text_key === key)
   && (field === undefined || (error.details as { field?: string } | undefined)?.field === field);
 const KNOWN = { title: "上周的周报", task: "把上周的三条进展整理成周报", material: "进展：A 完成；B 延期到周五；C 新开", expected: "周报：A 完成；B 延期到周五；C 新开。按负责人分组。" };
 
@@ -168,7 +169,7 @@ test("SKP-11 S-skill-authoring saving takes effect at once; the known answers st
     assert.deepEqual(await h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), { case_id: kept.case_id });
     assert.equal((await h.cases(first.skill_id)).length, 5);
     await assert.rejects(h.call(h.person, skillWorkshopActions.removeCase, { scope: "project", skill_id: first.skill_id, case_id: kept.case_id }), refused("skills.case_invalid", "case_id"));
-    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, expected: "  " }), refused("skills.case_invalid", "expected"));
+    await assert.rejects(h.call(h.person, skillWorkshopActions.putCase, { scope: "project", skill_id: first.skill_id, ...KNOWN, expected: "  " }), refused("skills.case_invalid", "expected", "workbench.skill-authoring.error.case-expected"));
   } finally { await h.close(); }
 });
 
@@ -404,8 +405,8 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
   const none = await harness(null);
   try {
     await assert.rejects(none.call(none.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
-      refused("actions.model_required"), "no text model says where to set one up");
-    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.model_required"));
+      refused("actions.model_required", undefined, "common.error.model-required"), "no text model says where to set one up");
+    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.model_required", undefined, "common.error.model-required"));
   } finally { await none.close(); }
 });
 

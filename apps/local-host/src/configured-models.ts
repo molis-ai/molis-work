@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { LocalSqliteStorage, createFileSecretStore, peekSealedEntry, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -70,9 +71,9 @@ export function configuredModelChoices(home: string): { provider_id: string; mod
 
 export function validateTextModelUrl(address: string): string {
   let url: URL;
-  try { url = new URL(address.trim()); } catch { throw new Error("模型地址无效"); }
+  try { url = new URL(address.trim()); } catch { throw new ActionError("actions.input_invalid", "Invalid model endpoint", { text_key: "workbench.settings-models.error.bad-address", recovery: "open_model_settings" }); }
   const local = isLoopbackHttpUrl(url);
-  if ((!local && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) throw new Error("模型地址必须使用 HTTPS 或本机 HTTP，不能包含凭据、查询参数或片段");
+  if ((!local && url.protocol !== "https:") || url.username || url.password || url.search || url.hash) throw new ActionError("actions.input_invalid", "Invalid model endpoint scheme or components", { text_key: "workbench.settings-models.error.address-format", recovery: "open_model_settings" });
   return url.toString().replace(/\/+$/u, "");
 }
 

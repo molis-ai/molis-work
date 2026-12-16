@@ -291,9 +291,11 @@ test("invalid, empty, oversized and unauthorized imports leave Artifact records 
   }
   const beyondBuffer = await post({ source: "file", filename: "large.md", content: "x".repeat(13 * 1024 * 1024) });
   assert.equal(beyondBuffer.status, 413);
-  const refusal = await beyondBuffer.json() as { code: string; error: string };
+  const refusal = await beyondBuffer.json() as { code: string; text_key: string; text_args: { limit: number }; details: { max_bytes: number } };
   assert.equal(refusal.code, "artifacts.document.too_large");
-  assert.match(refusal.error, /缓冲/);
+  assert.equal(refusal.text_key, "workbench.artifacts.error.import-limit");
+  assert.equal(refusal.details.max_bytes, 12 * 1024 * 1024 + 16_384);
+  assert.equal(refusal.text_args.limit, refusal.details.max_bytes);
   const file = { source: "file", filename: "valid.txt", content: "可以重试并导入" };
   const validBody = JSON.stringify(file);
   for (const missing of ["origin", "x-molis-work-control-token"] as const) {
@@ -717,8 +719,8 @@ test("ONB-LIM-01 a deleted offered original or a directory is refused with no sa
       routePrefix: "/projects/current", artifacts: library.artifacts, offeredPath,
     }), error => {
       assert.ok(error instanceof ActionError);
-      assert.deepEqual([error.code, error.message, actionHttpStatus(error)], [
-        "artifacts.document.original_not_offered", "交给宿主的原文件已经不在了，请重新选择", 400,
+      assert.deepEqual([error.code, error.text_key, actionHttpStatus(error)], [
+        "artifacts.document.original_not_offered", "workbench.artifacts.error.original-missing", 400,
       ]);
       return true;
     });

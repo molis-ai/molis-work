@@ -8,6 +8,7 @@
  * What a code package asks for is what its Manifest declares, read by the install like any Manifest's (`declaredPermissions`); the
  * package itself adds nothing to it.
  */
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { Buffer } from 'node:buffer';
 import { isDeepStrictEqual } from 'node:util';
 import { declaresOnly, PLUGIN_PACKAGE_FILES, pluginErrors, type PluginAgentBody, type PluginManifest, type PluginPackagePayload } from '@molis-ai/molis-work-contracts/platform/plugin';
@@ -32,14 +33,22 @@ export interface CodePackage {
   readonly iconDataUris?: Readonly<Record<string, string>>;
 }
 
-const refuse = (detail: string): never => { throw pluginErrors.declaration_invalid('插件包：' + detail); };
+const refuse = (message: string, details?: ActionError["details"]): never => {
+  throw pluginErrors.declaration_invalid(message, { key: "common.error.invalid" }, details);
+};
 
 /** A step of the reading that the Host's validators fail: the package, not the person's input, is wrong. */
 function validated<T>(what: string, check: () => T): T {
   try { return check(); } catch (error) {
-    if ((error as { code?: unknown } | null)?.code === 'plugin.declaration_invalid') throw error;
-    return refuse(what + '：' + (error instanceof Error ? error.message : String(error)));
+    const invalid = error instanceof ActionError && error.code === 'plugin.declaration_invalid' ? error : undefined;
+    if (invalid?.text_key) throw invalid;
+    return refuse('Invalid ' + what, invalid?.details);
   }
+}
+
+// The SDK owns the bounded problems list used by the package preview. Keep it separate from the diagnostic.
+function refuseProblems(problems: Parameters<typeof refuseDeclarations>[0]): never {
+  return validated('package declarations', () => refuseDeclarations(problems));
 }
 
 const utf8 = (bytes: Uint8Array): string => new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -50,31 +59,31 @@ function signedLocalePacks(manifest: PluginManifest, files: ReadonlyMap<string, 
   for (const path of pluginLocaleFilePaths(manifest)) {
     const bytes = files.get(path);
     if (bytes === undefined) continue;
-    sources.set(path, validated(path, () => utf8(bytes)));
+    sources.set(path, validated('locale file', () => utf8(bytes)));
   }
   const read = (path: string) => sources.get(path) ?? null;
-  validated('语言文件', () => assertPluginLocales(manifest, read));
+  validated('locale files', () => assertPluginLocales(manifest, read));
   return pluginLocaleReader(manifest, read);
 }
 
 export function readCodePackage(payload: PluginPackagePayload): CodePackage {
-  const manifest = validated('清单', () => parsePluginManifest(payload.manifest));
-  if (declaresOnly(manifest)) refuse('内容包不带代码');
+  const manifest = validated('manifest', () => parsePluginManifest(payload.manifest));
+  if (declaresOnly(manifest)) refuse('Content packs cannot contain code');
   const files = new Map(payload.files.map(file => [file.path, Buffer.from(file.content_base64, 'base64')] as const));
-  if (files.size !== payload.files.length) refuse('包内文件路径重复');
+  if (files.size !== payload.files.length) refuse('Duplicate package paths');
   const prompts = readPackagedPrompts(manifest, files);
   const { icons: iconPaths, paths: wanted } = codePackageFiles(manifest);
   // A path is the publisher's text: each one is named, quoted and cut short, as every package refusal names a file.
   const outside = [...files.keys()].filter(path => !wanted.has(path));
-  if (outside.length) refuseDeclarations(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));
+  if (outside.length) refuseProblems(outside.map(path => ({ path, reason: '插件包的格式里没有这个文件' })));
 
-  const written = files.get(PLUGIN_PACKAGE_FILES.manifest) ?? refuse('缺少 ' + PLUGIN_PACKAGE_FILES.manifest);
+  const written = files.get(PLUGIN_PACKAGE_FILES.manifest) ?? refuse('Missing ' + PLUGIN_PACKAGE_FILES.manifest);
   const shipped = validated(PLUGIN_PACKAGE_FILES.manifest, () => JSON.parse(utf8(written)) as unknown);
-  if (!isDeepStrictEqual(shipped, JSON.parse(JSON.stringify(payload.manifest)))) refuse(PLUGIN_PACKAGE_FILES.manifest + ' 与包的清单不一致');
+  if (!isDeepStrictEqual(shipped, JSON.parse(JSON.stringify(payload.manifest)))) refuse(PLUGIN_PACKAGE_FILES.manifest + ' does not match the package manifest');
   const code = files.get(PLUGIN_PACKAGE_FILES.entry);
-  if (!code?.length) return refuse(PLUGIN_PACKAGE_FILES.entry + ' 是空的');
+  if (!code?.length) return refuse(PLUGIN_PACKAGE_FILES.entry + ' is empty');
   const client = files.get(PLUGIN_PACKAGE_FILES.client);
-  if (client && !client.length) refuse(PLUGIN_PACKAGE_FILES.client + ' 是空的');
+  if (client && !client.length) refuse(PLUGIN_PACKAGE_FILES.client + ' is empty');
 
   const iconDataUris: Record<string, string> = {};
   const iconProblems: Array<{ path: string; reason: string }> = [];
@@ -96,13 +105,13 @@ export function readCodePackage(payload: PluginPackagePayload): CodePackage {
     }
     iconDataUris[svgPath] = sanitizedUri;
   }
-  if (iconProblems.length) refuseDeclarations(iconProblems);
+  if (iconProblems.length) refuseProblems(iconProblems);
 
   const skills = readPackagedSkills(manifest.methods ?? [], files);
   const declaredAgentSkills = (manifest.agent?.skills ?? []).filter(skill => Boolean(skill.body || skill.resources?.length));
   const agentSkills = readPackagedSkills(declaredAgentSkills, files);
-  if (skills.problems.length || agentSkills.problems.length) refuseDeclarations([...skills.problems, ...agentSkills.problems]);
-  if (prompts.problems.length) refuseDeclarations(prompts.problems);
+  if (skills.problems.length || agentSkills.problems.length) refuseProblems([...skills.problems, ...agentSkills.problems]);
+  if (prompts.problems.length) refuseProblems(prompts.problems);
   const agentSkillBodies = packagedMethodBodies(declaredAgentSkills.filter(skill => Boolean(skill.body)), agentSkills.bodies);
   return { manifest, localePacks: signedLocalePacks(manifest, files), agentBodies: packagedMethodBodies(manifest.methods ?? [], skills.bodies),
     ...(agentSkillBodies.length ? { agentSkillBodies } : {}),

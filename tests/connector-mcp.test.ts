@@ -1863,8 +1863,8 @@ test("RAC2884 RAC2886 Sentry's scheme and a declared SSE transport remain unavai
       assert.equal(remote.stats().callCount, 1);
       if (mode === "sentry") assert.ok(remote.stats().authorizationHeaders.every(value => value === "Sentry-Bearer fixture-sentry-token"));
       const before = destinations.length, ports = createAgentConnectorPorts(temp);
-      await assert.rejects(ports.resolveMcpConnection(connected.connectionId, remote.endpoint), /原生传输/);
-      await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connectionId), /原生传输/);
+      await assert.rejects(ports.resolveMcpConnection(connected.connectionId, remote.endpoint), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
+      await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connectionId), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
       assert.equal(destinations.length, before);
     } finally { await host.closeMcpConnections(temp); restore(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
   });
@@ -2026,8 +2026,8 @@ test("RAC2879 S-101 a declared MCP service without authentication offers Host to
     assert.deepEqual(await client.invoke(caller, reference, { message: "declared and called" }),
       { content: [{ type: "text", text: "declared and called" }] });
     const ports = createAgentConnectorPorts(local.home);
-    await assert.rejects(ports.resolveMcpConnection(connected.connection_id, remote.endpoint), /原生传输/);
-    await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connection_id), /原生传输/);
+    await assert.rejects(ports.resolveMcpConnection(connected.connection_id, remote.endpoint), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
+    await assert.rejects(ports.resolveMcpCredential("connector-mcp:" + connected.connection_id), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
     await assert.rejects(resolveMcpConnectionToken(local.home, connected.connection_id, remote.endpoint),
       { code: "connector.mcp.configuration", text_key: "workbench.connectors.error.use-tools" });
     assert.equal(remote.stats().callCount, 1);
@@ -2036,7 +2036,7 @@ test("RAC2879 S-101 a declared MCP service without authentication offers Host to
     const restarted = registry.mcpOwner(serviceId)!;
     assert.equal(restarted.install_id, source.install_id);
     assert.equal(restarted.installation_generation, source.installation_generation);
-    await assert.rejects(ports.resolveMcpConnection(connected.connection_id, remote.endpoint), /原生传输/);
+    await assert.rejects(ports.resolveMcpConnection(connected.connection_id, remote.endpoint), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
     assert.deepEqual(await client.invoke(caller, reference, { message: "same source" }),
       { content: [{ type: "text", text: "same source" }] });
   } finally { restore(); await remote.close(); }
@@ -2201,7 +2201,7 @@ test("RAC2885 fresh operations reject changed persistent source pins and never g
         let inspections = 0, business = 0;
         await assert.rejects(host.callMcpConnectionTool(temp, connected.connectionId, "echo", { message: "refused" },
           { onInspection: () => { inspections++; }, onBusinessDispatch: () => { business++; } }), { code: "connector.mcp.configuration" });
-        await assert.rejects(createAgentConnectorPorts(temp).resolveMcpConnection(connected.connectionId, remote.endpoint), change === "missing" ? { message: /原生传输/ } : { code: "connector.mcp.configuration" });
+        await assert.rejects(createAgentConnectorPorts(temp).resolveMcpConnection(connected.connectionId, remote.endpoint), change === "missing" ? { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" } : { code: "connector.mcp.configuration" });
         assert.equal(destinations.length, beforeRequests);
         assert.equal(inspections, 0); assert.equal(business, 0);
         assert.equal(remote.stats().callCount, 0);

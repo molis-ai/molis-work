@@ -130,7 +130,7 @@ test("AC-T5-01 and AC-T5-02: the current catalog requires its tables and the che
     try {
       assert.throws(() => assertCurrentCatalog(damaged, path), {
         code: "catalog.database_invalid",
-        message: /缺少必需数据表：projects/,
+        text_key: "common.error.invalid",
         details: { path: join("projects", "catalog.db"), missing_tables: ["projects"] },
       });
     } finally { damaged.close(); }

@@ -833,7 +833,7 @@ test("a plugin that does not answer is stopped, the person is told which, the Ho
   const { plugin, definition } = await load(`export default { spin() { for (;;) {} }, ok() { return "first"; } };`);
   assert.throws(() => definition.spin(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.not_answering"
     && error.text_key === "workbench.extension-host.plugin-not-answering" && error.text_args?.plugin === `Plugin ${plugin.slice(-4)}`
-    && error.message.includes(`Plugin ${plugin.slice(-4)}`));
+    && error.kind === "timeout" && error.details?.plugin_uuid === plugin);
   assert.deepEqual(exits.find(exit => exit.plugin === plugin), { plugin, code: "extension_host.not_answering" });
   // The stopped plugin's functions are not run again: its calls in flight failed, and what it handed out is gone with its worker.
   assert.throws(() => definition.ok(), (error: unknown) => error instanceof ActionError && error.code === "extension_host.plugin_stopped");

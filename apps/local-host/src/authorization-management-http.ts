@@ -11,7 +11,7 @@ import { invokeAuthorizationManagement, type AuthorizationManagementPorts } from
 import type { WebRequestContext } from "./web-route-table.js";
 import { molisWorkHostProjectReference } from "./project-host.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { projectRulesFromSettings } from "./project-review-entry.js";
 
 const historyPageSize = 100;
@@ -35,17 +35,17 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
   try {
     control.assertCurrent();
     if (!webManagementAuthenticated(request)) {
-      throw new ActionError("actions.forbidden", "只有本机授权管理入口能读取这些记录");
+      throw new ActionError("actions.forbidden", "Management entry required for permissions", { text_key: "workbench.authorization.error.personal" });
     }
-    if (!home) throw new ActionError("actions.service_unavailable", "授权管理暂时不可用");
+    if (!home) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
     const list = await context.composition.withCatalog({ homeDirectory: home }, catalog => catalog.listPartitions());
     const projects = new Map(list.map(project => [project.project_id, molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path })]));
     const projectId = url.searchParams.get("project") || null;
     if (tier) {
-      if (request.method !== "GET" && request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
-      if (!projectId) throw new ActionError("actions.project_required", "请选择空间");
+      if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+      if (!projectId) throw new ActionError("actions.project_required", "Missing permission space", { text_key: "workbench.authorization.error.space-required" });
       const permissions = host.permissions?.service;
-      if (!permissions) throw new ActionError("actions.service_unavailable", "授权管理暂时不可用");
+      if (!permissions) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
       // A space that is gone reads as gone rather than failing the page; only a space the catalog has can be changed.
       const entry = { partitionId: projectId, exists: projects.has(projectId), permissions, sandbox: () => commandSandbox(context.agentHost, context.agentReady) };
       const body = request.method === "POST" ? await readLocalWebBody(request) : undefined;
@@ -54,15 +54,15 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       sendLocalWebJson(response, 200, answer);
       return true;
     }
-    if (projectId && !projects.has(projectId)) throw new ActionError("actions.missing", "找不到这份授权所在的项目");
+    if (projectId && !projects.has(projectId)) throw new ActionError("actions.missing", "Grant project not found", { text_key: "workbench.mcp-access.project-gone" });
     if (rules) {
-      if (request.method !== "GET" && request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
+      if (request.method !== "GET" && request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
       const project = projectId ? projects.get(projectId) : undefined;
-      if (!project) throw new ActionError("actions.project_required", "请选择项目");
+      if (!project) throw new ActionError("actions.project_required", "Project selection required", { text_key: "workbench.authorization.error.project-required" });
       const id = url.searchParams.get("before_id"), order = url.searchParams.get("before_order");
       const cursor = id === null && order === null ? undefined : { id, order: Number(order) };
       if (cursor && (!cursor.id?.trim() || !order || !/^[1-9]\d*$/u.test(order) || !Number.isSafeInteger(cursor.order))) {
-        throw new ActionError("actions.input_invalid", "审批规则分页位置无效");
+        throw new ActionError("actions.input_invalid", "Invalid approval rule cursor", { text_key: "common.error.invalid" });
       }
       const answer = await projectRulesFromSettings({ host, project, request, assertCurrent: control.assertCurrent },
         request.method === "POST" ? await readLocalWebBody(request) : undefined, cursor?.id ? { id: cursor.id, order: cursor.order } : undefined);
@@ -77,10 +77,10 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       return true;
     }
     if (history) {
-      if (request.method !== "GET") { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
+      if (request.method !== "GET") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
       await context.agentReady();
       const historyLimit = Number(url.searchParams.get("take") ?? historyPageSize);
-      if (!Number.isSafeInteger(historyLimit) || historyLimit <= 0) throw new ActionError("actions.input_invalid", "请指定有效的审批记录条数");
+      if (!Number.isSafeInteger(historyLimit) || historyLimit <= 0) throw new ActionError("actions.input_invalid", "Invalid approval record limit", { text_key: "common.error.invalid" });
       const queue = context.agentHost.reviews;
       // An empty filter selects the person layer. Both review owners store their rows by partition.
       const targetProjects = projectId ? [projects.get(projectId)!] : url.searchParams.has("project") ? [] : [...projects.values()];
@@ -107,7 +107,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       sendLocalWebJson(response, 200, { rows, omitted: Math.max(candidates.length + platformTotal - rows.length, 0) });
       return true;
     }
-    if (!assistant) throw new ActionError("actions.service_unavailable", "授权管理暂时不可用");
+    if (!assistant) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
     const ports: AuthorizationManagementPorts = { host, home, assistant, projects, contextProject: projectId,
       clientNames: context.runtimeIntegrations.clientDescriptors(), agents: async () => { await context.agentReady(); return context.agentHost; } };
     const run = async <Input, Output>(definition: ActionDefinition<Input, Output>, input: unknown) => {
@@ -123,7 +123,7 @@ export async function handleAuthorizationManagementHttp(context: WebRequestConte
       const owners = url.searchParams.getAll("owner"), client = url.searchParams.get("client");
       await run(agentAuthorizationActions.list, { ...(owners.length ? { owners } : {}), ...(client ? { client_id: client } : {}),
         ...(url.searchParams.has("project") ? { project_id: projectId } : {}) });
-    } else { sendLocalWebJson(response, 405, { error: "不支持此方法" }); }
+    } else { writeLocalJson(response, 405, { error: "Method not allowed" }); }
   } catch (error) {
     if (!response.destroyed) sendLocalWebRefusal(response, error);
   }

@@ -1,3 +1,4 @@
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -35,8 +36,8 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
   const named = projectValue && !projectValue.startsWith("--") ? catalogProjectNamed(home, projectValue) : undefined;
   const typed = flagValue?.startsWith("--") ? undefined : namedDatabasePath(flagValue);
   const location = named?.database_path ?? typed;
-  if (!location) throw new Error(cliText("workbench.cli.protocol-db-required"));
-  if (named && typed && !sameFile(named.database_path, typed)) throw new ActionError("actions.scope_mismatch", cliText("workbench.cli.protocol-project-mismatch"));
+  if (!location) throw new ActionError("actions.input_invalid", "Project database required", { text_key: "workbench.cli.protocol-db-required" });
+  if (named && typed && !sameFile(named.database_path, typed)) throw new ActionError("actions.scope_mismatch", "Project database mismatch", { text_key: "workbench.cli.protocol-project-mismatch" });
   const origin=options.actionServiceUrl??readProductEnv("WEB_URL")??homeHostUrl(home);
   let connected:ResidentAccountConnection|undefined;
   let allowLocalFallback=!!options.localHost||options.homeDirectory!==undefined;
@@ -47,12 +48,12 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
     if(required||existsSync(path.join(home,NATIVE_SESSION_FILE))||existsSync(path.join(home,WEB_CONTROL_TOKEN_RELATIVE_PATH))){
       connected=await connectResidentAccount(home,origin,cliAccountUncertain,options.signal,required);home=connected.homeDirectory;
       if(connected.installation)allowLocalFallback=false;
-      if(!databaseInHome(home,databasePath))throw new ActionError("actions.scope_mismatch",cliText("workbench.cli.protocol-account-mismatch"));
+      if(!databaseInHome(home,databasePath))throw new ActionError("actions.scope_mismatch","Project database belongs to another account", { text_key: "workbench.cli.protocol-account-mismatch" });
     }
   }
   const homeDatabase = databaseInHome(home, databasePath);
   if (storage.status === "missing") {
-    throw new Error(cliText("workbench.cli.protocol-db-missing", { path: databasePath }));
+    throw new ActionError("actions.missing", "Project database missing", { text_key: "workbench.cli.protocol-db-missing", text_args: { path: databasePath } });
   }
   const input = payload(args);
   let localHost = options.localHost;
@@ -63,7 +64,7 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
   });
   let homeProject = false;
   const fallback = () => {
-    if(!allowLocalFallback&&homeDatabase)throw new ActionError("actions.service_unavailable",cliText("workbench.cli.protocol-host-disconnected"));
+    if(!allowLocalFallback&&homeDatabase)throw new ActionError("actions.service_unavailable","Project Host disconnected", { text_key: "workbench.cli.protocol-host-disconnected" });
     if (homeProject || homeDatabase) ensureHomeStorageOwner(localHost ??= createMolisWorkLocalHost({ homeDirectory: home }), home, preflightMemoryHome);
     return bindStandaloneReviewActions(localHost ??= createMolisWorkLocalHost(), reference, options.signal);
   };
@@ -71,8 +72,8 @@ export async function runV1CliScoped(args: string[], options: V1CliOptions): Pro
     return await withCallId(newCallId(), async () => {
       const project = options.localHost && !options.actionServiceUrl ? undefined : catalogManagementProject(home, databasePath);
       homeProject = Boolean(project);
-      if(connected&&!project&&!allowLocalFallback)throw new ActionError("actions.scope_mismatch",cliText("workbench.cli.protocol-unregistered"));
-      if (project && project.project_id !== reference.project_id) throw new ActionError("actions.scope_mismatch", cliText("workbench.cli.protocol-project-mismatch"));
+      if(connected&&!project&&!allowLocalFallback)throw new ActionError("actions.scope_mismatch","Unregistered project database", { text_key: "workbench.cli.protocol-unregistered" });
+      if (project && project.project_id !== reference.project_id) throw new ActionError("actions.scope_mismatch", "Project database mismatch", { text_key: "workbench.cli.protocol-project-mismatch" });
       if (project) reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
       const actions = project ? reviewOnly(residentManagementActions({ home, databasePath: project.database_path, projectId: project.project_id,
         origin,controlToken:connected?.controlToken, signal: options.signal, fallback,
@@ -90,10 +91,9 @@ function catalogProjectNamed(home: string, wanted: string): { readonly project_i
   const projects = catalogManagementProjects(home);
   const byId = projects.find(project => project.project_id === wanted);
   const matches = byId ? [byId] : projects.filter(project => project.display_name === wanted);
-  if (matches.length === 0) throw new ActionError("actions.missing", cliText("workbench.cli.protocol-project-unknown", { project: wanted }));
+  if (matches.length === 0) throw new ActionError("actions.missing", "Project not found", { text_key: "workbench.cli.protocol-project-unknown", text_args: { project: wanted } });
   if (matches.length > 1) {
-    throw new ActionError("actions.subject_ambiguous", cliText("workbench.cli.protocol-project-ambiguous",
-      { project: wanted, candidates: matches.map(project => `\n  ${project.project_id}`).join("") }));
+    throw new ActionError("actions.subject_ambiguous", "Ambiguous project name", { text_key: "workbench.cli.protocol-project-ambiguous", text_args: { project: wanted, candidates: format.list.text(matches.map(project => project.project_id)) } });
   }
   return { project_id: matches[0]!.project_id, database_path: matches[0]!.database_path };
 }

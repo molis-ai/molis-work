@@ -3,7 +3,7 @@ import { automationRecommendationActions as actions } from "@molis-ai/molis-work
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { invokeAutomationRecommendation } from "./automation-recommendations.js";
 import { webManagementAuthenticated } from "./web-sessions.js";
-import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import type { ProjectRequestContext } from "./web-project-context.js";
 import type { AutomationOfferHooks } from "./automation-proactive.js";
 
@@ -27,9 +27,9 @@ export async function handleAutomationRecommendationsHttp(context: ProjectReques
   const control = authorizationSettingsControl(request, response, host, serverOptions.assertAccountCurrent);
   try {
     control.assertCurrent();
-    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "请从当前项目的本机页面打开建议");
-    if (request.method !== route.method) { sendLocalWebJson(response, 405, { error: "不支持此方法" }); return true; }
-    if (!serverOptions.homeDirectory || !context.options.project) throw new ActionError("actions.missing", "请先选择一个项目");
+    if (!webManagementAuthenticated(request)) throw new ActionError("actions.forbidden", "Project page required for suggestions", { text_key: "workbench.automation.error.entry-required" });
+    if (request.method !== route.method) { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
+    if (!serverOptions.homeDirectory || !context.options.project) throw new ActionError("actions.missing", "Project selection required", { text_key: "workbench.authorization.error.project-required" });
     const input = route.method === "GET" || route.definition === actions.offer ? {} : await readLocalWebBody(request);
     const entry = await host.automationRecommendationEntry(hostReference, route.scan, assistant);
     const result = await invokeAutomationRecommendation({ host: { actionClient: host.projectCatalogActions.passiveClient, homeActionClient: () => host.homeActionClient() },

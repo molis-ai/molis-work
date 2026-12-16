@@ -27,7 +27,7 @@ const artifactImportErrors = defineErrorCodes("artifacts.document", {
   connection_required: "invalid",
   credentials_unavailable: "invalid",
   driver_unavailable: "unavailable",
-});
+}, { connection_revoked: "reconnect", credentials_unavailable: "reconnect" });
 
 /** Why a declared document_import source cannot read documents in this partition right now (BL-1003). */
 export interface DocumentImportProblem {
@@ -120,7 +120,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
     checkReader?.();
     if (!usedConnection) return;
     const active = withConnectorConnections(home, store => { const row = store.require(usedConnection!); return store.state(row) === "connected" && row.updated_at === usedRevision; }, "required");
-    if (!active) throw artifactImportErrors.connection_revoked("读取期间连接已断开或改变，请重新授权后导入");
+    if (!active) throw artifactImportErrors.connection_revoked("Document connection changed during import", { key: "workbench.artifacts.error.connection-changed" });
   };
   const offered = ports.offeredPath ? await offeredOriginal(home, ports.projectId, ports.offeredPath, ports.signal) : undefined;
   let cachedImports: ReturnType<typeof documentImports> | undefined;
@@ -136,18 +136,18 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
     },
     async readHtml(html) {
       try { const parsed = await readMaterialHtml(html, { signal: ports.signal }); return { title: parsed.title ?? "", content: parsed.text }; }
-      catch { ports.signal?.throwIfAborted(); throw artifactImportErrors.html_invalid("无法读取这个 HTML 文件，请改用 Markdown 或 TXT 导出"); }
+      catch { ports.signal?.throwIfAborted(); throw artifactImportErrors.html_invalid("HTML import failed", { key: "workbench.artifacts.error.html-unreadable" }); }
     },
     readFileText: file => readOriginalText(file, ports.signal ? { signal: ports.signal } : {}),
     async readExternal(document) {
       const imports = await loadImports(), entry = imports[document.source], service = entry?.service;
-      if (!entry) throw documentErrors.source_invalid("请选择支持的文档来源");
+      if (!entry) throw documentErrors.source_invalid("Unsupported document source", { key: "workbench.artifacts.error.source-required" });
       const registry = await homeIntegrationRegistry(home);
       const wrapReaderCheck = (verify: () => void) => () => {
         try { verify(); }
         catch (error) {
           if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
-            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", { key: "common.error.unavailable" });
+            throw artifactImportErrors.driver_unavailable("Document reader unavailable", { key: "common.error.unavailable" });
           }
           throw error;
         }
@@ -157,7 +157,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         provider = registry.accountRead("documents", entry.id, ports.projectId);
       } catch (error) {
         if (error instanceof ActionError && error.code === "plugin.integration_unavailable") {
-          throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", { key: "common.error.unavailable" });
+          throw artifactImportErrors.driver_unavailable("Document reader unavailable", { key: "common.error.unavailable" });
         }
         throw error;
       }
@@ -165,9 +165,11 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
       checkReader();
       const candidates = listConnectorConnectionViews(home, entry.service).filter(row => readsWith(row, entry) && row.state === "connected");
       const id = document.connection_id || (candidates.length === 1 ? candidates[0]!.connection_id : undefined);
-      if (!id) throw artifactImportErrors.connection_required(candidates.length ? "该来源有多个账号，请选择要使用的连接" : "请先在连接器设置中连接所选文档工具，并授予文档读取权限");
+      if (!id) throw candidates.length
+            ? artifactImportErrors.connection_required("Multiple document accounts available", { key: "workbench.artifacts.error.choose-connection" })
+            : artifactImportErrors.connection_required("Document connection required", { key: "workbench.artifacts.error.connect" });
       const selected = candidates.find(row => row.connection_id === id);
-      if (!selected) throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权");
+      if (!selected) throw artifactImportErrors.credentials_unavailable("Document credentials unavailable", { key: "workbench.artifacts.error.reauthorize" });
       usedConnection = id;
       usedRevision = withConnectorConnections(home, store => store.require(id, service).updated_at, "required");
       try { return await withConnectorRequest(home, id, ports.signal, async signal => {
@@ -176,7 +178,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
         const control = { signal, beforeEffect: beforeDispatch, current: () => { signal.throwIfAborted(); assertConnection(); } };
         let access: Awaited<ReturnType<typeof resolveApiConnection>>;
         try { access = await resolveApiConnection(home, id, control, service); }
-        catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("所选连接不可用，请在连接器设置中重新授权"); }
+        catch { signal.throwIfAborted(); throw artifactImportErrors.credentials_unavailable("Document credentials unavailable", { key: "workbench.artifacts.error.reauthorize" }); }
         const read = async () => {
           const result = await withAccount(home, provider.service.declaration, { kind: "document_import", access }, provider.scope, control,
             call => provider.reader.read({ url: document.url }, call));
@@ -184,7 +186,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
           if (typeof source_id !== "string" || !source_id || typeof source_url !== "string" || typeof title !== "string"
             || typeof content !== "string" || format !== "text" && format !== "markdown" || !Array.isArray(warnings)
             || warnings.some(warning => typeof warning?.key !== "string")) {
-            throw artifactImportErrors.driver_unavailable("该文档来源的读取驱动当前不可用", { key: "common.error.unavailable" });
+            throw artifactImportErrors.driver_unavailable("Document reader unavailable", { key: "common.error.unavailable" });
           }
           return { source: document.source, source_id, source_url, title, content, format, warnings, connection_id: id };
         };
@@ -210,7 +212,7 @@ export async function importLocalArtifactDocument(input: Record<string, unknown>
 /** The offered file as the import reads it: its size now, its bytes or a copy in the 成果库's store when asked. */
 async function offeredOriginal(home: string, projectId: string, path: string, signal?: AbortSignal): Promise<OfferedOriginal> {
   const info = await stat(path).catch(() => undefined);
-  if (!info?.isFile()) throw documentErrors.original_not_offered("交给宿主的原文件已经不在了，请重新选择");
+  if (!info?.isFile()) throw documentErrors.original_not_offered("Offered original is missing", { key: "workbench.artifacts.error.original-missing" });
   return { size_bytes: info.size, read: () => readFile(path, signal ? { signal } : {}), stage: () => stageArtifactOriginal(home, projectId, path, signal) };
 }
 
@@ -229,7 +231,7 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
       if (size > maxBytes) {
         rejected = true;
         chunks.length = 0;
-        reject(documentErrors.too_large(`导入请求超过本机 ${maxBytes} 字节的 JSON 请求缓冲容量，请改用文件上传`, undefined, { max_bytes: maxBytes }));
+        reject(documentErrors.too_large("Inline document exceeds request size limit", { key: "workbench.artifacts.error.import-limit", args: { limit: maxBytes } }, { max_bytes: maxBytes }));
       } else chunks.push(chunk);
     });
     request.on("end", () => {
@@ -239,9 +241,9 @@ export async function readArtifactImportBody(request: IncomingMessage): Promise<
         const body: unknown = JSON.parse(raw);
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("object required");
         resolve(body as Record<string, unknown>);
-      } catch { reject(artifactImportErrors.request_invalid("导入请求必须是有效的 UTF-8 JSON 对象")); }
+      } catch { reject(artifactImportErrors.request_invalid("Expected a UTF-8 JSON object for document import", { key: "common.error.invalid" })); }
     });
     request.on("error", reject);
-    request.on("aborted", () => reject(artifactImportErrors.request_aborted("导入请求已中断，请重新尝试")));
+    request.on("aborted", () => reject(artifactImportErrors.request_aborted("Document import request aborted", { key: "workbench.artifacts.error.interrupted" })));
   });
 }

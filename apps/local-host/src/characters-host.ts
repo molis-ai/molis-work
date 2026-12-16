@@ -23,7 +23,7 @@ export type CharactersHostOptions = Pick<MolisWorkLocalHostOptions, "characterSp
 
 /** The owner-bound Character provider for a project, including its Agent catalog and edit grants. */
 export function charactersActionProvider(runtime: MolisWorkProjectRuntime, options: CharactersHostOptions, agent: () => Omit<CharactersAgentCatalog, "pickedRuntime"> | undefined, homeRows: () => readonly PluginInstanceRecord[], permissions: UnifiedPermissionService | undefined): ActionProviderRegistration {
-  const catalog = () => agent() ?? (() => { throw new Error("内置 Agent 能力目录尚未接通"); })();
+  const catalog = () => agent() ?? (() => { throw new Error("Built-in agent directory not configured"); })();
   return charactersProvider(runtime, { ...characterActionPorts(options, LOCAL_PERSON_ACTOR_ID, runtime.project_id),
     pluginTemplates: characterPluginTemplates(options.homeDirectory, runtime.project_id, pluginInstallRecords(runtime.store.db), homeRows) }, {
     listRuntimes: () => catalog().listRuntimes(),
@@ -68,7 +68,7 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
   const home = resolveConfiguredHome(options.homeDirectory);
   const discovery = createCharacterDiscovery({ userHome: homedir() });
   const spawn = (request: PtySpawnRequest) => {
-    if (!options.characterSpawn) throw characterErrors.invalid("原生终端尚未接通");
+    if (!options.characterSpawn) throw characterErrors.invalid("Native terminal not configured", { key: "common.error.invalid" });
     return options.characterSpawn(request);
   };
   const workspaces = async () => options.workspacesFor ? await options.workspacesFor(projectId)
@@ -77,13 +77,13 @@ function characterActionPorts(options: CharactersHostOptions, actorId: string, p
     imports: {
       previewFile: input => {
         const file = discovery.get(input.candidate_id)?.skills.find(skill => skill.id === input.skill_id)?.files.find(file => file.path === input.path);
-        if (!file) throw characterErrors.invalid("文件不在已预览的导入快照中，请重新扫描");
+        if (!file) throw characterErrors.invalid("Import preview expired or missing file", { key: "workbench.characters.error.rescan-required" });
         return file.encoding === "utf8" ? file : { path: file.path, encoding: file.encoding, bytes: Buffer.byteLength(file.content, "base64") };
       },
       discover: input => discovery.discover(input),
       source: candidateId => {
         const snapshot = discovery.get(candidateId);
-        if (!snapshot) throw characterErrors.invalid("扫描预览已过期，请重新扫描电脑上的 AI 工具");
+        if (!snapshot) throw characterErrors.invalid("Import preview expired or missing file", { key: "workbench.characters.error.rescan-required" });
         return snapshot;
       },
       ...characterNativeExecution({ home, actorId, projectId, workspaces, spawn, executable: runtime => discovery.executable(runtime),
@@ -105,7 +105,7 @@ export function resolveRoleCharacter(homeDirectory: string | undefined, actorId:
   const handle = charactersStore.open(resolveConfiguredHome(homeDirectory), actorId);
   try {
     const resolved = handle.service.roles.effective(projectId, choice);
-    if (resolved.kind !== "role") throw characterErrors.invalid("没有选角色");
+    if (resolved.kind !== "role") throw characterErrors.invalid("Missing role selection", { key: "workbench.characters.error.select-role" });
     return handle.service.roles.snapshot(projectId, resolved.role);
   } finally { handle.close(); }
 }

@@ -953,7 +953,7 @@ test("project catalog rejects retired GoalBoard owner metadata", async () => {
     }
     await assert.rejects(
       () => openMolisWorkProjectCatalog({ homeDirectory: home }),
-      (error: unknown) => error instanceof Error && error.message.includes("不会复用未知项目目录数据库"),
+      { code: "catalog.unknown_database", text_key: "common.error.invalid" },
     );
   });
 });

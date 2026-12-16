@@ -17,8 +17,6 @@ import { ACTION_ERROR_KIND_NAMES, ActionError, isActionRecovery, type ActionErro
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readWorkbenchText } from "../ui-error-words.js";
 import { releaseChannelHandles, resolveLiveHandle, sendDatabaseBridges } from "./host-adapters.js";
 import { Mailslot } from "./mailslot.js";
 import type { ExtensionHostLaunch } from "./launch.js";
@@ -55,9 +53,9 @@ receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
 sendDatabaseBridges();
 sendLifetimesAs(handleLifetime);
 
-const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden" });
+const refused = (message: string) => new ActionError("extension_host.call_refused", message, { kind: "forbidden", text_key: "common.error.forbidden" });
 /** A call into a plugin instance that is not running, or that stopped while the call ran. */
-export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { kind: "unavailable", details: { plugin_uuid } });
+export const pluginStopped = (plugin_uuid: string) => new ActionError("extension_host.plugin_stopped", "The plugin stopped", { text_key: "common.error.plugin-unavailable", kind: "unavailable", details: { plugin_uuid } });
 
 /** Which plugin an instance runs, for what the person and the logs are told about it. */
 export interface ExtensionHostPlugin {
@@ -165,7 +163,7 @@ class PluginChannel {
       // The Host blocks only on what must stay synchronous: an `async` function's caller gets a promise anyway.
       waitsOnAsync: false,
       startSyncWatch: () => this.#startSyncWatch(),
-      syncRequired: () => new ActionError("actions.async_required", "可用性检查必须同步完成"),
+      syncRequired: () => new ActionError("actions.async_required", "Availability checks must be synchronous", { text_key: "common.error.internal" }),
       adapt: () => { throw refused("A plugin cannot send a Host service"); },
       resolveHandle: token => resolveLiveHandle(this.plugin, token),
     });
@@ -409,7 +407,7 @@ export class ExtensionHost {
   #notAnswering(plugin: string): Error {
     const about = this.#plugins.get(plugin)?.about, text_key = "workbench.extension-host.plugin-not-answering", text_args = { plugin: about?.name ?? plugin };
     // The Host's own words, raised around the plugin's call: they pass the plugin's door (`platformRefusal`), which drops foreign keys.
-    const error = platformRefusal(new ActionError("extension_host.not_answering", readWorkbenchText(text_key, null, textArgs(text_args)), {
+    const error = platformRefusal(new ActionError("extension_host.not_answering", "Plugin stopped responding", {
       kind: "timeout", details: { plugin_uuid: about?.plugin_uuid ?? plugin }, text_key, text_args,
     }));
     if (this.#end(plugin, error)) this.options.onExit?.(instanceOf(plugin), error);

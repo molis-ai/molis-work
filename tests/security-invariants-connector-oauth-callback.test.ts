@@ -612,7 +612,7 @@ describe("Decision 92 installed connector authorization", () => {
     assert.equal(connectorProtocolSecrets(home, result.connectionId).get("access"), access);
     assert.equal(JSON.parse(connectorProtocolSecrets(home, result.connectionId).get("oauth")!).refresh_token, refresh);
     assert.equal(JSON.stringify(result).includes(access), false);
-    await assert.rejects(createAgentConnectorPorts(home).resolveMcpCredential("connector-mcp:" + result.connectionId), /原生传输/u);
+    await assert.rejects(createAgentConnectorPorts(home).resolveMcpCredential("connector-mcp:" + result.connectionId), { code: "connector.request.native_transport", text_key: "workbench.agent-connector.error.native" });
     assert.deepEqual((await mcp.callMcpConnectionTool(home, result.connectionId, "fixture_tool", {})).content,
       [{ type: "text", text: "tool result" }]);
     await host.uninstall();

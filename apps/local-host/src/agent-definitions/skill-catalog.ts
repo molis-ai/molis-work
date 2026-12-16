@@ -221,7 +221,7 @@ export class SkillCatalog {
       const settings = this.ports.definitions.skills.effectiveSettings(scopeOf(caller));
       for (const skill of selected) {
         const reason = this.refusal(skill, skill.ref, caller, settings.get(skillUseKey(skill.ref)));
-        if (reason) throw skillErrors.read_refused(`The selected skill is unavailable (${reason}).`, undefined, { reason });
+        if (reason) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason });
       }
     });
   }
@@ -257,8 +257,8 @@ export class SkillCatalog {
   readSource(caller: ActionCallContext, ref: SkillSelection): Promise<SkillAuthoredSource> {
     return this.withSnapshot(caller, skills => {
       const skill = skills.find(item => isDeepStrictEqual(item.ref, ref));
-      if (!skill) throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试");
-      try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("这个技能已经不是目录里的当前版本，请刷新后再试"); }
+      if (!skill) throw skillErrors.authored_unknown("Skill version no longer current", { key: "workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the" });
+      try { skill.assertCurrent(); } catch { throw skillErrors.authored_unknown("Skill version no longer current", { key: "workbench.settings-skills.the-skill-version-or-setting-changed-refresh-the" }); }
       return { skill_id: ref.skill_id, scope: skill.pack.scope, mine: isOwnSkill(skill), ...skillFields(skill) };
     });
   }
@@ -267,20 +267,20 @@ export class SkillCatalog {
     return this.withSnapshot(caller, (skills, settings) => {
       const skill = skills.find(item => item.ref.install_id === ref.install_id && item.ref.skill_id === ref.skill_id);
       const reason = this.refusal(skill, ref, caller, settings.get(settingKey(ref.install_id, ref.skill_id)));
-      if (reason) throw skillErrors.read_refused("这个技能当前不能读取", undefined, { reason });
+      if (reason) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason });
       const resource = skill!.declaration.resources?.find(item => item.path === path);
-      if (!resource) throw skillErrors.resource_undeclared("技能没有声明这个附带文件");
+      if (!resource) throw skillErrors.resource_undeclared("Undeclared skill resource", { key: "common.error.not-found" });
       let bytes: Buffer;
       try { bytes = Buffer.from(this.ports.resource(skill!, path)); }
-      catch { throw skillErrors.read_refused("技能的附带文件无法读取", undefined, { reason: "resource_invalid" }); }
+      catch { throw skillErrors.read_refused("Skill resource missing or unreadable", { key: "workbench.skill-catalog.error.resource-unavailable" }, { reason: "resource_invalid" }); }
       if (bytes.length !== resource.bytes || createHash("sha256").update(bytes).digest("hex") !== resource.sha256)
-        throw skillErrors.read_refused("技能的附带文件与声明不符", undefined, { reason: "resource_invalid" });
+        throw skillErrors.read_refused("Skill resource does not match its declaration", { key: "common.error.forbidden" }, { reason: "resource_invalid" });
       // A resource is its Skill's: reading one is choosing that Skill, so it counts as the body does — but only once the
       // resource itself is known to be readable and unchanged. A refused read never takes one of the round's choices or
       // writes a use (S-skill-catalog).
       const data = methodData(skill!);
       const chosen = this.roundPick(skill!, ref, caller, data.budgetText);
-      if (chosen) throw skillErrors.read_refused("这个技能当前不能读取", undefined, { reason: chosen });
+      if (chosen) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason: chosen });
       this.holdRead(caller, [skill!]);
       useSkillConnections(data.connections);
       const encoding = resource.media_type.startsWith("text/") || resource.media_type === "application/json" ? "utf8" : "base64";
@@ -346,7 +346,7 @@ export class SkillCatalog {
   }
 
   async setState(caller: ActionExecutionContext, input: SkillSettingsSetRequest): Promise<SkillCatalogEntry> {
-    if (input.scope === "project" && !caller.project_id) throw skillErrors.scope_mismatch("需要当前项目才能设置项目技能");
+    if (input.scope === "project" && !caller.project_id) throw skillErrors.scope_mismatch("Project skill requires a project", { key: "workbench.skill-catalog.error.project-required" });
     const scoped = input.scope === "home" ? { ...caller, project_id: null } : caller;
     // Await authority, then recheck the captured installation synchronously before committing. The person sets what their list shows:
     // the same view decides whether the plugin is on, so a Skill listed as available is never refused as locked.
@@ -355,12 +355,12 @@ export class SkillCatalog {
     caller.assert_authority_current?.();
     caller.signal?.throwIfAborted();
     const skill = skills.find(item => item.ref.install_id === input.install_id && item.ref.skill_id === input.skill_id);
-    if (!skill) throw skillErrors.not_found("这个范围里没有这个技能");
+    if (!skill) throw skillErrors.not_found("Skill missing in selected scope", { key: "workbench.skill-catalog.error.not-found" });
     skill.assertCurrent();
-    if (input.scope === "home" && skill.pack.scope !== "home") throw skillErrors.scope_mismatch(readWorkbenchText("workbench.scene.scope_mismatch", caller.locale ?? DEFAULT_WEB_LOCALE));
+    if (input.scope === "home" && skill.pack.scope !== "home") throw skillErrors.scope_mismatch("Project skill cannot be configured at Home scope", { key: "workbench.scene.scope_mismatch" });
     const availability = skill.availability;
     if (!availability.available && SKILL_SETTINGS_LOCKED_REASONS.some(reason => reason === availability.reason))
-      throw skillErrors.settings_locked("请先恢复技能所在的插件", undefined, { reason: availability.reason });
+      throw skillErrors.settings_locked("Skill settings locked by plugin state", { key: "workbench.skill-catalog.error.restore-plugin" }, { reason: availability.reason });
     const store = this.ports.definitions.skills, scope = scopeOf(scoped);
     const record = skillSettingReceipt(caller, input);
     const previous = record ? store.setting(scope, input.install_id, input.skill_id) : undefined;

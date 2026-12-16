@@ -213,7 +213,7 @@ test("APR-11: a selected app losing its last window can return to the list and s
   assert.notEqual(listTarget.identity, before.identity);
   assert.equal(listTarget.scope, "desktop:no-app");
   assert.match(new TextDecoder().decode(await f.surface.observe("accessibility-tree", f.control, listTarget)), /Notes/u);
-  await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), /原应用已变化/u);
+  await assert.rejects(f.surface.perform({ what: "key", keys: ["Enter"] }, f.control, before), { code: "computer.outside_target", text_key: "workbench.computer.error.app-changed" });
   await f.surface.perform({ what: "app", app: f.other.bundle_id }, f.control, listTarget);
   const opened = f.frames.filter(frame => frame.op === "app.open").at(-1)?.params;
   assert.deepEqual({ bundle_id: opened?.bundle_id, expected_window: opened?.expected_window }, { bundle_id: f.other.bundle_id, expected_window: null });

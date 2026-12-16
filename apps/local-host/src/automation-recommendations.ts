@@ -1,3 +1,4 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceReadActions } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 import { AUTOMATION_PROVIDER_ID, automationRecommendationActions, type AutomationReportSaveResult } from "@molis-ai/molis-work-contracts/services/automation-recommender";
@@ -26,7 +27,7 @@ export interface RecommendationEntry {
   /** Where the Assistant's card goes, when the request came through a project page that has the Assistant. */
   readonly assistant?: AutomationOfferHooks;
 }
-const door = webEntryDoor<RecommendationEntry>("automation-recommendations", () => "请从当前项目的本机页面打开建议");
+const door = webEntryDoor<RecommendationEntry>("automation-recommendations", () => uiText.text("workbench.automation.error.entry-required"));
 const a = automationRecommendationActions;
 const offering = new Set<string>();
 const subject = (entry: RecommendationEntry, caller: ActionExecutionContext) => ({

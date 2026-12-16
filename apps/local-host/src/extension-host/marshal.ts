@@ -55,7 +55,20 @@ let lifetimeOf: (value: object) => PromiseLike<unknown> | undefined = () => unde
 export function sendLifetimesAs(find: typeof lifetimeOf): void { lifetimeOf = find; }
 
 export interface FunctionRef { readonly [REF]: number; readonly [ASYNC]?: true; readonly [PROPS]?: Record<string, unknown> }
+/** A callback error may make a round trip through the Host while a transaction rolls back. */
+const callbackIds = new WeakMap<Error, number>();
+let nextCallbackId = 0;
+export function markCallbackError(error: Error): number {
+  const id = ++nextCallbackId;
+  callbackIds.set(error, id);
+  return id;
+}
+export function callbackErrorId(error: unknown): number | undefined {
+  return error instanceof Error ? callbackIds.get(error) : undefined;
+}
+
 export interface SentError {
+  readonly callback_id?: number;
   readonly [ERROR]: true;
   readonly name: string;
   readonly message: string;
@@ -356,6 +369,7 @@ export function sendError(error: unknown): SentError {
   const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; recovery?: unknown };
   return {
     [ERROR]: true, name: source.name, message: source.message,
+    ...(callbackIds.has(source) ? { callback_id: callbackIds.get(source) } : {}),
     ...(typeof fields.code === "string" ? { code: fields.code } : {}),
     ...(typeof fields.kind === "string" ? { kind: fields.kind } : {}),
     ...(fields.details !== undefined ? { details: safeData(fields.details) } : {}),
@@ -377,9 +391,8 @@ let coded: (sent: SentError) => Error = sent => {
 };
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }
 export function receiveError(sent: SentError): Error {
-  if (sent.code !== undefined) return coded(sent);
-  const error = new Error(sent.message);
-  error.name = sent.name;
+  const error = sent.code !== undefined ? coded(sent) : Object.assign(new Error(sent.message), { name: sent.name });
+  if (sent.callback_id !== undefined) callbackIds.set(error, sent.callback_id);
   return error;
 }
 

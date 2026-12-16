@@ -22,7 +22,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
   const whileRuntimeIsOurs = async <T>(work: () => Promise<T>): Promise<T> => {
     try { return await work(); }
     catch (error) {
-      if ((error as { code?: unknown }).code === "agent.storage_busy") throw new ProjectDeletedDeferred("对话放在 Agent 执行服务里，而它正由另一个 Molis Work 进程使用；那个进程会接着清理，或关闭它后重试");
+      if ((error as { code?: unknown }).code === "agent.storage_busy") throw new ProjectDeletedDeferred("Another process holds the agent sessions store and will resume cleanup");
       throw error;
     }
   };
@@ -30,7 +30,7 @@ export function registerAgentSessionsProjectDeletion(ports: {
   const lifecycle = async () => {
     await ports.ready();
     const found = ports.agentHost.adapter("prologue").sessionLifecycle;
-    if (!found) throw hostErrors.project_conversations_unremovable("Agent 执行服务没有提供删对话的入口，这个项目的对话还在；这一步留着", { key: "common.error.project-conversations-unremovable" });
+    if (!found) throw hostErrors.project_conversations_unremovable("Agent runtime cannot delete project sessions", { key: "common.error.project-conversations-unremovable" });
     return found;
   };
   return projectDeletedHooksFor(ports.homeDirectory).register({ ...AGENT_SESSIONS_OWNER, alive: ports.alive,

@@ -142,7 +142,7 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
         // Direct trusted owner entry deliberately isolates A3. A plugin-facing publish of this type would be refused earlier
         // by the Runtime client, so this assertion does not claim that an undeclared publication passed through that client.
         assert.throws(() => write("example.undeclared", "owner-refused"), { code: "artifacts.artifact.type_undeclared",
-          message: `${rig.manifest.plugin_uuid} 没有在 artifacts.produces 声明 example.undeclared@1，不能写入成果库` });
+          kind: "invalid", details: { producer_plugin_id: rig.manifest.plugin_uuid, artifact_type_id: "example.undeclared" } });
         assert.deepEqual(rig.versions.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
         assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "owner-refused"), []);
         assert.equal(rig.store.eventCursor(DEMO_PROJECT_ID), before, "A3 refusal records no version or business event");
@@ -161,7 +161,7 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
     assert.deepEqual([bound, released], [1, 1]);
     assert.throws(() => write(rig.manifest.artifacts.produces[0].artifact_type_id, "after-release"), {
       code: "artifacts.artifact.type_undeclared",
-      message: `${rig.manifest.plugin_uuid} 没有找到这个项目的插件监督器，不能确认它装着，不能写入成果库`,
+      kind: "invalid", details: { producer_plugin_id: rig.manifest.plugin_uuid, artifact_type_id: rig.manifest.artifacts.produces[0].artifact_type_id },
     }, "the view was actually removed, not merely made ineffective");
     assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "after-release"), []);
   } finally { rig.store.close(); rmSync(directory, { recursive: true, force: true }); }

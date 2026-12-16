@@ -1,3 +1,7 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { computerErrors } from "./computer-errors.js";
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +28,7 @@ interface ComputerStep {
   readonly app: { readonly bundle_id: string; readonly name: string } | null;
   /** What happened, in the person's words. */
   readonly summary: string;
+  readonly failure?: Pick<ActionError, "code" | "text_key" | "text_args">;
   /** Prologue's receipt for an action: its state, how many times it acted, and why not when it did not. */
   readonly receipt?: { readonly state: string; readonly actions: number; readonly refusal?: string; readonly why?: string };
   /** File name of the step's redacted screenshot in the record folder; dropped when the retention period ends. */
@@ -54,10 +59,26 @@ export interface ComputerRecord {
   readonly ended_at: string | null;
   /** completed / failed / stopped; null while the round runs. */
   readonly outcome: "completed" | "failed" | "stopped" | null;
-  readonly unfinished: readonly string[];
+  readonly unfinished: readonly number[];
   readonly steps: readonly ComputerStep[];
   /** Set when the screenshots were removed at the end of the retention period. */
   readonly shots_removed_at: string | null;
+}
+
+export function computerStepFailure(error: unknown): ComputerStep["failure"] {
+  return error instanceof ActionError ? { code: error.code, text_key: error.text_key, text_args: error.text_args }
+    : { code: "actions.execution_failed", text_key: "common.error.internal" };
+}
+
+/** Finish a step’s summary in the reader’s language, including the unfinished list that points to those same steps. */
+export function presentComputerRecord(record: ComputerRecord) {
+  const steps = record.steps.map(step => {
+    if (!step.failure) return step;
+    const reason = resolveActionErrorText(step.failure) ?? readWorkbenchText("common.error.internal");
+    const summary = step.summary ? readWorkbenchText("workbench.computer-record.error.step-failure", undefined, textArgs({ step: step.summary, reason })) : reason;
+    return { ...step, summary };
+  });
+  return { ...record, steps, unfinished: record.unfinished.map(index => steps[index]!.summary) };
 }
 
 export class ComputerRecords {
@@ -69,7 +90,7 @@ export class ComputerRecords {
   }
 
   private folder(id: string): string {
-    if (!COMPUTER_RECORD_ID.test(id)) throw new Error("记录编号不对");
+    if (!COMPUTER_RECORD_ID.test(id)) throw computerErrors.invalid("Invalid computer record id", { key: "common.error.invalid" });
     return path.join(this.root, id);
   }
 
@@ -119,7 +140,7 @@ export class ComputerRecords {
     return this.save({ ...record, steps: [...record.steps, next] });
   }
 
-  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly string[] }): ComputerRecord | null {
+  finish(id: string, input: { readonly outcome: "completed" | "failed" | "stopped"; readonly unfinished: readonly number[] }): ComputerRecord | null {
     const record = this.get(id);
     if (!record || record.ended_at) return record;
     return this.save({ ...record, ended_at: new Date().toISOString(), outcome: input.outcome,

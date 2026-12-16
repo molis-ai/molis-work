@@ -77,13 +77,13 @@ function followedSkills(
     const platform = hostMethod(ref.source.plugin_id, ref.skill_id)?.body ?? pack?.bodies.find(item => item.entry_id === ref.skill_id)?.body;
     const samePlugin = ref.source.kind === "plugin" && ref.source.plugin_id === ownerId;
     if (platform === undefined && !pack && !samePlugin) {
-      throw skillErrors.read_refused(`An instruction follows only its own plugin's or the platform's Skills, not ${ref.skill_id}.`, undefined, { reason: "not_named" });
+      throw skillErrors.read_refused("Instruction references a skill outside its owner", { key: "common.error.forbidden" }, { reason: "not_named" });
     }
     const ownMethod = samePlugin && declaredMethods !== undefined
       ? declaredMethods.find(item => item.skill_id === ref.skill_id)?.body
       : definitions.method(ref.source.plugin_id, ref.skill_id)?.body;
     const body = platform ?? (pack ? undefined : ownMethod);
-    if (!body?.trim()) throw skillErrors.read_refused(`The Skill ${ref.skill_id} this call follows is not available.`, undefined, { reason: "not_current" });
+    if (!body?.trim()) throw skillErrors.read_refused("Selected skill unavailable", { key: "workbench.skill-catalog.error.unreadable" }, { reason: "not_current" });
     return stripSkillFrontmatter(body).trim();
   });
 }

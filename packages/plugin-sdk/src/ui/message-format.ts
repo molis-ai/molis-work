@@ -35,6 +35,7 @@ const DATE_OPTIONS: Readonly<Record<Exclude<TextDateStyle, "relative">, Intl.Dat
   weekday: { weekday: "long" },
   "weekday-narrow": { weekday: "narrow" },
   "month-day": { month: "long", day: "numeric" },
+  "month-day-time": { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" },
   "weekday-month-day": { weekday: "short", month: "long", day: "numeric" },
   "year-month": { year: "numeric", month: "long" },
 };

@@ -2502,13 +2502,6 @@
     "workbench.assistant-materials.unsaved-edits": "Unsaved edits",
     "workbench.assistant-materials.viewing-title": "Viewing: {title}",
     "workbench.assistant-notice.attention": "Waiting for you",
-    "workbench.assistant-notice.attention-count": {
-      "plural_arg": "count",
-      "forms": {
-        "one": "{count} item needs your attention",
-        "other": "{count} items need your attention"
-      }
-    },
     "workbench.assistant-notice.completed": "“{title}” is done.",
     "workbench.assistant-notice.subtask-result": "Sub-task “{title}” has an update.",
     "workbench.assistant-notice.dismiss": "Got it",
@@ -2574,7 +2567,6 @@
         "other": "Review {count} plugin notifications"
       }
     },
-    "workbench.assistant-notice.waiting": "Waiting for you: {count}",
     "workbench.assistant-notice.waiting-input": "“{title}” is waiting for your answer.",
     "workbench.assistant-notice.waiting-review": "“{title}” is waiting for you to confirm a change.",
     "workbench.assistant-outcome.open-title": "Open “{title}”",

@@ -92,7 +92,7 @@ interface PluginRoundReport {
 
 export interface AgentHostComposition {
   /**
-   * Resolves only this live installation's declarations and the project's verified workspaces. `reads` is a read-only business round (a
+   * Resolves only this live installation's declarations and the project's verified workspaces. `reads` is a read-only round (a
    * task's round, say): its gateway reads what the project's enabled parts offer. An optional report is bound separately to a single
    * command of the launching installation for the lifetime of its call (2026-12-10).
    */
@@ -485,7 +485,7 @@ async function startAuthority(
     actions: async (runtimeId, validate, session, skillRound, memory) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
-      // must also allow every action. A read-only business round sees only the project's read queries. The session is checked by the Host,
+      // must also allow every action. A read-only round sees only the project's read queries. The session is checked by the Host,
       // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
       const source = reads || report ? scopedRoundHost(localHost, view => reads === true && view.operation === "query"
         && view.action.effect === "read" && view.action.scope === "project") : localHost;

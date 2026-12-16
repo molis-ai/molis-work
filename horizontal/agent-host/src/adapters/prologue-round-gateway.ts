@@ -18,7 +18,7 @@ import type { RoundState } from "./prologue-node-kit.js";
 type Memory = RoundState["memoryRounds"] extends Map<string, infer M> ? M : never;
 
 /**
- * The round's actions: the business gateway's three tools, or one tool per frozen action. What the round really keeps,
+ * The round's actions: the capability gateway's tools, or one tool per frozen action. What the round really keeps,
  * forgets and changes is counted for the stop check; a call to a capability that is gone is refused before review.
  * Scenario-specific per-round tools and hooks plug in through `extensions` with uniform lifecycle cleanup.
  */
@@ -55,7 +55,7 @@ export function roundGateway(
     actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
   }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
-  // A business round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
+  // A round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
   const memory = input.action_gateway?.client.memory;
   const memoryDone: Memory = { keep: 0, forget: 0, off: !memory, without: { keep: !!memory && !memory.remember, forget: !!memory && !memory.forget } };
   if (input.action_gateway) state.memoryRounds.set(input.session_id, memoryDone); else state.memoryRounds.delete(input.session_id);

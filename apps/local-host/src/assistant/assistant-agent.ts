@@ -34,7 +34,7 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
 ];
 
 /**
- * One business role. It runs with no directory; its real work is the unified actions the Host gives it for the
+ * The Assistant's roles. A round has no folder unless the person gave it one; its real work is the unified actions the Host gives it for the
  * work's scope, queries directly and commands under the effect policy.
  */
 export const ASSISTANT_AGENT: AgentManifest = {

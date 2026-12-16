@@ -228,7 +228,7 @@ const startInput = { type: "object", required: ["session", "task", "role_id"], p
     steps: { type: "array", items: { type: "object", required: ["id", "title", "acceptance"], properties: {
       id: entryId, title: string, acceptance: string, depends_on: ids, parent_id: entryId,
       story_points: { anyOf: [{ type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, { type: "null" }] }, estimate_source: { enum: ["agent", "human"] }, estimate_reason: string } } } } },
-  continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string, browser: { const: false },
+  continue_plan_of: entryId, queued_wait_id: entryId, queued: { anyOf: [{ enum: ["carry", "leave"] }, ids] }, session_title: string,
   history: { enum: ["session", "digest"] },
   subagent_workspaces: { type: "array", items: { type: "object", required: ["worktree_id", "directory"], properties: { worktree_id: entryId, directory: directoryInput } } },
   character: { anyOf: [CHARACTER_TASK_SELECTION_SCHEMA, { type: "null" }] }, session: sessionRef, task: { type: "string", minLength: 1 }, material_notice_offsets: MATERIAL_NOTICE_OFFSETS_SCHEMA, role_id: entryId,

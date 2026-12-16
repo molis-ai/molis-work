@@ -158,8 +158,8 @@ export interface PrologueStartInput {
   /** The supplements waiting in the session that this round takes (agent-inputs). */ queued?: import("@molis-ai/molis-work-contracts/services/agent-inputs").AgentQueuedInputs;
   /** The session's name as the person sees it. */
   session_title?: string;
-  /** `false`: no side panel browser for this round. */
-  browser?: false;
+  /** The Host's trusted caller gave the round the project's side panel (`AgentFrozenRole.side_panel`). */
+  side_panel?: true;
 }
 
 /** Host observation times only; the SDK ledger owns content and execution state. */

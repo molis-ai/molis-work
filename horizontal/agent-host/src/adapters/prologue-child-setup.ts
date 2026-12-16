@@ -157,7 +157,8 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
     assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, { tools: input.character.tools, execution: input.provenance.frozen.execution, folder: input.root_path !== undefined });
-    const tools = [...role.host_tools.map(prologueToolName), ...(input.action_gateway ? childGatewayTools(actionNames, role.execution) : [])];
+    // Through the gateway a child changes nothing its parent may not change, even in its own folder (C-11).
+    const tools = [...role.host_tools.map(prologueToolName), ...(input.action_gateway ? childGatewayTools(actionNames, input.provenance.frozen.execution === "operate" ? role.execution : "read-only") : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
     const id = childRoleId(role, tools, delivery);
     return { role, delivery, registered: await ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets) };

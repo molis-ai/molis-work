@@ -5,7 +5,7 @@ import { CONVERSATION_HOST_TOOLS, type AgentManifest, type PluginMethodDefinitio
 export const TODO_ORGANIZER_ROLE = "organizer";
 
 /**
- * 待办整理师: an optional specialist the Assistant can hand organizing to, or the person can pick. A business role: no
+ * 待办整理师: an optional specialist the Assistant can hand organizing to, or the person can pick. A role with no folder tools: no
  * directory, only the unified actions it is given; every write still goes through the person's review.
  */
 export const todoAgentManifest: AgentManifest = {

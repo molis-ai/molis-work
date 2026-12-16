@@ -27,7 +27,7 @@ export interface AgentStartExecution extends ActionCallOrigin {
   beforeDispatch?(): void | (() => void) | Promise<void | (() => void)>;
   /** Release Host-only selected material controls at rejection or actual Run termination. */
   disposeDispatch?(): void;
-  /** Bind the real business child before its first Run freezes tools; re-resolve on an explicit continuation. */
+  /** Bind a gateway round's real child before its first Run freezes tools; re-resolve on an explicit continuation. */
   subagentGateway?(role: AgentFrozenSubagentRole, session: AgentSessionRef): Promise<NonNullable<AgentFrozenRole["action_gateway"]>>;
   /** Current declaration and execution ceiling, checked again at the child's actual dispatch. */
   assertSubagent?(role: Pick<AgentFrozenSubagentRole, "role_id" | "execution" | "host_tools">): void;
@@ -420,7 +420,7 @@ export interface AgentSubagentWorkspace {
 }
 
 /**
- * Sub-tasks a business round hands to separate works of the same person and scope (the Host's delegation, where the
+ * Sub-tasks a round hands to separate works of the same person and scope (the Host's delegation, where the
  * runtime has no sub-agents of its own). Each delegated work is a real work with its own session: its changes still
  * wait for the person's confirmation, and it cannot delegate further.
  */
@@ -587,7 +587,7 @@ export interface AgentActionClient {
   /**
    * Trusted Host composition only: the frozen model's text budget for the `auto` Skills this round reads of its own choice
    * (`skillAutoChars` of its context window, user decision D-15). The client writes it into the `skill_round.auto_chars` of its
-   * later calls. Absent, or never called because the window is not known: the round reads no Skill of its own choice. A business
+   * later calls. Absent, or never called because the window is not known: the round reads no Skill of its own choice. A gateway
    * subagent's client keeps it; the child is budgeted from the window of the model it runs on when it is bound.
    */
   budgetSkills?(autoChars: number): void;
@@ -605,6 +605,11 @@ export interface AgentFrozenRole {
   actions?: { tools: ActionView[]; client: AgentActionClient };
   character_skill_ids?: string[];
   subagent_workspaces?: AgentSubagentWorkspace[];
+  /**
+   * Trusted Host composition only: the round may use the project's side panel (specs/archive/side-panel), under the person's switches;
+   * a round that may not operate only looks. Never from a plugin's start.
+   */
+  side_panel?: true;
   /** Trusted Host composition only: where the round works, frozen into its record (`directories`). */
   directories?: RunDirectories;
   subagents?: AgentFrozenSubagentRole[];
@@ -662,11 +667,6 @@ interface AgentStartInputFields extends MaterialNotices {
   /** The supplements waiting in this session that the round takes (agent-inputs); none when absent, unless the session says `auto`. */ queued?: import("./agent-inputs.js").AgentQueuedInputs;
   /** The session's name as the person sees it, for the project's list of work under way. */
   session_title?: string;
-  /**
-   * `false`: this round gets no side panel browser even where its project has one (specs/archive/side-panel) — e.g. a delegated
-   * work running beside its parent. Absent: a round in a project with a browser may use it (a read-only round only looks).
-   */
-  browser?: false;
   /**
    * How earlier rounds of the session reach this one. Absent or `session` carries every earlier round verbatim, tool
    * output included. `digest` starts without that raw history: the task itself carries the caller's digest of earlier

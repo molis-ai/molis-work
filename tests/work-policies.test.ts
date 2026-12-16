@@ -293,8 +293,9 @@ test("surface access and notices follow this round's actual attachment on the SD
     const owner = { project_id: "policy", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "fixture", actor_id: "owner", role_id };
     const session = await adapter.createSession({ ...owner, title: "Surface" });
     const before = requests.length;
-    const handle = await host.start("prologue", { ...owner, session, task: "Describe the available controls.",
-      ...(access === "off" ? { browser: false as const } : {}) }, {
+    const handle = await host.start("prologue", { ...owner, session, task: "Describe the available controls." }, {
+      // The Assistant's own conversation is given the side panel by its trusted Host caller; a reply in a thread is not.
+      ...(access === "off" ? {} : { sidePanel: true as const }),
       manifest, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage(locale),
       actions: async () => ({ discover: async () => [], invoke: async () => assert.fail("unexpected action") }),
     });
@@ -308,7 +309,8 @@ test("surface access and notices follow this round's actual attachment on the SD
       assert.equal(system.split(prompt.body).length - 1, Number(expected.includes(id)), id);
     }
     const attached = expected.includes("browser") || expected.includes("desktop");
-    const tools = wire.tools.map(tool => tool.name);
+    // A thread reply is given nothing to act on: it sends the model no tools at all.
+    const tools = (wire.tools ?? []).map(tool => tool.name);
     assert.equal(tools.includes("surface-act"), attached && access === "operate");
     assert.equal(tools.includes("surface-observe"), attached);
     assert.ok(system.endsWith(replyLanguageLine(replyLanguage(locale).name)));
@@ -390,7 +392,7 @@ test(`desktop ${outcome} keeps the original outcome and no diagnostic in the SDK
   const pending = Promise.withResolvers<AgentReviewRequest>();
   t.after(queue.observe(review => pending.resolve(review)));
   const handle = await host.start("prologue", { ...owner, session, task: "Use the Save As menu item in this app." }, {
-    manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("ja"),
+    sidePanel: true, manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: [], reply_language: replyLanguage("ja"),
   });
   const terminal = completed(adapter, handle.ref);
   const review = await Promise.race([pending.promise, terminal.then(() => null)]);

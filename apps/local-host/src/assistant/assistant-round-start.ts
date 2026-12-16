@@ -29,7 +29,7 @@ export function roundStartInput(work: StoredWork, round: {
   original_input?: Omit<HostOfferedOriginalInput, "action">; continued_from?: AgentRunRef;
   resume_answer?: AgentStartRequest["resume_answer"];
   queued?: AgentStartRequest["queued"];
-  /** A round that only reports: it never drives the side panel's browser. */
+  /** A round that only reports. */
   report_only?: true;
   /** The person asked for this round to run without automatic Skills. */
   auto_skills?: false;
@@ -49,8 +49,6 @@ export function roundStartInput(work: StoredWork, round: {
     ...(materials.some(item => item.kind === "image") ? { image_materials: materials.filter(item => item.kind === "image" && item.image)
       .map(item => ({ material_id: item.material_id, title: item.title, attachment: structuredClone(item.image!.attachment), media_type: item.image!.media_type })) } : {}),
     history: round.history ?? "session", queued: round.queued ?? "carry", budget: { max_turns: round.maxTurns }, skills: [], ...(round.auto_skills === false ? { auto_skills: false as const } : {}), session_title: work.title,
-    // The project's side panel browser is the person's work surface: a work delegated in the background never drives it.
-    ...(work.delegated_by || work.reply_target || round.report_only ? { browser: false as const } : {}),
     // The chosen role really carries the round: the Host pins its version (the session's earlier one for the same choice) or refuses.
     ...(work.character ? { character: work.character.ref } : {}),
   };

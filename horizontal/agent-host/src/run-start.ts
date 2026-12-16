@@ -128,6 +128,10 @@ export function assertKnownRoleTools(role: AgentRoleDeclaration, manifest: Agent
   }
   const unknown = [role, ...children].flatMap(item => item.host_tools ?? []).find(tool => !isAgentTool(tool));
   if (unknown !== undefined) throw agentErrors.role_tool_unknown(`角色 ${role.role_id} 声明的工具 ${unknown} 不在 Agent 工具全集里`);
+  // A role that only edits text runs no command: a command tool there would reach the person's review under a role that promised none.
+  if (roleExecution(role) === "text-edit" && runtimeCapabilitiesFor(role.host_tools ?? []).includes("command")) {
+    throw agentErrors.role_execution_exceeded(`角色 ${role.role_id} 只改文字，不能声明运行命令的工具`);
+  }
 }
 
 /** Whether a role has a tool that works in a folder, so a round of it may be given one. */
@@ -427,6 +431,8 @@ function childWorkspacesOf(adapter: AgentRuntimeAdapter, role: AgentRoleDeclarat
   }
   if (execution !== "read-only" || !manifest.subagents?.parent_role_ids.includes(role.role_id)) throw agentErrors.role_execution_exceeded("独立子目录必须由已声明的只读协调者分派");
   if (!adapter.subagents?.workspaces || !request.subagent_workspaces?.length) throw agentErrors.capability_unavailable("请先为每个写入子任务选择独立的已授权目录");
+  // Children's own folders are worktrees of the round's main folder, kept apart from it: a round without one hands none out.
+  if (!request.directory) throw agentErrors.directory_unauthorized("独立子目录要从本轮的主目录分出，请先为本轮选择目录");
   const ids = new Set<string>(), paths = new Set<string>();
   return request.subagent_workspaces.map(grant => {
     const path = grant.directory?.canonical_path;

@@ -181,7 +181,13 @@ function sessionDelegation(owner: AgentSessionOwner, session: AgentSessionRef, r
 }
 
 export interface AgentStartAuthority {
-  /** A declared business child whose tools and reviews also govern this owner's own roleless subtasks. */
+  /**
+   * In-process Host callers only: the round may use the project's side panel (browser, desktop), under the person's own switches for it.
+   * A plugin's start (`agent.run.start`, `services.agents.run`) can never ask for it: who may drive the person's screen is not yet a grant
+   * a plugin can hold.
+   */
+  sidePanel?: true;
+  /** A declared child whose tools and reviews also govern this owner's own roleless subtasks. */
   rolelessSubagent?: string;
   /** Original text from the protected Host entry/current Action, never a plugin's start DTO. */
   original_input?: Omit<import("@molis-ai/molis-work-contracts/platform/actions").HostOfferedOriginalInput, "action">;
@@ -608,6 +614,7 @@ export class AgentHost implements AgentHostApi {
           && (directories.execution.kind === "worktree" || directories.execution.workspace_id === directories.default) ? { instructions_trusted: true as const } : {}),
         ...(character ? { character, character_instructions: importedCharacterInstructions(character, request.directory?.canonical_path, characterSkillIds) } : {}),
         ...(characterSkillIds === undefined ? {} : { character_skill_ids: characterSkillIds }),
+        ...(authority.sidePanel ? { side_panel: true as const } : {}),
         prompts: prompts.map((prompt) => ({ ...prompt })),
         ...(memory ? { memory: structuredClone(memory) } : {}),
         skills,

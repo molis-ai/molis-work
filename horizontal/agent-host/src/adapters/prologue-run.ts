@@ -75,7 +75,7 @@ import { dimensionTags } from "./prologue-memory-values.js";
 
 /**
  * Starting one round on the Prologue runtime (W4-06 moved `startAgentRun` here from the Node composition, in stages):
- * the session's workspace mode is checked, the round's gateway, stop check, child roles, materials, surface and
+ * the round's folder is checked against the frozen grant, the round's gateway, stop check, child roles, materials, surface and
  * Character are put together, its intent is saved before the SDK can dispatch anything, then the run is started and
  * handed back with its controls.
  */
@@ -123,15 +123,15 @@ type ChildDispatches = {
 type ChildMaterials = Awaited<ReturnType<typeof childSetup>>["childMaterials"];
 /**
  * What the round was given to act on, as the Host froze it: a folder, the Host's actions (one tool each or the gateway), and whether
- * it was given nothing at all — a pure inference round, which gets no tool of the adapter's either (no browser, no tool to read its
- * history), only a reader of its own long inputs when it has one.
+ * it was given nothing at all (not even the side panel) — a pure inference round, which gets no tool of the adapter's either (no tool
+ * to read its history), only a reader of its own long inputs when it has one.
  */
 interface RoundReach { readonly folder: boolean; readonly actions: boolean; readonly bare: boolean }
 
 function reachOf(input: PrologueStartInput): RoundReach {
   const folder = input.root_path !== undefined, actions = Boolean(input.actions || input.action_gateway);
   return { folder, actions, bare: !folder && !actions && !input.character.tools.length && !input.mcp_tools?.length && !input.mcp_sources?.length
-    && !input.subagents?.length && !input.skills?.length && !input.provenance.frozen.execution_plan };
+    && !input.subagents?.length && !input.skills?.length && !input.provenance.frozen.execution_plan && !input.side_panel };
 }
 
 /** The round is for the session it names, and its folder is the one the Host froze: a tool that works in a folder needs one. */
@@ -248,13 +248,13 @@ async function roundBinding(deps: RunDeps, index: SessionIndex, session: Session
 
 /**
  * The project's side panel browser, for this session only: its tools join the round and the round is told how to use
- * them. Read-only rounds only look; a page another live round holds is not shared, and the round is told why. A round
- * given nothing else to act on (pure inference), and one its caller kept off the panel (`browser: false`), gets none.
+ * them. Only a round the Host's trusted caller gave the panel gets it (`side_panel`); a round that may not operate only looks;
+ * a page another live round holds is not shared, and the round is told why.
  */
-async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, reach: RoundReach, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>): Promise<SurfaceAttachment> {
+async function roundSurface(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, session: Session, control: NonNullable<ReturnType<DispatchGuards["getStore"]>>): Promise<SurfaceAttachment> {
   const surfaceHost = deps.surfaces();
-  if (reach.bare || !surfaceHost || input.browser === false) return emptySurfaceAttachment();
-  return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution === "read-only",
+  if (!surfaceHost || !input.side_panel) return emptySurfaceAttachment();
+  return surfaceHost.attach(session, index.owner.project_id, input.session_id, { readOnly: input.provenance.frozen.execution !== "operate",
     control, goal: input.task, projectId: index.owner.project_id, selectPrompt: input.selectPrompt })
     .catch((error: unknown) => {
       requireSynchronous(control.assertCurrent());
@@ -606,7 +606,7 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       mcpConnections: [...new Set([...(input.mcp_tools ?? []), ...(input.mcp_sources ?? [])].map(mcpConnectionId))],
       characterRef: parts.character.ref,
       ...(parts.textResources.length ? { mount: { textResources: parts.textResources } } : {}),
-      // Memory IDs reach the model only in a round that can address a memory: the business gateway (forget, replace, or a Memory
+      // Memory IDs reach the model only in a round that can address a memory: the capability gateway (forget, replace, or a Memory
       // Action from the directory) or a frozen Memory Action. Elsewhere they were tokens on every recalled memory that nothing
       // could use (BL-1073).
       ...(input.memory ? { memory: { consumer: input.memory.consumer, currentScene: input.memory.current_scene,
@@ -1006,11 +1006,14 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     };
     ensureStopGuard(runtime, state, input.session_id);
     const resolveCheck = await roundChecks(deps, input, index);
-    const bindActions = (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
+    const bindActions = !reach.bare && (!!input.actions || !!input.action_gateway || state.actionToolSessions.has(input.session_id) || hasExtensionTools);
     // The gateway also declares, on its capability tools, the capabilities this round has found (prologue-gateway-declared.ts).
     const dynamicTools = bindActions ? bindRoundTools(actionTools!.tools, actionTools!.executors, parameterBranches) : undefined;
-    const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : undefined);
+    // A pure inference round in a session an earlier round gave actions clears the session's tools: it is given none.
+    const clearTools = reach.bare && state.actionToolSessions.has(input.session_id);
+    const session = ref === undefined ? undefined : await runtime.sessions.open(ref, dynamicTools ? { tools: dynamicTools } : clearTools ? { tools: [] } : undefined);
     if (bindActions && session) state.actionToolSessions.add(input.session_id);
+    if (clearTools && session) state.actionToolSessions.delete(input.session_id);
     if (session === undefined) throw agentErrors.session_unknown("找不到这条会话");
     // A read-only round's directory is read-only in the runtime itself: a write, an edit or a command there is refused by the
     // directory, whatever tools the round holds (a coordinator holds the writing tools only to hand them to children in their own trees).
@@ -1029,7 +1032,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     // and is told once how the board is used.
     const onBoard = Boolean(plan) || childRoles.size > 0 || worksOnBoard([...input.character.tools, ...(actionTools?.names ?? [])]);
     const materials = await roundMaterials(deps, input, index, session, onBoard, plan);
-    surface = await roundSurface(deps, input, index, session, reach, surfaceControl);
+    surface = await roundSurface(deps, input, index, session, surfaceControl);
     const readObservationText = surface.readObservationText;
     const pastTasks = new Map<string, { text: string; header: number; spans: PrologueStartInput["provenance"]["task_spans"] }>();
     const readOpening = input.history === "digest" ? undefined : sessionOpeningReader(index, deps.index, attempt => {

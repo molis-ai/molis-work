@@ -1,4 +1,4 @@
-import { icon, renderMenuItem } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, renderMenuItem, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The tools at the right end of the bar, as many as there is room for (docs/design/whole-product): the rest are behind the last one,
@@ -19,7 +19,8 @@ export function createBarTools() {
   const fit = () => {
     const all = offered();
     for (const tool of all) tool.removeAttribute("data-tucked");
-    const room = tools.clientWidth,
+    const { paddingLeft, paddingRight } = getComputedStyle(tools),
+      room = tools.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight) + 1,
       each = (all[0]?.offsetWidth ?? 34) + 1;
     const n = phone.matches ? 0 : all.length * each <= room ? all.length : Math.max(0, Math.floor(room / each) - 1);
     all.forEach((tool, index) => tool.toggleAttribute("data-tucked", index >= n));
@@ -31,7 +32,10 @@ export function createBarTools() {
   more.addEventListener("click", () => {
     menu.replaceChildren();
     for (const tool of offered().filter((one) => one.hasAttribute("data-tucked"))) {
-      menu.insertAdjacentHTML("beforeend", renderMenuItem({ label: tool.ariaLabel || "", checked: tool.getAttribute("aria-pressed") === "true" }));
+      // The tool's own glyph; one whose block is open says so as its tool in the bar would.
+      const glyph = tool.querySelector("use")?.getAttribute("href")?.replace("#icon-", "") as PluginIconName | undefined;
+      const open = tool.getAttribute("aria-pressed") === "true";
+      menu.insertAdjacentHTML("beforeend", renderMenuItem({ label: tool.ariaLabel || "", iconName: glyph, attrs: { role: "menuitemcheckbox", "aria-checked": String(open) } }));
       menu.lastElementChild!.addEventListener("click", () => {
         menu.hidePopover();
         tool.click();

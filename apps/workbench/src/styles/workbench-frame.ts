@@ -108,11 +108,11 @@ ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
 /* Where it does not fit it floats over the page, which blurs and waits; its lines come clear one after another. */
-${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;z-index:24;top:var(--desktop-titlebar-height);bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
+${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
 ${PAGE} [data-directory="over"] ${SHEET_BODY}>*{filter:blur(14px);opacity:.22;pointer-events:none;transition:filter var(--dur-move) ease-out,opacity var(--dur-move) ease-out}
 ${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-clear var(--dur-arrive) var(--ease-quint) backwards}
 @keyframes directory-clear{from{filter:blur(6px);opacity:0;transform:translateY(5px)}}
-${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:23;inset:var(--desktop-titlebar-height) 0 0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
+${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
@@ -125,14 +125,15 @@ ${BAR} .mw-bar-tool:is([hidden],[data-tucked]){display:none}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:10px;font-weight:600;line-height:15px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
+.side-tools-menu [aria-checked="true"]{background:var(--nav-active)}
 /* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
 ${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
-${BAR} [data-assistant-island]{--capsule-state:38px;--capsule-key:32px}
-${BAR} .mw-capsule__state{position:absolute;z-index:2;left:9px;bottom:9px}
+${BAR} [data-assistant-island]{--capsule-state:var(--capsule-h);--capsule-key:32px}
+${BAR} .mw-capsule__state{position:absolute;z-index:2;left:var(--capsule-pad);bottom:var(--capsule-pad);width:var(--capsule-h);height:var(--capsule-h)}
 /* The conversation's key stands in the place the box keeps for it, just before what there is to bring. */
-${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:9px;height:38px}
+${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:var(--capsule-pad);height:var(--capsule-h)}
 @supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:anchor(left,112px)}}
-${BAR} .work-expand{position:relative;display:grid;place-items:center;width:32px;height:38px;margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
+${BAR} .work-expand{position:relative;display:grid;place-items:center;width:var(--capsule-key,32px);min-width:32px;height:var(--capsule-h);margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
 ${BAR} .work-expand:hover{color:var(--ink)}
 ${BAR} .work-expand>svg{width:16px;height:16px;transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}

@@ -102,7 +102,7 @@ export function createAssistant(host: Host) {
     if (!choices.executorsHere() && targeting.nextExec !== "assistant") targeting.nextExec = "assistant";
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
     input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : work ? readText("workbench.assistant-island.add-answer-correct") : targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title })
-      : hint ? hint : readText("workbench.assistant-island.say-to-place", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") });
+      : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
     if (sync) composer.syncComposer();
   };
 

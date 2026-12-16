@@ -322,8 +322,9 @@ export function createStrip(
     scrollArea.className = "tab-scroll";
     scrollArea.dataset.tabScroll = scrollArea.dataset.overflowFade = "";
     fragment.append(scrollArea);
-    // The project's home is the first tab of the first pane, there for good: it has no × and does not move (decision 101).
-    if (workspace.ops.paneNumber(workspace.state, pane.id) === 1) scrollArea.append(homeTab(pane));
+    // The project's home is the first tab of the first pane, there for good: it has no × and does not move (decision 101). Another
+    // pane shows it while that is all it holds.
+    if (workspace.ops.paneNumber(workspace.state, pane.id) === 1 || !pane.tabs.length) scrollArea.append(homeTab(pane));
     for (let index = 0; index < pane.tabs.length; ) {
       const tab = pane.tabs[index];
       if (tab.pinned) {
@@ -438,13 +439,6 @@ export function createStrip(
     );
     all.hidden = true;
     fragment.append(all);
-    // A pane of its own with nothing in it says how to fill it; the titlebar's strip over the project home says nothing.
-    if (!pane.tabs.length && !strip.hasAttribute("data-titlebar-tabs")) {
-      const empty = document.createElement("p");
-      empty.className = "tab-pane-empty-hint";
-      empty.textContent = globalThis.t.text("workbench.tab-workspace-strip.switch-plugin-below-drag-tab-here");
-      scrollArea.append(empty);
-    }
     const add = document.createElement("button");
     add.type = "button";
     add.className = "tab-add-button";

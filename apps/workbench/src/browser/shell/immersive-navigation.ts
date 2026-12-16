@@ -97,6 +97,10 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     toggle.focus({ preventScroll: true });
   });
   addEventListener("resize", place);
-  document.addEventListener("molis:side-shown", place);
+  // A block that opens has what is under the floating list; the list steps back for it.
+  document.addEventListener("molis:side-shown", (event) => {
+    if ((event as CustomEvent<{ open: boolean }>).detail.open) hideDirectory();
+    else place();
+  });
   return { sync, syncPresence: place, hideDirectory, showDirectory };
 };

@@ -68,6 +68,6 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-capsule__state { background: var(--control-fill); color: var(--muted); cursor: pointer; &[data-state="wait"] { background: color-mix(in srgb, var(--amber) 11%, var(--paper)); color: var(--amber); } &[data-state="run"] { background: var(--accent-soft); color: var(--accent); } }
   .mw-capsule__role { width: 30px; height: 30px; background: color-mix(in srgb, var(--group) 10%, var(--paper)); color: var(--group); svg { width: 15px; height: 15px; } }
   .mw-capsule__send { background: var(--action); color: var(--action-ink); cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); &:hover:not(:disabled) { background: var(--action-hover); } &:disabled { background: var(--control-fill-hover); color: var(--muted); cursor: default; } }
-  @media (pointer: coarse) { .mw-text-dir button { min-height: 44px; } :is(.mw-bar-circle, .mw-bar-tool, .mw-capsule__state, .mw-capsule__send) { width: 44px; height: 44px; } }
+  @media (pointer: coarse) { .mw-text-dir :is(.mw-text-dir__row, .mw-text-dir__group) { min-height: 44px; } :is(.mw-bar-circle, .mw-bar-tool, .mw-capsule__state, .mw-capsule__send) { width: 44px; height: 44px; } }
   @media (prefers-reduced-motion: reduce) { :is(.mw-bar-circle, .mw-bar-tool, .mw-capsule, .mw-capsule__send), .mw-text-dir button { transition: none; } }
 `;

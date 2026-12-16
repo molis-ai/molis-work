@@ -5,7 +5,7 @@ import {createProjectReplicaSection,receiveProjectReplicaRows,withProjectReplica
 import {createSqliteReplica,namespacedReplicaDatabase,readReplicaExtras,writeReplicaExtras,type ReplicaDatabase} from '@molis-ai/molis-work-sync-journal';
 import {readDatabaseSpace} from '@molis-ai/molis-work-storage';
 
-const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_sections_scope:'forbidden',sync_sections_limit:'too_large'});
+const errors=defineErrorCodes('storage',{sync_sections_invalid:'invalid',sync_sections_scope:'forbidden'});
 /**
  * A project's sections as they are stored and carried inline. `format` tells this encoding apart from the chunked one the Host's
  * project content codec uses: two values of one field, chosen by size, not a version. Neither moves on its own.
@@ -62,11 +62,11 @@ export function validateProjectContentReplication(value:unknown,definitions:read
 export function createProjectContentReplicaFactory(definitions:readonly ProjectReplicaDefinition[],namespace:string,kind:string){
  if(!definitions.length||definitions.some(d=>d.assetKind!==kind))invalid();
  return (db:ReplicaDatabase,context:{spaceId:string;projectId:string;title:string;authorize():void;conflictState?:import('@molis-ai/molis-work-contracts/platform/sync-transport').SyncConflictState})=>{
-  const bound=readDatabaseSpace(db);if(bound?.kind!=='personal'||bound.spaceId!==context.spaceId)throw errors.sync_sections_scope('sync.space_mismatch',undefined, {reason:'sync.space_mismatch'});
+  const bound=readDatabaseSpace(db);if(bound?.kind!=='personal'||bound.spaceId!==context.spaceId)throw errors.sync_sections_scope('Project replica space mismatch', { key: 'common.error.forbidden' }, {reason:'sync.space_mismatch'});
   const sections=definitions.map(d=>createProjectReplicaSection(db,d,context.projectId));
   const replica=namespacedReplicaDatabase(db,namespace);
   const key=JSON.stringify([context.projectId,kind,context.projectId]);
-  const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('sync.project_asset_mismatch',undefined, {reason:'sync.project_asset_mismatch'});};
+  const check=(input:string)=>{if(input!==key)throw errors.sync_sections_scope('Project replica key mismatch', { key: 'common.error.forbidden' }, {reason:'sync.project_asset_mismatch'});};
   const wire=(title:string,facts:Record<string,ProjectReplicaRows>)=>({...PROJECT_SECTIONS_INLINE_ENCODING,spaceId:context.spaceId,project:{id:context.projectId,title},facts});
   return createSqliteReplica(replica,{authorize:context.authorize,conflictState:context.conflictState,
    read(input){check(input);const facts=Object.fromEntries(definitions.map((d,i)=>[d.id,sections[i]!.validate(sections[i]!.read())]));if(!Object.values(facts).some(part=>Object.values(part).some(rows=>rows.length)))return null;return withProjectSectionsExtras(wire(context.title,facts),definitions,readReplicaExtras(replica,key) as ProjectSectionsExtras|undefined);},
@@ -85,4 +85,4 @@ export function createProjectContentReplicaFactory(definitions:readonly ProjectR
 /** Every declared table empty: writing it removes the section. */
 export function emptyProjectReplicaRows(definition:ProjectReplicaDefinition):ProjectReplicaRows{return Object.fromEntries(definition.tables.map(table=>[table.name,[]]));}
 const empty=emptyProjectReplicaRows;
-function invalid():never{throw errors.sync_sections_invalid('sync.project_sections_invalid',undefined, {reason:'sync.project_sections_invalid'});}
+function invalid():never{throw errors.sync_sections_invalid('Invalid project replica sections', { key: 'common.error.invalid' }, {reason:'sync.project_sections_invalid'});}

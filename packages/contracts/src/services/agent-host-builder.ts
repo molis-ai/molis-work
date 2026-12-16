@@ -4,6 +4,21 @@ export interface BoundedInferenceReceipt {
   readonly state: "completed" | "failed" | "cancelled" | "tripped";
   readonly configuredModel: string;
   readonly reportedModels: readonly string[];
+  /** Per dispatched request, when this is a model execution rather than an aggregate. */
+  readonly attempts?: readonly (Readonly<{
+    callId: string;
+    sequence: number;
+    kind: "first" | "retry" | "fallback";
+    protocol: string;
+    model: string;
+    reportedModel?: string;
+    usage: BoundedInferenceReceipt["usage"][number];
+  }> & (
+    | { readonly outcome: "completed" | "cancelled" }
+    | { readonly outcome: "failed"; readonly failure: Readonly<{
+      code: string; status?: number; retryable: boolean; dispatched: boolean; unanswered: boolean;
+    }> }
+  ))[];
   readonly usage: readonly {
     readonly input: InferenceTokenCount; readonly output: InferenceTokenCount;
     readonly cacheRead: InferenceTokenCount; readonly cacheWrite: InferenceTokenCount;

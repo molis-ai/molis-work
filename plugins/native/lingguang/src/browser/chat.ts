@@ -146,7 +146,14 @@ export function installChat(page: LingguangPage): void {
       if (s.conversation?.id !== conversationId) return;
       if (isAbort(error)) page.showNote(uiText.text("lingguang.chat.stopped"));
       // Whether the reply was saved is not known: reading the conversation again shows it, and the words stay in the box either way.
-      else page.showFailure(error, undefined, { check_result: () => void page.refreshConversation(page.life.signal).then(() => page.showNote("")) });
+      // Once the person has looked, the next send is a new one. A reply the model left empty is asked for again by the same send.
+      else page.showFailure(error, undefined, {
+        check_result: () => {
+          attempt = null;
+          void page.refreshConversation(page.life.signal).then(() => page.showNote(""), (next: unknown) => page.showFailure(next));
+        },
+        retry: () => el.chatForm.requestSubmit(),
+      });
     } finally {
       s.sending = false;
       controller = null;

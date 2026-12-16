@@ -63,6 +63,34 @@ export function createRender({
   showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
   info, conversation, thread, session, heading, reading,
 }: Options) {
+  const recoveryList = (rounds: AssistantRecovery["rounds"]) => {
+    const OUTCOMES = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
+    const list = el("ul", "assistant-recovery");
+    rounds.forEach((round) => {
+      round.operations.forEach((op) => { const item = el("li", "", op.summary + " — " + readText(OUTCOMES[op.outcome] ? OUTCOMES[op.outcome] : "common.text.unavailable")); item.dataset.state = op.outcome; list.append(item); });
+      if (!round.operations.length) list.append(el("li", "", readText("workbench.assistant-island.turn-recorded-no-operations")));
+      round.blockers.forEach((why) => list.append(el("li", "assistant-muted", why)));
+    });
+    return list;
+  };
+  // Recovery records belong to the original run, never to a step guessed
+  // from a similar title. Inspect only, with no write or implied retry.
+  thread.addEventListener("click", async event => {
+    const button = event.target instanceof Element && event.target.closest<HTMLButtonElement>("[data-check-step]");
+    const work = session.curId;
+    if (!button || !work || button.disabled) return;
+    const run = button.closest<HTMLElement>("[data-round]")?.dataset.round;
+    const result = button.nextElementSibling as HTMLElement;
+    button.disabled = true;
+    try {
+      const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work) + "/recovery");
+      if (session.curId !== work || !button.isConnected) return;
+      const own = report.rounds.filter(round => round.run_id === run);
+      result.replaceChildren(own.length ? recoveryList(own) : readText("workbench.assistant-process.no-receipt"));
+    } catch (error) {
+      if (session.curId === work && button.isConnected) molisWorkRequest.show(result, error, readText("workbench.assistant-process.cannot-check"));
+    } finally { button.disabled = false; }
+  });
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
   const conversationSurface = (work: AssistantWork | null, rounds: Round[], put: Put) => {
@@ -192,12 +220,8 @@ export function createRender({
           try {
             const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work.work_id) + "/recovery");
             if (session.curId !== work.work_id || !check.isConnected) return;
-            const OUTCOMES = { completed: "workbench.assistant-island.happened", failed: "workbench.assistant-island.failed-did-not-happen", "not-dispatched": "workbench.assistant-island.not-executed", unknown: "workbench.assistant-island.outcome-unknown-check-where-would-have-happened" };
-            const list = el("ul", "assistant-recovery"), closes: HTMLButtonElement[] = [];
+            const list = recoveryList(report.rounds), closes: HTMLButtonElement[] = [];
             report.rounds.forEach((round) => {
-              round.operations.forEach((op) => { const item = el("li", "", op.summary + " — " + readText(OUTCOMES[op.outcome] ? OUTCOMES[op.outcome] : "common.text.unavailable")); item.dataset.state = op.outcome; list.append(item); });
-              if (!round.operations.length) list.append(el("li", "", readText("workbench.assistant-island.turn-recorded-no-operations")));
-              round.blockers.forEach((why) => list.append(el("li", "assistant-muted", why)));
               if (round.can_close) {
                 const close = el("button", "mw-btn mw-btn--primary mw-btn--sm", readText("workbench.assistant-island.checked-close-turn")); close.type = "button";
                 close.addEventListener("click", async () => {

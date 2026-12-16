@@ -11,6 +11,19 @@ const A = "body.immersive-workbench";
  */
 export const ASSISTANT_PROCESS_STYLES = `
 ${processFold(A, { group: ".assistant-steps", groupBody: ".assistant-steps-body", step: ".assistant-activity-fold", stepBody: ".assistant-activity-detail" })}
+${A} .assistant-steps[data-state]>.assistant-steps-summary{display:flex;align-items:center;gap:6px;width:100%;min-height:24px}
+${A} .assistant-steps[data-plain=true]>.assistant-steps-summary{pointer-events:none;cursor:default}
+${A} .assistant-steps[data-plain=true]>.assistant-steps-summary::before{visibility:hidden}
+${A} .assistant-step-slot{height:0;flex:1;min-width:0;display:flex;align-items:center}
+${A} .assistant-step-slot>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+${A} .assistant-steps-summary .assistant-state-ring{--ring-size:20px;align-items:center}
+${A} .assistant-step-failed{color:var(--danger)}
+${A} .assistant-step-unknown{color:var(--tone-attention)}
+${A} .assistant-steps-summary>span:empty:not(.assistant-state-ring){display:none}
+${A} .assistant-step-time{font-variant-numeric:tabular-nums}
+${A} .assistant-activity-fold:not(:where([data-mw-step] *))>summary:is(:hover,:focus-visible){background:var(--nav-hover)}
+${A} .assistant-activity-fold[data-step-focus]>summary:not(:focus-visible){outline:none}
+${A} .assistant-activity-detail>[data-check-step]{justify-self:start}
 ${A} .assistant-activity>span:last-child{white-space:pre-line}
 ${A} .assistant-activity-detail{display:grid;gap:2px;margin:2px 0 4px 19px;font-size:12px;color:var(--muted);overflow-wrap:anywhere}
 ${A} .assistant-activity-detail>p{margin:0}

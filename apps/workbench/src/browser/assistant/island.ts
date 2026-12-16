@@ -139,14 +139,24 @@ export function createAssistant(host: Host) {
   const adoptView = (workId: string, next: View) => { if (session.curId !== workId) return false; session.view = next; renderer.render(); return true; };
   const showWorkError = (workId: string, next: unknown) => { if (session.curId === workId) showError(next); };
   /* A change the Assistant made is announced once, so the surface that owns that data can show it (and not overwrite it). */
-  const announced = new Set();
+  let announced = new Map<string, Set<string>>();
   let announcing = false;
   const announceEffects = (work: AssistantWork, rounds: Round[]) => {
-    rounds.forEach((round) => round.activity.forEach((item) => {
-      if (item.verb !== "change" || item.state !== "completed" || !item.capability_id || announced.has(item.call_id)) return;
-      announced.add(item.call_id);
-      if (announcing) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
-    }));
+    const visible = new Map<string, Set<string>>();
+    for (const round of rounds) {
+      const previous = announced.get(round.run_id);
+      const done = new Set<string>();
+      visible.set(round.run_id, done);
+      // Old pages and first views are history. A new run can also finish before its first frame arrives.
+      const live = previous || (session.justSent?.work === work.work_id && session.justSent.run === round.run_id);
+      round.activity.forEach((item, index) => {
+        if (item.verb !== "change" || item.state !== "completed" || !item.capability_id) return;
+        const key = (item.sequence ?? index) + ":" + item.call_id;
+        done.add(key);
+        if (announcing && live && !previous?.has(key)) window.dispatchEvent(new CustomEvent("molis:assistant-effect", { detail: { work_id: work.work_id, capability_id: item.capability_id } }));
+      });
+    }
+    announced = visible;
   };
 
   /* 上下文, 工作环境, 连接与工具 are drawn in assistant-side-context.ts: what the next Send carries and what rounds used; where the work runs and what it can call. */

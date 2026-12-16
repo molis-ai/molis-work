@@ -327,6 +327,7 @@ interface MockNode {
   replaceWith(fresh: MockNode): void;
   remove(): void;
   setAttribute(name: string, value: string): void;
+  toggleAttribute(name: string, force?: boolean): boolean;
   getAttribute(name: string): string | null;
   contains(other: unknown): boolean;
   querySelectorAll(selector: string): MockNode[];
@@ -378,6 +379,10 @@ function createProcessDom() {
         this.isConnected = false;
       },
       setAttribute(name, value) { this.attrs.set(name, value); },
+      toggleAttribute(name, force = !this.attrs.has(name)) {
+        if (force) this.attrs.set(name, ""); else this.attrs.delete(name);
+        return force;
+      },
       getAttribute(name) { return this.attrs.get(name) ?? null; },
       contains(other) { return other === this || this.children.some(c => c.contains(other)); },
       querySelectorAll(selector) {

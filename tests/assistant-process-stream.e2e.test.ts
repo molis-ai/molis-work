@@ -1,0 +1,108 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { replayWork } from "./fixtures/assistant-stream-replay.js";
+
+test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay in one live process", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t);
+  if (!browser) return;
+  const { evaluate, waitFor, click } = browser;
+  const fold = "[data-assistant-thread] .assistant-steps[data-state]";
+  const header = fold + " > summary";
+  await evaluate(`(() => {
+    const round = sample.rounds.at(-1);
+    const user = round.turns[0];
+    const speak = (sequence, text) => ({ turn_id: "t"+sequence, kind:"assistant", sequence, text, html: "<p>" + text + "</p>" });
+    const skills = ["核对新用户", "比对基期", "整理周报"];
+    const activity = Array.from({length: 28}, (_, i) => ({
+      call_id: "c" + i, target: i < 15 ? "材料 " + (i+1) : i < 18 ? skills[i-15] : i === 27 ? "本周小结" : "记录 " + i,
+      state: i === 3 ? "failed" : i === 7 ? "unknown" : i === 27 ? "started" : "completed",
+      verb: i < 15 ? "read" : i < 18 ? "skill" : "lookup", sequence: (i+1)*10,
+      ...(i === 3 ? { failure: {kind:"forbidden"}, detail:"source-refused" } : {}),
+      ...(i === 7 ? { detail:"未得到回执" } : {}),
+      ...(i >= 15 && i < 18 ? {skill:{name:skills[i-15],mode:"inline",source:"model",status:"succeeded",id:"s"+i,revision:3}} : {})
+    }));
+    sample.work.state="running";
+    Object.assign(round, { phase:"running", turns:[{...user, sequence:0}], activity:[{...activity[0],state:"started"}] });
+    snapshot();
+    window.batch = () => {
+      round.turns.push(speak(25,"本周只统计了新用户。"),speak(135,"两周的口径不同，不能计算整体增长。"));
+      round.activity = activity;
+      roundFrame([{type:"turns",tail:{from:1,entries:round.turns.slice(1)}},{type:"activity-upsert",tail:{from:0,entries:activity}}]);
+    };
+  })()`);
+  await waitFor(`document.querySelector('${header} .mw-state-ring')`);
+  await evaluate(`window.fold = document.querySelector('${fold}'); window.ring=fold.querySelector('.mw-state-ring'); batch()`);
+  await waitFor("fold.querySelectorAll('[data-mw-step]').length === 28");
+  assert.deepEqual(await evaluate(`(() => {
+    const head=fold.querySelector("summary"), slot=ring.parentElement;
+    return [document.querySelectorAll('${fold}').length,fold.open,ring===head.querySelector('.mw-state-ring'),slot.offsetWidth,slot.offsetHeight,
+      slot.dataset.mwState,head.querySelector(".assistant-step-count").innerText,head.querySelector(".assistant-step-failed").innerText,
+      head.querySelector(".assistant-step-unknown").innerText,head.innerText.includes("本周小结"),
+      Array.from(fold.parentElement.querySelectorAll('.assistant-msg--assistant'),node=>node.textContent)];
+  })()`), [1,false,true,20,20,"running","28 步","1 项未读到","1 项待核对",true,["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
+  await click(header);
+  await waitFor("fold.querySelector('[data-check-step]')?.checkVisibility({ contentVisibilityAuto: true })");
+  assert.equal(await evaluate(`[...fold.querySelectorAll("[data-mw-step]")].every(row=>row.getClientRects().length>0)`), true);
+  assert.deepEqual(await evaluate(`["核对新用户","比对基期","整理周报"].map(name=>fold.querySelector(".assistant-round-skills").innerText.includes(name))`), [true,true,true]);
+  assert.equal(await evaluate(`fold.querySelector('[data-entry="a:40:c3"]').innerText.includes('材料 4') && fold.querySelector('[data-entry="a:40:c3"] .assistant-activity-label').checkVisibility()`), true);
+  assert.match(await evaluate<string>(`fold.querySelector('[data-entry="a:40:c3"]').innerText`), /没有读取权限.*可访问/);
+  await evaluate(`window.btn=fold.querySelector('[data-check-step]'); btn.focus(); btn.click()`);
+  await waitFor("btn.nextElementSibling.textContent && !btn.disabled");
+  assert.match(await evaluate<string>("btn.nextElementSibling.textContent"), /没有可核对/);
+  await evaluate(`(() => {
+    btn.focus();
+    snapshot();
+    roundFrame([{type:"activity-upsert",tail:{from:28,entries:[sample.rounds.at(-1).activity[7]]}}],0);
+    const calls = sample.rounds.at(-1).activity;
+    const final = {...calls[27], state:"completed", at:new Date(Date.now()-21_000).toISOString()};
+    calls[27]=final;
+    roundFrame([{type:"activity-upsert",tail:{from:27,entries:[final]}}]);
+  })()`);
+  await waitFor("fold.querySelector('.assistant-step-time').textContent.includes('00:')");
+  assert.deepEqual(await evaluate(`[fold.open,document.activeElement===btn,fold.querySelectorAll("[data-mw-step]").length,ring===fold.querySelector(".mw-state-ring"),document.querySelectorAll('${fold}').length]`), [true,true,28,true,1]);
+  await evaluate(`(() => {
+    const retry={...sample.rounds.at(-1).activity[3],call_id:"real-retry",sequence:290,state:"completed",failure:undefined,detail:undefined};
+    roundFrame([{type:"activity-upsert",tail:{from:28,entries:[retry]}},{type:"phase",phase:"awaiting-review"}]);
+  })()`);
+  await waitFor("ring.dataset.mwState==='approval'");
+  assert.equal(await evaluate("fold.querySelectorAll('[data-mw-step]').length"),29);
+  await evaluate(`(() => {
+    const retry = {...sample.rounds.at(-1).activity[3], sequence:300, state:"completed", failure:undefined, detail:undefined};
+    roundFrame([{type:"activity-upsert",tail:{from:29,entries:[retry]}}]);
+    roundFrame([{type:"activity-upsert",tail:{from:30,entries:[retry]}}],0);
+  })()`);
+  await waitFor("fold.querySelectorAll('[data-mw-step]').length===30");
+  assert.deepEqual(await evaluate(`['a:40:c3','a:300:c3'].map(key => fold.querySelector('[data-entry="'+key+'"]').dataset.state)`), ["failed", "completed"]);
+  await evaluate("roundFrame([{ type:'phase',phase:'completed' }]);fold.firstElementChild.click()");
+  await waitFor("!fold.open && ring.dataset.mwState==='failed' && fold.lastElementChild.hidden");
+  assert.equal(await evaluate("fold.querySelector('.assistant-step-unknown').checkVisibility()"),true);
+  await evaluate("fold.lastElementChild.dispatchEvent(new Event('beforematch',{bubbles:true}))");
+  await waitFor("fold.matches('[open][data-user-toggled]') && !fold.lastElementChild.hasAttribute('hidden')");
+  assert.equal(await evaluate("window.connections"),1);
+});
+
+test("CUI-01: a completed change invalidates its surfaces once per distinct attempt, including reused ids", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t);
+  if (!browser) return;
+  const { evaluate, waitFor } = browser;
+  await evaluate(`(() => {
+    window.receipts = [];
+    window.addEventListener("molis:assistant-effect", event => receipts.push(event.detail.capability_id));
+    sample.work.state = "running";
+    const round = sample.rounds.at(-1);
+    const first = { call_id:"save", verb:"change", target:"周报", capability_id:"draft.save", state:"completed", sequence:4 };
+    Object.assign(round, {phase:"running", activity:[first]});
+    snapshot();
+    window.nextAttempt = () => {
+      const second = {...first, sequence:5};
+      round.activity.push(second);
+      roundFrame([{type:"activity-upsert",tail:{from:1,entries:[second]}}]);
+      roundFrame([{type:"activity-upsert",tail:{from:2,entries:[second]}}],0);
+      snapshot();
+    };
+  })()`);
+  await waitFor("receipts.length > 0");
+  await evaluate("nextAttempt()");
+  await waitFor("receipts.length > 1 && document.querySelectorAll('[data-assistant-thread] [data-mw-step]').length === 2");
+  assert.deepEqual(await evaluate("receipts"), ["draft.save", "draft.save"]);
+});

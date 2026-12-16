@@ -276,7 +276,30 @@ export function createConversation({
       put(stamp);
     }
     const entries: ({ key: string; order: number } & ({ turn: Round["turns"][number] } | { turn?: undefined; item: AssistantActivity }))[] = [];
-    round.turns.forEach((turn, index) => entries.push({ key: "t:" + turn.turn_id, order: turn.sequence ?? index, turn }));
+    const current = new Set<string>();
+    const reports = new Map<string, string[]>();
+    const children = new Set(round.activity.filter(item => item.verb === "child").map(item => item.call_id));
+    round.turns.forEach((turn, index) => {
+      // Keep the verified report intact with its original activity. Reports arriving in another run stand on their own.
+      if (turn.kind === "notice" && turn.report_for && children.has(turn.report_for)) {
+        const group = reports.get(turn.report_for) ?? [];
+        group.push(turn.text);
+        reports.set(turn.report_for, group);
+        return;
+      }
+      const key = "t:" + turn.turn_id;
+      entries.push({ key, order: turn.sequence ?? index, turn });
+      current.add(key);
+      if (turn.kind === "assistant") current.add("copy:" + turn.turn_id);
+      if (turn.kind === "user") { current.add("fold:" + key); current.add("receipt:" + turn.turn_id); }
+    });
+    // A corrected tail or reauthorised snapshot can be shorter. Retire the
+    // matching controls as well, before placing the retained nodes in order.
+    for (const child of [...node.children] as HTMLElement[]) {
+      const key = child.dataset.entry;
+      if (key === "materials" && !round.materials?.length) child.remove();
+      if (key && (key.startsWith("t:") || key.startsWith("copy:") || key.startsWith("fold:t:") || key.startsWith("receipt:")) && !current.has(key)) child.remove();
+    }
     const stepsShown = Boolean(round.steps && round.steps.length);
     round.activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
     entries.sort((a, b) => a.order - b.order);
@@ -301,12 +324,13 @@ export function createConversation({
       put(own);
       if (carried) { put(carried); carried = null; }
     } else node.querySelector<HTMLElement>(':scope > [data-entry="task"]')?.remove();
-    // The steps between two messages read as one quiet line that opens to each step (assistant-process.ts). A single step stays a line of its own.
-    let run: AssistantActivity[] = [], anchor = "start", skillsPut = false;
-    const flush = () => { if (run.length) kit.proc.place(node, run, put, anchor); run = []; };
-    entries.forEach((entry) => {
+    // Keep the first step's position while explanations and answers stay in
+    // their original order. Superseding a call updates its row in place.
+    const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
+    let process: ReturnType<typeof kit.proc.place> | undefined, skillsPut = false;
+    if (run.length || !round.skills_html) node.querySelector(':scope > [data-entry="skills"]')?.remove();
+    for (const entry of entries) {
       if (entry.turn) {
-        flush(); anchor = entry.key;
         const turn = entry.turn;
         // Words the Host wrote (a timed round, a work going on when its sub-tasks came back) are not shown as the person's; a supplement is the person's, whoever wrote the round.
         const kind = turn.kind === "user" ? (round.written_by === "host" && !turn.steer ? "host" : "user") : turn.kind === "assistant" ? "assistant" : "note";
@@ -322,7 +346,7 @@ export function createConversation({
         else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
         put(bubble); receipts.line(thread, node, put, turn, round);
         // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
-        if (kind === "assistant" && round.skills_html && !skillsPut) {
+        if (kind === "assistant" && !run.length && round.skills_html && !skillsPut) {
           skillsPut = true;
           const line = keyed(node, "data-entry", "skills", () => el("div", "assistant-round-skills"));
           if (line.dataset.html !== round.skills_html) { line.dataset.html = round.skills_html; line.innerHTML = round.skills_html; }
@@ -345,22 +369,36 @@ export function createConversation({
           if (more instanceof HTMLElement && more.dataset.entry === "fold:" + entry.key) put(more);
         }
         if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
-      } else run.push(entry.item);
-    });
-    flush(); kit.proc.sweep(node);
+      } else if (!process) process = kit.proc.place(node, run, put, "work", round.phase, round.skills_html, reports);
+    }
+    kit.proc.sweep(node);
     if (carried) put(carried);
     kit.proc.memory(node, round.memories_used, put);
-    const status = keyed(node, "data-entry", "status", () => el("p", "assistant-round-status")), phase = round.phase;
+    const status = keyed(node, "data-entry", "status", () => {
+      const row = el("p", "assistant-round-status");
+      row.append(el("span"));
+      return row;
+    });
+    const phase = round.phase, statusText = status.lastElementChild as HTMLElement;
     status.dataset.phase = phase; status.dataset.mwState = ({starting:'starting',running:'running',compacting:'running',failed:'failed',stopped:'stopped',cancelled:'cancelled',paused:'paused','reconcile-required':'verify',unknown:'verify' } as Record<string, string>)[phase] || 'idle';
     const ownStop = round.stop_reason && round.stop_reason_code !== "person" ? round.stop_reason : "";
-    const retry = (phase === "running" || phase === "starting") && round.retry_wait ? round.retry_wait : null; kit.retries.mark(status, retry);
-    setText(status, retry ? kit.retries.line(status) : phase === "running" || phase === "starting" || phase === "compacting" ? globalThis.t.text("workbench.assistant-conversation.working")
+    const active = phase === "running" || phase === "starting" || phase === "compacting";
+    const retry = active && round.retry_wait ? round.retry_wait : null;
+    const activeStep = run.some(item => item.state === "started");
+    const waiting = active && !activeStep && entries.at(-1)?.turn?.kind !== "assistant";
+    const since = waiting ? run.at(-1)?.at || round.started_at : undefined;
+    const label = globalThis.t.text("workbench.assistant-conversation.working");
+    const clock = process?.time ?? statusText;
+    if (process) kit.retries.mark(statusText, null);
+    kit.retries.mark(clock, retry, since, process ? "" : label);
+    if (process) setText(clock, retry || waiting ? kit.retries.line(clock) : "");
+    setText(statusText, active ? process || (!waiting && !retry) ? "" : kit.retries.line(statusText)
       : phase === "failed" ? (round.stop_reason ? globalThis.t.text("workbench.assistant-conversation.did-not-finish-reason", { reason: round.stop_reason }) : globalThis.t.text("workbench.assistant-conversation.turn-did-not-finish"))
       : phase === "stopped" || phase === "cancelled" ? (ownStop || globalThis.t.text("workbench.assistant-conversation.turn-was-stopped-anything-already-done-not-undone"))
       : phase === "paused" ? globalThis.t.text("workbench.assistant-conversation.paused-click-continue-go")
       : phase === "reconcile-required" ? globalThis.t.text("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first")
       : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
-    status.hidden = !status.textContent;
+    status.hidden = !statusText.textContent;
     put(status);
     const questions = round.awaiting_input || [];
     [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !questions.some((q) => q.pending_id === card.dataset.question)) card.remove(); });

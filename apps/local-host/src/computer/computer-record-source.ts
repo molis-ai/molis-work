@@ -2,11 +2,12 @@ import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { bindActionHandler, defineFileContentAction, defineFileEntriesAction, fileContentOf,
   type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type BoundActionClient, type FileEntry } from "@molis-ai/molis-work-contracts/platform/actions";
-import { bindFileEntriesHandler, actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { bindFileEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { writeNativePluginJsonResponse } from "../native-plugin-http.js";
+import { sendLocalWebRefusal } from "../web-http.js";
 import { computerErrors } from "./computer-errors.js";
-import { ComputerRecords, type ComputerRecord } from "./computer-records.js";
+import { ComputerRecords, presentComputerRecord, type ComputerRecord } from "./computer-records.js";
 
 /**
  * The per-round computer operation record as a file in the 文件 tab (specs/computer-use §5): the goal, the steps in
@@ -52,7 +53,8 @@ function receiptOf(receipt: NonNullable<ComputerRecord["steps"][number]["receipt
     : uiText.text("workbench.computer-record.receipt", args);
 }
 
-function renderMarkdown(record: ComputerRecord): string {
+function renderMarkdown(source: ComputerRecord): string {
+  const record = presentComputerRecord(source);
   const outcome = uiText.text(record.outcome && OUTCOME[record.outcome] ? OUTCOME[record.outcome]! : "workbench.computer-record.in-progress");
   const lines = [
     "# " + uiText.text("workbench.computer-record.title"),
@@ -98,7 +100,7 @@ export function computerRecordFileSource(homeDirectory: string): { definitions: 
     bindFileEntriesHandler(computerRecordActions.entries, entries),
     bindActionHandler(computerRecordActions.content, async ({ subject }, caller) => {
       const record = records.get(subject.id);
-      if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found(uiText.text("workbench.computer-record.not-found"));
+      if (!record || record.project_id !== caller.project_id) throw computerErrors.not_found("Computer record not found", { key: "workbench.computer-record.not-found" });
       return fileContentOf({ subject, ...file(record), media_type: "text/markdown" });
     }),
   ];
@@ -110,24 +112,23 @@ export async function handleUnscopedComputerFiles(request: IncomingMessage, resp
   const route = /^\/api\/side\/files\/(sources|entries|content)$/u.exec(url.pathname)?.[1];
   if (!route) return false;
   const json = (status: number, body: unknown) => writeNativePluginJsonResponse(response, { status, body });
-  if (request.method !== "GET") { json(405, { error: uiText.text("workbench.computer-record.method") }); return true; }
+  if (request.method !== "GET") { json(405, { error: "Method not allowed" }); return true; }
   const described = { id: COMPUTER_RECORD_SOURCE_ID, plugin_id: "system.assistant.rules", title: uiText.text("workbench.computer-record.title"), kinds: [{ ...kinds[0], title: uiText.text("workbench.computer-record.title") }] };
   try {
     if (route === "sources") { json(200, { sources: [described] }); return true; }
-    if (url.searchParams.get("source") !== COMPUTER_RECORD_SOURCE_ID) { json(404, { error: uiText.text("workbench.computer-record.source-missing") }); return true; }
+    if (url.searchParams.get("source") !== COMPUTER_RECORD_SOURCE_ID) throw computerErrors.not_found("Computer record source missing", { key: "workbench.computer-record.source-missing" });
     if (route === "entries") {
       const page = await home.invoke(computerRecordActions.entries, { cursor: url.searchParams.get("cursor") || null, limit: 500 });
       json(200, { page });
       return true;
     }
     const kind = url.searchParams.get("kind") ?? "", id = url.searchParams.get("id") ?? "";
-    if (kind !== COMPUTER_RECORD_KIND || !id) { json(400, { error: uiText.text("workbench.computer-record.file-required") }); return true; }
+    if (kind !== COMPUTER_RECORD_KIND || !id) throw computerErrors.invalid("Invalid computer record reference", { key: "workbench.computer-record.file-required" });
     const content = await home.invoke(computerRecordActions.content, { subject: { kind, id } });
     json(200, { content, via: "content" });
     return true;
   } catch (error) {
-    const answer = actionErrorResponse(error);
-    json(answer.status, answer.body);
+    sendLocalWebRefusal(response, error);
     return true;
   }
 }

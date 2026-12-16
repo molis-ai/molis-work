@@ -179,7 +179,7 @@ function catalogEntries(html: string): CatalogEntry[] {
   return starts.map((match, at) => {
     const part = html.slice(match.index, starts[at + 1]?.index ?? html.length).trimEnd();
     const heading = /<h2[^>]*>([\s\S]*?)<\/h2>/u.exec(part)?.[1]?.replace(/<[^>]+>/gu, "").trim();
-    if (!heading) throw new Error(`组件板的 ${match[1]} 一节没有标题。`);
+    if (!heading) throw new Error(`Board section ${match[1]} has no heading`);
     return { id: match[1]!, title: heading, html: part };
   });
 }
@@ -655,14 +655,14 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     const entries = selected ? catalogEntries([...core[id](), ...extras.map(part => part.render())].join("\n"))
       : labels.map(label => ({ id: label.id, title: escapeHtml(label.title), html: "" }));
     if (page === "all" && (entries.length !== labels.length || entries.some((entry, i) => entry.id !== labels[i]!.id))) {
-      throw new Error(`组件板 ${id} 目录与正文不一致。`);
+      throw new Error(`Board contents do not match section ${id}`);
     }
     return { id, title: say(CHAPTER_TITLES[id]), summary: say(CHAPTER_SUMMARIES[id]), entries };
   });
   if (page === "all") {
     const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));
     for (const kind of PRIMITIVE_CATALOG_IDS) {
-      if (!specimens.has(kind)) throw new Error(`组件板缺少 ${kind} 的标本。`);
+      if (!specimens.has(kind)) throw new Error(`Missing board specimen for ${kind}`);
     }
   }
   return { chapters, page };

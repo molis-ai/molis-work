@@ -1,3 +1,4 @@
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { actionReachesAudience, ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, requireSynchronous, type ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginTextOwner, resolveManifestText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { installedProjectPlugins } from "./effective-plugin-manifests.js";
@@ -25,10 +26,10 @@ export interface AuthorizationManagementPorts {
   readonly contextProject: string | null;
 }
 
-const refused = () => "只有本人在授权管理中能查看或收紧这份权限";
+const refused = () => uiText.text("workbench.authorization.error.personal");
 const door = webEntryDoor<AuthorizationManagementPorts>("agent:authorizations", refused);
 const action = agentAuthorizationActions;
-const missing = () => new ActionError("actions.missing", "找不到这份授权");
+const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
 const canManage = (ports: AuthorizationManagementPorts, id: string | null) => id === null || ports.projects.has(id);
 /** Owners whose rows already name who holds them; the others' actor is a plugin or provider id the page shows by its title. */
 const SELF_NAMED: ReadonlySet<AuthorizationOwner> = new Set(["desktop-app", "browser", "mcp-client", "assistant-policy", "uninstalled-plugin"]);
@@ -144,7 +145,7 @@ async function listAuthorizations(ports: AuthorizationManagementPorts, filter: A
   const reads: Record<AuthorizationOwner, () => Promise<readonly AuthorizationEntry[]>> = {
     "work-delegation": async () => {
       const owner = (await agents()).workDelegations("prologue"), known = await names();
-      if (!owner) throw new ActionError("actions.service_unavailable", "工作权限暂时无法读取");
+      if (!owner) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
       return listedWorkAuthorizations(owner, ports.assistant(), await uses(), known.owners, known.actions);
     },
     "desktop-app": async () => {
@@ -200,7 +201,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
   switch (key.owner) {
     case "work-delegation": {
       const host = await ports.agents(), store = host.workDelegations("prologue");
-      if (!store) throw new ActionError("actions.service_unavailable", "工作权限暂时无法读取");
+      if (!store) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "workbench.authorization.failed" });
       return readWorkAuthorization(store, ports.host, ports.assistant(), key.id, caller, id => canManage(ports, id),
         async id => {
           if (id) await host.reviews.refresh(id).catch(() => undefined);
@@ -240,7 +241,7 @@ async function authorizationDetail(ports: AuthorizationManagementPorts, key: Aut
       const actorTitle = SELF_NAMED.has(key.owner) ? current.actor
         : (await resolveAuthorizationNames(ports, current.project_id)).owners.get(current.actor) ?? current.actor;
       if (!change) return { ...current, actor: actorTitle };
-      if (change.expected !== grant.grantId) throw new ActionError("actions.conflict", "授权已变化，请按当前状态重新决定", { details: { current } });
+      if (change.expected !== grant.grantId) throw new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
       await caller.beforeEffect();
       requireSynchronous(caller.assert_authority_current?.());
       await service.revoke(caller, grant.grantId);

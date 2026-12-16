@@ -12,7 +12,7 @@ import { providerItemOf } from "./runtime-connector.js";
 import type { ConnectorRawEvent } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { stableId, sha256 } from "./source-input.js";
 import { receiptContentRefs, withReceiptContentRefs } from "./source-history.js";
-import { resolveSourceFaults, safeErrorCode, interruptedMessage, cursorForMaterials, terminalErrorCode } from "./source-sync-result.js";
+import { resolveSourceFaults, safeErrorCode, interruptedText, cursorForMaterials, terminalErrorCode } from "./source-sync-result.js";
 import { journalReason } from "./journal-reason.js";
 type PullResult = SourcePullResult & {
   events?: ConnectorRawEvent[];
@@ -31,10 +31,10 @@ export class PublicSourceSync {
   ): Promise<FeedSourceSyncResult> {
     const sourceId = source.source_id;
     if (source.sync_kind !== "public_source") {
-      throw feedErrors.source_wrong_sync_kind("这个来源不是公开 Feed 来源");
+      throw feedErrors.source_wrong_sync_kind("Public pull requires a public source", { key: "common.error.invalid" });
     }
     if (!source.enabled || source.status === "paused" || source.status === "disconnected") {
-      throw feedErrors.source_paused("来源已暂停，请先恢复");
+      throw feedErrors.source_paused("Source is paused", { key: "feed.error.source-paused" });
     }
     const beforeEffect = createFeedSourceSyncGuard(this.feed, source, input);
     // Every write of this pull checks the source again inside its transaction: one changed while the commit waited gets nothing (FI-C-05).
@@ -42,7 +42,7 @@ export class PublicSourceSync {
     await beforeEffect();
     const operationId = stableId("feed-operation", `${source.source_id}\u0000${input.idempotencyKey}`);
     const pull = this.ports.sourcePull;
-    if (!pull) throw new ActionError("actions.dependency_missing", "Feed 没有取得来源的权限");
+    if (!pull) throw new ActionError("actions.dependency_missing", "Feed lacks source pull access", { text_key: "feed.error.source-permission" });
     const query = source.kind === "web_query" ? { kind: "web_query" as const, operation_id: operationId, source_name: source.name,
       query: String(source.config.query), read_pages: 3 } : undefined;
     const config = configurationOf(source);
@@ -58,7 +58,7 @@ export class PublicSourceSync {
     if (prior?.phase === "terminal") {
       const storedFingerprint = prior.receipt?.intent_fingerprint;
       if (storedFingerprint && storedFingerprint !== planFingerprint) {
-        throw feedErrors.source_idempotency_conflict("这次拉取开始之后，来源配置已经变化");
+        throw feedErrors.source_idempotency_conflict("Source configuration differs from the original pull", { key: "feed.error.pull-source-changed" });
       }
       return {
         source: this.feed.sources.get(this.projectId, sourceId),
@@ -110,7 +110,7 @@ export class PublicSourceSync {
       let result: PullResult;
       if (query) result = await pull.pull!(query, options);
       else {
-        if (!pull.connector) throw new ActionError("actions.dependency_missing", "来源集成不可用");
+        if (!pull.connector) throw new ActionError("actions.dependency_missing", "Source connector service is unavailable", { text_key: "common.error.unavailable" });
         const receipt = await pull.connector.pull({ ...config, operation_id: operationId, record_key: sourceId, cursor: source.cursor }, options);
         const poll = receipt.result;
         const details = poll.details;
@@ -157,7 +157,7 @@ export class PublicSourceSync {
         });
       });
       if (isMaterialProxyConfigurationError(error)) throw error;
-      throw feedErrors.source_sync_interrupted(interruptedMessage(errorCode));
+      throw feedErrors.source_sync_interrupted(`Public source pull interrupted (${errorCode})`, interruptedText(errorCode));
     }
   }
 

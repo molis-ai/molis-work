@@ -22,7 +22,7 @@ import { createTodoDateHandlers, todoDateActions } from "./date-actions.js";
 import { TodoOrganizer } from "./organize.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { todoOnboardingActions } from "./onboarding-drafts.js";
-import { todoErrors } from "./error.js";
+import { todoErrors, todoModelRequired } from "./error.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const TODO_READ = ["todo:read"] as const;
@@ -191,7 +191,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const { read } = ports;
   const write = notifyingWrites(ports, ports.ui);
   const deleteItem = notifyingWrites(ports, ports.ui, deleteTopics);
-  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : todoModelRequired());
   const publication = todoPublication.bind(ports.fixedVersions!, {
     snapshot: (id, caller) => read(store => publishedTodo(store.get(id, todoAccess(caller)))),
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time,
@@ -241,7 +241,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.placementExport, input => read(store => input.subject.kind === TODO_BATCH_SUBJECT_KIND
       ? new TodoOrganizer(store).exportBatch(input.subject.id) : store.exportRecord(input.subject.id))),
     bindActionHandler(todoActions.placementPut, (input, caller) => {
-      if (input.kind !== TODO_SUBJECT_KIND && input.kind !== TODO_BATCH_SUBJECT_KIND) throw todoErrors.invalid("这里只能放待办");
+      if (input.kind !== TODO_SUBJECT_KIND && input.kind !== TODO_BATCH_SUBJECT_KIND) throw todoErrors.invalid("Unsupported to-do placement kind", { key: "common.error.invalid" });
       const project_id = caller.project_id ?? PERSONAL_SPACE_PROJECT_ID;
       return write(caller, store => {
         if (input.kind === TODO_BATCH_SUBJECT_KIND) {

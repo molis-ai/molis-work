@@ -3,7 +3,7 @@ import { lstatSync, mkdirSync, opendirSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import path from "node:path";
 
-import { projectCatalogErrors as catalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { projectCatalogErrors as errors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { plainSegment } from "./project-paths.js";
@@ -40,7 +40,7 @@ export const isProjectOutputWorkspaceId = (workspaceId: string) => workspaceId.s
  */
 export function firstProjectEventId(db: ProjectOutputDatabase, projectId: string): string {
   const row = db.prepare("SELECT event_id FROM project_events WHERE project_id = ? ORDER BY created_at, rowid LIMIT 1").get(projectId) as Row | undefined;
-  if (!row) throw catalogErrors.project_storage_invalid("这个项目在目录库里没有任何事件，算不出它的默认位置");
+  if (!row) throw errors.project_storage_invalid("Cannot derive the default directory without a project event", { key: "common.error.invalid" });
   return String(row.event_id);
 }
 
@@ -91,12 +91,12 @@ export function prepareProjectOutputDirectory(outputsDirectory: string, projectI
       mkdirSync(at, { mode: 0o700 });
       found = lstatSync(at);
     }
-    if (found.isSymbolicLink() || !found.isDirectory()) throw catalogErrors.project_storage_invalid("默认位置或它所在的 outputs 不是普通文件夹（可能是符号链接），不会在这里读写");
+    if (found.isSymbolicLink() || !found.isDirectory()) throw errors.project_storage_invalid("Project output or its parent is a symlink or not a directory", { key: "workbench.projects.error.output-not-directory" });
     return true;
   };
   if (!level(outputsDirectory, mode === "write") || !level(target, mode === "write")) return { path: target, exists: false };
   if (realpathSync.native(target) !== path.join(realpathSync.native(outputsDirectory), path.basename(target))) {
-    throw catalogErrors.project_storage_invalid("默认位置的真实位置不在这个 Home 的 outputs 里，不会在这里读写");
+    throw errors.project_storage_invalid("Project output resolves outside the output directory", { key: "workbench.projects.error.output-outside" });
   }
   return { path: target, exists: true };
 }

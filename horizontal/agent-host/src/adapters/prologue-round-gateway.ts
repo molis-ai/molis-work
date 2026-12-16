@@ -52,7 +52,7 @@ export function roundGateway(
   const actionController = new AbortController();
   const reviews = new PrologueActionReviews(input.session_id, () => {
     if (stopping()) throw new Error("The original round is stopping.");
-    actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+    actionController.signal.throwIfAborted(); requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
   }, refusedInTool, work);
   state.actionReviews.set(input.session_id, reviews);
   // A business round the person gave no memory (switched off) keeps nothing, so any claim of keeping is held too.
@@ -124,7 +124,7 @@ export function roundGateway(
           else if (runId && state.sessionRuns.has(runId)) return { kind: "deny" as const, why: feedback("closed") };
           else {
             if (stopping()) throw new Error("The original round is stopping.");
-            requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
+            requireSynchronous(input.assertBeforeDispatch?.(), "Final authorization check must be synchronous");
           }
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
             ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback);

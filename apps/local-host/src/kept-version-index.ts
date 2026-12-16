@@ -79,7 +79,7 @@ export function keptVersionHeld(home: string, partitionId: string, owner: Pick<P
 /** One version as its owner's library in this partition records it; null when that library does not have it. Throws when it cannot be read now. */
 export function keptVersionIn(home: string, partitionId: string, pluginId: string, versionUuid: string): PluginFixedVersion | null {
   const answer = fromLibrary(home, partitionId, pluginId, rows => ({ version: rows.get(versionUuid) }));
-  if (answer === "unreadable") throw new ActionError("actions.unavailable", "这一版所在的插件库现在读不到");
+  if (answer === "unreadable") throw new ActionError("actions.unavailable", "Fixed version library is unreadable", { text_key: "workbench.kept-version.error.unreadable" });
   return answer === null || answer === "empty" ? null : answer.version;
 }
 

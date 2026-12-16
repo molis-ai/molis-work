@@ -1016,7 +1016,9 @@ test("M8 外部会话只读命令：移除固定 15s 墙钟、保持关闭 stdin
         const failure = readSessionSourceFailure(err);
         assert.equal(failure?.kind, "read_error");
         assert.equal(failure?.retryable, false);
-        assert.match(failure?.message ?? "", /输出超出大小上限/u);
+        assert.ok(err instanceof ActionError);
+        assert.equal(err.code, "sessions.read_failed");
+        assert.equal(err.text_key, "workbench.sessions.error.command-output-limit");
         return true;
       },
     );

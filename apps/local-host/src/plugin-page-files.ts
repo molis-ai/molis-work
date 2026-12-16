@@ -7,10 +7,10 @@ export function pluginPageFiles(base: string, declaration: PluginOwnerFilesDecla
   const files = ownerFilePaths(base, declaration);
   return (paths: readonly string[]): readonly string[] => {
     authorize("storage:private"); authorize(declaration.read_permission);
-    if (!Array.isArray(paths) || !paths.length) throw new ActionError("actions.input_invalid", "请选择要复制或拖出的文件");
+    if (!Array.isArray(paths) || !paths.length) throw new ActionError("actions.input_invalid", "No files selected for copy or drag", { text_key: "workbench.plugin-page.error.choose-files" });
     return paths.map(relative => {
       const file = files.inspect(relative, "file");
-      if (!file.stat) throw new ActionError("actions.input_invalid", "文件已不存在");
+      if (!file.stat) throw new ActionError("actions.input_invalid", "Selected file no longer exists", { text_key: "workbench.native-files.file-no-longer-exists" });
       return file.path;
     });
   };

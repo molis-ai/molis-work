@@ -1,9 +1,11 @@
 import { actionFieldInput, actionFieldLabel, actionFieldOptions, actionFieldValue, exactBoundActionView, type ActionFieldTextReader, type EffectClass, type ActionReference, type ActionSubjectContext, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import { presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, isSharedRefusalTextKey, presentActionResult, type ActionResultPresentation } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionOffer } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantCard, AssistantCardChoice } from "@molis-ai/molis-work-contracts/services/assistant";
 import { type OwnedTextRef, type TextArg, type TextDateStyle } from "@molis-ai/molis-work-contracts/platform/ui";
-import { actionErrorKind } from "./errors.js";
+import { actionErrorBody, actionErrorKind, type ActionErrorBody } from "./errors.js";
+import { providerTextOwner, WORKBENCH_TEXT_OWNER } from "./ui/text-owner.js";
+import { textArgs, tryOwnedTextRef } from "./ui/text-ref.js";
 import { tryUiText } from "./ui/text.js";
 import { PLATFORM_TEXT_OWNER } from "./ui/text-keys.js";
 
@@ -28,7 +30,8 @@ export interface ActionCard {
   editable: string[];
   missing: Array<{ field: string; question: string }>;
   status: ActionCardStatus;
-  /** What happened, or why not, as a key with its raw values (`common.action-card.*`), or the owner's own words as a `literal`; never a sentence made here. */
+  /** A refusal keeps its code and names its words in outcome. Only a successful result can provide literal text. */
+  failure_code?: string;
   outcome?: OwnedTextRef;
   /** The successful call's declared, bounded presentation; never the raw result. */
   presentation?: ActionResultPresentation;
@@ -133,11 +136,11 @@ function checkedChoices(offer: { input: unknown; editable?: readonly string[]; c
   for (const [key, list] of entries) {
     if (key.includes(".") || !offer.editable?.includes(key) || !Array.isArray(list) || !list.length
       || list.some(choice => !choice || !text(choice.value) || !text(choice.label) || choice.description !== undefined && !text(choice.description))
-      || new Set(list.map(choice => choice.value)).size !== list.length) throw refuse("invalid", `字段「${key}」的选项写法不对`);
+      || new Set(list.map(choice => choice.value)).size !== list.length) throw refuse("invalid", `Invalid choices for field ${key}`);
     const values = new Set(list.map(choice => choice.value));
     const held = plainObject(offer.input) ? offer.input[key] : undefined;
     const now = held === undefined ? [] : picked(schema.properties?.[key], held);
-    if (!now || now.some(value => !values.has(value))) throw refuse("invalid", `字段「${key}」准备的值不在它的选项里`);
+    if (!now || now.some(value => !values.has(value))) throw refuse("invalid", `Prepared value outside choices for field ${key}`);
     out[key] = list.map(choice => ({ value: choice.value, label: choice.label.trim(), ...(choice.description ? { description: choice.description.trim() } : {}) }));
   }
   return out;
@@ -150,7 +153,7 @@ function checkedChoices(offer: { input: unknown; editable?: readonly string[]; c
 export async function draftActionCard(cardId: string, offer: AgentActionOffer & { readonly choices?: Record<string, AssistantCardChoice[]> }, views: readonly ActionView[],
   ports: Pick<ActionCardPorts, "readSubject" | "now" | "refuse"> & Pick<CardAuthority, "check">): Promise<ActionCard> {
   const view = views.find(row => sameAction(row, offer.reference));
-  if (!view || !view.availability.available) throw ports.refuse("revoked", "That capability is not available here; nothing was suggested.");
+  if (!view || !view.availability.available) throw ports.refuse("revoked", "Suggested action unavailable");
   const missing = (offer.missing ?? []).filter(item => item.field && item.question);
   const choices = offer.choices === undefined ? undefined : checkedChoices(offer, view.action.input_schema as Schema, ports.refuse);
   const checked = missing.length ? undefined : await ports.check(view, offer.input);
@@ -229,9 +232,9 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
   };
   const prepared = structuredClone(card.input);
   if (!Object.keys(values).length) return prepared;
-  if (!plainObject(prepared)) throw refuse("invalid", "这个建议没有可调整的字段");
+  if (!plainObject(prepared)) throw refuse("invalid", "Card has no editable fields");
   for (const [key, raw] of Object.entries(values)) {
-    if (!permitted(key)) throw refuse("invalid", `字段「${key}」不能在这里修改`);
+    if (!permitted(key)) throw refuse("invalid", `Card field ${key} is not editable`);
     const [head, child] = key.split(".") as [string, string | undefined];
     const properties = (card.input_schema as Schema).properties;
     const schema = child ? properties?.[head]?.properties?.[child] : properties?.[head];
@@ -242,7 +245,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
       let parsed: unknown = raw;
       if (isArrayField(schema)) { try { parsed = raw === "" ? [] : raw.startsWith("[") ? JSON.parse(raw) : [raw]; } catch { parsed = null; } }
       const values = picked(schema, parsed);
-      if (!values || values.some(item => !listed.some(choice => choice.value === item)) || new Set(values).size !== values.length) throw refuse("invalid", `字段「${key}」只能从给出的选项里选`);
+      if (!values || values.some(item => !listed.some(choice => choice.value === item)) || new Set(values).size !== values.length) throw refuse("invalid", `Invalid choice for field ${key}`);
       prepared[key] = parsed;
       continue;
     }
@@ -251,7 +254,7 @@ function preparedInput(card: ActionCard, values: Record<string, string>, refuse:
     else if (!isTextField(schema) ) { try { value = JSON.parse(raw); } catch { value = raw; } }
     if (child) {
       const parent = prepared[head];
-      if (!plainObject(parent)) throw refuse("invalid", `字段「${key}」不能在这里修改`);
+      if (!plainObject(parent)) throw refuse("invalid", `Missing parent for card field ${key}`);
       parent[child] = value;
     } else prepared[key] = value;
   }
@@ -279,13 +282,23 @@ function isCancelledOrRevoked(error: unknown): boolean {
   return kind === "cancelled" || kind === "forbidden";
 }
 
+/** Bind the words to the provider that answered. A plugin cannot supply a platform-only sentence. */
+function refusalWords({ text_key, text_args }: Pick<ActionErrorBody, "text_key" | "text_args">, view: ActionView): OwnedTextRef | null {
+  if (!text_key) return null;
+  const shared = isSharedRefusalTextKey(text_key);
+  if (view.provider.kind !== "system" && !shared && text_key.startsWith("common.")) return null;
+  const owner = view.provider.kind === "system" || shared ? WORKBENCH_TEXT_OWNER : providerTextOwner(view.provider);
+  return owner && tryOwnedTextRef({ key: text_key, ...(text_args && { args: textArgs(text_args) }) }, owner);
+}
+
 /** How a run that threw reads, by the failure's code and kind alone, never by its wording (specs/ai-interaction-experience D26). */
-function settled(error: unknown): Partial<ActionCard> {
-  const message = error instanceof Error ? error.message : String(error);
-  if (OUTCOME_UNKNOWN.has(String((error as { code?: unknown } | null)?.code ?? ""))) return { status: "unknown", outcome: said("common.action-card.unknown", textArg("message", message)) };
+function settled(error: unknown, view: ActionView): Partial<ActionCard> {
+  const failure = actionErrorBody(error), kind = actionErrorKind(error);
+  const failure_code = failure.code, words = refusalWords(failure, view);
+  if (OUTCOME_UNKNOWN.has(failure_code)) return { status: "unknown", failure_code, outcome: words ?? said("common.action-card.unknown") };
   // The data moved on since the suggestion: say so, and let the person ask for a fresh one; never re-aim it quietly.
-  if (actionErrorKind(error) === "conflict") return { status: "stale", outcome: said("common.action-card.data-changed", textArg("message", message)) };
-  return { status: "failed", outcome: ownWords(message) };
+  if (kind === "conflict") return { status: "stale", failure_code, outcome: words ?? said("common.action-card.data-changed") };
+  return { status: "failed", failure_code, outcome: words ?? said(ACTION_ERROR_TEXT_KEYS[kind]) };
 }
 
 /**
@@ -321,31 +334,35 @@ export function actionCardStatus(card: Pick<ActionCard, "status" | "request_id" 
  */
 export async function runActionCard<Card extends ActionCard>(card: Card, input: { revision: number; values: Record<string, string> }, ports: ActionCardPorts<Card>): Promise<Card> {
   if (!["ready", "needs-input", "failed"].includes(card.status)) return card;
-  if (card.revision !== Number(input.revision)) throw ports.refuse("conflict", "这个建议已经变化，请查看最新内容后再点");
+  if (card.revision !== Number(input.revision)) throw ports.refuse("conflict", "Suggestion revision changed");
   const prepared = preparedInput(card, input.values, ports.refuse);
   const moved = outdated(card, prepared, ports) ?? await targetMoved(card, ports);
-  if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved });
+  if (moved) return ports.store.update(card, card.revision, { status: "stale", outcome: moved, failure_code: undefined });
   const stillMissing = card.missing.filter(item => { const value = plainObject(prepared) ? prepared[item.field] : undefined; return value === undefined || value === null || value === ""; });
-  if (stillMissing.length) throw ports.refuse("invalid", `还需要填写：${stillMissing.map(item => item.question).join("；")}`);
+  if (stillMissing.length) throw ports.refuse("invalid", "Required card answers are missing");
   const authority = await ports.authority();
   const view = await exactBoundActionView(authority, card.reference);
   // The card runs what it shows or not at all: never another capability, version or provider.
-  if (!view || !view.availability.available) return ports.store.update(card, card.revision, { status: "stale", outcome: view && !view.availability.available ? ownWords(view.availability.reason) : said("common.action-card.unavailable") });
+  if (!view || !view.availability.available) {
+    const blocked = view && !view.availability.available ? view.availability : undefined;
+    return ports.store.update(card, card.revision, { status: "stale", failure_code: blocked?.code ?? "actions.missing",
+      outcome: (view && blocked && refusalWords(blocked, view)) ?? said("common.action-card.unavailable") });
+  }
   let checked: unknown;
   try { checked = await authority.check(view, prepared); }
-  catch (error) { throw ports.refuse("invalid", `填写的内容不符合要求：${error instanceof Error ? error.message : String(error)}`); }
+  catch { throw ports.refuse("invalid", "Card input failed validation"); }
   const runs = checked === undefined ? prepared : checked;
   // In flight from before the claim is written, so no read meets a claim with nothing running it.
   const requestId = globalThis.crypto.randomUUID();
   return trackActionCardRun(requestId, async () => {
-    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, input: runs, missing: [], outcome: undefined, presentation: undefined });
+    let claimed = ports.store.update(card, card.revision, { status: "running", request_id: requestId, input: runs, missing: [], outcome: undefined, failure_code: undefined, presentation: undefined });
     let result: unknown;
     try {
       result = await authority.invoke(claimed.reference, runs);
     } catch (error) {
       // Cancelled or revoked: nothing more is written (C-09); the claim reads as `unknown` once this run has ended.
       if (isCancelledOrRevoked(error)) throw error;
-      return ports.store.update(claimed, claimed.revision, settled(error));
+      return ports.store.update(claimed, claimed.revision, settled(error, view));
     }
     const presentation = presentActionResult(view.action.result_view, result, ports.projectId);
     const outcome = presentation?.summary ? ownWords(presentation.summary) : summarizeResult(result);
@@ -370,7 +387,7 @@ export async function sweepActionCard<Card extends ActionCard>(card: Card, ports
   if (card.status !== "ready" && card.status !== "needs-input") return card;
   const moved = outdated(card, card.input, ports) ?? (card.target ? await targetMoved(card, ports) : null);
   if (!moved) return card;
-  try { return ports.store.update(card, card.revision, { status: "stale", outcome: moved }); } catch { return card; /* Clicked meanwhile: that click decides. */ }
+  try { return ports.store.update(card, card.revision, { status: "stale", outcome: moved, failure_code: undefined }); } catch { return card; /* Clicked meanwhile: that click decides. */ }
 }
 
 type SchemaProperties = Record<string, { title?: string; description?: string; properties?: SchemaProperties; type?: unknown }>;

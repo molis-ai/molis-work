@@ -55,7 +55,7 @@ const held = (review: { kind: string }) => review.kind === ASSISTANT_NEXT_STEP_R
 test("PWA-156 每步先问我: a continuation waits for the person's yes, asks once in the conversation and on the task, and a yes starts that one step", { timeout: 30_000 }, async t => {
   const { service, store, work, ask, starts } = await rig(t, "yes");
   // Off (the default), the continuation starts by itself.
-  assert.deepEqual(await ask(), { refused: { code: "fixture.no_round", note: "fixture: no round" } });
+  assert.deepEqual(await ask(), { refused: { code: "fixture.no_round" } });
   assert.equal(starts(), 1, "with the switch off the Host starts the step at once");
 
   const on = await service.continuations.stepGate.set(work.work_id, true);
@@ -125,9 +125,9 @@ test("PWA-156 每步先问我: the person's own word and a stop take the ask bac
 test("PWA-156 每步先问我 is refused where the Assistant does not carry the steps, and an answer for another id is not the ask's", { timeout: 30_000 }, async t => {
   const { service, store, work, ask } = await rig(t, "refused");
   const plugin = store.create({ actor_id: "user", title: "Coding 会话", scope: personalPartition.project_id, project_ref: personalPartition, origin: null, executor: { kind: "plugin", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", title: "Coding", session_id: "s" } });
-  await assert.rejects(service.continuations.stepGate.set(plugin.work_id, true), /别的执行方/, "a work a plugin carries has its own steps");
+  await assert.rejects(service.continuations.stepGate.set(plugin.work_id, true), { code: "assistant.invalid", text_key: "workbench.assistant.error.plugin-steps" }, "a work a plugin carries has its own steps");
   assert.equal(store.get("user", plugin.work_id).ask_each_step, undefined, "and nothing was written");
-  await assert.rejects(service.continuations.stepGate.set(work.work_id, "yes"), /开还是关/, "the switch is a yes or a no");
+  await assert.rejects(service.continuations.stepGate.set(work.work_id, "yes"), { code: "assistant.invalid", text_key: "common.error.invalid" }, "the switch is a yes or a no");
   await service.continuations.stepGate.set(work.work_id, true);
   await ask();
   const gate = store.get("user", work.work_id).step_gate!;
@@ -285,7 +285,7 @@ test("P2-08 startWork proceeds when ask_each_step is switched off or unrelated u
   await entered.promise;
   await service.continuations.stepGate.set(work.work_id, false);
   release.resolve();
-  assert.deepEqual(await turningOff, { refused: { code: "fixture.no_round", note: "fixture: no round" } },
+  assert.deepEqual(await turningOff, { refused: { code: "fixture.no_round" } },
     "switching ask_each_step off mid-flight lets startWork proceed instead of returning assistant.work_changed");
   assert.equal(starts(), 1);
 

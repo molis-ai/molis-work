@@ -7,7 +7,7 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import type { SessionIndex, SessionIndexStore } from "./prologue-session-index.js";
 import { agentErrors } from "../errors.js";
 
-const invalid = () => agentErrors.capability_unavailable("原始输入身份或正文不一致，不能重建本人来源");
+const invalid = () => agentErrors.capability_unavailable("Original input identity or content mismatch", { key: "common.error.invalid" });
 function validate(input: AgentOriginalInputDraft): void {
   if (!input || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,127}$/.test(input.input_id) || typeof input.text !== "string"
     || !input.text.trim() || !["person", "host"].includes(input.written_by)
@@ -79,11 +79,11 @@ export async function resolveOriginalInput(store: SessionIndexStore, sessionId: 
   if (input.original_input && input.continued_from) throw invalid();
   if (!input.original_input && !input.continued_from) return undefined;
   const index = await store.read(sessionId);
-  if (!index) throw agentErrors.session_unknown("原输入所属会话不可读取");
+  if (!index) throw agentErrors.session_unknown("Cannot read the original input session", { key: "workbench.prologue.error.session-missing" });
   if (input.continued_from) {
     if (input.continued_from.session_id !== sessionId) throw invalid();
     const attempt = index.attempts.find(attempt => attempt.run_id === input.continued_from!.run_id);
-    if (!attempt) throw agentErrors.run_unknown("继续的执行不属于当前会话");
+    if (!attempt) throw agentErrors.run_unknown("Continuation run belongs to another session", { key: "common.error.invalid" });
     return originalInputOf(index, attempt.original_input?.ref ?? attempt.original_input_ref);
   }
   const draft = input.original_input!; validate(draft);
@@ -134,15 +134,15 @@ export async function originalInputIdByKey(index: SessionIndex, session: Session
 export function sessionNotifier(runtime: Runtime, index: SessionIndexStore, effects: PrologueEffects): NonNullable<AgentInputsPort["notify"]> {
   return (submitted, control) => {
     const input = structuredClone(submitted), owner = { actor_id: control.actor_id, plugin_id: control.plugin_id, install_id: control.install_id, project_id: control.project_id };
-    if (!new RegExp(AGENT_INPUT_KEY_PATTERN).test(input.key) || !input.text?.trim()) throw agentErrors.input_not_origin("会话通知的键或正文无效");
+    if (!new RegExp(AGENT_INPUT_KEY_PATTERN).test(input.key) || !input.text?.trim()) throw agentErrors.input_not_origin("Invalid session notice key or body", { key: "common.error.invalid" });
     return effects.call(control, async () => {
       await effects.beforeEffect(); effects.assertCurrent();
       const [from, to] = await Promise.all([index.read(input.from_session_id), index.read(input.to_session_id)]);
       for (const saved of [from, to]) {
-        if (!saved || Object.entries(owner).some(([key, value]) => saved.owner[key as keyof typeof owner] !== value)) throw agentErrors.input_not_origin("通知两端不属于当前调用者的同一安装与项目");
+        if (!saved || Object.entries(owner).some(([key, value]) => saved.owner[key as keyof typeof owner] !== value)) throw agentErrors.input_not_origin("Notice endpoints do not share the caller's installation and project", { key: "common.error.invalid" });
       }
       const [source, target] = await Promise.all([runtime.sessions.open(from!.ref), runtime.sessions.open(to!.ref)]);
-      if (source?.state !== "active" || target?.state !== "active") throw agentErrors.input_not_origin("通知的原会话已不可用");
+      if (source?.state !== "active" || target?.state !== "active") throw agentErrors.input_not_origin("Original notice session is inactive", { key: "workbench.prologue.error.session-ended" });
       await effects.beforeEffect(); effects.assertCurrent();
       // Received and accepted into the target session in one step; the check runs again just before each write.
       const receipt = await runtime.delivery.inject({ from: from!.ref, to: to!.ref, body: input.text, idempotencyKey: input.key }, { assertCurrent: effects.assertCurrent });

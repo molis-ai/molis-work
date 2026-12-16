@@ -33,28 +33,29 @@ export class MolisWorkWebServiceManager {
     this.process = new WebServiceProcess(this.environment);
     this.operations = new WebServiceOperations(this.environment, this.process);
   }
-  detect(): Promise<MolisWorkWebServiceDetection> { return detectWebService(this.environment); }
+  async detect(): Promise<MolisWorkWebServiceDetection> { return (await detectWebService(this.environment)).detection; }
   async prepare(action: MolisWorkWebServiceAction): Promise<MolisWorkWebServicePlan> {
-    const detection = await this.detect();
+    const { detection, words } = await detectWebService(this.environment);
     const expectedPlist = this.environment.plistSource();
     const managedArtifactsAbsent = await readTextOrNull(this.plistPath) == null && await readTextOrNull(this.receiptPath) == null;
     const status = planStatus(action, detection, managedArtifactsAbsent);
+    const repairFirst = status === "conflict" && detection.state === "needs_repair" && (action === "start" || action === "restart");
+    const planWords = repairFirst
+      ? { key: "workbench.installer.error.repair-first", args: { action, command: "molis-work service install --confirm" } }
+      : words;
     const plan: MolisWorkWebServicePlan = {
       plan_id: `web-service-plan-${randomUUID()}`,
       action,
       status,
-      next_action: status === "conflict"
-          && detection.state === "needs_repair"
-          && (action === "start" || action === "restart")
-        ? "service_install"
-        : null,
+      next_action: repairFirst ? "service_install" : null,
       detection,
       changes: serviceChanges(action, detection, status, this.plistPath),
       confirmation: confirmationFor(action, detection),
-      message: planMessage(action, status, detection),
+      message: planMessage(action, status, detection, planWords),
     };
     this.plans.set(plan.plan_id, {
       publicPlan: plan,
+      words: planWords,
       snapshotHash: await this.snapshotHash(),
       expectedPlist,
     });
@@ -103,12 +104,12 @@ export class MolisWorkWebServiceManager {
   private async confirmation(input: { plan_id: string; decision: "confirmed" | "declined" }, assertCurrent: () => void) {
     assertCurrent();
     const prepared = this.plans.get(input.plan_id);
-    if (!prepared) throw installerErrors["installer.service.plan_missing"]("常驻服务预览不存在或已失效，请重新预览");
+    if (!prepared) throw installerErrors["installer.service.plan_missing"]("Service plan missing or expired", { key: "workbench.installer.error.service-plan-missing" });
     if (input.decision !== "declined") {
-      if (prepared.publicPlan.status === "unsupported") throw installerErrors["installer.service.unsupported"](prepared.publicPlan.message);
-      if (prepared.publicPlan.status === "conflict") throw installerErrors["installer.service.conflict"](prepared.publicPlan.message);
+      if (prepared.publicPlan.status === "unsupported") throw installerErrors["installer.service.unsupported"]("Unsupported service platform", prepared.words);
+      if (prepared.publicPlan.status === "conflict") throw installerErrors["installer.service.conflict"](`Service ${prepared.publicPlan.action} blocked by ${prepared.publicPlan.detection.state}`, prepared.words);
       const snapshot = await this.snapshotHash(); assertCurrent();
-      if (snapshot !== prepared.snapshotHash) throw installerErrors["installer.service.plan_stale"]("LaunchAgent 状态在预览后发生变化，请重新预览");
+      if (snapshot !== prepared.snapshotHash) throw installerErrors["installer.service.plan_stale"]("LaunchAgent changed after preview", { key: "workbench.installer.error.service-plan-stale" });
     }
     let claimed = false;
     const authority: ConfirmationAuthority = {
@@ -116,7 +117,7 @@ export class MolisWorkWebServiceManager {
       effect: () => {
         assertCurrent();
         if (claimed) return;
-        if (this.plans.get(input.plan_id) !== prepared) throw installerErrors["installer.service.plan_missing"]("常驻服务预览不存在或已失效，请重新预览");
+        if (this.plans.get(input.plan_id) !== prepared) throw installerErrors["installer.service.plan_missing"]("Service plan missing or expired", { key: "workbench.installer.error.service-plan-missing" });
         this.plans.delete(input.plan_id); claimed = true;
       },
     };
@@ -144,7 +145,7 @@ export class MolisWorkWebServiceManager {
     if (action === "remove") await this.operations.remove(authority);
     finalDetection ??= await this.detect();
     if (["install", "start", "restart"].includes(action) && finalDetection.state !== "running") {
-      throw installerErrors["installer.service.command_failed"](`Molis Work Web 操作后没有保持当前受管实例的运行状态：${finalDetection.message}`);
+      throw installerErrors["installer.service.command_failed"](`Managed service state after ${action}: ${finalDetection.state}`, { key: "workbench.installer.error.service-not-ready" });
     }
     authority.current();
     const status = ({ install: "installed", start: "started", stop: "stopped", restart: "restarted", remove: "removed" } as const)[action];

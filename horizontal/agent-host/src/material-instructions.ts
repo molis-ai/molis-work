@@ -47,7 +47,7 @@ export function promptReadDelivery(value: unknown, select?: SelectPrompt, dispat
 
 /** Validate a supplied coordinate only. Do not search someone's text for evidence of a platform instruction. */
 export function verifiedNotices(text: string, offsets: MaterialNotices["material_notice_offsets"]): readonly number[] {
-  if (!validMaterialNotices(text, offsets)) throw agentErrors.capability_unavailable("资料提示位置与本次提交的文字不一致");
+  if (!validMaterialNotices(text, offsets)) throw agentErrors.capability_unavailable("Material notice offsets do not match the submitted text", { key: "common.error.invalid" });
   return offsets ?? [];
 }
 
@@ -57,7 +57,7 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
   dispatch: ReturnType<typeof promptDispatch>): AgentTextMaterial[] {
   let notice: PromptUse | undefined;
   const noticeUse = () => {
-    if (!resolver) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务");
+    if (!resolver) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
     return notice ??= resolver.inForce(MATERIALS_NOTICE.owner_id, MATERIALS_NOTICE.prompt_id, MATERIALS_NOTICE).use;
   };
   const notices = verifiedNotices(request.task, request.material_notice_offsets);
@@ -75,13 +75,13 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
   }
   const materials = request.text_materials ?? [];
   const reserved = new Set(materials.map(item => item.material_id));
-  if (reserved.size !== materials.length) throw agentErrors.capability_unavailable("文本材料选择重复");
+  if (reserved.size !== materials.length) throw agentErrors.capability_unavailable("Duplicate text material selection", { key: "workbench.agent-host.error.materials-duplicate" });
   if (authority.prompt_materials?.length) {
     const supplied = new Map(materials.map(item => [item.material_id, item]));
     for (const { material_id, start, end, use } of authority.prompt_materials) {
       const item = supplied.get(material_id);
       if (!item || item.instruction_prompt_id || start < 0 || start >= end || end > item.text.length) {
-        throw agentErrors.capability_unavailable("角色资料与本轮提交不一致");
+        throw agentErrors.capability_unavailable("Character material does not match this run", { key: "common.error.invalid" });
       }
       dispatch.tagMaterial(material_id, start, end, use);
     }
@@ -91,9 +91,9 @@ export function materialInstructions(request: AgentStartRequest, authority: Agen
     const offsets = verifiedNotices(plain.text, material_notice_offsets);
     let parts = [plain], prefix = 0;
     if (instruction_prompt_id) {
-      if (!resolver) throw agentErrors.capability_unavailable("当前运行时未提供提示词登记服务，无法解析材料指令");
+      if (!resolver) throw agentErrors.capability_unavailable("Runtime has no prompt registry", { key: "common.error.invalid" });
       const declared = authority.prompts?.find(prompt => prompt.prompt_id === instruction_prompt_id && prompt.kind === "instruction");
-      if (!declared) throw promptErrors.not_found("没有登记这段 Prompt", { key: `${request.plugin_id}/${instruction_prompt_id}` });
+      if (!declared) throw promptErrors.not_found("Material instruction prompt is not registered", { key: "common.error.not-found" }, { key: `${request.plugin_id}/${instruction_prompt_id}` });
       const resolved = resolver.inForce(request.plugin_id, instruction_prompt_id, declared);
       parts = instructionMaterials(plain, resolved.body, reserved);
       let remaining = resolved.body.length;

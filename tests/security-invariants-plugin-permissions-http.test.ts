@@ -78,7 +78,7 @@ test("RAC-2604 S-94 the Host settings door has no switch-off, switch-on, uninsta
     // No Host route answers it: the request falls through to the answer for a request with no project, and no action ran.
     const body = await answer.json() as { error?: string; code?: string };
     assert.equal(answer.status, 400, `${step}: the Host settings door does not have it: ${JSON.stringify(body)}`);
-    assert.equal(body.code, undefined, `${step}: no action answered it`);
+    assert.equal(body.code, "actions.project_required", `${step}: no action answered it, only the answer for a request with no project`);
   }
   // The list stays: the Home's own plugins are still listed there.
   const listed = await f.request("/api/settings/plugin-permissions/list", { method: "POST", body: {} });

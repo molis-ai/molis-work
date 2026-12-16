@@ -126,9 +126,9 @@ test("BLIND-25 real Artifact continuity survives pairing, two members, revocatio
     assert.deepEqual(moved.artifacts[0]?.payload,{content:'实际固定成果正文'});
     await restoreWorkAssets(personalBundle,join(directory,'new-device'));assert.equal((await readRestoredAssets(join(directory,'new-device'),projectId)).artifacts.length,1);
     const tampered=structuredClone(personalBundle);tampered.artifacts[0].content.payload={content:'tampered'};
-    await assert.rejects(()=>restoreWorkAssets(tampered,join(directory,'bad-device')),/摘要|内容/);
+    await assert.rejects(()=>restoreWorkAssets(tampered,join(directory,'bad-device')),{ code: "artifacts.artifact.hash_mismatch", kind: "invalid", text_key: "common.error.invalid" });
     const foreign=structuredClone(personalBundle);foreign.artifacts[0].content={kind:'reference',content_ref:'../../private-home',digest:'x',size_bytes:3,available:true};
-    await assert.rejects(()=>restoreWorkAssets(foreign,join(directory,'bad-reference')),/引用/);
+    await assert.rejects(()=>restoreWorkAssets(foreign,join(directory,'bad-reference')),{ code: "assets.external_reference", kind: "invalid", text_key: "workbench.work-assets.error.external" });
   } finally {await running.close();storage.close();await host.close();await rm(directory,{recursive:true,force:true});}
 });
 
@@ -139,7 +139,7 @@ test("BLIND-25 Continuity serves artifacts-only projects cleanly and refuses ret
   const longName = "名".repeat(41);
   const owner = identity.createMember(longName);
   assert.equal(owner.display_name, longName);
-  assert.throws(() => identity.createMember("   "), { code: "im.invalid_input" });
+  assert.throws(() => identity.createMember("   "), { code: "im.invalid_input", status: 400, text_key: "workbench.local-collab.error.name-required" });
   const bootstrap = identity.code("bootstrap", owner.id).code;
   const session = identity.connect({ code: bootstrap, display_name: "Owner", device_label: "test" }, { headers: {} } as never, { setHeader() {} } as never, false);
   const invoked: string[] = [];

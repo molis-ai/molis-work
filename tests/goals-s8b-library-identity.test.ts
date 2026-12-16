@@ -76,9 +76,9 @@ test("PG094-10 RAC-261 a new project's library holds its root row and no board; 
   const { home, projectId, databasePath } = await newProject(await scratch(t));
   assert.deepEqual(identity(home, projectId, databasePath), { roots: [projectId], boards: [], created: [] }, "the project exists before Goals has run in it");
   validateManagedProject(databasePath, projectId);
-  assert.throws(() => validateManagedProject(databasePath, "another-project"), /project_id/, "the root belongs to one project");
+  assert.throws(() => validateManagedProject(databasePath, "another-project"), { code: "catalog.database_invalid", message: /different project ID/ }, "the root belongs to one project");
   exec(databasePath, "DELETE FROM project_root");
-  assert.throws(() => validateManagedProject(databasePath, projectId), /项目根记录/, "a library with no root row is not a project");
+  assert.throws(() => validateManagedProject(databasePath, projectId), { code: "catalog.database_invalid", message: /exactly one project root record/ }, "a library with no root row is not a project");
 });
 
 test("PG094-10 RAC-262 opening the project makes Goals' board once, as the creation used to; reopening and the board action add nothing", async t => {

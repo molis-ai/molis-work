@@ -3,9 +3,9 @@ import { pluginPageRequest } from "./plugin-page-authority.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { placementActions, placementAttachActions, type PlacedObject, type PlacementConvertRequest, type PlacementCreateRequest } from "@molis-ai/molis-work-contracts/services/placement";
-import { requestAbortSignal, readLocalWebBody as readBody, sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, readLocalWebBody as readBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
 
 /** Workbench transport for placement; the bound client carries the local person's own authority. */
 export async function handlePlacementHttp(request: IncomingMessage, response: ServerResponse, url: URL, actions: () => BoundActionClient): Promise<boolean> {
@@ -13,7 +13,7 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
   if (!match) return false;
   const route = match[1]!;
   const read = route === "spaces" || route === "related";
-  if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  if (request.method !== (read ? "GET" : "POST")) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   const disconnected = requestAbortSignal(request, response);
   try {
     const client = actions();
@@ -40,8 +40,8 @@ export async function handlePlacementHttp(request: IncomingMessage, response: Se
       page?.assertCurrent(); sendJson(response, 200, result);
     }
   } catch (error) {
-    const failure = actionErrorResponse(error);
-    sendJson(response, failure.status, failure.body);
+    const failure = localizeActionErrorResponse(error);
+    writeLocalJson(response, failure.status, failure.body);
   } finally { disconnected.dispose(); }
   return true;
 }

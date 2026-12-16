@@ -76,7 +76,7 @@ function sparkCursor(cursor: string): [string, number] {
     const value: unknown = JSON.parse(cursor);
     if (Array.isArray(value) && value.length === 2 && typeof value[0] === "string" && Number.isSafeInteger(value[1])) return [value[0], value[1]];
   } catch { /* invalid cursor */ }
-  throw lingguangErrors.invalid("分页游标无效");
+  throw lingguangErrors.invalid("Spark page cursor is not valid", { key: "common.error.invalid" });
 }
 
 /** One partition's sparks: the library is that partition's own, so a record's `project_id` is the partition this store was opened for. */
@@ -108,7 +108,7 @@ export class LingguangStore {
 
   get(id: string): LingguangSpark {
     const row = this.db.get("SELECT * FROM sparks WHERE id = ?", [id]) as unknown as SparkRow | undefined;
-    if (!row) throw lingguangErrors.not_found("找不到这条灵光");
+    if (!row) throw lingguangErrors.not_found("Spark not found", { key: "lingguang.error.gone" });
     return fromSparkRow(row, this.partition);
   }
 
@@ -157,7 +157,7 @@ export class LingguangStore {
       const key = requestId + "#" + inputFingerprint;
       const prior = sameId.find(row => row.request_id === key);
       if (prior) return this.get(prior.spark_id);
-      if (sameId.length) throw lingguangErrors.request_conflict("这个请求 ID 已用于保存另一条灵光，请换一个新的请求 ID");
+      if (sameId.length) throw lingguangErrors.request_conflict("Spark request ID was reused with different content", { key: "common.error.conflict" });
       const created = make();
       this.db.run("INSERT INTO spark_requests (request_id, spark_id) VALUES (?, ?)", [key, created.id]);
       return created;
@@ -167,7 +167,7 @@ export class LingguangStore {
   update(id: string, patch: Omit<LingguangUpdate, "id">): LingguangSpark {
     return this.transaction(() => {
       const current = this.get(id);
-      if (current.status !== "inbox") throw lingguangErrors.invalid("丢掉的灵光不能再改");
+      if (current.status !== "inbox") throw lingguangErrors.invalid("A discarded spark cannot be edited", { key: "lingguang.error.discarded-edit" });
       const body = patch.body !== undefined ? patch.body : current.body;
       const title = patch.title !== undefined ? normalizeTitle(patch.title, body) : current.title;
       const next: LingguangSpark = {
@@ -214,13 +214,13 @@ export class LingguangStore {
         () => this.insertSpark(carried.title, carried.body, carried.source),
       );
     }
-    if (carried.shared) throw lingguangErrors.invalid("这条灵光和其他灵光在同一场头脑风暴里，移走会让那场对话缺了它；可以复制到别处");
+    if (carried.shared) throw lingguangErrors.invalid("A spark in a shared brainstorm cannot be moved", { key: "lingguang.error.shared-move" });
     return this.transaction(() => {
       // An earlier attempt of the same move already put it here: only that exact record is a replay; anything written since is kept (conflict).
       if (this.db.get("SELECT 1 FROM sparks WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, body: carried.body })) return this.get(targetId);
-        throw lingguangErrors.conflict("目标位置已经有这条灵光，而且内容或对话不同；没有覆盖它");
+        throw lingguangErrors.conflict("The destination has a different version of this spark or its conversation", { key: "lingguang.error.move-target-conflict" });
       }
       // Only a conversation an earlier attempt left for this spark goes; one of another spark's is never touched (its insert below refuses).
       for (const talk of carried.conversations) {
@@ -244,10 +244,10 @@ export class LingguangStore {
     return this.transaction(() => {
       const row = this.db.get("SELECT updated_at, status FROM sparks WHERE id = ?", [id]);
       if (!row) return false;
-      if (this.exportRecord(id).revision !== revision) throw lingguangErrors.conflict("这条灵光刚被修改，请重新打开后再移动");
+      if (this.exportRecord(id).revision !== revision) throw lingguangErrors.conflict("Spark revision changed during the move", { key: "lingguang.error.changed-before-move" });
       const talks = (this.db.all("SELECT id, spark_ids_json FROM conversations", []) as { id: string; spark_ids_json: string }[])
         .filter(talk => (JSON.parse(talk.spark_ids_json) as string[]).includes(id));
-      if (talks.some(talk => (JSON.parse(talk.spark_ids_json) as string[]).length > 1)) throw lingguangErrors.invalid("这条灵光和其他灵光在同一场头脑风暴里，移走会让那场对话缺了它；可以复制到别处");
+      if (talks.some(talk => (JSON.parse(talk.spark_ids_json) as string[]).length > 1)) throw lingguangErrors.invalid("A spark in a shared brainstorm cannot be moved", { key: "lingguang.error.shared-move" });
       for (const talk of talks) {
         this.db.run("DELETE FROM messages WHERE conversation_id = ?", [talk.id]);
         this.db.run("DELETE FROM conversations WHERE id = ?", [talk.id]);
@@ -262,12 +262,12 @@ export class LingguangStore {
    */
   discard(ids: readonly string[], expected?: Readonly<Record<string, string>>): void {
     const unique = [...new Set(ids.map((id) => id.trim()).filter(Boolean))];
-    if (!unique.length) throw lingguangErrors.invalid("先选至少一条");
-    if (Object.keys(expected ?? {}).some(id => !unique.includes(id))) throw lingguangErrors.invalid("expected_updated_at 只能写所选灵光的 id");
+    if (!unique.length) throw lingguangErrors.invalid("No sparks selected for discard", { key: "lingguang.error.select-one" });
+    if (Object.keys(expected ?? {}).some(id => !unique.includes(id))) throw lingguangErrors.invalid("expected_updated_at names an unselected spark", { key: "common.error.invalid" });
     this.transaction(() => {
       const records = unique.map(id => this.get(id));
       const changed = records.find(current => current.status !== "discarded" && expected?.[current.id] !== undefined && expected[current.id] !== current.updated_at);
-      if (changed) throw lingguangErrors.conflict("这条灵光已在别处修改，没有丢掉；重新打开后再决定");
+      if (changed) throw lingguangErrors.conflict("A spark changed before discard", { key: "lingguang.error.changed-before-discard" });
       for (const current of records) {
         if (current.status === "discarded") continue;
         const now = new Date(Math.max(Date.now(), Date.parse(current.updated_at) + 1)).toISOString();
@@ -283,9 +283,9 @@ export class LingguangStore {
   } {
     return this.transaction(() => {
       const sparks = uniqueSparkIds(sparkIds).map((id) => this.get(id));
-      if (!sparks.length) throw lingguangErrors.invalid("先选至少一条");
+      if (!sparks.length) throw lingguangErrors.invalid("No sparks selected for the conversation", { key: "lingguang.error.select-one" });
       if (sparks.some((spark) => spark.status !== "inbox")) {
-        throw lingguangErrors.invalid("丢掉的灵光不能再拿去聊");
+        throw lingguangErrors.invalid("The selection includes a discarded spark", { key: "lingguang.error.discarded-chat" });
       }
       const spark_ids = sparks.map((spark) => spark.id).sort();
       const spark_key = spark_ids.join(",");
@@ -303,7 +303,7 @@ export class LingguangStore {
 
   conversation(conversationId: string): LingguangConversationState {
     const row = this.db.get("SELECT * FROM conversations WHERE id = ?", [conversationId]) as unknown as ConversationRow | undefined;
-    if (!row) throw lingguangErrors.not_found("找不到这场对话");
+    if (!row) throw lingguangErrors.not_found("Spark conversation not found", { key: "lingguang.error.conversation-not-found" });
     const conversation = fromConversationRow(row, this.partition);
     return { conversation, sparks: conversation.spark_ids.map(id => this.get(id)), messages: this.listMessages(conversationId) };
   }
@@ -314,10 +314,10 @@ export class LingguangStore {
    * that is gone leaves nothing to write to.
    */
   addReply(conversationId: string, body: string, reply: string, truncated?: true): LingguangConversationState {
-    if (!reply.trim()) throw lingguangErrors.invalid("回复正文不能为空");
+    if (!reply.trim()) throw lingguangErrors.invalid("Cannot store an empty reply", { key: "common.error.invalid" });
     return this.transaction(() => {
       const row = this.db.get("SELECT updated_at FROM conversations WHERE id = ?", [conversationId]);
-      if (!row) throw lingguangErrors.not_found("找不到这场对话");
+      if (!row) throw lingguangErrors.not_found("Spark conversation not found", { key: "lingguang.error.conversation-not-found" });
       const now = new Date(Math.max(Date.now(), Date.parse(String(row.updated_at)) + 1)).toISOString();
       insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "user", body: body.trim(), created_at: now });
       insertMessage(this.db, conversationId, { id: crypto.randomUUID(), role: "assistant", body: reply, truncated, created_at: now });
@@ -429,7 +429,7 @@ function normalizeTitle(value: string, body: string): string {
 function carriedSpark(record: PlacementRecord): { title: string; body: string; source?: LingguangSource; status: LingguangStatus; created_at: string; updated_at: string; shared: boolean;
   conversations: Array<{ id: string; created_at: string; updated_at: string; messages: ConversationMessage[] }> } {
   const { title, body, source_json, status, created_at, updated_at, shared, conversations } = record;
-  const invalid = () => lingguangErrors.invalid("带来的灵光内容不完整");
+  const invalid = () => lingguangErrors.invalid("Carried spark record is not valid", { key: "common.error.invalid" });
   if (typeof title !== "string" || typeof body !== "string" || (source_json !== undefined && source_json !== null && typeof source_json !== "string")
     || status !== "inbox" && status !== "discarded" || typeof created_at !== "string"
     || typeof updated_at !== "string" || typeof shared !== "boolean" || !Array.isArray(conversations) || conversations.some(row => typeof row !== "string")) throw invalid();

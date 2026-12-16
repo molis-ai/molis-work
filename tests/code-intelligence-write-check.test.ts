@@ -16,11 +16,10 @@ import { CheckCauseError } from "../horizontal/agent-host/dist/code-intelligence
 
 test("write-check causes are source facts even when an error's wording resembles another cause", async () => {
   const failure = async (error: Error) => checkProposedWrite({ clientFor: async () => { throw error; }, closeDocument() {} }, { absolute: "/isolated/a.ts", before: undefined, after: "const n = 1;" });
-  const typed = await failure(new CheckCauseError("missing", "different wording"));
+  const typed = await failure(new CheckCauseError("missing", "Program missing", { report: "different wording" }));
   assert.deepEqual(typed.checks.diagnostics, { state: "unchecked", cause: "missing", reason: "different wording" });
   const lookalike = await failure(new Error("no language server is configured; no diagnostics"));
-  assert.equal(lookalike.checks.diagnostics.state, "unchecked");
-  if (lookalike.checks.diagnostics.state === "unchecked") assert.equal(lookalike.checks.diagnostics.cause, "failed");
+  assert.deepEqual(lookalike.checks.diagnostics, { state: "unchecked", cause: "failed", reason: "" });
 });
 
 /** How the Host finds a program (`agent-host-composition.ts`): absolute `PATH` entries only. */
@@ -214,7 +213,7 @@ test("A4-2 CLS-03: the cause of an unchecked write is the one thrown with it; wo
   // A failure whose own words happen to say "not on this machine" or "no language server is configured" is still only a failure.
   const { checkProposedWrite } = await import("../horizontal/agent-host/dist/code-intelligence/write-check.js");
   for (const words of ["the wrapper said: npm is not on this machine", "no language server is configured, it claims", "no diagnostics, it says"]) {
-    const checked = await checkProposedWrite({ clientFor: async () => { throw new Error(words); }, closeDocument: () => undefined },
+    const checked = await checkProposedWrite({ clientFor: async () => { throw new CheckCauseError("failed", "Server failed", { report: words }); }, closeDocument: () => undefined },
       { absolute: join(root, "src/x.go"), before: undefined, after: "package x\n" });
     assert.deepEqual(checked.checks.diagnostics, { state: "unchecked", cause: "failed", reason: words }, words);
   }

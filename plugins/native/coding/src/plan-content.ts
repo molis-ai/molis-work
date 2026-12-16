@@ -1,5 +1,6 @@
 import type { AgentRoleDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import { codingLocalFailure } from "./words.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { codingErrors } from "./words.js";
 
 /**
  * Coding's own estimate scale: a positive Fibonacci integer (1, 2, 3, 5, 8, 13, 21, 34, 55, ...). The platform takes any positive number
@@ -34,10 +35,15 @@ export interface CodingPlanContent {
 }
 
 export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" | "human"): CodingPlanContent {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingLocalFailure("coding.server.plan-shape", "计划格式无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw codingErrors.invalid("Invalid plan object", { key: "common.error.invalid" });
   const entry = value as Record<string, unknown>;
   const text = (value: unknown, label: string, optional = false): string => {
-    if (typeof value !== "string" || !optional && !value.trim()) throw codingLocalFailure("coding.server.plan-field-invalid", `${label}无效`, { label: { key: label } });
+    if (typeof value !== "string" || !optional && !value.trim()) {
+      const name = tryUiText(label);
+      throw codingErrors.invalid("Invalid plan field", name
+        ? { key: "coding.server.plan-field-invalid", args: { label: name } }
+        : { key: "common.error.invalid" });
+    }
     return value.trim();
   };
   // The planner lists what is unresolved, [] when nothing is: "none" is the empty list, never a word to recognise
@@ -47,26 +53,26 @@ export function parseCodingPlan(value: unknown, defaultEstimateSource?: "agent" 
     const items = value.map(item => text(item, "coding.field.plan-blockers", true)).filter(Boolean);
     return items.join("\n");
   };
-  if (!Array.isArray(entry.steps) || !entry.steps.length) throw codingLocalFailure("coding.server.plan-steps-count", "计划至少需要一个有序步骤");
+  if (!Array.isArray(entry.steps) || !entry.steps.length) throw codingErrors.invalid("Plan has no steps", { key: "coding.server.plan-steps-count" });
   return { title: text(entry.title, "coding.field.plan-title"), steps: entry.steps.map((step: unknown, index: number) => {
-    if (!step || typeof step !== "object" || Array.isArray(step)) throw codingLocalFailure("coding.server.plan-step-shape", "计划步骤无效");
+    if (!step || typeof step !== "object" || Array.isArray(step)) throw codingErrors.invalid("Invalid plan step object", { key: "common.error.invalid" });
     const one = step as Record<string, unknown>;
     const parsed: CodingPlanStep = { title: text(one.title, "coding.field.plan-step"), acceptance: text(one.acceptance, "coding.field.plan-acceptance") };
     if (one.after !== undefined && one.after !== null) {
       if (!Array.isArray(one.after) || one.after.some(n => !Number.isSafeInteger(n) || n < 1 || n > index) || new Set(one.after).size !== one.after.length)
-        throw codingLocalFailure("coding.server.plan-after", `第 ${index + 1} 步的前置步骤只能是它之前的步骤编号，且不能重复`, { step: index + 1 });
+        throw codingErrors.invalid("Invalid step dependency", { key: "coding.server.plan-after", args: { step: index + 1 } });
       parsed.after = [...one.after as number[]].sort((a, b) => a - b);
     }
     if (one.parent !== undefined && one.parent !== null) {
       if (!Number.isSafeInteger(one.parent) || (one.parent as number) < 1 || (one.parent as number) > index)
-        throw codingLocalFailure("coding.server.plan-parent", `第 ${index + 1} 步的父步骤只能是它之前的步骤编号`, { step: index + 1 });
+        throw codingErrors.invalid("Invalid parent step", { key: "coding.server.plan-parent", args: { step: index + 1 } });
       parsed.parent = one.parent as number;
     }
     // A value off the Fibonacci scale stays as the planner gave it: the plan keeps it and the page notes it, rather than
     // refusing the whole answer (BP coding plan story points). Only a positive number reads as points at all.
     if (defaultEstimateSource === "agent" && one.story_points !== undefined
       && !(typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0))
-      throw codingLocalFailure("coding.server.plan-points-positive", "计划步骤的点数必须大于零");
+      throw codingErrors.invalid("Nonpositive or invalid story points", { key: "coding.server.plan-points-positive" });
     if (typeof one.story_points === "number" && Number.isFinite(one.story_points) && one.story_points > 0) {
       parsed.story_points = one.story_points;
       const source = defaultEstimateSource === "agent" ? "agent" : one.estimate_source ?? defaultEstimateSource;

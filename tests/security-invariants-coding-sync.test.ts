@@ -1,4 +1,3 @@
-import { pageText } from './fixtures/page-text.js';
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
@@ -109,7 +108,7 @@ test('S-116 PCSYNC-12/23 a tombstone cannot bypass execution guards and editor h
  assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:02:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.list(p).length,0);
  (await f.create(1));assert.equal(f.stores[1]!.planRevision(p,'session'),2);
- const conflict = { code: 'coding.plan_conflict', message: pageText('zh', 'coding')('coding.server.plan-changed-view') };
+ const conflict = { code: 'coding.plan_conflict', kind: 'conflict', text_key: 'coding.server.plan-changed-view' };
  await assert.rejects(f.plan(1,'session',0), conflict);
  await assert.rejects(f.plan(1,'session',1), conflict);
  assert.equal((await f.plan(1)).revision,3);assert.equal(f.stores[1]!.planRevision(p,'session'),3);
@@ -197,7 +196,7 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const received=f.replicas[1]!.next();assert.equal(received,null,'archive adoption does not echo or start a new SDK session');
  // The SDK export carries no digest (#161/#181): its reader refuses a broken shape, so a run cut before its one terminal event is the damage.
  const cutTerminal=(json:string)=>{const value=JSON.parse(json) as {runs:Array<{events:unknown[]}>};value.runs.at(-1)!.events.pop();return JSON.stringify(value);};
- assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid'});
+ assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid',text_key:'workbench.prologue.error.history-damaged'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');

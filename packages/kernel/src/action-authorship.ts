@@ -17,7 +17,7 @@ export function assertCallerProvenance(action: ActionDefinition["action"], conte
 function assertUserActionFromEntry(context: ActionCallContext): void {
   const handler = runningHandlerContext();
   if (!handler || !context.user_action || sameUserAction(context.user_action, handler.user_action)) return;
-  throw authorshipErrors.user_action_untrusted("用户操作的出处只能由宿主入口给；动作里发起的调用只能沿用原调用的出处");
+  throw authorshipErrors.user_action_untrusted("Only the host can establish user action provenance", { key: "common.error.forbidden" });
 }
 
 function sameUserAction(left: ActionUserAction, right: ActionUserAction | undefined): boolean {
@@ -34,5 +34,5 @@ function sameUserAction(left: ActionUserAction, right: ActionUserAction | undefi
 export function assertSessionAuthorship(action: ActionDefinition["action"], context: Pick<ActionCallContext, "runtime_session_missing">): void {
   if (action.authorship !== "session" || !context.runtime_session_missing) return;
   throw authorshipErrors.runtime_identity_missing(
-    "MCP 宿主没有稳定 Session 身份。请重新连接 Molis Work MCP，由宿主提供 runtime_id 以及稳定 Session（会话元数据、nativeRuntimeSessionId 或已声明的 stable_work_context_id）；不要在工具参数里填用户身份。");
+    "MCP caller lacks a stable runtime session", { key: "workbench.kernel.error.session-required" });
 }

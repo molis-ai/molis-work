@@ -16,12 +16,12 @@ export async function takeBackAssistantWork(child: StoredWork, parent: StoredWor
   endOpen(work: StoredWork, control: AgentActionReviewControl): Promise<void>; read(workId: string): Promise<AssistantWorkView>;
 }, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
   const { store, actorId } = ports;
-  if (!child.delegated_by || !parent) throw assistantErrors.invalid("这不是一个子任务");
+  if (!child.delegated_by || !parent) throw assistantErrors.invalid("Work is not a delegated child", { key: "workbench.assistant.error.not-subtask" });
   const release = store.permissionTransitions.holdWorkPermissions([child.work_id]);
   try {
     const host = await ports.host(), ending = assistantWorkEnding(host, child), control = assistantEndControl(store, child, caller);
     assertAssistantSessionSettled(host, child);
-    if (child.delegated_by.taken_back_at && (await ending?.read())?.lifecycle !== "ending") throw assistantErrors.invalid("这个子任务已经收回了");
+    if (child.delegated_by.taken_back_at && (await ending?.read())?.lifecycle !== "ending") throw assistantErrors.invalid("Subtask already taken back", { key: "workbench.assistant.error.taken-back" });
     const finish = await ending?.begin("taken-back", control);
     await ports.endOpen(child, control);
     const latest = await ports.latestRun(host, child);
@@ -44,18 +44,18 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
   latest(host: AgentHost, work: StoredWork): Promise<AgentRunView | null>;
   cancelSetups?(sessionId: string): void;
 }, caller?: AgentActionReviewControl, closeForDeletion?: (work: StoredWork, host: AgentHost, control: AgentActionReviewControl) => Promise<void>): Promise<void> {
-  if (!["pause", "resume", "stop"].includes(control?.kind)) throw assistantErrors.invalid("不支持的操作");
-  if ("keep_connections" in control && (control.kind !== "stop" || typeof control.keep_connections !== "boolean")) throw assistantErrors.invalid("保留接入必须由停止操作明确选择");
-  if (control.kind === "stop" && control.keep_connections && (work.executor.kind !== "assistant" || !ports.cancelSetups)) throw assistantErrors.state("当前工作不支持停止后保留接入");
+  if (!["pause", "resume", "stop"].includes(control?.kind)) throw assistantErrors.invalid("Unknown assistant operation", { key: "common.error.invalid" });
+  if ("keep_connections" in control && (control.kind !== "stop" || typeof control.keep_connections !== "boolean")) throw assistantErrors.invalid("Invalid keep_connections option", { key: "common.error.invalid" });
+  if (control.kind === "stop" && control.keep_connections && (work.executor.kind !== "assistant" || !ports.cancelSetups)) throw assistantErrors.state("Work cannot retain connections after stopping", { key: "workbench.assistant.error.keep-connections" });
   if (control.subtask) {
-    if (control.kind !== "stop" || control.keep_connections) throw assistantErrors.invalid("子任务只停止绑定的原执行");
+    if (control.kind !== "stop" || control.keep_connections) throw assistantErrors.invalid("Subtask stop must target its bound run", { key: "common.error.invalid" });
     const binding = control.subtask, endAccess = ports.store.permissionTransitions.holdWorkPermissions([work.work_id]);
     const release = ports.continuations.blockStart(work.work_id);
     let revision = work.revision;
     const current = () => {
       caller?.assertCurrent();
       const own = assertSubtaskWork(ports.store, ports.actorId, binding);
-      if (own.revision !== revision) throw assistantErrors.stale("原工作在停止提交前已改变，请读取后再操作");
+      if (own.revision !== revision) throw assistantErrors.stale("Work changed before stop", { key: "workbench.assistant.error.refresh-work" });
     };
     try {
       const host = await ports.host();
@@ -76,7 +76,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
         await executor.control(work.executor.session_id!, binding.run.run_id, { kind: "stop" });
       } else {
         const adapter = host.adapter("prologue");
-        if (!adapter.withEffect) throw assistantErrors.unsupported("当前运行时不能核对原执行的停止边界");
+        if (!adapter.withEffect) throw assistantErrors.unsupported("Missing stop commit guard", { key: "common.error.invalid" });
         // A later personal Send changes the Work revision before its first await. The old stop then fails at the SDK write.
         current();
         revision = ports.store.update(ports.actorId, work.work_id, revision, { continuation_hold: "stopped" }, false).revision;
@@ -101,7 +101,7 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
       const latest = session ? (await executor.read(session, 1)).runs.at(-1) : undefined;
       if (!latest || isTerminalAgentPhase(latest.phase)) {
         if (closeForDeletion) return;
-        throw assistantErrors.state("这项工作当前没有在执行的一轮");
+        throw assistantErrors.state("Work has no active turn", { key: "workbench.assistant.error.no-round" });
       }
       await executor.control(session!, latest.ref.run_id, { kind: control.kind });
     } finally { release(); }
@@ -125,9 +125,9 @@ export async function controlAssistantWork(work: StoredWork, control: Exclude<As
     const ending = control.kind === "stop" ? assistantWorkEnding(host, work) : undefined;
     const retry = (await ending?.read())?.lifecycle === "ending";
     if (control.kind !== "stop") await assistantWorkEnding(host, work)?.read().then(state => {
-      if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("原工作已经停止，请先重新授权");
+      if (state?.lifecycle === "ending" || state?.lifecycle === "ended") throw assistantErrors.state("Stopped work requires new authorization", { key: "workbench.assistant.error.reauthorize" });
     });
-    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (ports.delegations.isHandingBack(work.work_id) || work.step_gate))) throw assistantErrors.state("这项工作当前没有在执行或等待的工作");
+    if (!closeForDeletion && !running && !wait?.wait && !activeChildren.length && !retry && !(control.kind === "stop" && (ports.delegations.isHandingBack(work.work_id) || work.step_gate))) throw assistantErrors.state("No running or waiting work", { key: "workbench.assistant.error.nothing-to-stop" });
     const finish = control.kind === "stop" ? await beginAssistantWorkEnds(host, ports.store, [work, ...children], closeForDeletion ? "deleted" : "stopped", caller) : undefined;
     const effect = assistantEndControl(ports.store, work, caller);
     await effect.beforeEffect(); effect.assertCurrent();

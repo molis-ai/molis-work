@@ -1,5 +1,4 @@
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { button, dateLabel, firstCharacters, text } from "./dom.js";
 import { imageUrl, stateOf } from "./list.js";
 import type { GeneratedImage, ImageJob, ImagesPage } from "./types.js";
@@ -74,7 +73,7 @@ const shelfButton = (page: ImagesPage, job: ImageJob, item: GeneratedImage): HTM
       window.dispatchEvent(new CustomEvent("molis:placement-result", { detail: { verb: "received", title: kept.name,
         ...(surface ? { open: { surface, id: kept.item_id, project_id: page.projectId() } } : {}),
         note: `${uiText.text("images.result.from-source", { source: `${uiText.text("images.page.title")} · ${firstCharacters(job.prompt, 40)}` })} · ${uiText.text("images.result.you-can-use-it-in-a-project")}` } }));
-    } catch (error) { page.say(messageOf(error) || uiText.text("images.error.shelf"), true); }
+    } catch (error) { page.showFailure(error, uiText.text("images.error.shelf")); }
     finally { keep.disabled = false; }
   });
   return keep;

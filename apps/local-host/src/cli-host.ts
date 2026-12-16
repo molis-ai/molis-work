@@ -1,6 +1,8 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cliText, dispatchCli, type CliCommandPorts, cliFlagValue, resolveEnvCliLocale, withCliText, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { UI_LOCALE_FILE, UI_LOCALE_RELATIVE_PATH } from "@molis-ai/molis-work-service-appearance";
 import { resolveConfiguredHome } from "./product-home.js";
 import { workbenchDisplayReader, workbenchPlatformText } from "./ui-text-provider.js";
@@ -38,9 +40,7 @@ function createLocalCliText(locale: WebLocale): CliTextFn {
   const reader = workbenchDisplayReader(locale);
   const { owner } = workbenchPlatformText;
   return (key, values) => {
-    const args = values ? Object.entries(values).map(([name, value]) =>
-      typeof value === "number" ? { name, kind: "number" as const, number: value } : { name, kind: "text" as const, text: value },
-    ) : undefined;
+    const args = values ? textArgs(values) : undefined;
     return reader.text({ owner, key, ...(args?.length ? { args } : {}) });
   };
 }
@@ -64,13 +64,22 @@ export interface LocalCliOptions {
   runPlugin: CliCommandPorts["plugin"];
 }
 
+/** dispatchCli prints a caught error as is. Resolve the words only at this last boundary. */
+function cliResult(result: Promise<number>): Promise<number> {
+  return result.catch((error: unknown) => {
+    if (!(error instanceof ActionError) || !error.text_key) throw error;
+    console.error(cliText("workbench.cli.error-prefix", { message: cliText(error.text_key, error.text_args) }));
+    return 1;
+  });
+}
+
 export function runLocalCli(args: string[], options: LocalCliOptions): Promise<number> {
   return runWithLocalCliLocale(undefined, args, () => dispatchCli(args, {
-    home: homeArgs => runHomeCommand(homeArgs),
+    home: homeArgs => cliResult(runHomeCommand(homeArgs)),
     plugin: options.runPlugin,
-    install: installArgs => runLocalInstallCli(installArgs, options.defaultSourceDirectory),
-    service: runLocalServiceCli,
+    install: installArgs => cliResult(runLocalInstallCli(installArgs, options.defaultSourceDirectory)),
+    service: serviceArgs => cliResult(runLocalServiceCli(serviceArgs)),
     uninstall: uninstallArgs => runLocalUninstallCli(uninstallArgs, options.withCatalog),
-    v1: projectArgs => runV1CliScoped(projectArgs, {}),
+    v1: projectArgs => cliResult(runV1CliScoped(projectArgs, {})),
   }));
 }

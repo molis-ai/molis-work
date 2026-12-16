@@ -37,14 +37,14 @@ export function createDatasetSearchHandlers(withStore: <T>(run: (store: DatasetS
     bindActionHandler(datasetSearchActions.fileContent, ({ subject }) => withStore(store => {
       let dataset: DatasetRecord;
       try { dataset = store.get(subject.id); }
-      catch { throw datasetErrors.not_found("数据表已删除"); }
+      catch { throw datasetErrors.not_found("Dataset file could not be read", { key: "dataset.error.not-found" }); }
       return fileContentOf({ subject, revision: String(dataset.version), title: `${datasetDisplayTitle(dataset)}.csv`, media_type: "text/csv", text: fixedDatasetCsv(fixedDatasetContent(dataset)) });
     })),
     bindActionHandler(datasetSearchActions.subject, (input, caller) => withStore(store => {
       let dataset: DatasetRecord;
       try { dataset = store.get(input.subject_id); }
       catch (error) {
-        if ((error as { code?: string })?.code === "dataset.not_found") throw datasetErrors.not_found("数据表已删除");
+        if ((error as { code?: string })?.code === "dataset.not_found") throw datasetErrors.not_found("Dataset subject not found", { key: "dataset.error.not-found" });
         throw error;
       }
       return subjectContextPage({ subject: { kind: "dataset", id: dataset.id }, revision: String(dataset.version), title: datasetDisplayTitle(dataset), content: datasetSearchContent(dataset), open: { surface: DATASET_PLUGIN_ID, id: dataset.id } }, input, caller);

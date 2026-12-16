@@ -1,14 +1,14 @@
 import { DEFAULT_MODEL_IDLE_MINUTES, isModelIdleMinutes, MILLISECONDS_PER_MINUTE } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TOOL_PROMPTS } from "../tool-prompts.js";
 import { rolePromptReader } from "./prologue-role-materials.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import { constants as bufferLimits } from "node:buffer";
 import { collectRun, type ExactRef, type ModelDispatchAttempt, type ModelProtocol, type ModelTarget, type Runtime, type UsageReceipt } from "@prologue/sdk";
-import { modelIdleReason } from "./prologue-model-idle.js";
 import { roundTextReader } from "./prologue-text-reader.js";
 import { locallyChecked, structuredRoute, submittedCall } from "./prologue-structured-answer.js";
-import { inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
+import { inferenceRefusal, inferenceMaterialReader, withInferenceImages } from "./prologue-inference-materials.js";
 import type { DispatchControl } from "./prologue-node-kit.js";
 import { dispatchParts } from "../model-dispatch.js";
 import { PrologueInferenceError, isDispatchRefusal, markDispatchRefusal, modelFailureReason, promptIncludesCache, type PrologueAttemptReceipt, type PrologueCredentialInput, type PrologueInferenceClient, type PrologueTextInput, type PrologueTextResult } from "../inference.js";
@@ -46,9 +46,9 @@ export function createPrologueInference(runtime: Runtime,
   const probed = new Map<string, ExactRef<"model">>();
   let closed = false;
   const bounded = <T>(input: { signal?: AbortSignal; timeout_ms?: number; keep_partial_on_cancel?: boolean }, operation: (wait: InferenceWait) => Promise<T>): Promise<T> => {
-    if (closed) return Promise.reject(new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"));
+    if (closed) return Promise.reject(inferenceRefusal("agent.inference.closed", "Inference service is closed", { key: "common.error.unavailable" }));
     if (input.timeout_ms !== undefined && (!Number.isFinite(input.timeout_ms) || input.timeout_ms <= 0)) {
-      return Promise.reject(new PrologueInferenceError("agent.inference.invalid_timeout", "推理时限无效"));
+      return Promise.reject(inferenceRefusal("agent.inference.invalid_timeout", "Invalid inference timeout", { key: "common.error.invalid" }));
     }
     const timeoutMs = input.timeout_ms === undefined || input.timeout_ms >= MAX_TIMER_MS ? MAX_TIMER_MS : input.timeout_ms;
     const controller = new AbortController();
@@ -119,7 +119,7 @@ export function createPrologueInference(runtime: Runtime,
         try { await waitForInference(check(), wait.signal); }
         catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
       };
-      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
+      return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw inferenceRefusal("agent.inference.closed", "Inference service is closed", { key: "common.error.unavailable" }); } },
         async () => {
           const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback, targetOf);
           wait.answered();
@@ -134,7 +134,7 @@ export function createPrologueInference(runtime: Runtime,
   })();
   const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
-      throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
+      throw inferenceRefusal("agent.inference.invalid_output_tokens", "Output token limit must be a positive integer", { key: "common.error.invalid" });
     }
     return withInferenceImages(runtime, input.images, check, async attachments => {
       const session = await runtime.sessions.create({ ephemeral: true });
@@ -246,7 +246,7 @@ export function createPrologueInference(runtime: Runtime,
         // On the tool route the submitted arguments are the answer, kept as JSON text whether or not they fit (decision 70).
         const call = route?.kind === "tool" ? submittedCall(result.toolCalls) : undefined;
         if (result.truncated) {
-          if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
+          if (!value.trim()) throw inferenceRefusal("agent.inference.empty", "Model returned no text", { key: "common.error.model-failed" }, execution);
           return kept("truncated");
         }
         const accepts = input.structured?.accepts;
@@ -282,9 +282,10 @@ export function createPrologueInference(runtime: Runtime,
             return kept("cancelled");
           }
           const failed = error instanceof PrologueInferenceError ? error : undefined;
-          throw new PrologueInferenceError(failed?.sdk_code ?? `inference.${result.state}`,
-            failed?.stop_category === "model-idle" ? failed.message : "模型未完成，原材料已保留",
+          const failure = new PrologueInferenceError(failed?.sdk_code ?? `inference.${result.state}`,
+            failed?.stop_category === "model-idle" ? "Model stream went idle" : "Model run did not complete",
             failed?.status, execution, failed?.stop_category, failed?.reason);
+          throw withRequestWords(failure, failed);
         }
         wait.signal.throwIfAborted();
         // Provider-reported output-limit stops (`max-tokens` / `length`) are always surfaced as `kept: "truncated"`.
@@ -293,7 +294,7 @@ export function createPrologueInference(runtime: Runtime,
           : undefined;
         if (stopReason === "max-tokens" || stopReason === "length") {
           if (call && route?.kind === "tool") return kept("truncated", JSON.stringify(call.input));
-          if (!value.trim()) throw new PrologueInferenceError("MODEL_OUTPUT_TRUNCATED", "模型输出达到上限且未生成正文，原材料已保留", undefined, execution);
+          if (!value.trim()) throw new PrologueInferenceError("MODEL_OUTPUT_TRUNCATED", "Model hit its output limit before returning text", undefined, execution);
           return kept("truncated");
         }
         // Prologue checked the submitted arguments against the schema before completing the run.
@@ -302,7 +303,7 @@ export function createPrologueInference(runtime: Runtime,
           if (accepts && !accepts(answer)) return kept("structure_invalid", JSON.stringify(call.input));
           return { ...execution, state: "completed", value: JSON.stringify(call.input), structured: answer };
         }
-        if (!value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回文字", undefined, execution);
+        if (!value.trim()) throw inferenceRefusal("agent.inference.empty", "Model returned no text", { key: "common.error.model-failed" }, execution);
         if (!route) return { ...execution, state: "completed", value };
         // A local answer passed Prologue's check of the text; it gets the Host's own check too, and nothing more.
         const checked = checkedText();
@@ -327,12 +328,12 @@ export function createPrologueInference(runtime: Runtime,
         // Every size is checked against the caller's cap before the first buffer: a batch that does not fit is refused whole, nothing read.
         const cap = input.output, sizes: number[] = [];
         let total = 0;
-        if (cap && receipt.images.length > cap.max_images) throw new PrologueInferenceError("agent.inference.image_too_large", `最多交付 ${cap.max_images} 张图片`);
+        if (cap && receipt.images.length > cap.max_images) throw inferenceRefusal("agent.inference.image_too_large", "Image count exceeds the delivery limit", { key: "workbench.agent-host.error.image-count", args: { limit: cap.max_images } });
         for (const ref of receipt.images) {
           const size = runtime.resources.inspect(ref)?.byteLength;
-          if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > bufferLimits.MAX_LENGTH) throw new PrologueInferenceError("agent.inference.image_invalid", "图片资源不可读取或超出大小限制");
+          if (typeof size !== "number" || !Number.isSafeInteger(size) || size <= 0 || size > bufferLimits.MAX_LENGTH) throw inferenceRefusal("agent.inference.image_invalid", "Invalid output image size", { key: "common.error.upstream" });
           sizes.push(size); total += size;
-          if (cap && (size > cap.max_image_bytes || total > cap.max_total_bytes)) throw new PrologueInferenceError("agent.inference.image_too_large", "图片超出这次能交付的大小");
+          if (cap && (size > cap.max_image_bytes || total > cap.max_total_bytes)) throw inferenceRefusal("agent.inference.image_too_large", "Image exceeds the delivery byte limit", { key: "workbench.agent-host.error.image-output-limit" });
         }
         for (const [index, ref] of receipt.images.entries()) {
           signal.throwIfAborted();
@@ -341,7 +342,7 @@ export function createPrologueInference(runtime: Runtime,
             const want = Math.min(64 * 1024, bytes.length - offset), chunk = await runtime.resources.readChunk(ref, offset, want);
             signal.throwIfAborted();
             // A short chunk is allowed; one that moves nowhere, reads past what was asked, or says it is done before the announced size is not.
-            if (chunk.offset !== offset || !chunk.bytes.length || chunk.bytes.length > want || (chunk.done && offset + chunk.bytes.length !== bytes.length)) throw new PrologueInferenceError("agent.inference.image_invalid", "图片资源不完整");
+            if (chunk.offset !== offset || !chunk.bytes.length || chunk.bytes.length > want || (chunk.done && offset + chunk.bytes.length !== bytes.length)) throw inferenceRefusal("agent.inference.image_invalid", "Incomplete output image", { key: "common.error.upstream" });
             bytes.set(chunk.bytes, offset); offset += chunk.bytes.length;
           }
           images.push({ bytes });
@@ -354,7 +355,7 @@ export function createPrologueInference(runtime: Runtime,
     probeModel: input => bounded(input, async ({ signal, timeoutMs }) => {
       await waitForInference(Promise.resolve(input.beforeDispatch?.()), signal);
       const key = input.credential_ref === "" ? null : await waitForInference(Promise.resolve(input.resolveCredential(input.credential_ref)), signal);
-      if (input.credential_ref !== "" && !key?.trim()) throw new PrologueInferenceError("agent.inference.credential_unavailable", "模型凭据不可用");
+      if (input.credential_ref !== "" && !key?.trim()) throw inferenceRefusal("agent.inference.credential_unavailable", "Model credential unavailable", { key: "workbench.agent-host.error.credential-missing" });
       const target = JSON.stringify([input.protocol, input.endpoint, input.model]);
       let ref = probed.get(target);
       if (!ref) {
@@ -375,12 +376,12 @@ export function createPrologueInference(runtime: Runtime,
         // The probe hands back only its reason: a provider's refusal names its status as `(401` / `(429,`, anything else did not get through.
         // Decision 90: this SDK probe returns third-party diagnostic text only. Classify its transport errors here so the Host uses codes.
         if (!outcome.reachable) {
-          const why = outcome.why ?? "模型没有响应", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
+          const why = outcome.why ?? "", status = Number(/\((\d{3})[,)]/.exec(why)?.[1] ?? 0) || undefined;
           const code = status ? "MODEL_HTTP_ERROR" : /needs a credential/u.test(why) ? "MODEL_KEYLESS_REMOTE"
             : /timed?[ -]?out|aborted due to timeout|UND_ERR_(?:HEADERS|BODY)_TIMEOUT/iu.test(why) ? "MODEL_TIMEOUT"
             : /\bECONNREFUSED\b/u.test(why) ? "MODEL_CONNECTION_REFUSED"
             : /\b(?:ENOTFOUND|EAI_AGAIN)\b|could not be resolved/iu.test(why) ? "MODEL_HOST_NOT_FOUND" : "MODEL_NETWORK_FAILED";
-          throw new PrologueInferenceError(code, why, status);
+          throw new PrologueInferenceError(code, "Model probe failed", status);
         }
       } finally { if (credentialRef) await runtime.credentials.destroy(credentialRef).catch(() => undefined); }
     }),
@@ -397,17 +398,31 @@ function dispatchTargetKey({ protocol, endpoint, model }: ModelDispatchAttempt["
   return JSON.stringify([protocol, url.origin + url.pathname, model]);
 }
 
+/** Provider refusals already have words. For local failures, keep the original words when adding the run receipt. */
+function withRequestWords(failure: PrologueInferenceError, original?: Pick<ActionError, "text_key" | "text_args">) {
+  if (failure.text_key) return failure;
+  const cancelled = failure.sdk_code === "CANCELLED" || failure.sdk_code === "inference.cancelled";
+  return Object.assign(failure, {
+    text_key: original?.text_key ?? (cancelled ? "common.error.cancelled" : "common.error.model-failed"),
+    ...(original?.text_args ? { text_args: original.text_args } : {}),
+  });
+}
+
 function safeError(error: unknown): Error {
   if (error instanceof PrologueInferenceError || isDispatchRefusal(error)) return error;
   const code = typeof error === "object" && error !== null && "code" in error && typeof error.code === "string" ? error.code : "agent.inference.failed";
   const status = typeof error === "object" && error !== null && "status" in error && typeof error.status === "number" && Number.isInteger(error.status) && error.status >= 400 && error.status <= 599 ? error.status : undefined;
   const said = typeof error === "object" && error !== null && "providerReason" in error && typeof error.providerReason === "string" ? error.providerReason : undefined;
+  // Only the provider's own label says the context did not fit: a bare 413 may be a proxy's body limit, and only this one is
+  // worth sending again with the material read on demand (`host-complete-text.ts` reads the code).
   if (code === "MODEL_HTTP_ERROR" && (status === undefined || status === 400 || status === 413 || status === 422) && said === "context-overflow") {
-    return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "模型请求超出可用的上下文，原材料已保留", status);
+    return new PrologueInferenceError("MODEL_CONTEXT_OVERFLOW", "Model request exceeds the usable context; the material is kept", status);
   }
   const stopCategory = typeof error === "object" && error !== null && "stop_category" in error && error.stop_category === "model-idle" ? "model-idle" as const : undefined;
-  return new PrologueInferenceError(code, stopCategory === "model-idle" ? modelIdleReason() : "模型请求失败，原材料已保留", status, undefined, stopCategory,
-    modelFailureReason(code, { status, provider_reason: said, stop_category: stopCategory }));
+  const bodyRejected = typeof error === "object" && error !== null && "bodyRejected" in error && error.bodyRejected === true;
+  const failure = new PrologueInferenceError(code, stopCategory === "model-idle" ? "Model stream went idle" : "Model request failed", status, undefined, stopCategory,
+    modelFailureReason(code, { status, provider_reason: said, body_rejected: bodyRejected, stop_category: stopCategory }));
+  return withRequestWords(failure, error instanceof ActionError ? error : undefined);
 }
 
 /** A cancelled caller need not wait for in-flight work to settle. */

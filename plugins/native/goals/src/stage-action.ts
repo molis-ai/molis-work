@@ -1,3 +1,4 @@
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPreparedGoalAction, goalAction } from "./action-contract.js";
 import { goalsCollectionAction } from "./collection-action.js";
@@ -88,19 +89,19 @@ export function createGoalsStageActionHandler(ports: {
     let routeError: GoalsStageData["route_error"];
     if (input.route_kind === "momentum") {
       const requested = input.view ?? input.collection ?? "current";
-      if (requested !== "current" && requested !== "archive") return stageError(projectId, { status: 400, error: "Goal 推进态势集合无效" });
+      if (requested !== "current" && requested !== "archive") return stageError(projectId, { status: 400, error: t.text("goals.error.progress-view") });
       selection = requested;
       goalId = input.goal_id?.trim() || "";
       loadDocument = false;
     } else if (input.route_kind === "refresh" || input.route_kind === "document") {
       const requested = input.view ?? input.collection ?? "current";
-      if (!isCollection(requested)) return stageError(projectId, { status: 400, error: "Goal 正文集合无效" });
+      if (!isCollection(requested)) return stageError(projectId, { status: 400, error: t.text("goals.error.goal-view") });
       selection = requested;
       const visible = visibleList(membership, selection);
       if (input.route_kind === "document") {
         goalId = input.goal_id ?? "";
         if (!goalId || !visible.some(item => item.goal.goal_id === goalId)) {
-          return stageError(projectId, { status: 404, error: `找不到这个 Goal: ${goalId}`, code: GOAL_NOT_FOUND }, selection);
+          return stageError(projectId, { status: 404, error: t.text("goals.error.not-found"), code: GOAL_NOT_FOUND }, selection);
         }
       } else {
         goalId = input.goal_id?.trim() || (selection === "current" ? membership.active_goal_id ?? undefined : visible[0]?.goal.goal_id);

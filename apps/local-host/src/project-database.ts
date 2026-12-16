@@ -49,7 +49,7 @@ function inspectDatabase(path: string, existingOnly: boolean, home?: string): st
     // Reject an existing foreign binding before the writable connection can touch WAL or schema.
     if (home && readDatabaseSpace(inspection.db)) bindDatabaseSpace(inspection.db, ensureStorageSpace(home));
     const { user_version: version } = inspection.db.prepare("PRAGMA user_version").get() as { user_version: number };
-    if (existingOnly && version !== PROJECT_DATABASE_BASELINE.version) throw catalogErrors.project_recovery_unsupported_schema("catalog.project_recovery_unsupported_schema");
+    if (existingOnly && version !== PROJECT_DATABASE_BASELINE.version) throw catalogErrors.project_recovery_unsupported_schema("Unsupported project recovery schema", { key: "common.error.invalid" });
     if (version === PROJECT_DATABASE_BASELINE.version) projectReplicationTriggers(inspection.db);
     return path;
   } catch (error) {

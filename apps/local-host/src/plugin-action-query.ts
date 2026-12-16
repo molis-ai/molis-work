@@ -21,7 +21,7 @@ export function checkedReference(reference: ActionReference): ActionReference {
   const ref = { capability_id: reference?.capability_id, ...(reference?.provider_id !== undefined ? { provider_id: reference.provider_id } : {}) };
   if (typeof ref.capability_id !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/u.test(ref.capability_id)
     || ref.provider_id !== undefined && !providerId(ref.provider_id)) {
-    throw new ActionError("actions.reference_invalid", "查询引用需要有效的动作和提供方");
+    throw new ActionError("actions.reference_invalid", "Query reference lacks a valid action or provider", { text_key: "common.error.invalid" });
   }
   return ref;
 }
@@ -70,8 +70,8 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
   options: { client: ActionClient; project_id?: string; assertActive(): void; pluginCaller: HostPluginCaller }, reference: ActionReference, input: unknown): Promise<Output> {
   const ref = checkedReference(reference);
   const scope = currentPluginAction();
-  if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "查询委托只能由本插件正在执行的动作发起");
-  if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "查询所在的项目与插件实例不一致");
+  if (!scope || !inPluginInstance(scope, context) || !scope.caller.retainAuthority) throw new ActionError("actions.forbidden", "Query delegation requires an active call from this instance", { text_key: "common.error.forbidden" });
+  if (options.project_id !== undefined && scope.caller.project_id !== options.project_id) throw new ActionError("actions.scope_mismatch", "Query project does not match the plugin instance", { text_key: "common.error.forbidden" });
   const original = scope.caller, declared = new Set(manifest.permissions.map(item => item.permission));
   // A plugin calling as itself makes the query as a new call of its own (113 P 0a): to the exact provider pinned below and decided by the Host's
   // permission service, as its direct call is, not by the outer call's list or the permission strings the target lists.
@@ -82,7 +82,7 @@ export async function invokePluginQuery<Output>(context: PluginStartContext, man
     options.assertActive();
     if (!own) for (const permission of permissions) used.add(permission);
     for (const permission of used) {
-      if (!declared.has(permission)) throw new ActionError("actions.forbidden", "插件没有声明查询所需权限");
+      if (!declared.has(permission)) throw new ActionError("actions.forbidden", "Plugin did not declare the required query permission", { text_key: "common.error.forbidden" });
       context.requireGrant(permission);
     }
     requireSynchronous(original.assert_authority_current?.());

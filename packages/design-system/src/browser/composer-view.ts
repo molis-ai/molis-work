@@ -1,7 +1,9 @@
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { renderCommandChip, renderCommandPrompt, renderComposer, type MwComposerOptions } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderComposerNotice, renderComposerRestore, renderComposerStrip } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
+import { readLocaleText } from "../ui-text-safe.js";
 import { busy, sendable, type Composer, type ComposerBasics, type Status } from "./composer-state.js";
 
 /**
@@ -19,11 +21,24 @@ export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions 
   return { kind: "ai", labels: ai.labels, ...common, ...(receiver ? { receiver: { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.open ? { open: true } : {}), ...(receiver.reset ? { resetLabel: receiver.resetLabel ?? c.fill(labels.remove, { name: receiver.label }) } : {}) } } : {}) };
 }
 
+/**
+ * A failed send offers the step its failure names: the fix elsewhere as a link (the model settings, the service connections), nothing
+ * when sending the same again would not help (the outcome is not known, the materials are too large, only the save is to be done
+ * again: the failure's own words say what to do), otherwise a send again.
+ */
+function failedStatus(c: Composer): Status {
+  const { labels } = c, base = { caption: labels.failed, text: c.failure };
+  if (c.recovery === "open_model_settings") return { ...base, action: readLocaleText("common.recovery.open-model-settings", "Open model settings"), actionId: "settings", href: ACTION_RECOVERY_SETTINGS.open_model_settings };
+  if (c.recovery === "reconnect") return { ...base, action: readLocaleText("common.recovery.reconnect", "Reconnect"), actionId: "settings", href: ACTION_RECOVERY_SETTINGS.reconnect };
+  if (c.recovery === "check_result" || c.recovery === "adjust_materials" || c.recovery === "retry_save") return base;
+  return { ...base, action: labels.retry, actionId: "retry" };
+}
+
 /** The one status line: what is under way first, then what stops a send, then notes, then the turn running. */
 function status(c: Composer): Status {
   const { labels } = c;
   if (c.phase === "sending") return { caption: labels.sending, text: labels.sendingText };
-  if (c.phase === "failed") return { caption: labels.failed, text: c.failure, action: labels.retry, actionId: "retry" };
+  if (c.phase === "failed") return failedStatus(c);
   if (c.phase === "unknown") return { caption: labels.unknown, text: labels.unknownText, action: labels.check, actionId: "check" };
   if (c.items.some((item) => item.state === "failed")) return { caption: labels.notice, text: labels.blocked, tone: "blocked" };
   if (c.note) return c.note;

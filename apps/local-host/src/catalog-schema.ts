@@ -52,8 +52,8 @@ export function assertCatalogRequiredTables(storage: LocalSqliteStorage, databas
   if (missing.length === 0) return;
   const path = basename(dirname(databasePath)) === "projects" ? join("projects", basename(databasePath)) : basename(databasePath);
   throw catalogErrors.database_invalid(
-    `项目目录数据库（${path}）缺少必需数据表：${missing.join(", ")}。已停止打开。请先备份原目录，再使用独立数据目录重新初始化。`,
-    { path, missing_tables: missing },
+    "Project catalog is missing required tables",
+    { key: "common.error.invalid" }, { path, missing_tables: missing },
   );
 }
 /**
@@ -79,9 +79,9 @@ export const CATALOG_BASELINE = { version: CATALOG_SCHEMA_VERSION, get schema() 
 export function assertOwnedCatalog(storage: LocalSqliteStorage, databasePath: string): void {
   assertCatalogOwner(new LocalCatalogMetadata(storage.db).owner(),databasePath);
 }
-export function assertCatalogOwner(owner:string|null,databasePath:string):void {
+export function assertCatalogOwner(owner:string|null,_databasePath:string):void {
   if (!isOwnedCatalogOwner(owner)) {
-    throw catalogErrors.unknown_database(`不会复用未知项目目录数据库: ${databasePath}`);
+    throw catalogErrors.unknown_database("Unrecognized project catalog", { key: "common.error.invalid" });
   }
 }
 

@@ -41,6 +41,10 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     line.setAttribute("aria-live", failed ? "assertive" : "polite");
     if (failed) line.scrollIntoView({ block: "nearest" });
   };
+  const showFailure = (error: unknown) => {
+    status("", true);
+    molisWorkRequest.show(find("[data-model-status]"), error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved"));
+  };
   // A refused key is said under its own field (§13.1), and goes once the person changes it.
   let edits = 0,
     recheck: ReturnType<typeof setTimeout> | undefined;
@@ -218,7 +222,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       return status(unsaved, true);
     }
     progress(1, "failed");
-    status(molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved")), true);
+    showFailure(error);
   };
   root.addEventListener("click", async (event) => {
     const button = (event.target as Element).closest("button");
@@ -310,10 +314,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
             await refresh("?provider=" + encodeURIComponent(removedId));
             status(globalThis.t.text("workbench.settings-models.saved-next-run-test-model-verify-its-response"));
           } catch (error) {
-            status(
-              molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved")),
-              true,
-            );
+            showFailure(error);
           } finally {
             busy = false;
             root.removeAttribute("aria-busy");
@@ -408,8 +409,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
       }
     } catch (error) {
       if (button.matches("[data-model-save], [data-model-recheck], [data-model-save-check]")) refused(error);
-      else
-        status(molisWorkRequest.text(error, globalThis.t.text("workbench.settings-models.operation-failed-input-preserved")), true);
+      else showFailure(error);
     } finally {
       busy = false;
       root.removeAttribute("aria-busy");

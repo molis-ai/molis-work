@@ -38,7 +38,7 @@ export function endPluginTerminalsInProject(home: string, pluginId: string, proj
 /** The same PTY host that serves page attachments; a second process is never created here. `webUrl` is the server's own origin. */
 export function bindPluginTerminalHost(home: string, host: MolisWorkPtyHost, options: { webUrl: () => string }): () => void {
   const key = resolve(home);
-  if (hosts.has(key)) throw new ActionError("actions.unavailable", "此 Home 已连接终端宿主");
+  if (hosts.has(key)) throw new ActionError("actions.unavailable", "A terminal host is already bound to this Home", { text_key: "common.error.unavailable" });
   const binding = { host, webUrl: options.webUrl };
   hosts.set(key, binding);
   return () => { if (hosts.get(key) === binding) hosts.delete(key); };
@@ -82,7 +82,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
     if (!scope || !inPluginInstance(scope, context) || !("definition" in scope) || scope.caller.audience !== "user"
       || !scope.definition.action.permissions.includes(TERMINAL_RUN_PERMISSION)
       || (change && (scope.definition.operation !== "command" || pluginInvocationReadOnly(scope))))
-      throw new ActionError("actions.forbidden", "交互终端只能由当前页面的授权动作启动");
+      throw new ActionError("actions.forbidden", "Terminal access requires an authorized user action", { text_key: "workbench.plugin-terminal.error.page-only" });
     // `terminal:run` is asked of the Host's one permission service at every check (`requireGrant`, batch 113 P3): it passes only on the person's
     // stored allow, so turned off on the plugin's settings the next check refuses (C-09); never agreed to, no space lets it through (C-11).
     const check = () => {
@@ -133,10 +133,10 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
           if (owner.project_id) { projects.getProject(owner.project_id); assertPassiveProjectAvailable(home, owner.project_id); }
           const existing = projects.terminalPanels.get(panelId);
           // A key stays with what it was opened for, running or not: another subject neither starts nor attaches it.
-          if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "这个终端属于另一个对象，请换一个 key");
+          if (existing && existing.subject !== request.subject) throw new ActionError("actions.conflict", "Terminal key belongs to a different subject", { text_key: "workbench.plugin-terminal.error.other-subject" });
           // A running terminal is attached as it is; one started again keeps the program it was recorded with.
           if (existing && host.alive(panelId)) { hold(); attached = true; watchGone(); return false; }
-          if (existing && !sameProgram(existing, request.program)) throw new ActionError("actions.conflict", "这个终端记录的是另一个程序，请先关掉它");
+          if (existing && !sameProgram(existing, request.program)) throw new ActionError("actions.conflict", "Terminal key is bound to a different program", { text_key: "workbench.plugin-terminal.error.other-program" });
           const launch = terminalLaunch(request.program, existing, searchPath);
           const record = existing ?? projects.terminalPanels.insert({
             ...owner, panel_id: panelId, key: request.key, subject: request.subject, runtime: launch.runtime, launch_command: launch.stored,
@@ -184,7 +184,7 @@ export function pluginTerminalFor(options: { home: string | undefined; storedAll
       await withTerminalCatalog(home, check, projects => projects.commit(() => {
         check();
         const record = projects.terminalPanels.get(panelId);
-        if (!record) throw new ActionError("actions.missing", "找不到这个终端");
+        if (!record) throw new ActionError("actions.missing", "Terminal record not found", { text_key: "workbench.plugin-terminal.error.not-found" });
         host.kill(panelId);
         projects.terminalPanels.remove(record);
       }));
@@ -209,13 +209,13 @@ function terminalPanelId(owner: TerminalOwner, key: string): string {
 
 function terminalHost(home: string): TerminalHostBinding {
   const binding = hosts.get(resolve(home));
-  if (!binding) throw new ActionError("actions.unavailable", "终端宿主尚未连接");
+  if (!binding) throw new ActionError("actions.unavailable", "Terminal host is not bound", { text_key: "common.error.unavailable" });
   return binding;
 }
 
 function catalogFor(home: string) {
   const catalog = pluginCatalogFor(home);
-  if (!catalog) throw new ActionError("actions.unavailable", "项目目录暂时读不到");
+  if (!catalog) throw new ActionError("actions.unavailable", "Project catalog is unavailable", { text_key: "workbench.chooser.can-t-read-project-list-right-now" });
   return catalog;
 }
 
@@ -227,7 +227,7 @@ async function withTerminalCatalog<T>(home: string, check: () => void,
     check();
     if (error instanceof ActionError) throw error;
     hostLog.warn("terminal", "catalog_unreadable", error);
-    throw new ActionError("actions.unavailable", "项目目录暂时读不到");
+    throw new ActionError("actions.unavailable", "Project catalog read failed", { text_key: "workbench.chooser.can-t-read-project-list-right-now" });
   }
 }
 
@@ -275,7 +275,7 @@ function terminalEnvironment(input: { home: string; record: PluginTerminalPanelR
   };
 }
 
-const invalid = () => new ActionError("actions.input_invalid", "终端启动参数无效");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid plugin terminal request", { text_key: "common.error.invalid" });
 const text = (value: unknown, limit = TEXT_LIMIT): value is string => typeof value === "string" && value.length <= limit && !value.includes("\0");
 const terminalKey = (value: unknown): value is string => typeof value === "string" && /^[a-z][a-z0-9-]{0,63}$/u.test(value);
 const subjectText = (value: unknown): value is string => text(value, SUBJECT_LIMIT) && value.length > 0;
@@ -348,10 +348,10 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
   check: () => void): Promise<string> {
   let rootPath: string;
   if (directory.root === "owner_files") {
-    if (!ownerFiles) throw new ActionError("actions.forbidden", "这个插件没有声明主人文件目录");
+    if (!ownerFiles) throw new ActionError("actions.forbidden", "Plugin did not declare owner files", { text_key: "common.error.forbidden" });
     rootPath = ownerFiles.rootPath();
   } else {
-    if (!projectId) throw new ActionError("actions.forbidden", "工作目录只在项目里的调用中可用");
+    if (!projectId) throw new ActionError("actions.forbidden", "Terminal workspace requires a project", { text_key: "workbench.project.error.open-first" });
     check();
     const named = directory.workspace_id;
     // No folder named is the default directory (SSC-17); a folder the person set read-only is read, never run in (S-directory-read-only).
@@ -362,21 +362,21 @@ async function terminalDirectory(home: string, directory: PluginTerminalDirector
       return folder ? projects.prepareWorkspaceDirectory(projectId, folder.workspace_id, "write").path : undefined;
     });
     check();
-    if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "这个项目还没有默认工作目录")
-      : new ActionError("actions.forbidden", "不是本项目已关联的工作目录");
+    if (!linked) throw named === undefined ? new ActionError("actions.unavailable", "Project has no default workspace", { text_key: "workbench.plugin-reviews.error.no-default" })
+      : new ActionError("actions.forbidden", "Workspace is not linked to this project", { text_key: "workbench.knowledge.error.directory-detached" });
     rootPath = linked;
   }
   const missing = (error: unknown) => {
     if (error instanceof ActionError) throw error;
-    throw new ActionError("actions.input_invalid", "终端工作目录不存在");
+    throw new ActionError("actions.input_invalid", "Terminal working directory not found", { text_key: "workbench.projects.error.directory-not-found" });
   };
   const root = await realpath(rootPath).catch(missing); check();
   const target = await realpath(join(root, directory.path ?? ".")).catch(missing); check();
   const inside = relative(root, target);
-  if (inside === ".." || inside.startsWith("../") || isAbsolute(inside)) throw new ActionError("actions.forbidden", "工作目录不在允许的根里");
+  if (inside === ".." || inside.startsWith("../") || isAbsolute(inside)) throw new ActionError("actions.forbidden", "Terminal working directory escapes its root", { text_key: "workbench.plugin-terminal.error.outside-folder" });
   // The terminal host trims the folder it is given: `<root>/sub ` would run in `<root>/sub`, which may be a link out of the root.
-  if (target !== target.trim()) throw new ActionError("actions.input_invalid", "终端工作目录的名字不能以空白开头或结尾");
+  if (target !== target.trim()) throw new ActionError("actions.input_invalid", "Terminal working directory has leading or trailing whitespace", { text_key: "workbench.plugin-terminal.error.folder-name" });
   const folder = await stat(target).catch(missing); check();
-  if (!folder.isDirectory()) throw new ActionError("actions.input_invalid", "终端工作目录不是目录");
+  if (!folder.isDirectory()) throw new ActionError("actions.input_invalid", "Terminal working path is not a directory", { text_key: "workbench.plugin-terminal.error.not-a-folder" });
   return target;
 }

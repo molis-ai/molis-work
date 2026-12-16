@@ -5,7 +5,7 @@ import { agentErrors } from "./errors.js";
 /** A wakeup reads the original SDK history. The subscription owns no messages or task state. */
 export async function waitForSubagentChange(port: AgentSubagentsCapability, run: AgentRunRef, id: string,
   since: string | null, timeoutMs: number, signal?: AbortSignal): Promise<{ version: string; view: AgentSubagentConversation }> {
-  if (!port.conversation || !port.subscribe) throw agentErrors.capability_unavailable("当前运行时未接通子任务更新");
+  if (!port.conversation || !port.subscribe) throw agentErrors.capability_unavailable("Runtime does not provide subtask updates", { key: "common.error.invalid" });
   let wake = () => {};
   const stop = await port.subscribe(run, () => wake());
   try {

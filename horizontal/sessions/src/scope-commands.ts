@@ -5,7 +5,7 @@ import {
   SESSIONS_PROVIDER_ID,
   externalSessionConnectionLocation,
   sessionsActions,
-  sessionsErrors,
+  sessionsErrors as errors,
   type ExternalSessionAttributionInput,
   type ExternalSessionDiscoveryRunInput,
   type ExternalSessionDiscoveryRunOutput,
@@ -244,9 +244,9 @@ function validateScopeSetWrites(
 
   for (const item of sources) {
     const tool = findTopLevelTool(item.entry_id);
-    if (!tool) throw sessionsErrors.source_unsupported(`未知的外部工具：${item.entry_id}`);
+    if (!tool) throw errors.source_unsupported("Unknown external tool ID", { key: "common.error.unavailable" });
     if (item.allowed && !hasSessionAdapter(tool.id)) {
-      throw sessionsErrors.source_unsupported(`暂不支持读取 ${tool.display_name} 的会话`);
+      throw errors.source_unsupported("Tool does not support session access", { key: "workbench.sessions.error.tool-unsupported", args: { tool: tool.display_name } });
     }
 
     let locationKey: string;
@@ -256,25 +256,25 @@ function validateScopeSetWrites(
         const choices = ports.connections.choices(tool).choices;
         const currentConn = ports.connections.current(item.connection_id);
         if (!choices.some(c => c.connection_id === item.connection_id) || !currentConn || (item.allowed && !currentConn.enabled)) {
-          throw new ActionError("actions.connection_unavailable", "所选云端账号连接不可用或已失效");
+          throw new ActionError("actions.connection_unavailable", "Cloud account connection is missing or disabled", { text_key: "workbench.sessions.reason-connection-removed" });
         }
         connectionId = item.connection_id;
         locationKey = externalSessionConnectionLocation(item.connection_id);
       } else if (item.allowed) {
-        throw new ActionError("actions.connection_required", `允许读取 ${tool.display_name} 前请先选择账号连接`);
+        throw new ActionError("actions.connection_required", "Cloud session access requires an account connection", { text_key: "workbench.sessions.error.choose-connection", text_args: { tool: tool.display_name } });
       } else {
         continue;
       }
     } else {
       if (item.connection_id !== undefined) {
-        throw new ActionError("actions.input_invalid", "本机工具来源不能指定云端账号连接");
+        throw new ActionError("actions.input_invalid", "Local session source cannot use a cloud connection", { text_key: "workbench.sessions.error.local-connection" });
       }
       locationKey = resolveLocalToolRoot(tool, ports).locationKey;
     }
 
     const dedupKey = `${tool.id}\0${locationKey}`;
     if (seenTargetKeys.has(dedupKey)) {
-      throw new ActionError("actions.input_invalid", `来源 ${tool.display_name} 在同一次请求中重复出现`);
+      throw new ActionError("actions.input_invalid", "Duplicate session source in read scope", { text_key: "workbench.sessions.error.duplicate-tool", text_args: { tool: tool.display_name } });
     }
     seenTargetKeys.add(dedupKey);
     preparedWrites.push({
@@ -353,11 +353,11 @@ export async function runProjectAiReadSet(
 ): Promise<ExternalSessionProjectAiRead> {
   assertPersonalCaller(caller);
   const projectId = caller.project_id;
-  if (!projectId) throw sessionsErrors.project_required("请指定目标项目后再更改 AI 读取许可");
+  if (!projectId) throw errors.project_required("Missing project for AI read permission change", { key: "workbench.sessions.error.permission-project-required" });
 
   return ports.projects.read(snapshot => {
     const project = snapshot.projects.find(item => item.project_id === projectId);
-    if (!project) throw sessionsErrors.project_unavailable("目标项目不存在或已被移除");
+    if (!project) throw errors.project_unavailable("Target project not found", { key: "workbench.index.project-not-found" });
     const { workspaces } = resolveDerivedSnapshot(snapshot, store, ports);
     const updated = store.decisions.setProjectAiRead(projectId, input.allowed, caller.actor_id, nowIso(ports), caller);
     const directories = workspaces.filter(ws => ws.person_project_ids.includes(projectId)).map(ws => ws.canonical_path);
@@ -379,10 +379,10 @@ export async function runDiscovery(
   if (input.entry_id !== undefined) {
     const tool = findTopLevelTool(input.entry_id);
     if (!tool || !hasSessionAdapter(tool.id)) {
-      throw sessionsErrors.source_unsupported("该外部工具暂不支持自动发现会话");
+      throw errors.source_unsupported("Tool does not support session discovery", { key: "workbench.sessions.error.discovery-unsupported" });
     }
     const scopes = store.decisions.readScopes().filter(s => s.entry_id === tool.id && s.allowed && isLocationActiveForTool(tool, s.location_key, ports));
-    if (scopes.length === 0) throw sessionsErrors.not_allowed("该外部工具尚未在读取范围中允许读取");
+    if (scopes.length === 0) throw errors.not_allowed("Session source is outside the allowed read scope", { key: "workbench.sessions.error.not-allowed" });
     const queued: ExternalToolId[] = [];
     for (const scope of scopes) {
       if (!isSourceCurrentlyAllowed(scope, tool, ports)) continue;
@@ -412,24 +412,24 @@ export async function runAttributionSet(
   assertPersonalCaller(caller);
   const row = await ports.projects.read(snapshot => {
     const session = store.getSession(input.session_key);
-    if (!session) throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+    if (!session) throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopeMap = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
     if (!isSessionInScopeWithMaps(session, scopeMap, dirMap, workspaces, ports)) {
-      throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+      throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     }
 
     let targetProjectId: string | null = null;
     let basis: "user_chose" | "suggestion_accepted" | null = null;
     const prior = input.decision.kind === "undo" ? store.decisions.previousAttribution(session.session_key) : null;
     if (input.decision.kind === "undo") {
-      if (!prior) throw sessionsErrors.not_found("没有可以撤销的归类");
-      if (prior.project_id && !projectMap.has(prior.project_id)) throw sessionsErrors.project_unavailable("目标项目不存在或已被移除");
+      if (!prior) throw errors.not_found("No prior session filing to restore", { key: "workbench.sessions.error.nothing-to-undo" });
+      if (prior.project_id && !projectMap.has(prior.project_id)) throw errors.project_unavailable("Target project not found", { key: "workbench.index.project-not-found" });
       targetProjectId = prior.project_id;
       basis = prior.basis;
     } else if (input.decision.kind === "project") {
       if (!projectMap.has(input.decision.project_id)) {
-        throw sessionsErrors.project_unavailable("目标项目不存在或已被移除");
+        throw errors.project_unavailable("Target project not found", { key: "workbench.index.project-not-found" });
       }
       targetProjectId = input.decision.project_id;
       basis = input.decision.suggestion_accepted === true ? "suggestion_accepted" : "user_chose";

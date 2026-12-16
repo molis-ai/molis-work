@@ -34,14 +34,14 @@ export class AssistantPermissionTransitions {
     return {
       assertCurrent: () => {
         this.assertWorkPermissionTransitionFree(workId);
-        if (!input.current) throw assistantErrors.state("原工作的权限边界已经变化");
+        if (!input.current) throw assistantErrors.state("Work permissions changed", { key: "workbench.assistant.error.permissions-changed" });
       },
       release: () => { input.current = false; group.delete(input); if (!group.size) this.#permissionInputs.delete(workId); },
     };
   }
 
   assertWorkPermissionTransitionFree(workId: string): void {
-    if (this.#permissionTransitions.has(workId)) throw assistantErrors.state("这项工作正在停止、归档或恢复");
+    if (this.#permissionTransitions.has(workId)) throw assistantErrors.state("Work lifecycle transition in progress", { key: "workbench.assistant.error.transition" });
   }
 
   isArchiving(workId: string): boolean {

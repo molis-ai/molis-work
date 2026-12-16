@@ -29,7 +29,7 @@ const unavailable = (reason: string) => ({ code: "plugin.export_unavailable", re
 const KNOWN_DIFFERENCES = {
   // 4.x — a shipped registration already owns the route before the project enables it.
   before: { shipped: { route: 403, code: "actions.plugin_disabled", actions: [], methods: [] },
-    installed: { route: 404, code: null, actions: [], methods: [] } },
+    installed: { route: 404, code: "actions.missing", actions: [], methods: [] } },
   official: { shipped: true, installed: null }, // 4.x
   package_digest: { shipped: false, installed: true }, // 4.x
   // 129-6 owns the different locations of built assets and installation-pinned packages.

@@ -20,7 +20,7 @@ export function recentPage<T>(records: readonly T[], request: PageRequest, at: (
   if (request.cursor != null) {
     let key: unknown;
     try { key = JSON.parse(request.cursor); } catch { /* Invalid cursor below. */ }
-    if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || typeof key[1] !== "string") throw inboxErrors.invalid("翻页位置无效");
+    if (!Array.isArray(key) || key.length !== 2 || typeof key[0] !== "string" || typeof key[1] !== "string") throw inboxErrors.invalid("Page cursor is not valid", { key: "common.error.invalid" });
     after = [key[0], key[1]];
   }
   const sorted = records.filter(item => !after || at(item) < after[0] || at(item) === after[0] && id(item) > after[1])

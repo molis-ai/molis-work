@@ -95,7 +95,9 @@ test("W1-05: places narrow where something is offered, for destinations and for 
 
 test("W1-05: a disabled provider's destination is unavailable, and an irreversible command is never offered", () => {
   const found = contextualCandidates([view(todo, "todo.items.create", { intake: intake("todo") }, "command", false), view(todo, "todo.items.delete", { intake: intake("gone"), effect: "destructive" })], hand());
-  assert.deepEqual(found.map(item => [item.title, item.available, item.reason]), [["记成todo", false, "Todo 已停用"], ["记成gone", false, "不可撤回的动作不在情境推荐里提供"]]);
+  assert.deepEqual(found.map(item => [item.title, item.available]), [["记成todo", false], ["记成gone", false]]);
+  assert.equal(found[0]!.reason, "Todo 已停用");
+  assert.partialDeepStrictEqual(found[1], { code: "actions.unavailable", text_key: "workbench.kernel.error.irreversible" });
 });
 
 test("W1-05: destinations only take recommended slots: never in more, and listed in the plan only when they hold one", () => {

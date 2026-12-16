@@ -1,8 +1,7 @@
 import { renderResumePrompt } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { UiReturnOutcome } from "@molis-ai/molis-work-plugin-sdk";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { reload } from "./list.js";
-import { notice, q, type CogniaPage } from "./page.js";
+import { noticeFailure, q, type CogniaPage } from "./page.js";
 
 const uiText = globalThis.t;
 
@@ -19,7 +18,7 @@ export function installReturns(page: CogniaPage, ask: () => void): void {
 
 export async function goForModel(page: CogniaPage, ask: () => void): Promise<void> {
   try { await back(page, await page.host.returns.go({ kind: "model" }, { step: "query" }), ask); }
-  catch (error) { notice(page, messageOf(error)); }
+  catch (error) { noticeFailure(page, error); }
 }
 
 async function back(page: CogniaPage, outcome: UiReturnOutcome, ask: () => void): Promise<void> {

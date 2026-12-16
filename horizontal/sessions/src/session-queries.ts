@@ -16,7 +16,7 @@ import {
   EXTERNAL_SESSION_LIST_MAX,
   EXTERNAL_SESSION_SUBJECT_KIND,
   externalSessionSearchEntry,
-  sessionsErrors,
+  sessionsErrors as errors,
   type ExternalSessionHistoryAuthorization,
   type ExternalSessionHistoryAuthorizeInput,
   type ExternalSessionHistoryInput,
@@ -107,10 +107,10 @@ export class ActiveSessionOperations {
 }
 
 function requireProjectAiRead(caller: SessionsCaller, store: SessionsStore) {
-  if (!caller.project_id) throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
+  if (!caller.project_id) throw errors.project_required("Reading project sessions requires a current project", { key: "workbench.sessions.error.project-required" });
   const permit = store.decisions.getProjectAiRead(caller.project_id);
   if (!permit?.allowed) {
-    throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
+    throw errors.project_ai_read_off("Project AI access to external sessions is disabled", { key: "workbench.sessions.error.ai-read-off" }, { next_step: "open_project_ai_read" });
   }
   return permit;
 }
@@ -138,11 +138,11 @@ export async function runHistoryAuthorize(
     const sessions = [...input.session_keys].sort().map(key => {
       const session = store.getSession(key);
       if (!session || !getSessionAdapter(session.entry_id)?.readHistory || !isSessionInScopeWithMaps(session, scopes, dirMap, workspaces, ports, false)) {
-        throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+        throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
       }
       const { resolved } = materializeFullRow(session, dirMap, decisions, suggestions, snapshot.bindings, projectMap, duplicates);
       if (resolved.effective_project_id !== caller.project_id) {
-        throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+        throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
       }
       return [key, decisions.get(key)?.revision ?? 0, session.directory_key];
     });
@@ -160,10 +160,10 @@ export async function runSessionList(
   const isPerson = isPersonalCaller(caller);
   const needle = input.query?.trim().toLowerCase();
   if (!isPerson && input.view !== "project") {
-    throw new ActionError("actions.forbidden", "非本人调用只能读取当前项目的会话");
+    throw new ActionError("actions.forbidden", "Non-human callers can only read current project sessions", { text_key: "workbench.sessions.error.current-project-only" });
   }
   if (input.view === "project" && !caller.project_id) {
-    throw sessionsErrors.project_required("请先指定当前项目再查看项目会话");
+    throw errors.project_required("Reading project sessions requires a current project", { key: "workbench.sessions.error.project-required" });
   }
 
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);
@@ -173,7 +173,7 @@ export async function runSessionList(
     if (!isPerson) requireProjectAiRead(caller, store);
 
     const cursor = pageCursor(["text", "text"], pageCaller(caller), ["sessions.list", input.view, needle, entryFilter && [...entryFilter].sort()]);
-    const position = cursor.decode(input.cursor, () => sessionsErrors.cursor_invalid("分页游标无效，请重新从头列出"));
+    const position = cursor.decode(input.cursor, () => errors.cursor_invalid("Invalid session list cursor", { key: "common.error.invalid" }));
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopes = store.decisions.readScopes();
     const sourceRows = store.sources();
@@ -251,31 +251,31 @@ function precheckHistoryRead(
     const permit = isPerson ? undefined : requireProjectAiRead(caller, store);
 
     const session = store.getSession(input.session_key);
-    if (!session) throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+    if (!session) throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     const tool = findTopLevelTool(session.entry_id);
     const adapter = getSessionAdapter(session.entry_id);
-    if (!tool || !adapter) throw sessionsErrors.source_unsupported("该来源暂不支持读取对话原文");
+    if (!tool || !adapter) throw errors.source_unsupported("Source does not support reading session history", { key: "workbench.sessions.error.history-unsupported" });
 
     if (!isLocationActiveForTool(tool, session.location_key, ports)) {
-      throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+      throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     }
     const scope = store.decisions.getReadScope(session.entry_id, session.location_key);
     if (!scope || !scope.allowed) {
-      if (isPerson) throw sessionsErrors.not_allowed("该外部工具尚未在读取范围中允许读取");
-      throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+      if (isPerson) throw errors.not_allowed("Session source is outside the allowed read scope", { key: "workbench.sessions.error.not-allowed" });
+      throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     }
     if (tool.surface === "cloud") {
       const conn = scope.connection_id ? ports.connections.current(scope.connection_id) : null;
       if (!scope.connection_id || !conn || !conn.enabled) {
-        if (isPerson) throw sessionsErrors.needs_login("云端来源尚未连接账号或账号登录已失效");
-        throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+        if (isPerson) throw errors.needs_login("Cloud session connection is missing or expired", { key: "workbench.sessions.error.login-required" });
+        throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
       }
     }
 
     const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopeMap = new Map([[`${scope.entry_id}\0${scope.location_key}`, scope]]);
     if (!isSessionInScopeWithMaps(session, scopeMap, dirMap, workspaces, ports)) {
-      throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+      throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     }
 
     if (!isPerson) {
@@ -284,10 +284,10 @@ function precheckHistoryRead(
         store.decisions.allSuggestions(), snapshot.bindings, projectMap, store.duplicateLocalNativeKeys(),
       );
       if (resolved.effective_project_id !== caller.project_id) {
-        throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+        throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
       }
     }
-    if (!adapter.readHistory) throw sessionsErrors.source_unsupported("该外部工具暂未开放对话原文读取");
+    if (!adapter.readHistory) throw errors.source_unsupported("Source does not support reading session history", { key: "workbench.sessions.error.history-unsupported" });
 
     const root = tool.surface === "cloud" ? null : resolveLocalToolRoot(tool, ports).root;
     const scopeCap = sessionScopeCapability(session.entry_id, session.location_key);
@@ -312,7 +312,7 @@ export async function runHistoryRead(
 ): Promise<ExternalSessionHistoryOutput> {
   const isPerson = isPersonalCaller(caller);
   if (!isPerson && !caller.project_id) {
-    throw sessionsErrors.project_required("需要当前项目上下文才能读取会话原文");
+    throw errors.project_required("Reading project sessions requires a current project", { key: "workbench.sessions.error.project-required" });
   }
 
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_HISTORY_DEFAULT), EXTERNAL_SESSION_HISTORY_MAX);
@@ -331,12 +331,12 @@ export async function runHistoryRead(
   try {
     const scopeCap = sessionScopeCapability(precheck.session.entry_id, precheck.session.location_key);
     if (store.decisions.revocationCount("home", scopeCap) !== precheck.scopeRevocations) {
-      throw sessionsErrors.scope_changed("读取范围在读取期间已变化");
+      throw errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" });
     }
     if (!isPerson && caller.project_id) {
       const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id });
       if (store.decisions.revocationCount(permitScopeKey, capability.sessionsRead) !== precheck.permitRevocations) {
-        throw sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化");
+        throw errors.scope_changed("Project AI read permission changed during the session read", { key: "workbench.sessions.error.ai-permission-changed" });
       }
     }
 
@@ -361,7 +361,7 @@ export async function runHistoryRead(
       caller.assert_authority_current?.();
 
       const liveSession = store.getSession(input.session_key);
-      if (!liveSession) throw sessionsErrors.scope_changed("会话在读取期间已移出当前范围");
+      if (!liveSession) throw errors.scope_changed("Session left the read scope during the read", { key: "workbench.sessions.error.session-removed" });
       const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
       const currentScope = store.decisions.getReadScope(liveSession.entry_id, liveSession.location_key);
       const currentScopeRevocations = store.decisions.revocationCount("home", sessionScopeCapability(liveSession.entry_id, liveSession.location_key));
@@ -374,7 +374,7 @@ export async function runHistoryRead(
           liveSession, new Map([[`${currentScope.entry_id}\0${currentScope.location_key}`, currentScope]]), dirMap, workspaces, ports, false,
         )
       ) {
-        throw sessionsErrors.scope_changed("读取范围在读取期间已变化");
+        throw errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" });
       }
 
       const { row, resolved } = materializeFullRow(
@@ -386,10 +386,10 @@ export async function runHistoryRead(
         const permitScopeKey = permissionScopeKey({ kind: "partition", partitionId: caller.project_id! });
         const currentPermitRevocations = store.decisions.revocationCount(permitScopeKey, capability.sessionsRead);
         if (!permit?.allowed || permit.revision !== precheck.permitRevision || currentPermitRevocations !== precheck.permitRevocations) {
-          throw sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化");
+          throw errors.scope_changed("Project AI read permission changed during the session read", { key: "workbench.sessions.error.ai-permission-changed" });
         }
         if (resolved.effective_project_id !== caller.project_id || row.attribution_revision !== precheck.attributionRevision) {
-          throw sessionsErrors.scope_changed("会话的项目归属在读取期间已变化");
+          throw errors.scope_changed("Session project changed during the read", { key: "workbench.sessions.error.project-changed" });
         }
       }
 
@@ -415,21 +415,21 @@ export async function runToolSearch(
   assertPersonalCaller(caller);
   const query = typeof input.query === "string" ? input.query.trim() : "";
   if (!query || query.startsWith("-")) {
-    throw new ActionError("actions.input_invalid", "搜索词不能为空且不能以连字符开头");
+    throw new ActionError("actions.input_invalid", "Session search requires a nonempty query without a leading hyphen", { text_key: "workbench.sessions.error.search-query" });
   }
   const limit = Math.min(Math.max(1, input.limit ?? EXTERNAL_SESSION_LIST_DEFAULT), EXTERNAL_SESSION_LIST_MAX);
 
   const precheck = await ports.projects.read(snapshot => {
     const tool = findTopLevelTool(input.entry_id);
     const adapter = tool ? getSessionAdapter(tool.id) : undefined;
-    if (!tool || !adapter?.searchTool) throw sessionsErrors.source_unsupported("该外部工具不支持自带搜索");
+    if (!tool || !adapter?.searchTool) throw errors.source_unsupported("Tool has no native session search", { key: "workbench.sessions.error.search-unsupported" });
     const scope = store.decisions.getReadScope(tool.id, input.location_key);
     if (!scope || !scope.allowed || !isLocationActiveForTool(tool, input.location_key, ports)) {
-      throw sessionsErrors.not_allowed("该外部工具尚未在读取范围中允许读取");
+      throw errors.not_allowed("Session source is outside the allowed read scope", { key: "workbench.sessions.error.not-allowed" });
     }
     if (tool.surface === "cloud") {
       const conn = scope.connection_id ? ports.connections.current(scope.connection_id) : null;
-      if (!scope.connection_id || !conn || !conn.enabled) throw sessionsErrors.needs_login("云端账号登录已失效或未连接");
+      if (!scope.connection_id || !conn || !conn.enabled) throw errors.needs_login("Cloud session connection is missing or expired", { key: "workbench.sessions.error.login-required" });
     }
     resolveDerivedSnapshot(snapshot, store, ports);
     const root = tool.surface === "cloud" ? null : resolveLocalToolRoot(tool, ports).root;
@@ -450,7 +450,7 @@ export async function runToolSearch(
 
   try {
     if (store.decisions.revocationCount("home", sessionScopeCapability(precheck.tool.id, input.location_key)) !== precheck.scopeRevocations) {
-      throw sessionsErrors.scope_changed("读取范围在搜索期间已变化");
+      throw errors.scope_changed("Read scope changed during session search", { key: "workbench.sessions.error.scope-changed" });
     }
     let found: Awaited<ReturnType<NonNullable<ExternalSessionSourceAdapter["searchTool"]>>>;
     try {
@@ -473,7 +473,7 @@ export async function runToolSearch(
         || currentScope!.connection_id !== precheck.connectionId
         || currentScopeRevocations !== precheck.scopeRevocations
       ) {
-        throw sessionsErrors.scope_changed("读取范围在搜索期间已变化");
+        throw errors.scope_changed("Read scope changed during session search", { key: "workbench.sessions.error.scope-changed" });
       }
 
       const { dirMap, workspaces, projectMap } = resolveDerivedSnapshot(postSnapshot, store, ports, { allowDiskIdentify: false });
@@ -549,14 +549,14 @@ export async function runSubjectRead(
   assertPersonalCaller(caller);
   return ports.projects.read(snapshot => {
     const session = store.getSession(request.subject_id);
-    if (!session) throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+    if (!session) throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     const { dirMap, workspaces } = resolveDerivedSnapshot(snapshot, store, ports);
     const scopeMap = new Map(store.decisions.readScopes().map(s => [`${s.entry_id}\0${s.location_key}`, s]));
     if (!isSessionInScopeWithMaps(session, scopeMap, dirMap, workspaces, ports)) {
-      throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+      throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
     }
     const tool = findTopLevelTool(session.entry_id);
-    if (!tool) throw sessionsErrors.not_found("外部会话不存在或不在读取范围内");
+    if (!tool) throw errors.not_found("External session is missing or outside the read scope", { key: "workbench.sessions.error.outside-scope" });
 
     const searchRow = externalSessionSearchEntry({
       session_key: session.session_key,

@@ -189,15 +189,15 @@ export function unexecutedApprovalCallOf(
 export async function readResourceText(runtime: Runtime, ref: ExactRef<"resource">): Promise<string> {
   const handle = runtime.resources.inspect(ref);
   if (!handle || handle.mediaKind !== "text" || !Number.isSafeInteger(handle.byteLength) || handle.byteLength < 0
-    || handle.byteLength > 1024 * 1024) throw new Error("要输入的文字不可读取");
+    || handle.byteLength > 1024 * 1024) throw agentErrors.capability_unavailable("Text input resource is unreadable", { key: "workbench.prologue.error.text-unreadable" });
   const bytes = new Uint8Array(handle.byteLength);
   let offset = 0;
   while (offset < bytes.byteLength) {
     const requested = Math.min(64 * 1024, bytes.byteLength - offset);
     const chunk = await runtime.resources.readChunk(ref, offset, requested);
-    if (chunk.offset !== offset || !chunk.bytes.byteLength || chunk.bytes.byteLength > requested) throw new Error("要输入的文字不完整");
+    if (chunk.offset !== offset || !chunk.bytes.byteLength || chunk.bytes.byteLength > requested) throw agentErrors.capability_unavailable("Invalid text input chunk", { key: "workbench.prologue.error.text-unreadable" });
     bytes.set(chunk.bytes, offset); offset += chunk.bytes.byteLength;
-    if (chunk.done !== (offset === bytes.byteLength)) throw new Error("要输入的文字提前结束或长度不符");
+    if (chunk.done !== (offset === bytes.byteLength)) throw agentErrors.capability_unavailable("Text input length mismatch", { key: "workbench.prologue.error.text-unreadable" });
   }
   return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
 }
@@ -205,14 +205,14 @@ export async function readResourceText(runtime: Runtime, ref: ExactRef<"resource
 /** An execution resource (a review, a receipt), read whole and exactly, as JSON; anything short or out of order is refused. */
 export async function readResource(runtime: Runtime, ref: ExactRef<"resource">) {
   const handle = runtime.resources.inspect(ref);
-  if (!handle || handle.byteLength > 8 * 1024 * 1024) throw new Error("完整执行资源不可读取，不能使用截断内容");
+  if (!handle || handle.byteLength > 8 * 1024 * 1024) throw new Error("Complete execution resource unavailable");
   const bytes = new Uint8Array(handle.byteLength);
   let offset = 0;
   while (offset < bytes.byteLength) {
     const chunk = await runtime.resources.readChunk(ref, offset, Math.min(64 * 1024, bytes.byteLength - offset));
-    if (chunk.offset !== offset || !chunk.bytes.byteLength || offset + chunk.bytes.byteLength > bytes.byteLength) throw new Error("执行资源不完整");
+    if (chunk.offset !== offset || !chunk.bytes.byteLength || offset + chunk.bytes.byteLength > bytes.byteLength) throw new Error("Invalid execution resource chunk");
     bytes.set(chunk.bytes, offset); offset += chunk.bytes.byteLength;
-    if (chunk.done && offset !== bytes.byteLength) throw new Error("执行资源提前结束");
+    if (chunk.done && offset !== bytes.byteLength) throw new Error("Execution resource ended early");
   }
   return JSON.parse(new TextDecoder().decode(bytes));
 }
@@ -225,7 +225,7 @@ export function prologueToolName(name: string): string {
   const translated = agentTool(name)?.runtime_name;
   const known = translated !== undefined && ((SYSTEM_TOOL_NAMES as readonly string[]).includes(translated) || CODING_TOOL_NAMES.has(translated));
   if (!translated || !known) {
-    throw new Error(`agent.capability_unavailable: Prologue 不认识工具 ${name}`);
+    throw agentErrors.capability_unavailable("Unknown Prologue tool", { key: "common.error.invalid" });
   }
   return translated;
 }
@@ -236,7 +236,7 @@ export async function stageInstructions(
   instructions: string, maxChars = DEFAULT_ASSISTANT_BUDGETS.instructionChars,
 ): Promise<ExactRef<"resource"> | undefined> {
   if (instructions.length > maxChars) {
-    throw agentErrors.capability_unavailable(`本轮指令超过设置的 ${maxChars} 字符预算，未启动执行。`);
+    throw agentErrors.capability_unavailable("Round instructions exceed the character limit", { key: "workbench.prologue.error.instruction-limit", args: { limit: maxChars } });
   }
   if (instructions.trim() === "") return undefined;
   return stageTextResource(sdk, instructions, "role-instructions");

@@ -1,9 +1,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isUiSubjectContextKind, SUBJECT_CONTEXT_PATH, type SubjectContextAnswer, type UiSubjectContextKind } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse, subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
+import { subjectContextAction, subjectContextInput, subjectContextText } from "@molis-ai/molis-work-plugin-sdk";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { pinOwnerRead, type RuntimeStageOwner } from "./project-plugin-stages.js";
-import { sendLocalWebJson } from "./web-http.js";
+import { writeLocalJson } from "./web-http.js";
 
 /** The longest object id the route takes, in Unicode code points; a longer one is refused, never cut (a cut id names another object). */
 const ID_LIMIT = 256;
@@ -20,11 +21,11 @@ export interface SubjectContextPorts {
 function requested(url: URL): { kind: UiSubjectContextKind; id: string } {
   const kinds = url.searchParams.getAll("kind"), ids = url.searchParams.getAll("id");
   if ([...url.searchParams.keys()].some(name => name !== "kind" && name !== "id") || kinds.length !== 1 || ids.length !== 1) {
-    throw new ActionError("actions.input_invalid", "关联原文只接受一个 kind 和一个 id");
+    throw new ActionError("actions.input_invalid", "Expected a single subject kind and ID", { text_key: "common.error.invalid" });
   }
   const kind = kinds[0]!, id = ids[0]!;
-  if (!isUiSubjectContextKind(kind)) throw new ActionError("actions.input_invalid", "关联原文的 kind 必须是合法的对象种类标识");
-  if (!id.trim() || [...id].length > ID_LIMIT) throw new ActionError("actions.input_invalid", `关联原文的 id 必须是 1 到 ${ID_LIMIT} 个字符`);
+  if (!isUiSubjectContextKind(kind)) throw new ActionError("actions.input_invalid", "Invalid subject kind", { text_key: "common.error.invalid" });
+  if (!id.trim() || [...id].length > ID_LIMIT) throw new ActionError("actions.input_invalid", "Invalid subject ID length", { text_key: "common.error.invalid" });
   return { kind, id };
 }
 
@@ -52,7 +53,7 @@ async function ownerText(owner: RuntimeStageOwner, kind: UiSubjectContextKind, i
 export async function handleSubjectContextHttp(request: IncomingMessage, response: ServerResponse, url: URL, ports: SubjectContextPorts): Promise<boolean> {
   if (request.method !== "GET" || url.pathname !== SUBJECT_CONTEXT_PATH) return false;
   const abort = new AbortController();
-  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "页面读取已取消")); };
+  const disconnected = () => { if (!response.writableEnded) abort.abort(new ActionError("actions.cancelled", "Subject context read cancelled", { text_key: "common.error.cancelled" })); };
   request.once("aborted", disconnected); response.once("close", disconnected);
   try {
     const { kind, id } = requested(url);
@@ -67,8 +68,8 @@ export async function handleSubjectContextHttp(request: IncomingMessage, respons
     response.writeHead(200, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" });
     response.end(JSON.stringify(answer));
   } catch (error) {
-    const refusal = actionErrorResponse(error);
-    sendLocalWebJson(response, refusal.status, refusal.body);
+    const refusal = localizeActionErrorResponse(error);
+    writeLocalJson(response, refusal.status, refusal.body);
   } finally {
     request.off("aborted", disconnected); response.off("close", disconnected);
   }

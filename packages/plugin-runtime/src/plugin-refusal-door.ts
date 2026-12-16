@@ -1,4 +1,4 @@
-import { ActionError, actionErrorFromAvailability, isActionErrorKind, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, isActionErrorKind, platformErrorKind, isActionRecovery, isSharedRefusalTextKey, pluginMayNameTextKey, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * Apply the contract's `pluginMayNameTextKey` rule to a plugin's failures and availability. Strip a foreign key and its arguments
@@ -12,6 +12,20 @@ export interface PluginRefusalDoor {
 
 const vouched = new WeakSet<object>();
 const refusedBy = new WeakMap<object, object>();
+const fromPluginCode = new WeakSet<object>();
+
+/**
+ * A failure that arrived from a plugin's own code in another process (the extension host rebuilds it here), before any door saw it. It
+ * never becomes the platform's: the Host does not vouch for it, and only a door, or a shared key, gives it words.
+ */
+export function pluginRaised<E extends object>(error: E): E {
+  fromPluginCode.add(error);
+  return error;
+}
+
+export function isPluginRaised(failure: unknown): boolean {
+  return !!failure && typeof failure === "object" && fromPluginCode.has(failure);
+}
 
 /**
  * The activation whose action refused, recorded here even when its key is absent or stripped. Only the Host's own
@@ -38,6 +52,22 @@ export function platformRefusal<E extends object>(error: E): E {
   return error;
 }
 
+/**
+ * A platform service's client as a plugin is given it: what it refuses is the platform's own refusal (`platformRefusal`), so it keeps its
+ * words when the plugin lets it through. Only the Host wraps its own clients; a plugin cannot vouch for what it raises itself.
+ */
+export function platformClient<T extends object>(client: T): T {
+  const vouch = (error: unknown): unknown => error instanceof ActionError ? platformRefusal(error) : error;
+  const wrapped = Object.fromEntries(Object.entries(client).map(([name, value]) => [name, typeof value !== "function" ? value
+    : (...args: unknown[]) => {
+      try {
+        const result: unknown = value.apply(client, args);
+        return result instanceof Promise ? result.catch((error: unknown) => { throw vouch(error); }) : result;
+      } catch (error) { throw vouch(error); }
+    }]));
+  return Object.freeze(wrapped) as T;
+}
+
 /** `activation` is the running instance whose actions pass this door. */
 export function pluginRefusalDoor(textPrefix: string, activation: object): PluginRefusalDoor {
   const mayName = (key: unknown): boolean => typeof key !== "string" || pluginMayNameTextKey(key, textPrefix);
@@ -46,14 +76,18 @@ export function pluginRefusalDoor(textPrefix: string, activation: object): Plugi
     return failure;
   };
   const error = (thrown: unknown): unknown => {
-    if (!thrown || typeof thrown !== "object" || vouched.has(thrown)) return thrown;
-    const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown };
+    // The platform's own refusal, or one another owner's door already attributed, keeps its owner and its words.
+    if (!thrown || typeof thrown !== "object" || vouched.has(thrown) || refusedBy.has(thrown)) return thrown;
+    const failure = thrown as { readonly code?: unknown; readonly message?: unknown; readonly name?: unknown; readonly stack?: unknown; readonly kind?: unknown; readonly details?: unknown; readonly text_key?: unknown; readonly recovery?: unknown };
     if (mayName(failure.text_key)) return attribute(thrown, failure.text_key);
     // Rebuilt rather than edited: a frozen error cannot lose a field, and `cause` would carry the key along.
     const message = typeof failure.message === "string" ? failure.message : "";
     const details = failure.details && typeof failure.details === "object" && !Array.isArray(failure.details) ? failure.details as Record<string, unknown> : undefined;
+    // A key the plugin may not name gives way to the shared sentence for its kind.
+    const kind = typeof failure.code === "string" ? isActionErrorKind(failure.kind) ? failure.kind : platformErrorKind(failure.code) ?? "invalid" : "internal";
     const rebuilt = typeof failure.code === "string"
-      ? new ActionError(failure.code, message, { ...(isActionErrorKind(failure.kind) ? { kind: failure.kind } : {}), ...(details ? { details } : {}) })
+      ? new ActionError(failure.code, message, { ...(isActionErrorKind(failure.kind) ? { kind: failure.kind } : {}), ...(details ? { details } : {}),
+        text_key: ACTION_ERROR_TEXT_KEYS[kind], ...(isActionRecovery(failure.recovery) ? { recovery: failure.recovery } : {}) })
       : Object.assign(new Error(message), typeof failure.name === "string" ? { name: failure.name } : {});
     if (typeof failure.stack === "string") rebuilt.stack = failure.stack;
     return attribute(rebuilt);

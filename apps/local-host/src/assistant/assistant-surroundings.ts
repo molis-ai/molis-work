@@ -1,3 +1,5 @@
+import { readWorkbenchText } from "../ui-error-words.js";
+import { assistantFailureWords, unavailableWords } from "./assistant-error.js";
 import { pageByKey } from "@molis-ai/molis-work-plugin-sdk";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { ActionView, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -8,15 +10,15 @@ import { WorkExecutor } from "./assistant-executor.js";
 import { agentActions } from "./assistant-directory.js";
 import type { AssistantServicePorts } from "./assistant-service.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
-import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 const RUNTIME = "prologue";
 /** One answer serves the panel's redraws for this long, while the work stays at the same revision. */
 const HOLD_MS = 15_000;
 const HELD_WORKS = 32;
-type UnavailableTool = AssistantWorkSurroundings["tools"]["unavailable"]["items"][number] & { key: string };
+type UnavailableTool = { key: string; title: string; provider: string; explain: () => string };
 type Tools = Omit<AssistantWorkSurroundings["tools"], "unavailable"> & { unavailable: UnavailableTool[] };
-type Snapshot = Omit<AssistantWorkSurroundings, "tools"> & { tools: Tools };
+type Connections = Pick<AssistantWorkSurroundings, "connections" | "connections_problem">;
+type Snapshot = { environment: AssistantWorkSurroundings["environment"]; connections: Connections; tools: Tools; read_at: string };
 
 /** Only the reads these groups need, as the person: the work's own discovery, its project's actions, the Home's, the project's name. */
 export interface SurroundingsPorts extends Pick<AssistantServicePorts, "personActions" | "homeActions" | "projectTitle"> {
@@ -50,13 +52,12 @@ export function assistantSurroundings(store: AssistantStore, ports: Surroundings
     const snapshot = await hit.value;
     const rows = snapshot.tools.unavailable;
     const result = pageByKey(rows, page, Math.max(1, rows.length), row => row.key, actorId, ["surroundings", workId]);
-    return { ...snapshot, tools: { ...snapshot.tools, unavailable: {
-      items: result.items.map(({ title, provider, reason }) => ({ title, provider, reason })), next_cursor: result.next_cursor, total: rows.length,
+    return { ...snapshot, ...snapshot.connections, tools: { ...snapshot.tools, unavailable: {
+      items: result.items.map(({ title, provider, explain }) => ({ title, provider, reason: explain() })), next_cursor: result.next_cursor, total: rows.length,
     } } };
   };
 }
 
-const why = (error: unknown) => cutHead((error instanceof Error ? error.message : String(error)).replace(/\s+/g, " ").trim(), 200);
 
 type ExecutorSetup = Awaited<ReturnType<WorkExecutor["setup"]>> & { actions: BoundActionClient };
 
@@ -65,7 +66,7 @@ async function read(work: StoredWork, ports: SurroundingsPorts): Promise<Snapsho
   const setup = work.executor.kind === "plugin" && work.executor.session_id && ports.personActions ? executorSetup(work.executor.plugin_id, work.executor.session_id, ports.personActions(work)) : null;
   setup?.catch(() => undefined);
   const [environment, connections, tools] = await Promise.all([environmentOf(work, ports, setup), connectionsOf(ports), toolsOf(work, ports, setup)]);
-  return { environment, ...connections, tools, read_at: new Date().toISOString() };
+  return { environment, connections, tools, read_at: new Date().toISOString() };
 }
 
 async function executorSetup(pluginId: string, sessionId: string, person: Promise<BoundActionClient>): Promise<ExecutorSetup> {
@@ -79,7 +80,7 @@ async function environmentOf(work: StoredWork, ports: SurroundingsPorts, setup: 
   try {
     const { workspace } = await setup;
     return { scope, executor: { workspace: workspace && { name: workspace.name, path: workspace.path } } };
-  } catch (error) { return { scope, executor: { workspace: null, problem: why(error) } }; }
+  } catch (error) { return { scope, executor: { workspace: null, get problem() { return assistantFailureWords(error); } } }; }
 }
 
 const available = (views: readonly ActionView[], reference: { capability_id: string }, provider?: string) =>
@@ -93,7 +94,7 @@ const connectionState = (connection: ManagedConnectorView): AssistantWorkConnect
   return connectivity.state === "unknown" ? "unchecked" : connectivity.state;
 };
 
-async function connectionsOf(ports: SurroundingsPorts): Promise<Pick<AssistantWorkSurroundings, "connections" | "connections_problem">> {
+async function connectionsOf(ports: SurroundingsPorts): Promise<Connections> {
   if (!ports.homeActions) return { connections: [] };
   try {
     const actions = await ports.homeActions(), view = available(await actions.discover(), connectorManagementActions.list, "system.connectors");
@@ -101,33 +102,30 @@ async function connectionsOf(ports: SurroundingsPorts): Promise<Pick<AssistantWo
     const result = await actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {}) as { connections: ManagedConnectorView[] };
     return { connections: result.connections.map(connection => ({ connection_id: connection.connection_id, title: connection.display_name, account: "account_label" in connection ? connection.account_label ?? null : null,
       state: connectionState(connection), tools: connection.status.capabilities.state })) };
-  } catch (error) { return { connections: [], connections_problem: why(error) }; }
+  } catch (error) { return { connections: [], get connections_problem() { return assistantFailureWords(error); } }; }
 }
 
-/**
- * Why a chosen MCP tool cannot be called now, or "" when it can: its server is gone, off, not connected, or no longer offers
- * it. In Chinese, the page translates it: the Host holds a read for a few seconds without a language.
- */
+/** One snapshot serves several redraws. Read the reason in the language of the page asking for it. */
 function mcpBlocked(ref: AgentMcpToolRef, servers: readonly AgentMcpServerView[]) {
   const server = servers.find(one => one.id === ref.server);
-  if (!server) return "这个服务的配置已移除";
-  if (!server.enabled) return "服务已关闭";
-  if (server.health === "disconnected") return "服务未连接";
-  if (server.health === "unavailable") return "服务连接不可用";
-  if (server.health === "not-reattached") return "服务需要重新连接";
-  return server.tools.some(tool => tool.tool === ref.tool) ? "" : "服务里已没有这个工具";
+  if (!server) return () => readWorkbenchText("workbench.assistant.error.service-removed");
+  if (!server.enabled) return () => readWorkbenchText("workbench.assistant.error.service-off");
+  if (server.health === "disconnected") return () => readWorkbenchText("workbench.assistant.error.service-disconnected");
+  if (server.health === "unavailable") return () => readWorkbenchText("workbench.assistant.error.service-unavailable");
+  if (server.health === "not-reattached") return () => readWorkbenchText("workbench.assistant.error.service-reconnect");
+  return server.tools.some(tool => tool.tool === ref.tool) ? null : () => readWorkbenchText("workbench.assistant.error.tool-removed");
 }
 
 async function executorTools(setup: Promise<ExecutorSetup>): Promise<Tools> {
   try {
     const { mcp } = await setup, counts = new Map<string, number>(), unavailable: UnavailableTool[] = [];
     for (const ref of mcp.chosen) {
-      const provider = mcp.servers.find(one => one.id === ref.server)?.label ?? ref.server_label ?? ref.server, reason = mcpBlocked(ref, mcp.servers);
-      if (reason) unavailable.push({ key: JSON.stringify([ref.server, ref.tool]), title: ref.tool, provider, reason });
+      const provider = mcp.servers.find(one => one.id === ref.server)?.label ?? ref.server_label ?? ref.server, explain = mcpBlocked(ref, mcp.servers);
+      if (explain) unavailable.push({ key: JSON.stringify([ref.server, ref.tool]), title: ref.tool, provider, explain });
       else counts.set(provider, (counts.get(provider) ?? 0) + 1);
     }
     return { executor: "plugin", callable: [...counts].map(([provider, count]) => ({ provider, count })), unavailable };
-  } catch (error) { return { executor: "plugin", callable: [], unavailable: [], problem: why(error) }; }
+  } catch (error) { return { executor: "plugin", callable: [], unavailable: [], get problem() { return assistantFailureWords(error); } }; }
 }
 
 async function toolsOf(work: StoredWork, ports: SurroundingsPorts, setup: Promise<ExecutorSetup> | null): Promise<Tools> {
@@ -138,6 +136,6 @@ async function toolsOf(work: StoredWork, ports: SurroundingsPorts, setup: Promis
     const counts = new Map<string, number>();
     for (const view of offered) counts.set(view.provider.title, (counts.get(view.provider.title) ?? 0) + 1);
     return { executor: "assistant", callable: [...counts].map(([provider, count]) => ({ provider, count })),
-      unavailable: unavailable.map(view => ({ key: JSON.stringify([view.provider.provider_id, view.capability_id]), title: view.action.title, provider: view.provider.title, reason: view.availability.available ? "" : view.availability.reason })) };
-  } catch (error) { return { executor: "assistant", callable: [], unavailable: [], problem: why(error) }; }
+      unavailable: unavailable.map(view => ({ key: JSON.stringify([view.provider.provider_id, view.capability_id]), title: view.action.title, provider: view.provider.title, explain: () => unavailableWords(view.availability) })) };
+  } catch (error) { return { executor: "assistant", callable: [], unavailable: [], get problem() { return assistantFailureWords(error); } }; }
 }

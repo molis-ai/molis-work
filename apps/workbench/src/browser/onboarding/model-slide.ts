@@ -33,7 +33,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
   let data: Setup | null = null,
     templateId: string | null = null,
     draft: Setup["draft"] | null = null,
-    errorText = "",
+    failure: { error: unknown } | null = null,
     statusText = "";
   const typed = { key: "", modelId: "", base: "" };
   const templateOf = (id: string | null) => (data?.templates || []).find((item) => item.template_id === id) || null;
@@ -119,7 +119,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
               "workbench.onboarding-model-slide.stored-only-computer-not-shown-again-after-saving",
             )) +
         (statusText ? '<p class="ob-quiet" role="status">' + esc(statusText) + "</p>" : "") +
-        (errorText ? '<p class="ob-error" role="alert">' + esc(errorText) + "</p>" : "") +
+        (failure ? '<p data-ob-model-failure class="ob-error" role="alert"></p>' : "") +
         "</div>";
     const connected = host.modelLabel();
     const lead = draft
@@ -131,7 +131,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
       stageHead(globalThis.t.text("workbench.onboarding-model-slide.common-providers"), esc(connected)) +
       note(lead, draft ? "key" : connected ? "check" : "key") +
       problemLine +
-      (errorText && !draft ? '<p class="ob-error" role="alert">' + esc(errorText) + "</p>" : "") +
+      (failure && !draft ? '<p data-ob-model-failure class="ob-error" role="alert"></p>' : "") +
       choices +
       form +
       host.staleSummaryHtml()
@@ -151,6 +151,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
           globalThis.t.text("workbench.onboarding-model-slide.originals-kept-device-connect-write-summary-later"),
         ) + host.scopeDeltaHtml(),
       right: right(),
+      modelFailure: failure,
       bar: {
         start: exitButton() + stepsBar("model"),
         center: barStatus({
@@ -181,8 +182,6 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
     molisWorkRequest<Setup>("/api/settings/models?setup=1" + (template ? "&template=" + encodeURIComponent(template) : ""), {
       fallback: globalThis.t.text("workbench.onboarding-model-slide.cannot-load-model-settings"),
     });
-  const fail = (error: unknown) =>
-    molisWorkRequest.text(error, globalThis.t.text("workbench.onboarding-model-slide.model-settings-operation-failed"));
   const modelSlide = {
     get active() {
       return active;
@@ -219,7 +218,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
           if (mine !== turn) return;
           templateId = null;
           draft = null;
-          errorText = "";
+          failure = null;
           statusText = "";
           typed.key = "";
           typed.modelId = "";
@@ -230,7 +229,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
           data = { templates: [] };
           draft = null;
           templateId = null;
-          errorText = fail(error);
+          failure = { error };
           active = true;
         } finally {
           opening = false;
@@ -255,7 +254,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
       // leaves nothing saved and what was typed still here.
       checking = action === "model-test";
       saving = true;
-      errorText = "";
+      failure = null;
       statusText = globalThis.t.text(
         checking ? "workbench.onboarding-model-slide.checking-connection" : "workbench.onboarding-model-slide.saving",
       );
@@ -298,7 +297,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
       } catch (error) {
         if (mine !== turn) return;
         saving = false;
-        errorText = fail(error);
+        failure = { error };
         statusText = "";
         paint("ob-model-key");
       }
@@ -308,13 +307,13 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
       remember();
       const mine = ++turn;
       opening = true;
-      errorText = "";
+      failure = null;
       try {
         const next = await load(id);
         if (mine !== turn) return;
         draft = next.draft || null;
         templateId = draft ? id : null;
-        if (!draft) errorText = globalThis.t.text("workbench.onboarding-model-slide.cannot-load-model-settings");
+        if (!draft) failure = { error: new Error(globalThis.t.text("workbench.onboarding-model-slide.cannot-load-model-settings")) };
         else {
           typed.key = "";
           typed.modelId = "";
@@ -322,7 +321,7 @@ export function createModelSlide(host: ModelHost, { exitButton, stepsBar }: Step
         }
       } catch (error) {
         if (mine !== turn) return;
-        errorText = fail(error);
+        failure = { error };
       } finally {
         opening = false;
       }

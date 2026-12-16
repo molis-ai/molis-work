@@ -42,6 +42,13 @@ export function createPage(host: ImagesHost, life: Scope, root: HTMLElement): Im
       node.hidden = !message;
       node.classList.toggle("is-error", Boolean(message && isError));
     },
+    showFailure(error, fallback = uiText.text("images.error.request"), selector = "[data-images-note]", steps) {
+      if (!life.alive) return;
+      const node = required<HTMLElement>(root, selector);
+      node.hidden = false;
+      node.classList.add("is-error");
+      molisWorkRequest.show(node, error, fallback, steps);
+    },
     pickedConn: () => s.conns.find((item) => item.id === s.cid),
     saveDraft() {
       remembered(() => sessionStorage.setItem(`molis-work-images-draft:${s.context}`, JSON.stringify({

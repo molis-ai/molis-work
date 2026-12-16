@@ -32,19 +32,19 @@ function workAccess(ports: Ports, input: AgentDelegationWorkChoice, caller: Acti
   const user = caller.audience === "user" && isDirectHuman(caller) && caller.user_action !== undefined;
   const agent = prepare && input.lifetime === "work" && caller.audience === "agent" && caller.principal.kind === "assistant"
     && caller.audit_actor_id === "assistant:" + input.work_id && !!caller.runtime_session_id;
-  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by || !(user || agent)) throw assistantErrors.scope("当前调用不能读取或改变这项工作权限");
+  if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.delegated_by || !(user || agent)) throw assistantErrors.scope("Caller cannot manage work permissions", { key: "common.error.forbidden" });
   const owner = ports.works(), work = owner.get(caller.actor_id, input.work_id);
   const subject = assistantWorkPermission(work)?.subject;
   if (!subject || work.archived || work.delegated_by?.taken_back_at || subject.project_id !== caller.project_id || agent && caller.runtime_session_id !== work.session_id) {
-    throw assistantErrors.scope("工作权限必须由这项工作所在的项目和执行方提供");
+    throw assistantErrors.scope("Work permission owner mismatch", { key: "common.error.forbidden" });
   }
   const key = workDelegationKey(subject);
   const assertCurrent = () => {
     caller.signal?.throwIfAborted();
-    requireSynchronous(caller.assert_authority_current?.());
+    requireSynchronous(caller.assert_authority_current?.(), "Final authority check must be synchronous");
     const latest = owner.get(caller.actor_id, input.work_id), original = assistantWorkPermission(latest);
     if (!original || latest.archived || latest.delegated_by?.taken_back_at || workDelegationKey(original.subject) !== key || agent && caller.runtime_session_id !== latest.session_id) {
-      throw assistantErrors.scope("原工作的权限归属已变化");
+      throw assistantErrors.scope("Work permission owner changed", { key: "workbench.assistant.error.permissions-changed" });
     }
   };
   const selected: AgentDelegationSubject = input.lifetime === "work" ? subject : {
@@ -55,7 +55,7 @@ function workAccess(ports: Ports, input: AgentDelegationWorkChoice, caller: Acti
 
 async function originalPermissions(ports: Ports) {
   const store = await ports.permissions();
-  if (!store) throw assistantErrors.executor_unavailable("执行方的工作权限暂不可用");
+  if (!store) throw assistantErrors.executor_unavailable("Executor permission store unavailable", { key: "common.error.invalid" });
   return store;
 }
 
@@ -85,10 +85,10 @@ async function grant(ports: Ports, offered: AgentDelegationGrantInput, caller: A
   const input = structuredClone(offered), held = await proposal(ports, input, caller);
   const seen = projection(held.store, held.subject, held.state);
   if (input.expected_version !== seen.storage_version || input.candidate_digest !== held.candidate_digest) {
-    throw new ActionError("actions.conflict", "工作权限或所选目标已变化，请重新查看后决定", { details: { current: seen } });
+    throw new ActionError("actions.conflict", "Permissions or selected targets changed", { text_key: "workbench.assistant.error.targets-changed", details: { current: seen } });
   }
   if (input.mode === "automatic" ? !input.choices.length || input.choices.length !== held.resolved.scopes.length : input.choices.length !== 0) {
-    throw assistantErrors.invalid("请选择与权限方式对应的完整可用范围");
+    throw assistantErrors.invalid("Incomplete permission selection", { key: "workbench.assistant.error.scope-required" });
   }
   const next = { mode: input.mode, expected_version: input.expected_version, scopes: held.resolved.scopes, expires_at: input.expires_at };
   const control = changeControl(caller, () => { held.assertCurrent(); held.access.owner.permissionTransitions.assertWorkPermissionTransitionFree(input.work_id); });
@@ -98,7 +98,7 @@ async function grant(ports: Ports, offered: AgentDelegationGrantInput, caller: A
 }
 
 export function keptScopes(current: readonly AgentDelegationScope[], selection: AgentDelegationNarrowInput["keep"]): AgentDelegationScope[] {
-  const missing = () => assistantErrors.invalid("只能保留原权限范围中的操作与目标");
+  const missing = () => assistantErrors.invalid("Selection exceeds the original grant", { key: "workbench.assistant.error.original-scope" });
   if (new Set(selection.map(row => row.scope_index)).size !== selection.length) throw missing();
   return selection.map(row => {
     const scope = current[row.scope_index];
@@ -123,7 +123,7 @@ async function change(ports: Ports, offered: AgentDelegationUpdateInput | AgentD
   // Only `grant` retains strict `storage_version` CAS (Decision 88 / P1-06). Narrowing, revoking, tightening mode, and settling
   // apply against the active selection's live state (still enforcing `row.id` match and strict scope-subset / mode-rank rules).
   if (!state || !row || row.id !== input.id) {
-    throw new ActionError("actions.conflict", "工作权限已变化，请按当前权限重新决定", { details: { current: projection(store, held.subject, state) } });
+    throw new ActionError("actions.conflict", "Work permissions changed", { text_key: "workbench.assistant.error.permissions-changed", details: { current: projection(store, held.subject, state) } });
   }
   const token = { expected_version: state.storage_version, id: row.id, revision: row.revision };
   if (operation === "settle") return projection(store, held.subject, await store.settle(held.subject, { token, control }));

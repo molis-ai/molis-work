@@ -43,7 +43,7 @@ function mountComputer() {
     if (live) live.textContent = text || "";
   };
   const sayError = (error: unknown) => {
-    if (live) molisWorkRequest.show(live, error);
+    if (live) molisWorkRequest.show(live, error, readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"));
   };
   const sendRaw = (message: ComputerClientMessage) => {
     if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
@@ -87,7 +87,7 @@ function mountComputer() {
         follow();
         return;
       }
-      if (message.type === "error") say(message.message);
+      if (message.type === "error") sayError(message);
     });
     socket.addEventListener("close", () => {
       socket = null;
@@ -135,6 +135,11 @@ function mountComputer() {
       missing = perms ? (Object.keys(perms) as ComputerPermission[]).filter((k) => !perms[k]) : [];
     let statusHtml = "";
     const box = (h: string, p: string) => "<h3>" + esc(globalThis.t.text(h)) + "</h3><p>" + esc(p) + "</p>";
+    let failureWords: string | undefined;
+    const problemBox = (title: string, words: string) => {
+      failureWords = words;
+      return box(title, words);
+    };
     if (!state.enabled) {
       const qs = new URLSearchParams();
       if (projectId) qs.set("project", projectId);
@@ -150,14 +155,14 @@ function mountComputer() {
         esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings")) +
         "</a></p>";
     } else if (state.helper?.state === "unsupported") {
-      statusHtml = box(
+      statusHtml = problemBox(
         "workbench.side-panel-computer.unavailable",
-        problem?.message || globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later"),
+        globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later"),
       );
     } else if (state.helper?.state === "missing") {
-      statusHtml = box(
+      statusHtml = problemBox(
         "workbench.side-panel-computer.computer-helper-missing",
-        problem?.message || globalThis.t.text("workbench.side-panel-computer.install-has-no-computer-helper"),
+        globalThis.t.text("workbench.side-panel-computer.install-has-no-computer-helper"),
       );
     } else if (perms && missing.length) {
       const names = {
@@ -183,7 +188,7 @@ function mountComputer() {
           )
           .join("");
     } else if (problem) {
-      statusHtml = box("workbench.side-panel-computer.computer-helper-unavailable-right-now", problem.message);
+      statusHtml = problemBox("workbench.side-panel-computer.computer-helper-unavailable-right-now", readText("common.request-client.can-t-do-that-right-now-try-again"));
     } else if (state.presence?.locked || state.presence?.away) {
       statusHtml =
         "<p>" +
@@ -197,6 +202,7 @@ function mountComputer() {
         "</p>";
     }
     statusBox.innerHTML = statusHtml;
+    if (failureWords && problem) molisWorkRequest.show(statusBox.querySelector("p")!, problem, failureWords);
     statusBox.hidden = !statusHtml;
     // The doing strip and controls.
     const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";

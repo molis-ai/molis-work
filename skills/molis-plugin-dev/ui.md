@@ -51,6 +51,8 @@ function showObject(host, place, { surface, itemId, title }, showError) {
 }
 ```
 
+Show a failure with `molisWorkRequest.show(target, error, fallback, steps)` (or `toast(..., { steps })`): it writes the words, the diagnostic ID and the one next step the failure names (`recovery`). The model settings and service connections are links the platform draws; `retry`, `retry_save`, `check_result` and `adjust_materials` appear only when you pass a handler for them in `steps`, so give `check_result` a handler that reads your record again and `retry` one that sends the same request. Branch on `stepOf(error)` from `@molis-ai/molis-work-plugin-sdk/browser`, never on codes or words. When the person sends the same intent again (the same words, the same choice), reuse its one-time key (`pluginRequest`'s fifth argument, or `key` on `molisWorkRequest`) until it succeeds; a new key for each try can do a write twice when an answer was lost.
+
 Call the returned `close()` before replacing the target or removing the slot. This also keeps a late failure from replacing the next view. If the current target cannot open, show the error in that slot and keep the surrounding page usable.
 
 For a host control, keep using `host.packageInstall(place, { bundle }, { signal })`, `host.connectionNeed(place, target, { signal })`, `host.view.surfaceSlot(place, { slot_id, subjects })` for a declared slot, or `host.reviews.show(place, query, { signal })`. Leave the element empty. The host tracks its position, draws the controls and handles confirmation. No measurement loop or synthetic click is needed. Abort the request or dispose the slot when finished. A cancellation or an unknown outcome must never trigger an automatic resubmission.

@@ -1,7 +1,7 @@
 import {ActionError, defineErrorCodes} from '@molis-ai/molis-work-contracts/platform/actions';
 import {parseRetryAfter} from '@molis-ai/molis-work-plugin-sdk';
 import {syncResponseCode,syncResponseDetails} from './quota.js';
-import {syncError} from './sync-errors.js';
+import {syncError, syncResponseKeys} from './sync-errors.js';
 
 const errors = defineErrorCodes('sync_replication', {transport_backoff: 'unavailable'});
 export const isTransportBackoff = (error: unknown): boolean =>
@@ -12,9 +12,9 @@ export function syncTransportBackoff() {
   let failures = 0;
   let retryAt = 0;
   let notBefore = 0;
-  let reason = 'sync.unavailable';
+  let reason: keyof typeof syncResponseKeys = 'sync.unavailable';
   let responseDetails: ReturnType<typeof syncResponseDetails> | undefined;
-  const failure = () => errors.transport_backoff(reason, {...responseDetails, reason});
+  const failure = () => errors.transport_backoff('Sync transport backed off: ' + reason, { key: syncResponseKeys[reason] }, {...responseDetails, reason});
   const delay = (header: string | null) => {
     const now = Date.now();
     const exponential = 15_000 * 2 ** Math.min(failures++, 5);

@@ -9,16 +9,16 @@ const notesCollection = {
   adapter: { projection: 'owner', conflict: 'keep-both', availability: 'active' },
 } as const;
 const errors = defineErrorCodes('sample_notes', { invalid: 'invalid', unavailable: 'unavailable' });
-function noteKey(key:string):void {if(!/^[a-z0-9-]{1,80}$/.test(key))throw errors.invalid('笔记标识无效');}
+function noteKey(key:string):void {if(!/^[a-z0-9-]{1,80}$/.test(key))throw errors.invalid('Invalid note key', { key: 'common.error.invalid' });}
 function attachmentReference(value: unknown): { digest: string; size: number } | null {
   if (value === null) return null;
-  if (!value || typeof value !== 'object' || !('digest' in value) || typeof value.digest !== 'string' || !('size' in value) || typeof value.size !== 'number') throw errors.invalid('笔记附件引用无效');
+  if (!value || typeof value !== 'object' || !('digest' in value) || typeof value.digest !== 'string' || !('size' in value) || typeof value.size !== 'number') throw errors.invalid('Invalid note attachment reference', { key: 'common.error.invalid' });
   return { digest: value.digest, size: value.size };
 }
 function note(value: unknown): Note {
   if (!value || typeof value !== 'object' || Array.isArray(value) || Object.keys(value).sort().join(',') !== 'attachment,text'
     || !('text' in value) || typeof value.text !== 'string' || !('attachment' in value)
-    || (value.attachment !== null && (typeof value.attachment !== 'string' || !value.attachment || Buffer.from(value.attachment, 'base64').toString('base64') !== value.attachment))) throw errors.invalid('笔记内容无效');
+    || (value.attachment !== null && (typeof value.attachment !== 'string' || !value.attachment || Buffer.from(value.attachment, 'base64').toString('base64') !== value.attachment))) throw errors.invalid('Invalid note content', { key: 'common.error.invalid' });
   return value as Note;
 }
 
@@ -47,7 +47,7 @@ export function createPersonalNotesSample() {
       sync: { protocol_version: 1, collections: [notesCollection] } },
     async start(context: PluginStartContext) {
       const storage = context.services?.storage, scope = context.sync;
-      if (!storage?.compareAndSet || !scope) throw errors.unavailable('样例需要个人空间与原子私人存储');
+      if (!storage?.compareAndSet || !scope) throw errors.unavailable('Personal notes require personal space and atomic private storage', { key: 'common.error.unavailable' });
       const authorize = () => { scope.assertActive(); context.requireGrant('storage:private'); };
       const documentRules = { authorizeKey: noteKey, validateValue: note };
       const current = openPrivateSyncDocument<'notes', Note>(context, notesCollection.private_document, documentRules);
@@ -68,7 +68,7 @@ export function createPersonalNotesSample() {
           project(_key, value, put) { if (value === null) return null; const item = note(value); return { text: item.text, attachment: item.attachment === null ? null : put(Buffer.from(item.attachment, 'base64')) }; },
           async restore(_key, value, read) {
             if (value === null) return null;
-            if (!value || typeof value !== 'object' || !('text' in value) || !('attachment' in value)) throw errors.invalid('笔记附件清单无效');
+            if (!value || typeof value !== 'object' || !('text' in value) || !('attachment' in value)) throw errors.invalid('Invalid note attachment list', { key: 'common.error.invalid' });
             const ref = attachmentReference(value.attachment);
             return note({ text: value.text, attachment: ref === null ? null : Buffer.from(await read({ digest: ref.digest, size: ref.size })).toString('base64') });
           },
@@ -76,8 +76,8 @@ export function createPersonalNotesSample() {
     },
   });
   return { definition,
-    edit(key: string, value: Note | null) { if (!document) throw errors.unavailable('插件尚未启动'); noteKey(key); document.update(data => { if (value === null) delete data.notes[key]; else data.notes[key] = note(value); }); },
-    read() { if (!document) throw errors.unavailable('插件尚未启动'); return document.read(); },
+    edit(key: string, value: Note | null) { if (!document) throw errors.unavailable('Personal notes have not started', { key: 'common.error.unavailable' }); noteKey(key); document.update(data => { if (value === null) delete data.notes[key]; else data.notes[key] = note(value); }); },
+    read() { if (!document) throw errors.unavailable('Personal notes have not started', { key: 'common.error.unavailable' }); return document.read(); },
   };
 }
 

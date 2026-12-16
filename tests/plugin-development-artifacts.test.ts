@@ -65,7 +65,7 @@ test("W3-07-6-01 A3-DEV-01: Runtime refuses an undeclared development publicatio
     writeFileSync(join(sample, "manifest.json"), JSON.stringify(manifest));
     const run = () => runLocalPluginDevelopment({ directory: sample, state_directory: join(directory, "state"),
       grants: manifest.permissions.map(value => value.permission) });
-    await assert.rejects(run(), { code: "artifacts.plugin_incompatible", message: "Manifest 未声明生产此成果 type/schema" });
+    await assert.rejects(run(), { code: "artifacts.plugin_incompatible", kind: "invalid", text_key: "common.error.invalid" });
     const file = join(directory, "state", "development.db");
     assert.equal(existsSync(file), true, "inspect the actual developer state, not a new empty database");
     const store = new LocalProjectDatabase(file);
@@ -122,7 +122,7 @@ async function developmentRig(directory: string, failure?: "start" | "stop") {
 test("W3-07-6-01 A3-DEV-02: the real development installation view makes the version owner refuse undeclared types", async () => {
   const directory = mkdtempSync(join(tmpdir(), "molis-dev-owner-layer-"));
   const rig = await developmentRig(directory);
-  let bound = 0, released = 0;
+  let bound = 0, released = 0, readsAfterRelease = 0;
   const write = (type: string, id: string) => rig.versions.artifacts.commands.registerVersion({ project_id: DEMO_PROJECT_ID,
     actor_id: rig.options.actor_id, artifact_id: id, version: 1, artifact_type_id: type, schema_version: 1,
     producer: { plugin_id: rig.manifest.plugin_uuid, binding_signature: rig.manifest.plugin_uuid },
@@ -135,14 +135,21 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
       assert.deepEqual(view.effectiveManifests().map(value => [value.plugin_uuid, value.artifacts.produces]),
         [[rig.manifest.plugin_uuid, rig.manifest.artifacts.produces]]);
       assert.equal(rig.repository.list()[0].state, "installed");
-      const unbind = bindProjectArtifacts(rig.store.db, view);
+      const unbind = bindProjectArtifacts(rig.store.db, {
+        ...view,
+        effectiveManifests: () => {
+          if (released) readsAfterRelease++;
+          return view.effectiveManifests();
+        },
+      });
       try {
         const before = rig.store.eventCursor(DEMO_PROJECT_ID);
         assert.deepEqual(rig.versions.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
         // Direct trusted owner entry deliberately isolates A3. A plugin-facing publish of this type would be refused earlier
         // by the Runtime client, so this assertion does not claim that an undeclared publication passed through that client.
         assert.throws(() => write("example.undeclared", "owner-refused"), { code: "artifacts.artifact.type_undeclared",
-          message: `${rig.manifest.plugin_uuid} 没有在 artifacts.produces 声明 example.undeclared@1，不能写入成果库` });
+          kind: "invalid", text_key: "common.error.invalid",
+          details: { artifact_type_id: "example.undeclared", producer_plugin_id: rig.manifest.plugin_uuid } });
         assert.deepEqual(rig.versions.artifacts.query.listArtifacts(DEMO_PROJECT_ID), []);
         assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "owner-refused"), []);
         assert.equal(rig.store.eventCursor(DEMO_PROJECT_ID), before, "A3 refusal records no version or business event");
@@ -161,8 +168,10 @@ test("W3-07-6-01 A3-DEV-02: the real development installation view makes the ver
     assert.deepEqual([bound, released], [1, 1]);
     assert.throws(() => write(rig.manifest.artifacts.produces[0].artifact_type_id, "after-release"), {
       code: "artifacts.artifact.type_undeclared",
-      message: `${rig.manifest.plugin_uuid} 没有找到这个项目的插件监督器，不能确认它装着，不能写入成果库`,
-    }, "the view was actually removed, not merely made ineffective");
+      kind: "invalid", text_key: "common.error.invalid",
+      details: { artifact_type_id: rig.manifest.artifacts.produces[0].artifact_type_id, producer_plugin_id: rig.manifest.plugin_uuid },
+    });
+    assert.equal(readsAfterRelease, 0, "the view was actually removed, not merely made ineffective");
     assert.deepEqual(rig.versions.artifacts.query.listArtifactVersions(DEMO_PROJECT_ID, "after-release"), []);
   } finally { rig.store.close(); rmSync(directory, { recursive: true, force: true }); }
 });
@@ -230,8 +239,8 @@ test("W3-07-6-01: nonempty and unsupported development state are refused before 
     mkdirSync(join(plugin, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(plugin, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const input = { directory: plugin, grants: [] };
-    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: ordinary }), /非空的普通目录/);
-    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: marked }), /不是受支持/);
+    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: ordinary }), { code: "host.plugin_development_directory_occupied", text_key: "workbench.local.error.development-occupied", details: { state_directory: ordinary } });
+    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: marked }), { code: "host.plugin_development_directory_unsupported", text_key: "workbench.local.error.development-unsupported", details: { state_directory: marked } });
     assert.equal(readFileSync(join(ordinary, "keep.txt"), "utf8"), "preserve this ordinary directory");
     assert.equal(existsSync(join(ordinary, "development.db")), false); assert.equal(existsSync(join(marked, "development.db")), false);
     // The valid-state case goes on to open the Host and may load the plugin, so it gets the entrypoint.

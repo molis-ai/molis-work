@@ -27,9 +27,9 @@ const MAX_BODY = 4 * 1024 * 1024;
  */
 export function modelListRequest(baseUrl: string, format: ModelApiFormat, apiKey: string, after?: string): { url: URL; headers: Record<string, string> } {
   let endpoint: URL;
-  try { endpoint = new URL(baseUrl); } catch { throw modelListErrors.invalid_url("Base URL 必须是完整地址"); }
+  try { endpoint = new URL(baseUrl); } catch { throw modelListErrors.invalid_url("Invalid model service base URL", { key: "workbench.model-provider-list.base-url-must-be-full-address" }); }
   if ((endpoint.protocol !== "https:" && !isLoopbackHttpUrl(endpoint)) || endpoint.username || endpoint.password || endpoint.search || endpoint.hash) {
-    throw modelListErrors.invalid_url("Base URL 必须使用 HTTPS 或本机 HTTP，不能包含密码、查询参数或片段");
+    throw modelListErrors.invalid_url("Model service base URL violates the endpoint policy", { key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" });
   }
   const base = endpoint.href.replace(/\/+$/u, "");
   // An empty key is a model reached without one (D-30): the request names none.
@@ -53,9 +53,9 @@ export interface ModelListPage { models: ListedModel[]; /** The cursor for the n
  */
 export function readModelListPage(body: string): ModelListPage {
   let parsed: unknown;
-  try { parsed = JSON.parse(body); } catch { throw modelListErrors.response_invalid("服务的回答不是模型列表。检查 Base URL 和 API 格式有没有选对。"); }
+  try { parsed = JSON.parse(body); } catch { throw modelListErrors.response_invalid("Model list response is not JSON", { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" }); }
   const data = parsed && typeof parsed === "object" && "data" in parsed && Array.isArray(parsed.data) ? parsed.data as unknown[] : null;
-  if (!data) throw modelListErrors.response_invalid("服务的回答不是模型列表。检查 Base URL 和 API 格式有没有选对。");
+  if (!data) throw modelListErrors.response_invalid("Model list response has no data array", { key: "workbench.model-provider-list.service-s-answer-not-model-list-check-base" });
   const models: ListedModel[] = [];
   let lastId = "";
   for (const entry of data) {
@@ -69,7 +69,7 @@ export function readModelListPage(body: string): ModelListPage {
   const paging = parsed as { has_more?: unknown; last_id?: unknown };
   if (paging.has_more !== true) return { models };
   const after = typeof paging.last_id === "string" && paging.last_id ? paging.last_id : lastId;
-  if (!after) throw modelListErrors.response_invalid("服务说还有下一页，却没说从哪里接着取。", { reason: "paging" });
+  if (!after) throw modelListErrors.response_invalid("Model list response has no next page cursor", { key: "workbench.model-provider-list.error.paging" }, { reason: "paging" });
   return { models, after };
 }
 
@@ -79,10 +79,13 @@ export async function fetchModelList(request: { url: URL; headers: Readonly<Reco
   try { response = await fetch(request.url, { headers: request.headers, redirect: "manual", signal }); }
   catch (error) {
     if (signal.aborted) throw signal.reason;
-    const cause = error instanceof Error && error.cause instanceof Error ? error.cause.message : "";
-    const reason = /ENOTFOUND|EAI_AGAIN/u.test(cause) ? "dns" : /ECONNREFUSED/u.test(cause) ? "refused" : "unreachable";
-    throw modelListErrors.unreachable(reason === "dns" ? "找不到这个地址的主机。检查 Base URL 有没有拼错，再看网络或代理。"
-      : reason === "refused" ? "连不上这个地址：对方没有在监听。检查 Base URL 和端口。" : "连不上这个地址。检查 Base URL、网络或代理。", { reason });
+    const cause = error instanceof Error ? error.cause : undefined;
+    const code = cause && typeof cause === "object" && "code" in cause ? cause.code : undefined;
+    const reason = code === "ENOTFOUND" || code === "EAI_AGAIN" ? "dns" : code === "ECONNREFUSED" ? "refused" : "unreachable";
+    const key = reason === "dns" ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base"
+      : reason === "refused" ? "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base"
+      : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network";
+    throw modelListErrors.unreachable(`Model list connection failed (${reason})`, { key }, { reason });
   }
   if (response.status < 200 || response.status >= 300 || !response.body) {
     await response.body?.cancel();
@@ -95,7 +98,7 @@ export async function fetchModelList(request: { url: URL; headers: Readonly<Reco
       const { done, value } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > MAX_BODY) { await reader.cancel(); throw modelListErrors.response_invalid("服务返回的模型列表太大了，请手填模型名", { reason: "too_large" }); }
+      if (size > MAX_BODY) { await reader.cancel(); throw modelListErrors.response_invalid("Model list response exceeds the page limit", { key: "workbench.model-provider-list.model-list-service-too-large-type-model-name" }, { reason: "too_large" }); }
       chunks.push(value);
     }
   } catch (error) {
@@ -120,7 +123,7 @@ export async function listProviderModels(
     const page = readModelListPage(await askPage(send, modelListRequest(input.base_url, input.api_format, input.api_key, after), signal));
     for (const model of page.models) if (!models.has(model.model_id)) models.set(model.model_id, model);
     // A cursor that comes back again would ask for the same page forever.
-    if (page.after && asked.has(page.after)) throw modelListErrors.response_invalid("服务的下一页指回了已经取过的页。", { reason: "paging" });
+    if (page.after && asked.has(page.after)) throw modelListErrors.response_invalid("Model list cursor repeated", { key: "workbench.model-provider-list.error.paging" }, { reason: "paging" });
     after = page.after;
     if (after) asked.add(after);
   } while (after);
@@ -131,10 +134,10 @@ async function askPage(send: ModelListSend, request: { url: URL; headers: Readon
   signal.throwIfAborted();
   const answer = await send(request, signal);
   signal.throwIfAborted();
-  if (answer.status === 401 || answer.status === 403) throw modelListErrors.key_rejected(`服务拒绝了这个 API Key（${answer.status}）。检查 Key 有没有填对、是不是这个地址的 Key。`, { status: answer.status });
-  if (answer.status === 404 || answer.status === 405) throw modelListErrors.unsupported("这个服务不提供模型列表，请手填模型名（看供应商文档）。");
+  if (answer.status === 401 || answer.status === 403) throw modelListErrors.key_rejected("Model service rejected list credentials", { key: "workbench.model-provider-list.service-rejected-api-key-status-check-key-correct", args: { status: answer.status } }, { status: answer.status });
+  if (answer.status === 404 || answer.status === 405) throw modelListErrors.unsupported("Model service has no list endpoint", { key: "workbench.model-provider-list.service-does-not-list-its-models-type-model" });
   // The answer carries the status only, so a throttle and an exhausted account read the same (the 11-05 decision on 429).
-  if (answer.status === 429) throw modelListErrors.rate_limited("服务说请求太多或额度用完了（429）。稍后再试，或看看账户额度。");
-  if (answer.status < 200 || answer.status >= 300) throw modelListErrors.provider_failed(`服务没有给出模型列表（${answer.status}）。稍后再试，或手填模型名。`, { status: answer.status });
+  if (answer.status === 429) throw modelListErrors.rate_limited("Model service returned 429 for the list", { key: "workbench.model-provider-list.service-says-there-too-many-requests-quota-used" });
+  if (answer.status < 200 || answer.status >= 300) throw modelListErrors.provider_failed("Model list request failed", { key: "workbench.model-provider-list.service-did-not-return-model-list-status-try", args: { status: answer.status } }, { status: answer.status });
   return answer.body;
 }

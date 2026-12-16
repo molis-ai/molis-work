@@ -29,10 +29,10 @@ export function carryKeptVersions(home: string, object: { readonly kind: string;
     if (!carry.length) return false;
     const target = libraryFile(home, to, ownerPluginId);
     // The owner put the object there, so its library there exists; one that does not leaves the versions where they are, for the next call.
-    if (!target) throw new ActionError("placement.target_unavailable", "目标项目里还没有这个插件的库，固定版本留在原处");
+    if (!target) throw new ActionError("placement.target_unavailable", "Target project has no library for this plugin", { text_key: "workbench.kept-version.error.target-unavailable" });
     const targetDb = openHomeSqliteFile(target, { waitForLock: true });
     try {
-      if (!hasTable(targetDb)) throw new ActionError("placement.target_unavailable", "目标项目里这个插件的库还不能记固定版本");
+      if (!hasTable(targetDb)) throw new ActionError("placement.target_unavailable", "Target library does not support fixed versions", { text_key: "workbench.kept-version.error.target-unavailable" });
       const rows = fixedVersionRows(targetDb as unknown as FixedVersionsDatabase);
       targetDb.exec("BEGIN IMMEDIATE");
       try {
@@ -58,7 +58,7 @@ function libraryFile(home: string, partitionId: string, pluginId: string): strin
   const file = assertOwnPartitionFile(home, partitionId, scope.assertOwnPath(scope.libraryPath()));
   if (!existsSync(file)) return null;
   const stat = lstatSync(file);
-  if (stat.isSymbolicLink() || !stat.isFile()) throw new ActionError("actions.forbidden", "插件库不是普通文件");
+  if (stat.isSymbolicLink() || !stat.isFile()) throw new ActionError("actions.forbidden", "Plugin library is not a regular file", { text_key: "common.error.forbidden" });
   return file;
 }
 

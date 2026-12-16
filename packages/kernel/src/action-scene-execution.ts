@@ -10,12 +10,12 @@ import { validateActionValue, type ActionValidator } from "./action-schema.js";
 export function assertSceneHandler(definition: ActionSceneDefinition, handler: ActionSceneHandlerBinding): void {
   const key = `${definition.scene_id}@${definition.version}`;
   if ([handler.bind, handler.bindings, handler.consume].some(value => typeof value !== "function")) {
-    throw new ActionError("actions.unredeemed", `场景 ${key} 必须兑现绑定查询、保存及结果消费`);
+    throw new ActionError("actions.unredeemed", `Scene ${key} lacks a bindings, save or consume handler`, { text_key: "common.error.unavailable" });
   }
-  if (handler.targets !== undefined && (!definition.configuration_permissions || typeof handler.targets !== "function")) throw new ActionError("actions.definition_invalid", `场景 ${key} 缺少配置权限合同`);
-  if (handler.prepare !== undefined && typeof handler.prepare !== "function") throw new ActionError("actions.unredeemed", `场景 ${key} 的 prepare 不是函数`);
-  if (handler.failed !== undefined && typeof handler.failed !== "function") throw new ActionError("actions.unredeemed", `场景 ${key} 的 failed 不是函数`);
-  if (handler.prepare && !definition.event_schema) throw new ActionError("actions.definition_invalid", `场景 ${key} 的 prepare 缺少事件合同`);
+  if (handler.targets !== undefined && (!definition.configuration_permissions || typeof handler.targets !== "function")) throw new ActionError("actions.definition_invalid", `Scene ${key} has invalid configuration permissions or targets`, { text_key: "common.error.invalid" });
+  if (handler.prepare !== undefined && typeof handler.prepare !== "function") throw new ActionError("actions.unredeemed", `Scene ${key} has a non-callable prepare handler`, { text_key: "common.error.unavailable" });
+  if (handler.failed !== undefined && typeof handler.failed !== "function") throw new ActionError("actions.unredeemed", `Scene ${key} has a non-callable failed handler`, { text_key: "common.error.unavailable" });
+  if (handler.prepare && !definition.event_schema) throw new ActionError("actions.definition_invalid", `Scene ${key} has a prepare handler without an event schema`, { text_key: "common.error.invalid" });
 }
 
 /** The original registration is checked without re-entering the availability callback being inspected. */
@@ -24,7 +24,7 @@ export function protectSceneReads(handler: ActionSceneHandlerBinding, registered
     let active = true;
     // Synchronous, so one directory pass: each installation record its parts read is read once for the check.
     const check = (reference?: ActionReference, permissions?: readonly string[]) => inCheckPass(() => {
-      if (!active) throw new ActionError("actions.expired", "原场景回调已经结束");
+      if (!active) throw new ActionError("actions.expired", "Scene callback has ended", { text_key: "common.error.conflict" });
       caller.signal?.throwIfAborted(); registered();
       assertCurrentAuthority(caller, reference, permissions);
       caller.signal?.throwIfAborted(); registered();
@@ -45,13 +45,13 @@ export function protectSceneReads(handler: ActionSceneHandlerBinding, registered
     attachNonBlockingCall(bindings, ([caller]) => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.bindings, [context]) ?? handler.bindings(context))));
   }
   const availability = handler.availability ? (() => {
-    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context))));
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.availability!(context)), "Scene availability must be synchronous"));
     return hasNonBlockingCall(handler.availability)
       ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.availability!, [context], options) ?? handler.availability!(context)))))
       : sync;
   })() : undefined;
   const configuration_availability = handler.configuration_availability ? (() => {
-    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context))));
+    const sync = (caller: ActionCallContext) => inCheckPass(() => requireSynchronous(read(caller, context => handler.configuration_availability!(context)), "Configuration availability must be synchronous"));
     return hasNonBlockingCall(handler.configuration_availability)
       ? attachNonBlockingCall(sync, ([caller], options) => inCheckPassAsync(() => Promise.resolve(read(caller, context => tryNonBlockingCall(handler.configuration_availability!, [context], options) ?? handler.configuration_availability!(context)))))
       : sync;
@@ -74,8 +74,8 @@ export async function runSceneEffect<T>(caller: ActionCallContext, options: Scen
   let active = true;
   // Guards the consumer's effects, so it reads what is current (C-09), never a directory pass's answer.
   const check = (reference?: ActionReference, permissions: readonly string[] = []) => outsideDirectoryPass(() => {
-    if (!active) throw new ActionError("actions.expired", "原场景回调已经结束");
-    if (caller.query_only || (caller.allowed_effects !== undefined && !caller.allowed_effects.includes("local_write"))) throw new ActionError("actions.forbidden", "只读调用不能修改场景");
+    if (!active) throw new ActionError("actions.expired", "Scene callback has ended", { text_key: "common.error.conflict" });
+    if (caller.query_only || (caller.allowed_effects !== undefined && !caller.allowed_effects.includes("local_write"))) throw new ActionError("actions.forbidden", "Read-only call attempted to change a scene", { text_key: "common.error.forbidden" });
     caller.signal?.throwIfAborted(); options.assertCurrent();
     assertCurrentAuthority(caller, options.reference, options.permissions);
     if (reference || permissions.length) assertCurrentAuthority(caller, reference, permissions);

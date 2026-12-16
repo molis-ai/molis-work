@@ -2,12 +2,12 @@ import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/p
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageFields } from "./pagination.js";
 import { bindDirectoryListHandler, callerProject, workflowStartPage, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelResult, PluginModelSchemaOutput } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionAvailabilityReason, modelReadsAction, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, bindWorkflowContentHandlers, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineWorkflowContentActions, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { DATASET_ARTIFACT_TYPE_ID, DATASET_ARTIFACT_SCHEMA_VERSION, DATASET_PLUGIN_ID, type DatasetRecord, type DatasetSummary, type DatasetVersionRecord, datasetContent } from "./contract.js";
 import { columnFields, createInput, id, rowFields, text, updateInput, version } from "./action-schema.js";
 import { fixedDatasetContent, fixedDatasetCsv, readFixedDataset, toCsv, type DatasetStores } from "./store.js";
@@ -88,12 +88,20 @@ export interface DatasetActionPorts extends DatasetStores {
   complete?(prompt: PromptCall, request: { signal?: AbortSignal; beforeDispatch?: () => Promise<void>; output: PluginModelSchemaOutput }): Promise<Pick<PluginModelResult, "text" | "value" | "json_invalid" | "truncated">>;
   fixed?: Pick<PluginFixedVersionsClient, "fix" | "readJson" | "latest">;
 }
+/** The list shows the reason to people in the words the availability names. Agents and MCP need only the code, even without a UI locale. */
+function columnNamingReason(caller: ActionExecutionContext, access: ActionAvailability) {
+  if (!access.available && !modelReadsAction(caller) && access.text_key) {
+    const words = tryUiText(access.text_key, access.text_args);
+    if (words) return words;
+  }
+  return actionAvailabilityReason(caller, access);
+}
 export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHandlerBinding[] {
   const { read, write, fixed } = ports;
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, DATASET_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
     callerProject(caller);
-    if (!fixed) throw datasetErrors.unavailable("当前环境不能发出成果");
+    if (!fixed) throw datasetErrors.unavailable("Dataset pinning needs the fixed version service", { key: "dataset.error.fixed-unavailable" });
     await caller.beforeEffect();
     const dataset = read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: "dataset", object_id: id, source_revision: String(dataset.version),
@@ -101,7 +109,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       title: dataset.title, content: { json: fixedDatasetContent(dataset) } });
     return { dataset, artifact: { version_uuid: version.version_uuid }, ordinal: version.ordinal, recovered: !created };
   };
-  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
+  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "dataset.unavailable", kind: "conflict" as const,
+    reason: "Dataset pinning needs the fixed version service", text_key: "dataset.error.fixed-unavailable" };
   return [
     bindArtifactPreview(datasetActions.artifactPreview, DATASET_ARTIFACT_TYPE_ID, (artifact, content) => ({
       title: `${artifact.title || datasetDisplayTitle({ title: "" })}.csv`, media_type: "text/csv", text: fixedDatasetCsv(readFixedDataset(content)),
@@ -114,8 +123,8 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
       const page = store.listPage(input);
       const versions = fixed?.latest("dataset", page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
-      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", "当前调用方未获 AI 加列权限");
-      return { ...page, items, ai_available: access.available, ai_unavailable_reason: actionAvailabilityReason(caller, access) };
+      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", "Caller lacks permission for AI column naming");
+      return { ...page, items, ai_available: access.available, ai_unavailable_reason: columnNamingReason(caller, access) };
     })),
     bindActionHandler(datasetActions.get, (input) => read(store => ({ dataset: store.get(input.id) }))),
     bindActionHandler(datasetActions.create, (input, caller) => write(caller, store => ({ dataset: store.create(input) }))),
@@ -125,16 +134,16 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     bindActionHandler(datasetActions.generateAi, async (input, caller) => {
       read(store => store.get(input.id));
       caller.signal?.throwIfAborted();
-      if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+      if (!ports.complete) throw new ActionError("actions.model_required", "AI column naming requires a text model", { text_key: "common.error.model-required" });
       const reply = await ports.complete({ prompt_id: "dataset.name-column", data: input.prompt }, { signal: caller.signal, beforeDispatch: caller.beforeEffect, output: COLUMN_NAME_OUTPUT });
       caller.signal?.throwIfAborted();
       // The answer is paid for: one outside the structure adds no column, and the person is shown what the model wrote, whole.
       // A name cut short at the output limit says so in the platform's shared words, not as an invalid reply (104-1b).
       if (reply.json_invalid) throw datasetErrors.invalid(reply.truncated ? "The column name reached the model output limit." : "The model returned an invalid column name.",
-        { json_invalid: true, text: reply.text, ...(reply.truncated && { truncated: true }) },
-        { key: reply.truncated ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply" });
+        { key: reply.truncated ? "common.error.model-output-truncated" : "dataset.ai.invalid-reply" },
+        { json_invalid: true, text: reply.text, ...(reply.truncated && { truncated: true }) });
       const name = (reply.value as { name: string }).name.trim();
-      if (!name) throw datasetErrors.invalid("模型没有返回有效列名，请调整提示后重试");
+      if (!name) throw datasetErrors.invalid("The model returned an empty column name", { key: "dataset.ai.invalid-reply" });
       await caller.beforeEffect();
       // The name is paid for: a table edited while the model answered still gets the column, added to its latest version.
       return write(caller, store => ({ dataset: store.generateColumn(input.id, name) }));
@@ -151,7 +160,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     }, { availability: publishable }),
     bindArtifactContinue(datasetActions.artifactContinue, [DATASET_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
-        throw datasetErrors.invalid("需要数据表的固定版本");
+        throw datasetErrors.invalid("Continuing a dataset requires a fixed version", { key: "dataset.error.fixed-required" });
       const content = readFixedDataset(value);
       return write(caller, store => {
         const copy = store.saveFixed(content, artifact.version_uuid, requestId);
@@ -167,7 +176,7 @@ export function createDatasetActionHandlers(ports: DatasetActionPorts): ActionHa
     ...createDatasetSearchHandlers(read),
     bindActionHandler(datasetActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(datasetActions.placementPut, (input, caller) => {
-      if (input.kind !== "dataset") throw datasetErrors.invalid("这里只能放数据表");
+      if (input.kind !== "dataset") throw datasetErrors.invalid("Unexpected object kind for dataset placement", { key: "common.error.invalid" });
       return write(caller, store => {
         const dataset = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: "dataset", id: dataset.id }, project_id: dataset.project_id, revision: store.exportRecord(dataset.id).revision };

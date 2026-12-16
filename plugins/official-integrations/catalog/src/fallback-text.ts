@@ -1,5 +1,5 @@
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createTextReader, pluginLocaleReader, textArgs, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { activeUiLocale, createTextReader, pluginLocaleReader, textArgs, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readCatalogLocale } from "./provider-locale.js";
 
 const CATALOG_OWNER = "bbf17499-9103-410e-a91d-7f34b49bffb7";
@@ -19,7 +19,12 @@ function catalogReader(): PluginLocaleReader | null {
   return cachedReader;
 }
 
-/** Resolve a localized fallback title from the catalog package's trilingual locale packs. */
+/** Health and sync results carry their next step as a sentence in the reader's language. */
+export function catalogAction(key: string): string {
+  return catalogFallback(key, undefined, activeUiLocale());
+}
+
+/** Resolve the catalog package's own words from its trilingual locale packs. */
 export function catalogFallback(key: string, args?: TextArgs, locale?: string | null): string {
   const reader = catalogReader();
   if (!reader) return key;

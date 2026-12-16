@@ -436,7 +436,7 @@ for (const scope of ["project"] as const) test(`S-64 RAC-357-U1 ${scope}: a refu
   // UUID-06: the previous uninstall still owns the folder. Even the identical definition cannot take it over.
   assert.equal(saved.holds_owner_files, true);
   const records = runtime.list();
-  assert.throws(() => runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }), { code: "plugin.uninstall_cleanup_pending", message: /还没清理完/u });
+  assert.throws(() => runtime.install({ definition: r.probe.definition, deployment: "local", grants: r.probe.permissions }), { code: "plugin.uninstall_cleanup_pending", kind: "unavailable", text_key: "workbench.plugin-runtime.error.uninstall-pending" });
   assert.deepEqual(runtime.list(), records, "the refusal writes no install record");
   // Once a retry removed the folder the installation is no longer its owner (S-64): that one field goes, and nothing else of the row changes.
   const { holds_owner_files: _owner, ...released } = saved;

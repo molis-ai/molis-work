@@ -162,9 +162,9 @@ test("an archived Feed item cannot be admitted to the Inbox by the person, a wor
     const source = workflowSource(feed, "src-1");
     const { item } = feed.ingestItem({ source, externalId: "x1", title: "Quarterly budget", summary: "s", occurredAt: new Date().toISOString(), attention: false });
     feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
-    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id), /已忽略的 Feed Item/);
-    assert.throws(() => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox"), /已忽略的 Feed Item/);
-    assert.throws(() => feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, item.item_id, "manual"), /已忽略的 Feed Item/);
+    assert.throws(() => feed.addToInbox(DEMO_PROJECT_ID, item.item_id), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
+    assert.throws(() => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "inbox"), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
+    assert.throws(() => feed.ensureInboxEntryForFeedItem(DEMO_PROJECT_ID, item.item_id, "manual"), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
     // Running a capture rule over the item (or ingesting it again with a rule match) is not the person's decision to bring it back.
     feed.outRules.create(DEMO_PROJECT_ID, { name: "budget", match: { contains: "budget" }, admission: "inbox" });
     await feed.evaluateItems(DEMO_PROJECT_ID, [item.item_id]);
@@ -206,7 +206,7 @@ test("the person cannot reopen an Inbox entry of an ignored Feed item, but can a
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"]);
     for (const entry of feed.listInboxEntries(DEMO_PROJECT_ID).filter(row => row.subject_id === item.item_id)) {
       for (const status of ["open", "in_progress"] as const) {
-        assert.throws(() => feed.setInboxEntryStatus(DEMO_PROJECT_ID, entry.entry_id, status), /已忽略的 Feed Item/);
+        assert.throws(() => feed.setInboxEntryStatus(DEMO_PROJECT_ID, entry.entry_id, status), { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" });
       }
     }
     assert.deepEqual(entriesOf(feed, item.item_id), ["manual:dismissed", "source_rule:dismissed"], "nothing came back");

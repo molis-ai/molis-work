@@ -148,7 +148,7 @@ export function slotOperation(context: SurfaceProjectContext, binding: RetainedS
     } catch (cause) {
       if (view.operation !== "command" || !returned && !observed?.mayHaveWritten(cause)) throw cause;
       if (cause instanceof ActionError && cause.code === "actions.outcome_unknown") throw cause;
-      throw new ActionError("actions.outcome_unknown", "操作结果需要到原对象核对", { cause });
+      throw new ActionError("actions.outcome_unknown", "Command outcome unknown", { cause, text_key: "workbench.surfaces.error.check-result" });
     }
   }
   return {

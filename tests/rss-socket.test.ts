@@ -116,7 +116,7 @@ test("W2-18-RSS-SOCKET-01: effective Node environment proxy flags refuse custom 
   for (const [env, flags] of [[{ NODE_USE_ENV_PROXY: "1", HTTPS_PROXY: f.proxy }, []], [{ HTTPS_PROXY: f.proxy }, ["--use-env-proxy"]],
     [{ NODE_OPTIONS: "--use-env-proxy", HTTPS_PROXY: f.proxy }, []], [{ NODE_USE_ENV_PROXY: "1", HTTP_PROXY: f.proxy }, []]] as const) {
     const refused = await f.run({}, env, [...flags]); assert.equal(refused.error?.code, "provider_not_configured");
-    assert.match(refused.error!.message, /环境代理/u); assert.equal(refused.observed.policyLookups, 0); assert.equal(refused.observed.connections, 0);
+    assert.match(refused.error!.message, /through an environment proxy/u); assert.equal(refused.observed.policyLookups, 0); assert.equal(refused.observed.connections, 0);
   }
   assert.equal(f.privateContacts(), 0); assert.equal(f.requests.length, 0);
   assert.equal((await f.run({}, { HTTPS_PROXY: f.proxy })).result?.body, xml);

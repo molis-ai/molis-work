@@ -13,10 +13,10 @@ const errors=defineErrorCodes('host',{sync_document_path:'invalid'});
 export function personalDocumentOptions(home:string,pluginUuid:string,relative:string,authorize:()=>void=()=>{},files?:{declaration:PluginOwnerFilesDeclaration;read():void;write():void}){
   const space=ensureStorageSpace(home);if(space.kind!=='personal')return undefined;
   const root=ensureOwnerFilesBase(realpathSync(home),pluginUuid),filename=path.resolve(root,relative);
-  if(!filename.startsWith(root+path.sep)||relative.includes('\\')||relative.split('/').some(part=>!part||part==='.'||part==='..'))throw errors.sync_document_path('同步文档不属于当前空间');
+  if(!filename.startsWith(root+path.sep)||relative.includes('\\')||relative.split('/').some(part=>!part||part==='.'||part==='..'))throw errors.sync_document_path('Sync document outside the current space', { key: 'common.error.invalid' });
   const check=()=>{
     authorize();let current=root;
-    for(const part of relative.split('/')){current=path.join(current,part);if(existsSync(current)&&lstatSync(current).isSymbolicLink())throw errors.sync_document_path('同步文档路径包含链接');}
+    for(const part of relative.split('/')){current=path.join(current,part);if(existsSync(current)&&lstatSync(current).isSymbolicLink())throw errors.sync_document_path('Sync document path contains a symlink', { key: 'common.error.invalid' });}
   };
   return {root,spaceId:space.spaceId,authorize:check,storage:{...createAtomicFileDocument(filename,check),...(files?{files:syncDocumentFiles(root,files.declaration,()=>{check();files.read();},()=>{check();files.write();})}:{})}};
 }

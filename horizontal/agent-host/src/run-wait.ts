@@ -26,7 +26,7 @@ export function waitForRunChange(adapter: AgentRuntimeAdapter, run: AgentRunRef,
     // The published view only names pending questions; a full read resolves them into something a person can answer.
     const finish = () => { if (finished) return; finished = true; clearTimeout(timer); clearTimeout(gather); stop?.(); signal?.removeEventListener("abort", cancel);
       const view = latest;
-      if (!view) { reject(agentErrors.run_unknown("等待超时，运行时尚未提供这一轮的状态")); return; }
+      if (!view) { reject(agentErrors.run_unknown("Timed out waiting for the first run status", { key: "workbench.agent-host.error.run-timeout" })); return; }
       // The answer leaves through an action: the caller gets its own copy of the shared, frozen published view.
       const version = runViewVersion(view);
       if (!view.awaiting_input.length) { resolve({ version, view: structuredClone(view) }); return; }

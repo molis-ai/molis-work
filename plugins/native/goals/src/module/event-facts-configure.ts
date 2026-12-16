@@ -47,7 +47,7 @@ export class GoalEventConfiguration {
       const addedTypes = this.configWrites.applyTypes(goal, input, nextVersion, at);
       const addedBindings = this.configWrites.applyBindings(goal, input, addedTypes, nextVersion, at);
       if (addedTypes.length === 0 && addedBindings.length === 0) {
-        throw goalErrors["goals.event_config.no_changes"]("配置没有增加类型、类型版本或绑定");
+        throw goalErrors["goals.event_config.no_changes"]("Configuration adds no types, versions or bindings", { key: "goals.error.event-config.no-changes" });
       }
 
       const eventId = `gevt-${randomUUID()}`;

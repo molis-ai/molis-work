@@ -43,6 +43,7 @@ function captured(action: () => unknown, code = UNREADABLE): ActionError {
   if (!(thrown instanceof ActionError)) assert.fail("读不出来的 JSON 应当抛 ActionError，而不是当成备用值");
   assert.equal(thrown.code, code);
   assert.equal(thrown.kind, "internal");
+  if (code === UNREADABLE) assert.equal(thrown.text_key, "common.error.internal");
   return thrown;
 }
 

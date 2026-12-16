@@ -42,7 +42,7 @@ export function prologueMemoryRecaller(selection: MemorySelection, roundFor: () 
         const ends = records[position]!.meta?.expiresAtMs;
         return ends !== undefined && ends <= Date.now();
       }))
-        throw agentErrors.memory_read_changed("记忆已到期");
+        throw agentErrors.memory_read_changed("Memory expired", { key: "workbench.agent-host.error.memory-expired" });
     };
     const selected = round ? await selection.select({ caller: round.caller, query: task, model: round.model,
       candidates: matches.map(position => {

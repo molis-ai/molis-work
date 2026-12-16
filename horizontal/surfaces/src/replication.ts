@@ -15,7 +15,7 @@ export function surfaceConfigJournal(project: { id: string; exists: string }) {
 
 const fields = ['slot_key', 'subject_kind', 'subject_id', 'correction', 'form', 'position', 'revision', 'recorded_at'] as const;
 const columns = fields.join(',');
-const invalid = () => new ActionError('actions.input_invalid', '呈现组合的同步内容无效');
+const invalid = () => new ActionError('actions.input_invalid', "Invalid synced surface composition", { text_key: "common.error.invalid" });
 const identifier = (value: unknown) => typeof value === 'string' && value.length > 0 && value.length <= 200;
 
 function correction(input: unknown) {

@@ -282,7 +282,7 @@ test("HB-12 C-12 a snapshot is one point in time for the runtime: its records ar
   await mkdir(join(f.root, "records", "memories"), { recursive: true, mode: 0o700 });
   writeFileSync(join(f.root, "records", "memories", "a-record.json"), "{}", { mode: 0o600 });
   const before = await snapshotBusinessFingerprint(f.home);
-  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid", message: /agent-runtime\/records/u });
+  await assert.rejects(createHomeSnapshot({ homeDirectory: f.home, destination: f.snapshot }), { code: "host.home_snapshot.invalid", text_key: "workbench.home-backup.error.unknown-entry", text_args: { path: "agent-runtime/records" } });
   assert.equal(existsSync(f.snapshot), false);
   assert.equal(readdirSync(f.area).some(name => name.startsWith(".molis-home-snapshot-")), false, "no partial copy is left");
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
@@ -335,7 +335,7 @@ test("HB-16 S-12 a snapshot whose sealed contents this Home's keys do not open i
     const entry = edited.entries.find(one => one.path === "security/secrets.json")!;
     entry.size = Buffer.byteLength(changed); entry.sha256 = sha256(changed);
   });
-  await assertRefusedUnchanged(f, { code: "host.home_restore.invalid", message: /密钥/u });
+  await assertRefusedUnchanged(f, { code: "host.home_restore.invalid", text_key: "workbench.home-backup.error.sealed", text_args: { path: "security" } });
   writeFileSync(file, original); writeFileSync(join(f.snapshot, "manifest.json"), manifest);
   assert.equal((await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot })).status, "restored");
 });

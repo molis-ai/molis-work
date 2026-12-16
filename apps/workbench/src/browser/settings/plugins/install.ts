@@ -279,7 +279,12 @@ export function bindInstall(page: PluginPage, load: () => void) {
         });
         box.append(pick);
       }
-      for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
+      for (const item of data.refused) {
+        const reason = el("p", "settings-form-error");
+        molisWorkRequest.show(reason, item, readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged"));
+        reason.prepend(item.file + " · ");
+        box.append(reason);
+      }
     })
     .catch(fail);
   load();

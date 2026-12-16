@@ -11,21 +11,28 @@ export const BUNDLED_PACK_OPTIONS_FILE = 'pack-content.json';
 // `scope: "home"` makes the person's own Skill pack, a member of every partition (user decision 2026-11-28); left out, `project`.
 const OPTION_KEYS = new Set(['plugin_uuid', 'name', 'name_text', 'summary', 'summary_text', 'publisher_id', 'locales', 'scope', 'system']);
 
-const invalid = (message: string): never => { throw pluginErrors.package_invalid(`${BUNDLED_PACK_OPTIONS_FILE}：${message}`); };
 const text = (value: unknown, key: string, required: boolean): string | undefined => {
   if (value === undefined && !required) return undefined;
-  return typeof value === 'string' && value.trim() ? value : invalid(`${key} 要写成非空的文字`);
+  if (typeof value !== 'string' || !value.trim()) throw pluginErrors.package_invalid('Expected nonempty skill pack text', {
+    key: 'workbench.plugin-cli.error.field-required', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: key },
+  });
+  return value;
 };
 
 /** The choices `pack-content.json` writes, read strictly: a key it does not take, or a value of the wrong kind, is refused by name. */
 export async function readBundledPackOptions(directory: string): Promise<PackContentOptions> {
   let raw: unknown;
-  try { raw = JSON.parse(await readFile(join(directory, BUNDLED_PACK_OPTIONS_FILE), 'utf8')); } catch (error) { return invalid(`读不了：${error instanceof Error ? error.message : String(error)}`); }
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return invalid('要是一个对象');
+  try { raw = JSON.parse(await readFile(join(directory, BUNDLED_PACK_OPTIONS_FILE), 'utf8')); }
+  catch { throw pluginErrors.package_invalid('Cannot read or parse skill pack options', { key: 'workbench.plugin-cli.error.options-unreadable', args: { file: BUNDLED_PACK_OPTIONS_FILE } }); }
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw pluginErrors.package_invalid('Skill pack options must be an object', { key: 'workbench.plugin-cli.error.options-object', args: { file: BUNDLED_PACK_OPTIONS_FILE } });
   const fields = raw as Record<string, unknown>;
-  for (const key of Object.keys(fields)) if (!OPTION_KEYS.has(key)) invalid(`不认识的键 ${key}`);
+  for (const key of Object.keys(fields)) if (!OPTION_KEYS.has(key)) throw pluginErrors.package_invalid('Unknown skill pack option', {
+    key: 'workbench.plugin-cli.error.unknown-field', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: key },
+  });
   const summary = text(fields.summary, 'summary', false);
-  if (fields.scope !== undefined && fields.scope !== 'project' && fields.scope !== 'home') invalid('scope 只能是 "project" 或 "home"');
+  if (fields.scope !== undefined && fields.scope !== 'project' && fields.scope !== 'home') throw pluginErrors.package_invalid('Invalid skill pack scope', {
+    key: 'workbench.plugin-cli.error.scope', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'scope', project: 'project', home: 'home' },
+  });
   return { pluginId: text(fields.plugin_uuid, 'plugin_uuid', true)!, name: text(fields.name, 'name', true)!,
     publisherId: text(fields.publisher_id, 'publisher_id', true)!,
     ...(fields.name_text !== undefined ? { nameText: fields.name_text as PackContentOptions['nameText'] } : {}),
@@ -45,7 +52,9 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
   const system = (JSON.parse(await readFile(join(directory, BUNDLED_PACK_OPTIONS_FILE), 'utf8')) as { system?: unknown }).system;
   if (system === undefined) return undefined;
   const state = system && typeof system === 'object' && !Array.isArray(system) && Object.keys(system).every(key => key === 'default_state') ? (system as { default_state?: unknown }).default_state : undefined;
-  if (state !== 'auto' && state !== 'manual') return invalid('system 要写成 { "default_state": "auto" } 或 { "default_state": "manual" }');
+  if (state !== 'auto' && state !== 'manual') throw pluginErrors.package_invalid('Invalid default state for system skill pack', {
+    key: 'workbench.plugin-cli.error.default-state', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'system.default_state', auto: 'auto', manual: 'manual' },
+  });
   return { default_state: state };
 }
 
@@ -56,15 +65,15 @@ export async function readSystemPackChoice(directory: string): Promise<{ default
  */
 export async function packSystemPack(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ draft: ContentPackageDraft; file: string }> {
   const options = await readBundledPackOptions(directory), system = await readSystemPackChoice(directory);
-  if (!system) invalid('这个包没有写 system');
+  if (!system) throw pluginErrors.package_invalid('System skill pack has no system options', { key: 'workbench.plugin-cli.error.system-required', args: { file: BUNDLED_PACK_OPTIONS_FILE, field: 'system' } });
   const draft = await contentDraftFromFolder(join(directory, 'skills'), options);
   completeContentPackagePayload(draft, { publisher_id: options.publisherId });
   const file = join(outputDirectory, `${options.pluginId}.json`);
-  if (outputs?.has(file)) invalid("同一批次有两个包使用相同的插件编号");
+  if (outputs?.has(file)) throw pluginErrors.package_invalid('Duplicate plugin UUID in the same build', { key: 'workbench.plugin-cli.error.duplicate-pack' });
   outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });
-  await writeFile(file, JSON.stringify({ ...draft, default_state: system!.default_state }) + '\n', { flag: 'wx' });
+  await writeFile(file, JSON.stringify({ ...draft, default_state: system.default_state }) + '\n', { flag: 'wx' });
   return { draft, file };
 }
 
@@ -84,7 +93,7 @@ export async function prepareContentProject(directory: string, mode: 'pack' | 'i
 export async function packBundledContent(directory: string, outputDirectory: string, outputs?: Set<string>): Promise<{ bundle: PluginPackageBundle; file: string }> {
   const bundle = await bundleContentProject(directory), payload = bundle.payload;
   const file = join(outputDirectory, `${payload.manifest.plugin_uuid}.json`);
-  if (outputs?.has(file)) invalid("同一批次有两个包使用相同的插件编号");
+  if (outputs?.has(file)) throw pluginErrors.package_invalid('Duplicate plugin UUID in the same build', { key: 'workbench.plugin-cli.error.duplicate-pack' });
   outputs?.add(file);
   await mkdir(outputDirectory, { recursive: true });
   await rm(file, { force: true });

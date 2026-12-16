@@ -20,7 +20,7 @@ export function createPrologueTypeSafeProvider(homeDirectory: string, authority:
     const configuration = JSON.stringify(authority.configuration?.());
     const current = async () => {
       signal?.throwIfAborted();
-      if (JSON.stringify(authority.configuration?.()) !== configuration || await authority.resolveCredential() !== api_key) throw new ActionError("actions.configuration_changed", "判断服务连接已变化");
+      if (JSON.stringify(authority.configuration?.()) !== configuration || await authority.resolveCredential() !== api_key) throw new ActionError("actions.configuration_changed", "Judgment service connection changed", { text_key: "common.error.conflict" });
       signal?.throwIfAborted();
       return api_key;
     };

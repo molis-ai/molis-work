@@ -1,4 +1,5 @@
 import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_ICON_NAMES, type MwComposerAiLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BarReceiver, BridgedOutcome, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
 import { parentComposerReadiness } from "./composer-readiness.js";
@@ -206,7 +207,8 @@ function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<Compos
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
     : value.state === "unknown"
     ? { state: "unknown", check: () => check(value.check).then(answer => answer === "sent" || answer === "not-sent" ? answer : "unknown") }
-    : value.state === "failed" ? { state: "failed", message: plain(value.message), ...(value.feedback === "page" ? { feedback: "page" } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
+    : value.state === "failed" ? { state: "failed", message: plain(value.message), ...(value.feedback === "page" ? { feedback: "page" } : {}),
+      ...(isActionRecovery(value.recovery) ? { recovery: value.recovery } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
       .filter(one => one && Number.isInteger(one.index) && typeof one.reason === "string").map(one => ({ index: one.index, reason: plain(one.reason) })) } : {}) }
     : value.state === "sent" ? { state: "sent", ...(value.receipt && typeof value.receipt === "object" ? { receipt: value.receipt as never } : {}) }
     : { state: "failed", message: "" };

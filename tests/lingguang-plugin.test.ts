@@ -7,6 +7,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { createOpenRecordHandler } from "@molis-ai/molis-work-plugin-sdk/open-record";
+import { createUiFailureView } from "@molis-ai/molis-work-ui-host";
 
 import {
   islandEntries, pluginMarketCards, railEntries,
@@ -192,7 +193,7 @@ test("RAC-31 改正文会写入原库；头脑风暴使用注入模型并保存�
 // Run the shipped page against one Host port and one document per instance. The fixture supplies no location.
 class SparkElement extends EventTarget {
   readonly dataset: Record<string, string> = {};
-  readonly classList = { toggle() {} };
+  readonly classList = { toggle() {}, add() {}, remove() {} };
   readonly attributes = new Map<string, string>();
   readonly controls = new Map<string, SparkElement>();
   value = "";
@@ -227,11 +228,19 @@ function sparkPage(t: test.TestContext, read: (path: string) => unknown, pluginI
     onRefresh(handler: typeof refresh) { refresh = handler; return () => {}; },
     mountPluginClient: () => life, view: { onClosing() {} }, pluginRoute: (path: string) => path, route: (path: string) => path,
   };
+  // A failure reaches the note through the platform's own failure view, so an error that carries words reads as those words.
+  const failureView = createUiFailureView({
+    createElement: () => new SparkElement() as never, readText: pageText("zh", "lingguang"),
+    copy: async () => {}, setTimeout, clearTimeout: clearTimeout as never,
+  });
   runInNewContext(`${pageTextScript("zh", "lingguang")}\n(${pageClientScript("lingguang")})(host)`, {
     host, window: new EventTarget(), Error, CustomEvent, AbortController,
     URLSearchParams, queueMicrotask, clearTimeout, setTimeout,
     document: Object.assign(new EventTarget(), { documentElement: {}, querySelector: () => root, createElement: () => new SparkElement() }),
-    molisWorkRequest: async (path: string) => path === "/api/placement/describe" ? { associations: [] } : read(path),
+    molisWorkRequest: Object.assign(
+      async (path: string) => path === "/api/placement/describe" ? { associations: [] } : read(path),
+      { show: failureView.show },
+    ),
   });
   return {
     host, unreadable, open: records.receive, close: () => lifetime.abort(),

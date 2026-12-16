@@ -1,3 +1,4 @@
+import { toastFailure } from "../failure-toast.js";
 import type { FileHandlerMode, FileHandlerTarget } from "../../file-handlers.js";
 import type { DragTab, DropTarget, Tab, TabOps, WorkspaceState } from "./tabs.js";
 import type { ClientDirectoryEntry } from "../../plugin-directory.js";
@@ -1557,7 +1558,7 @@ export function createTabWorkspace(host: TabHost) {
     void openFileWithHandler(detail.file, { mode: detail.mode, surfaceId: detail.surfaceId }).then(
       (outcome) => detail.onResult?.(outcome),
       (error) => {
-        showToast?.(error instanceof Error ? error.message : String(error), true);
+        toastFailure(error);
         detail.onError?.(error);
       },
     );

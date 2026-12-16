@@ -25,7 +25,7 @@ const subjectOf = (row: PluginSqlRow): ActionSubject => ({ kind: text(row, "subj
 
 function checked(fields: RiskFields): RiskFields {
   const title = fields.title.trim();
-  if (!title) throw riskErrors.invalid("请写风险的标题");
+  if (!title) throw riskErrors.invalid("A risk needs a title", { key: "risk.error.title-required" });
   const owner = fields.owner_name?.trim() || null;
   return { ...fields, title, owner_name: owner };
 }
@@ -55,7 +55,7 @@ export class RiskStore {
     if (filter.linked) { where.push("risk_id IN (SELECT risk_id FROM risk_links WHERE subject_kind = ? AND subject_id = ?)"); parameters.push(filter.linked.kind, filter.linked.id); }
     if (filter.unlinked !== undefined) where.push(`${filter.unlinked ? "NOT " : ""}EXISTS (SELECT 1 FROM risk_links WHERE risk_links.risk_id = risk_items.risk_id)`);
     const cursor = pageCursor(["text", "text"], reader, ["risk.list", where, parameters]);
-    const after = cursor.decode(page.cursor, () => riskErrors.invalid("翻页标记无效", { field: "cursor" }));
+    const after = cursor.decode(page.cursor, () => riskErrors.invalid("Page cursor is not valid", { key: "common.error.invalid" }, { field: "cursor" }));
     if (after) {
       const [updatedAt, riskId] = after;
       where.push("(updated_at < ? OR (updated_at = ? AND risk_id > ?))"); parameters.push(updatedAt, updatedAt, riskId);
@@ -93,7 +93,7 @@ export class RiskStore {
 
   get(riskId: string, reader: PluginDatabaseReader = this.db): RiskRecord {
     const risk = this.find(riskId, reader);
-    if (!risk) throw riskErrors.not_found("这条风险已不存在", { risk_id: riskId });
+    if (!risk) throw riskErrors.not_found("Risk not found", { key: "risk.error.not-found" }, { risk_id: riskId });
     return risk;
   }
 
@@ -121,7 +121,7 @@ export class RiskStore {
   /** Changes the fields given; on this machine the last save wins (spec slimming §5.8), and a closed risk is refused. */
   update(tx: PluginDatabaseTransaction, riskId: string, changes: RiskChanges, actorId: string, now: string): RiskRecord {
     const current = this.get(riskId, tx);
-    if (current.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能修改");
+    if (current.status === "closed") throw riskErrors.closed("The risk is closed; editing needs it reopened", { key: "risk.error.closed" });
     const next = checked({ ...current, ...changes });
     const fields = RISK_EDIT_FIELDS.filter(key => next[key] !== current[key]);
     if (fields.length === 0) return current;
@@ -142,8 +142,8 @@ export class RiskStore {
 
   addNote(tx: PluginDatabaseTransaction, riskId: string, note: string, actorId: string, now: string): RiskEvent {
     const risk = this.get(riskId, tx);
-    if (risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能记进展");
-    if (!note.trim()) throw riskErrors.invalid("进展不能是空的");
+    if (risk.status === "closed") throw riskErrors.closed("The risk is closed; a note needs it reopened", { key: "risk.error.closed" });
+    if (!note.trim()) throw riskErrors.invalid("A note cannot be empty", { key: "risk.error.note-empty" });
     const eventId = this.event(tx, riskId, "note", { text: note }, actorId, now);
     tx.run("UPDATE risk_items SET revision = revision + 1, updated_at = ? WHERE risk_id = ?", [now, riskId]);
     return { event_id: eventId, kind: "note", detail: { text: note }, actor_id: actorId, at: now };
@@ -152,7 +152,7 @@ export class RiskStore {
   /** Links an object; linking one already there changes nothing. A closed risk keeps its links as they were. */
   link(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string, touch = true): void {
     const risk = this.get(riskId, tx);
-    if (touch && risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能改关联");
+    if (touch && risk.status === "closed") throw riskErrors.closed("The risk is closed; changing links needs it reopened", { key: "risk.error.closed" });
     if (this.links(riskId, tx).some(link => sameSubject(link.subject, subject))) return;
     tx.run("INSERT INTO risk_links (risk_id, subject_kind, subject_id, added_by, added_at) VALUES (?, ?, ?, ?, ?)", [riskId, subject.kind, subject.id, actorId, now]);
     if (!touch) return;
@@ -162,7 +162,7 @@ export class RiskStore {
 
   unlink(tx: PluginDatabaseTransaction, riskId: string, subject: ActionSubject, actorId: string, now: string): void {
     const risk = this.get(riskId, tx);
-    if (risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能改关联");
+    if (risk.status === "closed") throw riskErrors.closed("The risk is closed; changing links needs it reopened", { key: "risk.error.closed" });
     const removed = tx.run("DELETE FROM risk_links WHERE risk_id = ? AND subject_kind = ? AND subject_id = ?", [riskId, subject.kind, subject.id]).changes;
     if (Number(removed) === 0) return;
     this.event(tx, riskId, "unlinked", { subject }, actorId, now);

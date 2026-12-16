@@ -1,6 +1,6 @@
 import { actionErrorKind, bindDirectoryListHandler, resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
-import { ActionError, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, DOCUMENT_GENERATION_ROLES, documentGenerationRoleOf, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type DocumentGenerationRole, type WorkflowItemRef, type WorkflowPayload } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AttentionEntryRecord } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import type { InvalidateTopic, Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { attentionEntryKey, attentionEntryOfKey, type PluginAttentionEntryReference } from "@molis-ai/molis-work-contracts/platform/plugin-attention";
@@ -67,8 +67,8 @@ function discoverDocumentGenerator(views: readonly ActionView[]): DocumentGenera
     }
     unavailable ??= blocked;
   }
-  if (unavailable && !unavailable.availability.available) throw new ActionError(unavailable.availability.code, unavailable.availability.reason);
-  throw new ActionError("actions.connection_required", "当前项目没有可用的文稿生成插件");
+  if (unavailable && !unavailable.availability.available) throw actionErrorFromAvailability(unavailable.availability);
+  throw new ActionError("actions.dependency_missing", "No document generation provider in this project", { text_key: "inbox.error.generator-unavailable" });
 }
 
 /** Feed answers at most this many ids at once. */
@@ -91,8 +91,8 @@ export function createInboxPlugin(): PluginDefinition {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id, services = context.services;
     const attention = services?.attention, database = services?.database, scenes = services?.scenes, judgments = services?.judgments, own = services?.actions, directory = own?.directory;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox 只属于一个项目");
-    if (!services || !attention || !database?.journal || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox 需要注意力、分区独立库与日志、场景、判断账与动作目录服务");
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Inbox runs only inside a project", { text_key: "common.error.forbidden" });
+    if (!services || !attention || !database?.journal || !scenes || !judgments || !own || !directory) throw new ActionError("actions.unredeemed", "Inbox needs attention, a journaled database, scenes, judgments and the action directory", { text_key: "common.error.unavailable" });
     const ask = <Output>(reference: ActionReference, input: unknown) => directory.invoke<Output>(reference, input);
     const feedMissing = (error: unknown) => error instanceof ActionError && (error.code === "actions.dependency_missing" || error.code === "actions.plugin_disabled");
     const recordOf = (entry: AttentionEntryRecord): InboxActionEntry => ({ ...entry, project_id: projectId, entry_key: attentionEntryKey(entry) });
@@ -118,7 +118,7 @@ export function createInboxPlugin(): PluginDefinition {
     const entryTopics = ["self", "search", "home", "mainline"] as const;
     /** The entry as Attention has it; one that is not Inbox's to show is `inbox.entry_not_found`, the code the pages and callers know. */
     const asInbox = (error: unknown): unknown =>
-      error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox Entry 不存在") : error;
+      error instanceof ActionError && error.code === "attention.entry_not_found" ? inboxErrors.entry_not_found("Inbox entry not found", { key: "inbox.error.entry-not-found" }) : error;
     /**
      * The entry by Inbox's key for it (`attentionEntryKey`: the owner's UUID and the owner's own id), read from that owner. The owner in the
      * key only says where to look: what this caller may read or change is the call's, and a key that is not one, or names an entry that is
@@ -126,11 +126,11 @@ export function createInboxPlugin(): PluginDefinition {
      */
     const entryOf = (entryKey: string): AttentionEntryRecord => {
       const reference = attentionEntryOfKey(entryKey);
-      if (!reference) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
+      if (!reference) throw inboxErrors.entry_not_found("Invalid Inbox entry key", { key: "common.error.not-found" });
       try { return attention.getWaiting(reference); } catch (error) { throw asInbox(error); }
     };
     const bindings = new InboxSceneBindings({ get: (statement, ...parameters) => database.get(statement, parameters as never[]) ?? undefined,
-      run: () => { throw new ActionError("actions.execution_failed", "读取绑定不写入"); } });
+      run: () => { throw new ActionError("actions.execution_failed", "Write attempted through the Inbox binding reader", { text_key: "common.error.internal" }); } });
     const subjects: ActionClient = { discover: () => directory.discover(), discoverOne: (_caller, reference) => directory.discoverOne(reference), invoke: (_caller, reference, input) => directory.invoke(reference, input) };
     const sceneRuntime = createInboxSceneRuntime({ projectId, scenes, judgments,
       bindings: {
@@ -199,10 +199,10 @@ export function createInboxPlugin(): PluginDefinition {
           await caller.validate_permissions?.(["inbox:read"]);
           caller.signal?.throwIfAborted();
           const entry = entryOf(entryKey);
-          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("只支持整理有原始内容的 Feed 材料");
-          if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "事项已不在待处理列表中");
+          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("Document material must be a Feed item", { key: "inbox.error.original-required" });
+          if (entry.status !== "open" && entry.status !== "in_progress") throw new ActionError("actions.subject_unavailable", "Document material refers to a closed Inbox entry", { text_key: "inbox.error.reopen-required" });
           const material = await ask<{ item_id: string; revision: number; title: string; body: string; url: string | null; source_label: string | null; provenance: unknown[] }>(FEED.material, { item_id: entry.subject_id });
-          if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "检查期间原材料或来源已变化，请重新载入");
+          if (entryOf(entryKey).revision !== entry.revision) throw new ActionError("actions.offer_changed", "Inbox entry changed while reading document material", { text_key: "inbox.error.material-changed" });
           caller.signal?.throwIfAborted();
           // `entry_id` is the Pages snapshot's own field (its link back to the entry): Inbox puts its key there.
           return { entry_plugin_uuid: inboxManifest.plugin_uuid, entry_id: entryKey, item_id: material.item_id, revision: material.revision, title: material.title, body: material.body, url: material.url,
@@ -212,7 +212,7 @@ export function createInboxPlugin(): PluginDefinition {
           await caller.validate_permissions?.(["inbox:read"]);
           caller.signal?.throwIfAborted();
           const entry = entryOf(entryKey);
-          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("只支持整理有原始内容的 Feed 材料");
+          if (entry.owner_plugin_uuid !== FEED_PLUGIN_ID || entry.subject_type !== "feed_item") throw inboxErrors.invalid("Source recheck requires a Feed item", { key: "inbox.error.original-required" });
           await recheckFeedSource(item_id => ask(FEED.material, { item_id }), entry.subject_id);
           caller.signal?.throwIfAborted();
         },
@@ -275,8 +275,8 @@ export function createInboxPlugin(): PluginDefinition {
         // Reopening is admission too: an ignored item's entries stay closed until the person restores the item, and only Feed can say so.
         if ((status === "open" || status === "in_progress") && entry.owner_plugin_uuid === FEED_PLUGIN_ID && entry.subject_type === "feed_item") {
           const admission = await ask<{ admissible: boolean }>(FEED.admission, { item_id: entry.subject_id })
-            .catch(error => { if (feedMissing(error)) throw inboxErrors.invalid("Feed 未启用，无法确认这条消息能否重新打开"); throw error; });
-          if (!admission.admissible) throw inboxErrors.invalid("请先恢复这条已忽略的 Feed 消息");
+            .catch(error => { if (feedMissing(error)) throw inboxErrors.invalid("Feed is unavailable for the reopen check", { key: "inbox.error.reopen-unavailable" }); throw error; });
+          if (!admission.admissible) throw inboxErrors.invalid("Cannot reopen an ignored Feed item", { key: "inbox.error.restore-message" });
         }
         await caller.beforeEffect();
         // The person's handling, recorded by the platform apart from the owner's row, as of the revision they acted on: the one the page showed

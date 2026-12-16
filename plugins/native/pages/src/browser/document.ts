@@ -1,7 +1,7 @@
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { publishContext, syncEditorChrome } from "./context.js";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { said, statusOf } from "./dom.js";
+import { statusOf } from "./dom.js";
 import { adoptSaved, draftOf, enqueueSave, fillEditor, remember, setDraftKept, storeDocument } from "./editor.js";
 import { loadList, readDocuments } from "./library.js";
 import { readTeamPage } from "./shared.js";
@@ -102,7 +102,7 @@ export function exportDocument(page: PagesPage, format: string) {
   const name = safeName(page, sel.title) + (markdown ? ".md" : ".html");
   void page.host.download(blob, name).then(() => {
     placed({ verb: "exported", title: sel.title, file: { name, format: markdown ? "Markdown" : uiText.text("pages.export.web") } });
-  }).catch((error: unknown) => showNote(page, said(error, ""), true));
+  }).catch((error: unknown) => noteFailure(page, error, uiText.text("pages.error.save")));
 }
 
 export function printDocument(page: PagesPage) {
@@ -256,7 +256,7 @@ export function openVersionDiff(page: PagesPage) {
       renderVersionDiff(result, diff);
     } catch (error) {
       if (current()) {
-        status.textContent = statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request");
+        molisWorkRequest.show(status, error, statusOf(error) === 404 ? uiText.text("pages.version.missing") : uiText.text("pages.error.request"));
       }
     }
   };
@@ -297,7 +297,7 @@ export function openVersionDiff(page: PagesPage) {
       more.hidden = cursor === null;
       if (!append || initial) await update(signal);
     } catch (error) {
-      if (current()) { status.textContent = said(error, uiText.text("pages.error.request")); more.hidden = false; }
+      if (current()) { molisWorkRequest.show(status, error, uiText.text("pages.error.request")); more.hidden = false; }
     } finally { if (current()) more.disabled = false; }
   };
   more.onclick = () => { void versions(cursor !== null); };
@@ -322,7 +322,7 @@ export function openVersionDiff(page: PagesPage) {
 /** Listeners that keep the open document and the list in step with the workbench: opening an item, a placement, a flush before a move. */
 export function bindDocument(page: PagesPage) {
   const { bench, host, readText } = page;
-  page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showNote: (message, isError) => showNote(page, message, isError), translate: readText,
+  page.commentOpen = page.Editor.bindComments({ workbench: bench, messages: host.messages, persistCurrent: () => persist(page), showFailure: error => noteFailure(page, error, uiText.text("pages.error.save")), translate: readText,
     get selected() { return page.sel; }, get editor() { return page.editor; }, get unshowable() { return page.unshowable; }, get dirty() { return page.dirty || Boolean(page.saveTimer); } });
   bench.addEventListener("molis-work:select-item", (event) => {
     const detail = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean } | undefined>).detail;
@@ -357,7 +357,7 @@ export function bindDocument(page: PagesPage) {
       const status = statusOf(error);
       if (status === 404 || status === 403) bench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
       if (!page.sel && (!detail?.quiet || status === 403)) { bench.setAttribute("data-expanded", "true"); page.workspace.hidden = false; page.workspace.dataset.missing = ""; page.titleEl.textContent = uiText.text("pages.doc.name"); }
-      showNote(page, said(error, uiText.text("pages.error.save")), true);
+      noteFailure(page, error, uiText.text("pages.error.save"));
     }).finally(() => { if (seq === page.selectionSeq) page.openingId = null; });
   });
   window.addEventListener?.("molis:placement-flush", (event) => {

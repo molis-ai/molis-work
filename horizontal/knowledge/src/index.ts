@@ -250,21 +250,21 @@ export class KnowledgeService {
   }
 
   async read(access: KnowledgeAccess, input: KnowledgeReadRequest): Promise<KnowledgeReadResponse> {
-    if (input.line !== undefined && (input.anchor !== undefined || input.offset !== undefined)) throw knowledgeErrors.invalid("按行读（line）时不再给 anchor 或 offset");
+    if (input.line !== undefined && (input.anchor !== undefined || input.offset !== undefined)) throw knowledgeErrors.invalid("Line reads exclude anchor and offset", { key: "common.error.invalid" });
     const context = await this.originals.read(access, namedSubject(this.options.cards, this.project(access), input.subject), knowledgeActions.read);
     if (input.expected_revision !== undefined && context.revision !== input.expected_revision) {
-      throw knowledgeErrors.revision_changed("这份资料在这一轮进行期间被修改了；为避免同一轮把新旧两个版本拼在一起，请在新一轮重新读取", {
+      throw knowledgeErrors.revision_changed("Knowledge source revision changed during the round", { key: "workbench.knowledge.error.revision-changed" }, {
         subject: context.subject,
         expected_revision: input.expected_revision,
         actual_revision: context.revision,
       });
     }
     const lines = lineStarts(context.content);
-    if (input.line !== undefined && input.line > lines.length) throw knowledgeErrors.invalid(`这份资料现在只有 ${lines.length} 行`, { line: input.line, total_lines: lines.length, revision: context.revision });
+    if (input.line !== undefined && input.line > lines.length) throw knowledgeErrors.invalid("Requested line exceeds the source length", { key: "workbench.knowledge.error.line-missing", args: { count: lines.length } }, { line: input.line, total_lines: lines.length, revision: context.revision });
     const range = input.line !== undefined ? { start: lines[input.line - 1]!, end: context.content.length } : rangeOf(context.content, input.anchor);
-    if (!range) throw knowledgeErrors.anchor_unknown("这份资料现在没有这个分节，先用 knowledge.outline 重新看它的结构", { anchor: input.anchor ?? null, revision: context.revision });
+    if (!range) throw knowledgeErrors.anchor_unknown("Knowledge section anchor not found", { key: "workbench.knowledge.error.section-missing" }, { anchor: input.anchor ?? null, revision: context.revision });
     const start = range.start + (input.offset ?? 0);
-    if (start > range.end) throw knowledgeErrors.invalid("读取位置超出了这一段的长度", { offset: input.offset ?? 0, length: range.end - range.start });
+    if (start > range.end) throw knowledgeErrors.invalid("Offset exceeds the selected section", { key: "workbench.knowledge.error.offset-outside" }, { offset: input.offset ?? 0, length: range.end - range.start });
     await access.beforeEffect?.();
     await this.assertActive(access, context.subject);
     throwIfAborted(access);
@@ -285,9 +285,9 @@ export class KnowledgeService {
     const project = this.project(access);
     const named = namedSubjects(this.options.cards, project, input.subjects);
     const patterns = [input.pattern, ...input.alternatives ?? []].map(pattern => pattern.trim()).filter(Boolean);
-    if (!patterns.length || !input.pattern.trim()) throw knowledgeErrors.invalid("请给出要查找的文字");
+    if (!patterns.length || !input.pattern.trim()) throw knowledgeErrors.invalid("Missing knowledge search pattern", { key: "workbench.knowledge.error.query-required" });
     const catalog = !named.length && !input.glob, lines = input.output !== "subjects", single = named.length === 1 && !input.glob;
-    if (input.from_line !== undefined && !single) throw knowledgeErrors.invalid("from_line 只用于 subjects 只点名一份资料、不带 glob 时（照抄上次给的 next_line）");
+    if (input.from_line !== undefined && !single) throw knowledgeErrors.invalid("Line continuation requires one subject and no glob", { key: "common.error.invalid" });
     const result: Omit<KnowledgeGrepResponse, "round_chars_left"> = { matches: [], found: [], searched: 0, catalog, more: false, next_line: null, unread: [] };
     const found = input.glob ? await this.workspace.glob(access, { pattern: input.glob, ...(input.workspace_id ? { workspace_id: input.workspace_id } : {}) }, knowledgeActions.grep) : null;
     if (found) {
@@ -443,7 +443,7 @@ export class KnowledgeService {
 
   /** The caller's own project; knowledge has no personal or cross-project scope. */
   private project(access: KnowledgeAccess): string {
-    if (!access.caller.project_id) throw knowledgeErrors.scope("项目资料只能在项目里读取");
+    if (!access.caller.project_id) throw knowledgeErrors.scope("Knowledge read requires a project", { key: "workbench.knowledge.error.project-required" });
     return access.caller.project_id;
   }
 
@@ -453,7 +453,7 @@ export class KnowledgeService {
 class KnowledgeSourceReader {
   constructor(private readonly options: Pick<KnowledgeServiceOptions, "cards" | "sourceState" | "discoverViews">, private readonly workspace: KnowledgeWorkspace) {}
   private project(access: KnowledgeAccess): string {
-    if (!access.caller.project_id) throw knowledgeErrors.scope("项目资料只能在项目里读取");
+    if (!access.caller.project_id) throw knowledgeErrors.scope("Knowledge read requires a project", { key: "workbench.knowledge.error.project-required" });
     return access.caller.project_id;
   }
   private stored(project: string, subject: ActionSubject): KnowledgeCardRecord | null { return this.options.cards.get(project, subject); }
@@ -484,10 +484,10 @@ class KnowledgeSourceReader {
   async assertActive(access: KnowledgeAccess, subject: ActionSubject, views?: readonly ActionView[]): Promise<void> {
     if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return;
     const card = this.stored(this.project(access), subject);
-    if (card?.excluded) throw knowledgeErrors.excluded("这份资料被设为不让 AI 读取；要用它，请在项目资料里取消这个设置");
+    if (card?.excluded) throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
     if (!this.options.sourceState) return;
     const state = await this.options.sourceState(access, subject, card ? knowledgeCardSource(card) : undefined, views);
-    if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("这份资料当前不供任务读取；来源已归档、不可用或状态尚未确认");
+    if (state !== undefined && state !== "active") throw knowledgeErrors.unreadable("Knowledge source is not confirmed active", { key: "workbench.knowledge.error.inactive" });
   }
 
   /** Whether a reader of this kind is offered to the caller, so a refusal is about the id and not about the kind. */
@@ -510,7 +510,7 @@ class KnowledgeSourceReader {
     const project = this.project(access);
     if (subject.kind === WORKSPACE_FILE_SUBJECT_KIND) return this.workspace.file(access, subject, origin);
     const known = this.stored(project, subject);
-    if (known?.excluded) throw knowledgeErrors.excluded("这份资料被设为不让 AI 读取；要用它，请在项目资料里取消这个设置");
+    if (known?.excluded) throw knowledgeErrors.excluded("Knowledge source excluded from AI access", { key: "workbench.knowledge.error.excluded" });
     await this.assertActive(access, subject);
     const caller = retainActionAuthority(knowledgeReader(access), { capability_id: origin.capability_id, provider_id: KNOWLEDGE_PROVIDER_ID });
     try {
@@ -523,10 +523,10 @@ class KnowledgeSourceReader {
       // one written differently from how it was given. Said as that, so the caller does not take the owner's refusal of the id
       // for a fault in its other arguments. A kind the caller may not read keeps the directory's own refusal (S-41).
       if (!known && error instanceof ActionError && UNKNOWN_SUBJECT_CODES.has(error.code) && await this.readable(caller, access, subject)) {
-        throw knowledgeErrors.unknown(`项目资料里没有这一份。subject 最好直接写 ref（目录、knowledge.list、search、grep 给的 k 开头的编号）；写对象就要原样照抄那里给的：kind 与整串 id 不改写、不截取（这次收到 kind ${JSON.stringify(cutHead(subject.kind, 40))}，id ${JSON.stringify(cutHead(subject.id, 80))}）`);
+        throw knowledgeErrors.unknown("Knowledge subject not found, use the exact catalog reference", { key: "workbench.knowledge.error.missing" });
       }
       if (error instanceof ActionError) throw error;
-      throw knowledgeErrors.unreadable(`这份资料现在读不到：${reasonOf(error)}`);
+      throw knowledgeErrors.unreadable("Knowledge source read failed", { key: "workbench.knowledge.error.unreadable" });
     }
   }
 }

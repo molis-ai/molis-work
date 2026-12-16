@@ -86,26 +86,26 @@ export class MemorySessionClear {
   }
 
   private binding(caller: MemoryCaller): MemorySessionBinding {
-    personOnly(caller, "只有本人能清除会话记忆");
+    personOnly(caller, "Only the person can clear session memories");
     if (!caller.memory_session || caller.memory_session.session.session_id !== caller.session_id
       || caller.memory_session.target.project_id !== caller.project_id
       || caller.memory_session.target.kind !== caller.memory_session.current_scene
       || !isMemorySessionTarget(caller.memory_session.target))
-      throw memoryErrors.forbidden("会话清理需要原业务入口的当前绑定");
+      throw memoryErrors.forbidden("Session cleanup requires the original binding", { key: "workbench.memory.error.session-only" });
     return caller.memory_session;
   }
   private load(actor: string, operationId: string, binding: MemorySessionBinding): MemorySessionClearPlan {
     const value = this.ports.ledger.marker(actor, MEMORY_SESSION_CLEAR_PREFIX + operationId)?.body;
     if (!id(operationId) || !isMemorySessionClearPlan(value) || value.actor_id !== actor || value.operation_id !== operationId)
-      throw memoryErrors.conflict("原会话清理计划不可核验，请核对原操作", { cleanup: "needs-reconcile" });
-    if (!isDeepStrictEqual(value.binding, binding)) throw memoryErrors.forbidden("这项清理不属于当前业务会话");
+      throw memoryErrors.conflict("Cannot verify the original session cleanup plan", { key: "workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished" }, { cleanup: "needs-reconcile" });
+    if (!isDeepStrictEqual(value.binding, binding)) throw memoryErrors.forbidden("Cleanup belongs to another session", { key: "workbench.memory.error.session-only" });
     return value;
   }
   private accepted(plan: MemorySessionClearPlan): Map<string, boolean> {
     const facts = this.ports.ledger.forgetting.read().decisions;
     return new Map(plan.groups.map(group => {
       const decision = facts.find(one => one.actor_id === plan.actor_id && one.operation_id === group.operation_id);
-      if (decision && !this.matches(group, decision)) throw memoryErrors.conflict("原会话清理决定与固定计划不一致", { cleanup: "needs-reconcile" });
+      if (decision && !this.matches(group, decision)) throw memoryErrors.conflict("Session cleanup decision differs from the plan", { key: "workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished" }, { cleanup: "needs-reconcile" });
       return [group.operation_id, !!decision];
     }));
   }
@@ -130,7 +130,7 @@ export class MemorySessionClear {
   }
   private async select(caller: MemoryCaller, operationId: string): Promise<MemorySessionClearPlan> {
     const binding = this.binding(caller), backend = this.ports.backend.withCaller(caller);
-    if (!backend.previewSessionPurge || !backend.purgeSessionTarget) throw memoryErrors.unavailable("当前运行时不能完整清理会话记忆");
+    if (!backend.previewSessionPurge || !backend.purgeSessionTarget) throw memoryErrors.unavailable("Runtime does not support full session cleanup", { key: "common.error.unavailable" });
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     const unchanged = await backend.observeWrites();
     const selection = selectionFor(binding, operationId);
@@ -140,24 +140,24 @@ export class MemorySessionClear {
       let cursor: string | undefined; const cursors = new Set<string>();
       do {
         const page = await backend.previewSessionPurge({ selection, ...(cursor ? { cursor } : {}), ...(caller.signal ? { signal: caller.signal } : {}) });
-        if (page.outcome !== "completed" || page.issues.length) throw memoryErrors.unavailable("会话记忆扫描不完整，没有保存清理计划");
+        if (page.outcome !== "completed" || page.issues.length) throw memoryErrors.unavailable("Session scan incomplete, no cleanup plan saved", { key: "workbench.memory.error.session-scan-incomplete" });
         for (const item of page.items) {
           const kind = item.kind;
           if (kind !== "memory" && kind !== "memory-candidate" || !id(item.id) || !Number.isSafeInteger(item.version) || item.version < 1
             || !scopes.some(where => where.scope === item.scope && where.owner === item.owner) || !isDeepStrictEqual(item.session_ref, selection.session_ref))
-            throw memoryErrors.forbidden("会话记忆包含不可核验的固定身份，没有保存清理计划");
+            throw memoryErrors.forbidden("Session scan contains an unverifiable identity", { key: "common.error.forbidden" });
           const target: ClearTarget = { kind, id: item.id, scope: item.scope as MemoryScope, owner: item.owner, version: item.version,
             learned: false, operation_id: this.ports.newId() };
-          if (seen.has(key(target))) throw memoryErrors.conflict("会话扫描出现重复身份，没有保存清理计划");
+          if (seen.has(key(target))) throw memoryErrors.conflict("Duplicate identities in session cleanup scan", { key: "common.error.conflict" });
           seen.add(key(target)); targets.push(target);
         }
         if (page.exhausted) break;
-        if (!page.cursor || cursors.has(page.cursor)) throw memoryErrors.unavailable("会话扫描未完成，没有保存清理计划");
+        if (!page.cursor || cursors.has(page.cursor)) throw memoryErrors.unavailable("Session scan incomplete, no cleanup plan saved", { key: "workbench.memory.error.session-scan-incomplete" });
         cursor = page.cursor; cursors.add(cursor);
       } while (true);
     }
     for (const target of await this.learned(caller, scopes.map(({ scope, owner }) => ({ scope, owner })))) {
-      if (seen.has(key(target))) throw memoryErrors.conflict("会话扫描出现重复身份，没有保存清理计划");
+      if (seen.has(key(target))) throw memoryErrors.conflict("Duplicate identities in session cleanup scan", { key: "common.error.conflict" });
       seen.add(key(target)); targets.push(target);
     }
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); unchanged(); this.ports.assertCurrent?.();
@@ -193,10 +193,10 @@ export class MemorySessionClear {
     const plan = this.load(caller.actor_id, operationId, binding), backend = this.ports.backend.withCaller(caller);
     if (plan.complete) return this.result(plan, this.accepted(plan));
 
-    if (!backend.purgeSessionTarget) throw memoryErrors.unavailable("当前运行时不能继续原会话清理");
+    if (!backend.purgeSessionTarget) throw memoryErrors.unavailable("Runtime cannot resume session cleanup", { key: "common.error.unavailable" });
     const scopes = this.ports.scopes.scopesFor(caller, undefined, true);
     if (plan.groups.some(group => !scopes.some(where => where.scope === group.scope && where.owner === group.owner)))
-      throw memoryErrors.forbidden("原清理计划包含不再授权的记忆范围");
+      throw memoryErrors.forbidden("Session cleanup plan exceeds current permissions", { key: "workbench.memory.error.cleanup-forbidden" });
     const ordinary = this.ports.backend.withCaller({ ...caller, memory_session: undefined, session_id: undefined });
     await this.ports.beforeEffect?.(); caller.signal?.throwIfAborted(); this.ports.assertCurrent?.();
     let currentGroup: Group | undefined;
@@ -211,7 +211,7 @@ export class MemorySessionClear {
       try { accepted = this.accepted(plan); }
       catch (readError) {
         if (readError instanceof ActionError && readError.details?.cleanup === "needs-reconcile") throw readError;
-        throw memoryErrors.unavailable("原会话清理接受结果不可确认，请用原操作号核对", { operation_id: operationId, forgetting: "unknown", cleanup: "pending" });
+        throw memoryErrors.unavailable("Cannot verify session cleanup acceptance", { key: "workbench.settings-memory.original-operation-needs-reconciliation-cleanup-unfinished" }, { operation_id: operationId, forgetting: "unknown", cleanup: "pending" });
       }
       const failed = plan.targets.findIndex(target => target.scope === currentGroup?.scope && target.owner === currentGroup.owner);
       return this.result(plan, accepted, failed, error instanceof ActionError && error.kind === "conflict");

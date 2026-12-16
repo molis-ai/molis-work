@@ -25,6 +25,7 @@ export interface WritingPage {
   kit(): Kit | undefined;
   load(): Promise<void>;
   draw(focus?: "detail" | WritingFocus): void;
+  fail(cause: unknown, title?: string, retry?: () => void): void;
   say(text: string, tone?: "success" | "danger", next?: { label: string; attrs: Record<string, AttrValue> }): void;
   /** Opens this entry in its pack, with every filter cleared so it is in the list. */
   show(entry: KitEntry): void;
@@ -49,7 +50,7 @@ export function writingContext(page: WritingPage): WritingContext {
   const skills = () => (page.kit()?.catalog.entries ?? []).flatMap(entry => entry.kind === "skill" ? [entry] : []);
   const ownSkills = (scope: SkillScope) => skills().filter(entry => isMine(entry.skill) && entry.skill.pack.scope === scope);
   const context: WritingContext = {
-    root, project, view: page.view, kit: () => page.kit(), load: () => page.load(), draw: focus => page.draw(focus), say: (text, tone, next) => page.say(text, tone, next), show: entry => page.show(entry),
+    root, project, view: page.view, kit: () => page.kit(), load: () => page.load(), draw: focus => page.draw(focus), say: page.say, fail: page.fail, show: entry => page.show(entry),
     pageScope: project ? "project" : "home",
     isMine, skills, ownSkills,
     skillOf: key => { const entry = key ? page.kit()?.byKey.get(key) : undefined; return entry?.kind === "skill" ? entry : undefined; },

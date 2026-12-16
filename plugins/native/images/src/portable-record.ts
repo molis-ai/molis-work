@@ -30,7 +30,7 @@ export function parsePortableImageKey(key: string, purpose: "sync" | "copy" = "s
   const parts: unknown = JSON.parse(key);
   if (!Array.isArray(parts) || parts.length !== 3 || parts[1] !== "image"
     || !parts.every(part => typeof part === "string" && part.length > 0 && part.length <= 80)) {
-    throw imagesErrors.invalid(purpose === "copy" ? "图片复制标识无效" : "图片资产标识无效");
+    throw imagesErrors.invalid(purpose === "copy" ? "Invalid image copy key" : "Invalid image sync key", { key: "common.error.invalid" });
   }
   return { projectId: String(parts[0]), id: String(parts[2]) };
 }
@@ -40,22 +40,22 @@ export function portableImageBytes(value: PortableImage): Buffer {
     || typeof value.id !== "string" || !value.id || value.id.length > 100
     || !Object.hasOwn(imageExtensions, value.mime_type) || typeof value.data_base64 !== "string"
     || !Number.isSafeInteger(value.byte_length) || value.byte_length < 1) {
-    throw imagesErrors.invalid("同步图片格式无效");
+    throw imagesErrors.invalid("Invalid synced image format", { key: "common.error.invalid" });
   }
   const bytes = Buffer.from(value.data_base64, "base64");
   if (bytes.length !== value.byte_length || bytes.toString("base64") !== value.data_base64) {
-    throw imagesErrors.invalid("同步图片完整性无效");
+    throw imagesErrors.invalid("Synced image failed its integrity check", { key: "common.error.invalid" });
   }
   try {
     checkedImage(bytes, value.mime_type);
   } catch {
-    throw imagesErrors.invalid("同步图片类型与内容不匹配");
+    throw imagesErrors.invalid("Synced image bytes do not match the media type", { key: "common.error.invalid" });
   }
   return bytes;
 }
 
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw imagesErrors.invalid("图片同步记录无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw imagesErrors.invalid("Image sync record must be an object", { key: "common.error.invalid" });
   return value as Record<string, unknown>;
 }
 
@@ -65,7 +65,7 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
     || wire.format !== 1 || wire.spaceId !== spaceId
     || Object.keys(project).sort().join(",") !== "id,title" || project.id !== projectId
     || typeof project.title !== "string" || !project.title.trim()) {
-    throw imagesErrors.invalid("图片同步空间或项目不匹配");
+    throw imagesErrors.invalid("Image sync record does not match the space or project", { key: "common.error.invalid" });
   }
   if (Object.keys(row).sort().join(",") !== [...portableColumns].sort().join(",")
     || row.id !== id || row.project_id !== projectId
@@ -76,12 +76,12 @@ export function validateImageValue(value: unknown, spaceId: string, projectId: s
     || !String(row.prompt).trim() || !Number.isFinite(Date.parse(String(row.created_at)))
     || (row.finished_at !== null && !Number.isFinite(Date.parse(String(row.finished_at))))
     || !Array.isArray(wire.images) || wire.images.length > (row.status === "saved" ? 1 : 100)) {
-    throw imagesErrors.invalid("图片同步业务字段无效");
+    throw imagesErrors.invalid("Invalid fields in synced image job", { key: "common.error.invalid" });
   }
   const ids = new Set<string>();
   for (const image of wire.images) {
     const item = object(image);
-    if (typeof item.id !== "string" || ids.has(item.id)) throw imagesErrors.invalid("重复或无效图片标识");
+    if (typeof item.id !== "string" || ids.has(item.id)) throw imagesErrors.invalid("Invalid or duplicate image ID", { key: "common.error.invalid" });
     ids.add(item.id);
     portableImageBytes(image as PortableImage);
   }

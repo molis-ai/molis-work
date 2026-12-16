@@ -107,7 +107,7 @@ test("RAC-1034 W6-02 BL-755 a project's supervisor keeps uninstall, restarts a l
       assert.equal(modelActions.length, 2);
       for (const view of modelActions) {
         assert.equal(view.availability.available, false, 'this fixture explicitly has no model');
-        assert.match(view.availability.reason ?? '', /模型|model/i, 'the refusal is the actual model availability boundary');
+        assert.equal(view.availability.code, "actions.model_required", "the refusal is the actual model availability boundary");
       }
     };
     await noModel();

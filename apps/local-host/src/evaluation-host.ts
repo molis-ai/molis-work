@@ -78,7 +78,7 @@ export function registerEvaluationReplayScenario(
   const home = resolveConfiguredHome(homeDirectory);
   const owner = owners.get(home);
   if (!owner) {
-    throw new Error(`当前 Home 尚未装配评测服务，无法登记隔离回放场景 ${scenarioId}`);
+    throw new Error("Missing evaluation service for isolated replay");
   }
   return owner.service.registerReplayScenario(scenarioId, scenario);
 }

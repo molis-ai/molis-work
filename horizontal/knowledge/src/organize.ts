@@ -8,7 +8,7 @@ import {
   type KnowledgeSectionNote,
 } from "@molis-ai/molis-work-contracts/services/knowledge";
 import type { SearchIndexPort } from "@molis-ai/molis-work-contracts/services/search";
-import { reasonOf } from "./errors.js";
+import { knowledgeFailure } from "./errors.js";
 import { outlineOf } from "./text.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { readTextRange } from "@molis-ai/molis-work-contracts/text-range";
@@ -57,12 +57,12 @@ export function knowledgeCatalog(index: Pick<SearchIndexPort, "catalog" | "docum
         assertRevision() {
           const current = index.document(document.source_key, document.kind, document.object_id);
           if (!current || current.revision !== document.revision || current.content_policy !== "context")
-            throw new ActionError("actions.forbidden", "原资料已变化，请重新整理");
+            throw new ActionError("actions.forbidden", "Knowledge source changed", { text_key: "workbench.knowledge.error.source-changed" });
         },
         get content() {
           if (body !== undefined) return body;
           const current = index.document(document.source_key, document.kind, document.object_id);
-          if (!current || current.revision !== document.revision) throw new ActionError("actions.forbidden", "原资料来源已变化，请重新整理");
+          if (!current || current.revision !== document.revision) throw new ActionError("actions.forbidden", "Knowledge source provider changed", { text_key: "workbench.knowledge.error.source-changed" });
           return body = current.content;
         },
         content_policy: document.content_policy, updated_at: document.updated_at, open: document.open });
@@ -171,7 +171,7 @@ export function cardSeen(card: KnowledgeCardRecord, piece: KnowledgePiece): Know
   // Existing opaque organized cards have no proof that their old material equals this content token. A person's named
   // organize request clears organized_revision; only that existing explicit path adopts the current material.
   if (contentRevision(piece.revision) && card.organized_revision !== null && !contentRevision(card.organized_revision)) {
-    return { ...card, state: "failed", error: "无法确认原整理版本，请手动整理" };
+    return { ...card, state: "failed", error: JSON.stringify({ code: "knowledge.revision_changed", text_key: "workbench.knowledge.error.revision-unknown" }) };
   }
   const next: KnowledgeCardRecord = { ...card, source_key: piece.source_key, provider_id: piece.provider_id, plugin_id: piece.plugin_id, plugin_title: piece.plugin_title,
     content_policy: piece.content_policy, revision: piece.revision, updated_at: piece.updated_at, open: piece.open };
@@ -409,7 +409,7 @@ export class KnowledgeOrganizer {
       if (!now || now.revision !== waiting.revision || now.state !== "pending" || now.excluded) continue;
       if ("error" in outcome && outcome.error instanceof MaterialQuotaReached) { this.waitForQuota(projectId); return; }
       this.options.store.put("draft" in outcome ? cardOrganized(now, input, outcome.draft, this.clock().toISOString())
-        : { ...now, state: "failed", error: reasonOf(outcome.error) });
+        : { ...now, state: "failed", error: JSON.stringify(knowledgeFailure(outcome.error)) });
       // Carry `freshCatalog` into the next card only when `finalState` returned `undefined` without awaiting an external owner query.
       if (finalState === undefined && (!this.options.sourceState || Boolean(freshCatalog?.sourceState))) currentCatalog = freshCatalog;
     }
@@ -429,10 +429,10 @@ export class KnowledgeOrganizer {
     let fence: (() => void) | undefined, overQuota = false, finished = false;
     const assertCurrent = () => {
       check();
-      if (finished) throw new ActionError("actions.forbidden", "本次整理已结束");
+      if (finished) throw new ActionError("actions.forbidden", "Knowledge organization round ended", { text_key: "workbench.knowledge.error.ended" });
       const card = this.options.store.get(projectId, piece.subject);
       if (!card || card.state !== "pending" || card.excluded || card.source_key !== piece.source_key || card.revision !== piece.revision)
-        throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+        throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
       fence?.();
       if (overQuota) throw new MaterialQuotaReached();
     };
@@ -441,14 +441,14 @@ export class KnowledgeOrganizer {
       if (control) fence = await control.beforeDispatch();
       else if (catalog?.sourceState || this.options.sourceState) {
         const state = await this.state(projectId, piece, piece.subject, catalog);
-        if (state !== undefined && state !== "active") throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+        if (state !== undefined && state !== "active") throw new ActionError("actions.forbidden", "Source unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
       }
       assertCurrent();
     };
     try {
       const draft = await writer(input, signal, check, { prepare, assertCurrent, read: async (id, offset, length) => {
         await prepare();
-        if (id !== material.id) throw new ActionError("actions.input_invalid", "本轮没有这份资料");
+        if (id !== material.id) throw new ActionError("actions.input_invalid", "Material outside the organization round", { text_key: "common.error.invalid" });
         piece.assertRevision?.();
         const page = readTextRange(piece.content, offset, length);
         const quota = this.quota(projectId);

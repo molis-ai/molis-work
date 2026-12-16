@@ -24,11 +24,11 @@ export function personalRuntimeSyncAuthority(options: {
   const bind = (registration: SyncRegistration): SyncRegistration => {
     const namespace = syncNamespace(registration.selection);
     const project = (projectId:string) => {
-        if(!options.readCatalog)throw new ActionError('actions.forbidden','同步项目权限目录尚未就绪');
+        if(!options.readCatalog)throw new ActionError('actions.forbidden','Project sync authority directory not ready', { text_key: 'common.error.forbidden' });
         return options.readCatalog(catalog=>{
           const current=projectSyncMap(catalog).get(projectId);
           if(!current||projectPluginJudge(catalog,projectId)(registration.selection.plugin_uuid)===false)
-            throw new ActionError('actions.forbidden','当前项目未授权此同步插件');
+            throw new ActionError('actions.forbidden','Project has not authorized this sync plugin', { text_key: 'workbench.personal.error.sync-permission' });
           return current;
         });
       };
@@ -39,7 +39,7 @@ export function personalRuntimeSyncAuthority(options: {
         options.authorize();
         const policy = options.policy();
         if (!policy.selections.some(selection => syncNamespace(selection) === namespace)
-          || registration.available?.() === false) throw new ActionError('actions.forbidden', '同步集合授权或运行实例已变化');
+          || registration.available?.() === false) throw new ActionError('actions.forbidden', 'Sync grant or instance changed', { text_key: 'workbench.sync-error.registration-changed' });
         for(const projectId of touched)project(projectId);
       };
       const context: AggregateReplicaContext = {
@@ -60,7 +60,7 @@ export function personalRuntimeSyncAuthority(options: {
         // A collection that declares approval outcomes depends on the platform's decision records and may reach them (44B).
         if (target === namespace || target === syncNamespace(projectApprovalSyncSelection) && registration.dependencies?.some(row => syncNamespace(row) === target) === true
           && options.policy().selections.some(selection => syncNamespace(selection) === target)) return;
-        throw new ActionError('actions.forbidden', '同步操作不能访问其他集合');
+        throw new ActionError('actions.forbidden', 'Cross-collection sync access denied', { text_key: 'common.error.forbidden' });
       }}, () => {
         const result = operation(authorize);
         if (result instanceof Promise) return result.then(value => { authorize(); return value; }) as T;
@@ -68,7 +68,7 @@ export function personalRuntimeSyncAuthority(options: {
       });
     };
     const content = registration.content;
-    const checkKey=(key:string,value?:unknown)=>registration.withReplica(replica=>{if(!replica.authorizeKey)throw new ActionError('actions.forbidden','同步主人尚未声明标识授权');replica.authorizeKey(key,value);});
+    const checkKey=(key:string,value?:unknown)=>registration.withReplica(replica=>{if(!replica.authorizeKey)throw new ActionError('actions.forbidden','Sync owner has no key authorization check', { text_key: 'common.error.forbidden' });replica.authorizeKey(key,value);});
     return {...registration,
       ...(registration.hasReference?{hasReference(projectId:string,id:string,version?:number){
         options.authorize();if(registration.available?.()===false)return false;

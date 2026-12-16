@@ -226,7 +226,7 @@ test('T5 Artifact Host exposes the selected project journal through bounded conf
   }]});
   t.after(()=>{ legacy.close(); sync.close(); });
   const namespace = syncNamespace(registration.selection);
-  assert.throws(()=>sync.listConflicts(namespace), {code:'sync_replication.sync_scope'}, 'the owner cannot be read before selection');
+  assert.throws(()=>sync.listConflicts(namespace), {code:'sync_replication.sync_scope', text_key:'workbench.sync-error.collection-disabled'}, 'the owner cannot be read before selection');
   await registration.refresh();
   await sync.save({spaceId:f.space.spaceId,revision:0,selections:[registration.selection]});
   const first = sync.listConflicts(namespace);
@@ -540,7 +540,12 @@ for(const failure of ['quota','offline','invalid-receipt','remote-changed'] as c
   if(failure==='quota')f.used(100000000);
   else if(failure==='offline')f.offline();
   else f.onRetention(async()=>Response.json(failure==='invalid-receipt'?{accepted:true,revision:conflict.revision}:{error:'CONFLICT'},{status:failure==='invalid-receipt'?200:409}));
-  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state),{quota:{code:'sync_replication.sync_limit'},offline:{code:'sync_replication.transport_backoff'},'invalid-receipt':{code:'sync_replication.sync_invalid'},'remote-changed':{code:'sync.version_changed'}}[failure]);
+  await assert.rejects(()=>f.clients[1].resolve(namespace,conflict.key,'remote',conflict.revision,conflict.state), {
+    quota: {code:'sync_replication.sync_limit', text_key:'workbench.sync-error.quota-full'},
+    offline: {code:'sync_replication.transport_backoff', text_key:'workbench.sync-error.offline'},
+    'invalid-receipt': {code:'sync_replication.sync_invalid', text_key:'common.error.invalid'},
+    'remote-changed': {code:'sync.version_changed', text_key:'workbench.sync-error.version-changed'},
+  }[failure]);
   assert.equal(f.withStore(1,s=>s.get(page.id).title),'local B');assert.equal(f.withReplica(1,r=>r.conflicts().length),1);assert.equal(f.clients[1].recoveries(namespace).length,0);assert.deepEqual(f.retained,[]);
 });
 

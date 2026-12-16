@@ -2,7 +2,7 @@ import type { CharacterRoleCatalog, CharacterRoleContent, PluginRoleTemplate } f
 import { characterActionClient, type ActionClient } from "./action-client.js";
 import { characterSkillClient, type SkillClient } from "./skill-client.js";
 import { renderBuiltinRoles } from "./builtin.js";
-import { messageOf, pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
+import { pageRequest, partsOf, type CharacterRecord, type Method, type Part } from "./common.js";
 import { RoleDrawer } from "./drawer.js";
 import { characterImportClient, type ImportClient } from "./import-client.js";
 import { startCharacterTerminal } from "./terminal.js";
@@ -54,12 +54,12 @@ class RolesPage {
     this.actions = characterActionClient({ q: find, request: this.request, changed: () => this.drawer.changed() });
     this.skills = characterSkillClient({ q: find, changed: () => this.drawer.changed() });
     this.drawer = new RoleDrawer({ q, scope: this.scope, storage: "molis.characters.drafts:" + this.api, request: this.request, actions: this.actions, skills: this.skills, catalog: () => this.catalog,
-      reload: () => this.load(), note: text => this.note(text), landed: key => this.flash(key),
+      reload: () => this.load(), note: text => this.note(text), failure: error => this.failure(error), landed: key => this.flash(key),
       imported: (record, runnable) => { this.importing = record; this.imports.render(record); q("use-section").hidden = !runnable; } });
     this.imports = characterImportClient({ q, runtimeNames: JSON.parse(root.dataset.characterRuntimeNames ?? "{}") as Record<string, string>, request: this.request,
       current: () => this.importing ?? undefined, load: () => this.load(),
       select: id => { if (id) void this.drawer.open({ kind: "original", id }, null); }, act: action => this.act(action),
-      save: async () => (await this.drawer.saveNow()) ? this.importing : null, dirty: () => this.drawer.isDirty(), note: text => this.note(text) });
+      save: async () => (await this.drawer.saveNow()) ? this.importing : null, dirty: () => this.drawer.isDirty(), note: text => this.note(text), failure: error => this.failure(error) });
   }
 
   start(): void {
@@ -72,6 +72,11 @@ class RolesPage {
 
   private request = <T>(method: Method, path: string, body?: unknown): Promise<T> =>
     pageRequest()<T>(this.api + path, { method, body, fallback: uiText.text("workbench.characters.request-failed") });
+
+  private failure(error: unknown): void {
+    this.pendingNotice = false;
+    molisWorkRequest.show(this.q("notice"), error, say("workbench.characters.failure-kept"));
+  }
 
   private note(text: string, undo?: () => Promise<void>): void {
     this.pendingNotice = false;
@@ -118,7 +123,7 @@ class RolesPage {
     this.busy = true; this.render();
     // R8 role editor feedback preset (#2111): a short action need not flash a notice. This delay only affects the label.
     const pending = say("workbench.roles.working"), slow = this.catalog ? setTimeout(() => { this.note(pending); this.pendingNotice = true; }, 400) : undefined;
-    try { await action(); } catch (error) { this.note(messageOf(error) || say("workbench.characters.failure-kept")); }
+    try { await action(); } catch (error) { this.failure(error); }
     finally {
       clearTimeout(slow);
       if (this.pendingNotice) this.note("");

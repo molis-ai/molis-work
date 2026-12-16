@@ -19,12 +19,12 @@ function flags(args: string[], operation: keyof typeof ALLOWED): Map<string, str
   const values = new Map<string, string | true>();
   for (let at = 1; at < args.length; at += 1) {
     const name = args[at]!;
-    if (!allowed.includes(name) || values.has(name)) throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-bad-flag", { flag: name }));
+    if (!allowed.includes(name) || values.has(name)) throw homeSnapshotErrors.invalid("Unknown or duplicate Home flag", { key: "workbench.cli.home-bad-flag", args: { flag: name } });
     if (SWITCHES.has(name)) values.set(name, true);
     else {
       const value = args[++at];
       if (typeof value !== "string" || !value.trim() || value.startsWith("--"))
-        throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-empty-path", { flag: name }));
+        throw homeSnapshotErrors.invalid("Missing Home flag path", { key: "workbench.cli.home-empty-path", args: { flag: name } });
       values.set(name, value);
     }
   }
@@ -52,11 +52,11 @@ export async function runHomeCommand(args: string[]): Promise<number> {
     printCliLine(homeUsage()); return 0;
   }
   const operation = args[0];
-  if (operation !== "snapshot" && operation !== "restore" && operation !== "originals") throw homeSnapshotErrors.invalid(cliText("workbench.cli.unknown-op", { group: "Home", operation: String(operation ?? "") }));
+  if (operation !== "snapshot" && operation !== "restore" && operation !== "originals") throw homeSnapshotErrors.invalid("Unknown Home command", { key: "workbench.cli.unknown-op", args: { group: "Home", operation: String(operation ?? "") } });
   const values = flags(args, operation), home = values.get("--home"), destination = values.get("--to"), source = values.get("--from");
-  if (operation === "snapshot" && typeof destination !== "string") throw homeSnapshotErrors.invalid(cliText("workbench.cli.home-need-flag", { command: "home snapshot", flag: "--to" }));
-  if (operation === "restore" && typeof source !== "string") throw homeRestoreErrors.invalid(cliText("workbench.cli.home-need-flag", { command: "home restore", flag: "--from" }));
-  const abort = new AbortController(), cancelled = () => abort.abort(new Error(cliText("workbench.cli.home-cancelled")));
+  if (operation === "snapshot" && typeof destination !== "string") throw homeSnapshotErrors.invalid("Missing snapshot destination", { key: "workbench.cli.home-need-flag", args: { command: "home snapshot", flag: "--to" } });
+  if (operation === "restore" && typeof source !== "string") throw homeRestoreErrors.invalid("Missing restore source", { key: "workbench.cli.home-need-flag", args: { command: "home restore", flag: "--from" } });
+  const abort = new AbortController(), cancelled = () => abort.abort(new ActionError("actions.cancelled", "Home command cancelled", { text_key: "workbench.cli.home-cancelled" }));
   process.once("SIGINT", cancelled); process.once("SIGTERM", cancelled);
   try {
     const options = { ...(typeof home === "string" ? { homeDirectory: home } : {}), signal: abort.signal };
@@ -85,7 +85,7 @@ export async function runHomeCommand(args: string[]): Promise<number> {
   } catch (error) {
     if (!values.has("--json") || !(error instanceof ActionError)) throw error;
     process.stderr.write(
-      JSON.stringify({ error: { code: error.code, kind: error.kind, message: error.message } }) +
+      JSON.stringify({ error: { code: error.code, kind: error.kind, message: cliText(error.text_key ?? "common.error.internal", error.text_args) } }) +
         "\n",
     );
     return 1;

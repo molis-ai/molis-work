@@ -3,6 +3,7 @@ import { ActionError, isResumeSummaryAction, type BoundActionClient, type Resume
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { requirePersonalConfirmation } from "./mcp-action-client.js";
 import { runtimeConnectionIdentity } from "./mcp-event-identity.js";
+import { localizeWebErrorMessage } from "./ui-error-words.js";
 import { homeHostUrl } from "./host-endpoint.js";
 import { createPresentationError } from "./mcp-v1-tool.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
@@ -47,7 +48,7 @@ async function readResumeSections(actions: BoundActionClient): Promise<McpResume
       return { ...plugin, summary };
     } catch (error) {
       if (!(error instanceof ActionError) || ["actions.cancelled", "actions.scope_mismatch", "actions.transport_invalid"].includes(error.code)) throw error;
-      return { ...plugin, error: { code: error.code, message: error.message } };
+      return { ...plugin, error: { code: error.code, message: localizeWebErrorMessage(error) } };
     }
   }));
 }

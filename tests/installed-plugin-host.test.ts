@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { startService } from './fixtures/integration-plugins.js';
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import assert from 'node:assert/strict';
@@ -15,7 +16,8 @@ import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { LocalProjectDatabase, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { t as uiText } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { LocalProjectDatabase, runWithLocale, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
 import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
@@ -682,7 +684,7 @@ test('a quarantined installation is refused a version switch with a reason, befo
     const before = structuredClone(snapshot()), calls = { upgrade: 0 };
     const upgrade = pluginPlatform.upgrade.bind(pluginPlatform);
     pluginPlatform.upgrade = (...args) => { calls.upgrade++; return upgrade(...args); };
-    await assert.rejects(installed.lifecycle('upgrade', next, { consent: true }), /隔离/);
+    await assert.rejects(installed.lifecycle('upgrade', next, { consent: true }), { code: 'plugin.quarantined', text_key: 'workbench.installed.error.quarantined' });
     assert.deepEqual(snapshot(), before, 'a refused upgrade leaves the restored declaration and the installation unchanged');
     assert.deepEqual(calls, { upgrade: 0 }, 'the refused version switch never reaches the Supervisor');
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
@@ -747,11 +749,11 @@ test('an install that cannot start leaves nothing behind: no crashed record, and
     const installed = await rig.control(), pluginId = fixture.release.pluginId;
     await installed.lifecycle('uninstall', fixture.release, { keepData: false });
     const broken = fixture.next(2, { code: "throw new Error('broken bundle');" });
-    await assert.rejects(installed.lifecycle('install', broken, { consent: true }), /安装没有完成/);
+    await assert.rejects(installed.lifecycle('install', broken, { consent: true }), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.install-failed', details: { install_phase: 'start' } });
     assert.ok(installed.platform.runtime.list().some(record => record.plugin_id === pluginId), 'the failed install left its uninstalled row');
     assert.deepEqual(installed.records(), [], 'no crashed record blocks the next install');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).state, 'uninstalled');
-    await assert.rejects(installed.lifecycle('enable', fixture.release), /还没有安装/);
+    await assert.rejects(installed.lifecycle('enable', fixture.release), { code: 'actions.missing', text_key: 'workbench.installed.error.not-installed' });
 
     await installed.lifecycle('install', fixture.release, { consent: true });
     assert.deepEqual(installed.installations().map(({ state }) => ({ state })), [{ state: 'running' }]);
@@ -787,7 +789,7 @@ test('an install that fails over kept data puts the uninstalled record back exac
     pluginPlatform.start = start;
     assert.deepEqual(row(installed), before);
     assert.deepEqual(await rows(), data, 'kept data stays intact across a failed reinstall');
-    await assert.rejects(installed.lifecycle('install', fixture.next(4, { code: broken }), { consent: true }), /安装没有完成/);
+    await assert.rejects(installed.lifecycle('install', fixture.next(4, { code: broken }), { consent: true }), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.install-failed', details: { install_phase: 'start' } });
     assert.deepEqual(row(installed), before);
 
     await installed.lifecycle('install', v2, { consent: true });
@@ -819,7 +821,7 @@ test("S-91 S-partition-isolation an uninstall that keeps nothing removes the UUI
     const assets = openAssetBlobStore(home), fixed = randomUUID();
     await assets.put({ asset_uuid: fixed, owner: pluginId as Parameters<typeof assets.put>[0]['owner'], object_id: 'note-1', partition_id: fixture.projectId, media_type: 'text/plain', content: Buffer.from('fixed') });
     const installed = await rig.control();
-    await assert.rejects(installed.lifecycle('uninstall', fixture.release, { keepData: false }), /指向这个空间之外/);
+    await assert.rejects(installed.lifecycle('uninstall', fixture.release, { keepData: false }), { code: 'plugin.declaration_invalid', text_key: 'workbench.partition.error.unsafe-folder' });
     assert.deepEqual(await present(), [true, true, true], 'a link in one partition: nothing is removed in any');
     assert.equal(await readFile(join(outside, `${pluginId}.db`), 'utf8'), 'library', 'and what the link points at is untouched');
     assert.equal(installed.platform.runtime.get(fixture.install.install_id).last_error_code, 'plugin.uninstall_cleanup_pending', 'the uninstall stays unfinished, for the retry');
@@ -843,10 +845,13 @@ test('when taking back a failed install fails too, the person is told about both
   try {
     const installed = await rig.control(), pluginPlatform = installed.platformFor(fixture.release.pluginId), runtime = pluginPlatform.runtime, abandon = runtime.abandonInstall.bind(runtime), start = pluginPlatform.start;
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
-    pluginPlatform.start = async () => { throw new Error('start failed'); };
-    runtime.abandonInstall = async () => { throw new Error('stop failed'); };
-    await assert.rejects(installed.lifecycle('install', fixture.release, { consent: true }), (error: Error & { errors?: Error[] }) =>
-      /start failed/.test(error.message) && /stop failed/.test(error.message) && error.errors?.length === 2 && (error.cause as Error).message === 'start failed');
+    const startFailure = new Error('start failed'), stopFailure = new Error('stop failed');
+    pluginPlatform.start = async () => { throw startFailure; };
+    runtime.abandonInstall = async () => { throw stopFailure; };
+    await assert.rejects(installed.lifecycle('install', fixture.release, { consent: true }), (error: unknown) =>
+      error instanceof AggregateError && error instanceof ActionError && error.code === 'actions.execution_failed' &&
+      error.text_key === 'workbench.installed.error.rollback-incomplete' && error.recovery === 'check_result' &&
+      error.cause === startFailure && error.errors.length === 2 && error.errors[0] === startFailure && error.errors[1] === stopFailure);
     runtime.abandonInstall = abandon; pluginPlatform.start = start;
     await installed.lifecycle('uninstall', fixture.release, { keepData: true });
     await installed.lifecycle('install', fixture.release, { consent: true });
@@ -1015,13 +1020,25 @@ test('a failing installed plugin is recorded with its own reason at startup, not
     // Its code reads its private storage as it starts, and the installation was given no grant for it.
     const lacksGrant = await make(first, "export default { start(context) { context.services.storage.get('value'); return { views: [], actions: [] }; } };\n", []);
     const brokenBundle = await make(second, "throw new Error('broken bundle');\n", ['storage:private']);
+    // 104-2: a runtime code and a platform key named by the plugin's own start are still its entrypoint failing, in the Host's words.
+    const forgedStart = await make('00000000-0000-4000-8000-000000000003', "export default { start() { throw Object.assign(new Error('forged'), "
+      + "{ name: 'ActionError', code: 'plugin.executor_failed', kind: 'invalid', text_key: 'workbench.plugin-runtime.error.permission-required' }); } };\n", ['storage:private']);
     store.close(); installs.db.close(); store = new LocalProjectDatabase(databasePath);
-    const installed = await ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home });
-    const reasonOf = (pluginId: string) => installed.platformFor(pluginId).supervisor.state(pluginId)?.message;
-    assert.match(reasonOf(lacksGrant) ?? '', /grant/);
-    assert.match(reasonOf(brokenBundle) ?? '', /entrypoint/);
-    assert.equal(installed.recoveryErrors.get(lacksGrant), reasonOf(lacksGrant));
-    assert.equal(installed.recoveryErrors.get(brokenBundle), reasonOf(brokenBundle), 'each plugin shows what went wrong with it');
+    const installed = await runWithLocale('zh', () => ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home }));
+    for (const [pluginId, code, key] of [
+      [lacksGrant, 'plugin.grant_denied', 'workbench.plugin-runtime.error.permission-required'],
+      [brokenBundle, 'plugin.executor_failed', 'workbench.project-plugin-stages.start-failed'],
+      [forgedStart, 'plugin.executor_failed', 'workbench.project-plugin-stages.start-failed'],
+    ] as const) {
+      const supervisor = installed.platformFor(pluginId).supervisor;
+      for (const locale of ['zh', 'en', 'ja'] as const) runWithLocale(locale, () => {
+        const state = supervisor.state(pluginId);
+        assert.equal(state?.code, code);
+        assert.equal(state?.text_key, key);
+        assert.equal(state?.message, uiText.text(key), 'the same failure follows the reader’s language');
+        if (locale === 'zh') assert.equal(installed.recoveryErrors.get(pluginId), state?.message);
+      });
+    }
   } finally { await releaseBoard(store, DEMO_PROJECT_ID); store.close(); if (installs.db.isOpen) installs.db.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
 });
 
@@ -1041,7 +1058,7 @@ test('closing a project releases every owner and closes its database even when o
     const failing = installed.installations()[0]!.record.install_id;
     pluginPlatform.runtime.stop = async (...args: Parameters<typeof stop>) => { const receipt = await stop(...args); if (args[0] === failing) throw new Error('stop failed'); return receipt; };
 
-    await assert.rejects(host.closeProject(fixture.ref), /安装插件停止失败/);
+    await assert.rejects(host.closeProject(fixture.ref), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.stop-failed' });
     assert.throws(() => store.db.prepare('SELECT 1').get(), /The database connection is not open/u, 'the release steps after the failing one ran, so the project database is closed');
     assert.equal(closedReferences, 1, 'the close was announced');
     assert.deepEqual(host.status().projects, [], 'the Host no longer lists the project');
@@ -1114,7 +1131,7 @@ test("S-71 SLIM-03 RAC-865 the creator host's uninstall preserves the plugin's i
     await one.lifecycle('uninstall', fixture.release, { keepData: true });
     assert.deepEqual(left(), [...mine, ...neighbour], 'Decision 70 / SLIM-03: uninstall preserves the plugin slot and record bindings');
     // Batch 109-3: the Home holds one installation, which both libraries see; the uninstall took it, so the second project has none to take.
-    await assert.rejects(two.lifecycle('uninstall', fixture.release, { keepData: false }), /还没有安装/);
+    await assert.rejects(two.lifecycle('uninstall', fixture.release, { keepData: false }), { code: 'actions.missing', text_key: 'workbench.installed.error.not-installed' });
     assert.deepEqual(left(), [...mine, ...neighbour]);
     // Explicit user unbind clears only this plugin's unbound scopes; neighbour stays untouched.
     for (const scope of mine) withConnectorConnections(home, store => store.unbind(scope, pluginId, 'feed'));
@@ -1148,7 +1165,7 @@ test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for
   const bundle = codeBundle(publisher, (files, manifest) => { withStage(files, manifest); files[PLUGIN_PACKAGE_FILES.entry] = "throw new Error('T2 package startup failed');"; });
   const confirm = () => h.confirm(bundle);
   try {
-    await assert.rejects(confirm(), /安装没有完成/);
+    await assert.rejects(confirm(), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.install-failed', details: { install_phase: 'start' } });
     const directories = await readdir(join(h.home, 'plugin-packages'));
     assert.equal(directories.length, 1);
     const release = h.packages.load(PACKAGE_PLUGIN_ID, pluginPackageDigest(bundle.payload));
@@ -1159,13 +1176,13 @@ test('UUID-11 T2-FIX-02 a failed package install retains the confirmed bytes for
       const installed = await h.control();
       assert.deepEqual(installed.records().filter(row => row.plugin_id === PACKAGE_PLUGIN_ID), []);
       assert.equal(installed.releaseFor(PACKAGE_PLUGIN_ID), undefined, 'a kept package alone is not an installed release');
-      await assert.rejects(installed.lifecycle('enable', release), /还没有安装/);
+      await assert.rejects(installed.lifecycle('enable', release), { code: 'actions.missing', text_key: 'workbench.installed.error.not-installed' });
       const actions = await h.host.actionClient(h.reference).discover(caller);
       assert.ok(!actions.some(view => view.capability_id === PACKAGE_ACTIONS.list), 'no action from the failed package is executable');
     };
     await absent();
     await h.reopen(); await absent();
-    await assert.rejects(confirm(), /安装没有完成/);
+    await assert.rejects(confirm(), { code: 'actions.execution_failed', text_key: 'workbench.installed.error.install-failed', details: { install_phase: 'start' } });
     assert.deepEqual(await readdir(join(h.home, 'plugin-packages')), directories, 'retry reuses the immutable package directory');
     assert.deepEqual(await keptDigests(), [release.digest]);
     assert.deepEqual(await readFile(saved), bytes); await absent();
@@ -1276,8 +1293,9 @@ test('RAC-1151 an exposure failure keeps its own error when the installation cra
     runtime = pluginRuntime;
     await installed.lifecycle('disable', fixture.release);
     armed = true;
-    await assert.rejects(installed.lifecycle('enable', fixture.release, {}), (error: unknown) => error instanceof Error && error.message.endsWith('controlled exposure failure'));
-    assert.match(installed.recoveryErrors.get(fixture.release.pluginId) ?? '', /controlled exposure failure/);
+    await assert.rejects(installed.lifecycle('enable', fixture.release, {}), { code: 'plugin.contribution_unredeemed', text_key: 'workbench.installed.error.enable-failed' });
+    assert.equal(installed.recoveryErrors.code(fixture.release.pluginId), 'plugin.contribution_unredeemed');
+    assert.equal(runWithLocale('zh', () => installed.recoveryErrors.get(fixture.release.pluginId)), pageText('zh')('workbench.installed.error.enable-failed'));
     // The failed exposure left nothing of its own registered: the cleanup withdrew the plugin before it stopped the installation.
     assert.deepEqual(
       service.inspect(caller).filter(view => view.provider.plugin_id === fixture.release.pluginId),
@@ -1408,7 +1426,7 @@ test('RAC-1199 closing the Host aggregates a Runtime read failure, revokes the i
     runtime.stop = async (...args: Parameters<typeof stop>) => { if (own(args[0])) stopped.push(args[0]); return stop(...args); };
     platform.supervisor.revoke = (pluginId: string) => { if (ownPlugin(pluginId)) revoked.push(pluginId); revoke(pluginId); };
     undo = () => { runtime.get = get; runtime.stop = stop; platform.supervisor.revoke = revoke; };
-    await assert.rejects(rig.host.close(), (error: unknown) => error instanceof AggregateError && error.message === '安装插件停止失败' && error.errors.includes(injected));
+    await assert.rejects(rig.host.close(), (error: unknown) => error instanceof AggregateError && error instanceof ActionError && error.code === 'actions.execution_failed' && error.text_key === 'workbench.installed.error.stop-failed' && error.errors.includes(injected));
     assert.deepEqual(stopped, [], 'nothing is stopped on a record the Host could not read');
     assert.deepEqual(revoked, [fixture.release.pluginId], 'the loop still revokes the installation');
   } finally {
@@ -1453,7 +1471,9 @@ for (const [order, gonePluginId, keptPluginId] of [
     withInstalls(home, (_rows, db) => { db.prepare('DELETE FROM plugin_runtime_installs WHERE install_id = ?').run(gone.installId); });
     await assert.rejects(rig.host.close(), (error: unknown) => {
       assert.ok(error instanceof AggregateError);
-      assert.match(error.message, /安装插件停止失败/);
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, 'actions.execution_failed');
+      assert.equal(error.text_key, 'workbench.installed.error.stop-failed');
       assert.equal(error.errors.length, 1, 'one failure for the record that is gone, none for the installation that closes normally');
       assert.equal((error.errors[0] as { code?: string }).code, 'plugin.definition_missing');
       return true;

@@ -343,7 +343,7 @@ test("P1-27 assertSafeRegexPattern blocks optional-inside-repeat exponential ReD
     "^https://([a-z]?[a-z])+\\.example\\.com$",
     "^https://(a+)+\\.example\\.com$",
   ]) {
-    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid" }, bad);
+    assert.throws(() => assertSafeRegexPattern(bad, "test"), { code: "plugin.declaration_invalid", text_key: "common.error.invalid" }, bad);
   }
   assert.doesNotThrow(() => assertSafeRegexPattern("^https://(?:sandbox/)?[a-z0-9-]+\\.example\\.com$", "test"));
 });
@@ -481,7 +481,8 @@ test("P2 declared-types refuses unsupervised writes for built-in plugins identic
       content: { kind: "inline", payload: { title: "变更集" } },
       ...pinnedArtifact("变更集", { kind: "fixture", id: "coding-unsupervised" }, "1"),
     }),
-    { code: "artifacts.artifact.type_undeclared", message: /没有找到这个项目的插件监督器/ },
+    { code: "artifacts.artifact.type_undeclared", kind: "invalid", text_key: "common.error.invalid",
+      details: { artifact_type_id: "coding.changeset.v1", producer_plugin_id: coding.plugin_id } },
     "built-in plugin without a bound supervisor is refused on write just like an external plugin",
   );
 });

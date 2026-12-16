@@ -5,6 +5,7 @@ import {DatabaseSync} from 'node:sqlite';
 import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import {partitionedReplica} from '@molis-ai/molis-work-module-sync-replication';
 import { createSqliteReplica, replicaSchemaSql, initializeReplica, namespacedReplicaDatabase, replicaMarkSql, queueReplicaChange } from '@molis-ai/molis-work-sync-journal';
 
@@ -36,7 +37,29 @@ test('namespaced current replicas keep independent receipts and cursors',t=>{
   const ra=createSqliteReplica(a,owner),rb=createSqliteReplica(b,owner);
   ra.receive({key:'one',operationId:'remote',base:0,revision:5,value:null});assert.equal(ra.cursor(),5);assert.equal(rb.cursor(),0);
   assert.equal(a.prepare('PRAGMA table_info(replica_conflicts)').all().filter(r=>r.name==='waiting').length,1);
-  assert.throws(()=>namespacedReplicaDatabase(db,'unsafe;DROP'),/INVALID/);
+  assert.throws(()=>namespacedReplicaDatabase(db,'unsafe;DROP'), {
+    code: 'sync.invalid_replica_namespace', kind: 'internal', text_key: 'common.error.internal',
+  });
+});
+
+test('a failed owner read keeps the owner’s words and the pending change', t => {
+  const db = new DatabaseSync(':memory:');
+  t.after(() => db.close());
+  db.exec(replicaSchemaSql());
+  initializeReplica(db);
+  queueReplicaChange(db, 'doc');
+  const title = 'A  title\nwith two lines';
+  const replica = createSqliteReplica(db, { authorize() {}, apply() {}, read() {
+    throw new ActionError('example.unreadable', 'Document unavailable', {
+      kind: 'forbidden', text_key: 'example.error.unreadable', text_args: { title },
+    });
+  } });
+  assert.throws(() => replica.next(), {
+    code: 'sync_journal.sync_scope', kind: 'forbidden', text_key: 'example.error.unreadable', text_args: { title },
+    details: { reason: 'example.unreadable', sync_key: 'doc', sync_waiting: false },
+  });
+  assert.equal(replica.counts().pending, 1);
+  assert.equal(db.prepare('SELECT COUNT(*) AS n FROM replica_outbox').get()!.n, 0);
 });
 
 test('T2-03 a verified refusal preserves a newer edit and an unrelated stream event',t=>{

@@ -20,8 +20,8 @@ const actor = LOCAL_PERSON_ACTOR_ID;
 const source = { kind: "person", actor_id: actor } as const;
 const controlFor = (caller: ActionExecutionContext) => ({ beforeEffect: caller.beforeEffect,
   assertCurrent: () => { caller.signal?.throwIfAborted(); caller.assert_authority_current?.(); } });
-const missing = () => new ActionError("actions.missing", "找不到这份原授权");
-const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "授权已变化，请按当前状态重新决定", { details: { current } });
+const missing = () => new ActionError("actions.missing", "Grant not found", { text_key: "workbench.authorization.error.missing" });
+const stale = (current: AuthorizationEntry) => new ActionError("actions.conflict", "Grant changed", { text_key: "workbench.authorization.error.changed", details: { current } });
 
 function parsedArray(id: string): unknown[] {
   try { const value: unknown = JSON.parse(id); return Array.isArray(value) ? value : []; } catch { return []; }

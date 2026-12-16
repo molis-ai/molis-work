@@ -82,7 +82,8 @@ test("I6-02: a real Node questionnaire refusal preserves each problem and the pe
   }), (error: unknown) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.code, "agent.answer_invalid");
-    assert.equal(error.message, "有 2 道题的回答不能提交");
+    assert.equal(error.text_key, "workbench.prologue.error.answers-invalid");
+    assert.deepEqual(error.text_args, { count: 2 });
     assert.equal(actionHttpStatus(error), 400);
     assert.deepEqual((error as ActionError & { problems?: unknown }).problems, expected);
     assert.deepEqual(error.details?.problems, expected);
@@ -355,6 +356,14 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
     const resolveCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const readCharacter = () => { if (!characterAvailable) throw new Error("Character removed"); return structuredClone(character); };
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
+    // Keep the original refusal at the dispatch boundary. The SDK exposes only its own stop reason.
+    let refusal: unknown;
+    const start = adapter.start.bind(adapter);
+    t.mock.method(adapter, "start", (...[request, execution]: Parameters<typeof start>) => start(request, {
+      ...execution, assertBeforeDispatch() {
+        try { execution?.assertBeforeDispatch?.(); } catch (error) { refusal = error; throw error; }
+      },
+    }));
     const permits = hostPluginPermits(testPluginUuid("com.example.switcher"));
     const local = new LocalHost<null>({ runtimeFactory: { open: () => null, close: () => {} }, pluginPermits: permits.pluginPermits });
     registerAgentHostCapabilities<null>({ register: (definition, handler) => local.registerAction(definition, handler) }, { agentHost: () => host, projectId: () => "project",
@@ -385,9 +394,11 @@ for (const invalidation of ["plugin-stopped", "character-removed"] as const)
       assert.equal(view.phase, "cancelled");
       assert.notEqual(view.model_switch?.now, "B");
     } else {
-      const reason = "这一轮所用的角色已移出或删除，请另选角色后继续";
+      assert.ok(refusal instanceof ActionError);
+      assert.equal(refusal.code, "agent.capability_unavailable");
+      assert.equal(refusal.text_key, "common.error.character-removed");
       assert.equal(view.phase, "failed");
-      assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${reason}`, "the round says why it ended");
+      assert.equal(view.stop_reason, `EFFECT_NOT_AUTHORIZED: The App refused this network dispatch before sending: ${refusal.message}`, "the round says why it ended");
       // The switch took effect at that call boundary (the SDK's model-switched), and the call it took effect for was refused before
       // sending: the view shows the switch, no request left over, and usage from the first model only.
       assert.deepEqual(view.model_switch, { now: "B", now_provider_id: "fixture" });

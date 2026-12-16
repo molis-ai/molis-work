@@ -39,7 +39,7 @@ export const codingPresentation = {
 export function createCodingPresentationHandlers(projectId: string, sessions: Pick<CodingSessionStore, "get" | "list">, ownerActorId: string | undefined) {
   const assertOwner = (caller: ActionCallContext) => {
     if (!ownerActorId || caller.actor_id !== ownerActorId) {
-      throw new ActionError("actions.owner_mismatch", "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份");
+      throw new ActionError("actions.owner_mismatch", "Presentation requires the local owner", { text_key: "common.error.forbidden" });
     }
   };
   return [

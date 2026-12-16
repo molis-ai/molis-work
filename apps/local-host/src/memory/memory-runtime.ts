@@ -34,7 +34,7 @@ export function memoryRuntime(localHost: MolisWorkLocalHost, home: string, adapt
   projectPath: (projectId: string) => Promise<string | undefined>): Options {
   const current = () => {
     const memory = memoryHostFor(localHost);
-    if (!memory?.policy.alive()) throw memoryErrors.unavailable("记忆服务尚未就绪或已经关闭");
+    if (!memory?.policy.alive()) throw memoryErrors.unavailable("Memory service is not running", { key: "workbench.settings-assistant.memory-not-ready-yet-look-again-shortly" });
     return memory;
   };
   return {

@@ -12,13 +12,13 @@ const identity = (input: MemoryPromotionIdentity): AgentMemoryPromotionIdentity 
  */
 export function prologueMemoryPromotion(promotion: AgentMemoryPromotion,
   callerFor: (context?: MemoryCallerContext) => Promise<AgentMemoryCaller | undefined>): MemoryPromotionPolicy {
-  if (typeof promotion.decide !== "function") throw agentErrors.capability_unavailable("记忆晋升需要完整策略");
+  if (typeof promotion.decide !== "function") throw agentErrors.capability_unavailable("Memory promotion policy lacks a decision function", { key: "common.error.invalid" });
   const decide = promotion.decide.bind(promotion);
   return {
     policy: promotion.policy, version: promotion.version,
     async decide(input) {
       const bound = await callerFor(input.context);
-      if (!bound) throw agentErrors.capability_unavailable("记忆晋升缺少可信调用方");
+      if (!bound) throw agentErrors.capability_unavailable("Memory promotion lacks a trusted caller", { key: "common.error.invalid" });
       // Callback code receives a separate projection, never the ALS binding itself.
       return decide(structuredClone(bound), { ...identity(input), proposed: candidateView(input.proposed),
         sources: input.sources.map(sourceSnapshotView), desired: { kind: input.desired.kind, change: { text: input.desired.change.text,

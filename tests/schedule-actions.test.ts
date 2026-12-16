@@ -62,7 +62,7 @@ test("Schedule tasks register as project actions shared by HTTP, Host callers an
     assert.deepEqual([blank?.status, (blank?.body as { code: string }).code], [400, "schedule.task_invalid"]);
     const conversationJob = await post(`/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/jobs/${encodeURIComponent(task.job_id!)}/enabled`, { enabled: false });
     assert.deepEqual([conversationJob?.status, (conversationJob?.body as { code: string }).code], [400, "schedule.task_invalid"]);
-    assert.match(String((conversationJob?.body as { error: string }).error), /任务自己的开关/);
+    assert.equal((conversationJob?.body as { text_key: string }).text_key, "schedule.error.conversation-task-switch");
     const absent = await post("/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/tasks/missing/open", {});
     assert.deepEqual([absent?.status, (absent?.body as { code: string }).code], [404, "schedule.task_not_found"]);
 

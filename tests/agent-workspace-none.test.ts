@@ -87,7 +87,7 @@ for (const workspace of ["none", "required"] as const) test(`${workspace} Charac
   const session = await f.host.createSession("prologue", { ...owner, ...scope, title: "Analysis" }, c.granted);
   const request: AgentStartRequest = { ...owner, ...scope, session, task: "Analyze", character: c.choice };
   const pending = f.host.start("prologue", request, c.granted);
-  const rejected = assert.rejects(pending, /这一轮所用的角色已移出或删除/);
+  const rejected = assert.rejects(pending, { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
   await entered.promise; c.remove(true); release.resolve(); await rejected;
   assert.equal(f.starts.length, 0);
   assert.deepEqual((await f.adapter.readSession(session)).runs, []);
@@ -104,7 +104,7 @@ test("none Character remains guarded after startup and is rechecked after awaite
   await f.host.start("prologue", { ...owner, workspace: "none", role_id: "analyst", session, task: "Analyze", character: c.choice }, c.granted);
   starting = false; delay = true;
   const dispatch = f.starts[0]!.beforeDispatch!;
-  const rejected = assert.rejects(async () => dispatch(), /这一轮所用的角色已移出或删除/);
+  const rejected = assert.rejects(async () => dispatch(), { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
   await entered.promise; c.remove(true); release.resolve(); await rejected;
   c.remove(false); await dispatch();
   const original = structuredClone(c.character);
@@ -114,7 +114,7 @@ test("none Character remains guarded after startup and is rechecked after awaite
     () => { c.character.project_id = "another-board"; },
     () => { c.character.owner_actor_id = "another-owner"; },
   ]) {
-    change(); await assert.rejects(async () => dispatch(), /角色来源与本轮固定的不一致/);
+    change(); await assert.rejects(async () => dispatch(), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-changed" });
     Object.assign(c.character, structuredClone(original));
   }
   await dispatch();
@@ -122,27 +122,27 @@ test("none Character remains guarded after startup and is rechecked after awaite
 
 test("no workspace is an immutable declared role and session contract, never a caller bypass", async () => {
   const f = fixture();
-  await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "reader", title: "Bad" }, authority), /没有声明/);
-  await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", directory, title: "Bad" } as never, authority), /不能携带目录/);
+  await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "reader", title: "Bad" }, authority), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
+  await assert.rejects(f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", directory, title: "Bad" } as never, authority), { code: "agent.directory_unauthorized", text_key: "common.error.invalid" });
   const session = await f.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, workspace: "none", session, role_id: "analyst", task: "Analyze" };
   for (const extra of [{ directory }, { action_tools: [{ capability_id: "a", provider_id: "p" }] }, { mcp_sources: [{}] }, { skills: [{}] }, { subagent_workspaces: [{}] }]) {
-    await assert.rejects(f.host.start("prologue", { ...request, ...extra } as never, authority), /不能选择/);
+    await assert.rejects(f.host.start("prologue", { ...request, ...extra } as never, authority), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
   }
-  for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), /原会话/);
-  await assert.rejects(f.host.start("prologue", { ...request, workspace: "required", role_id: "reader", directory }, authority), /原会话/);
+  for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), { code: "agent.session_unknown", text_key: "common.error.invalid" });
+  await assert.rejects(f.host.start("prologue", { ...request, workspace: "required", role_id: "reader", directory }, authority), { code: "agent.session_unknown", text_key: "common.error.invalid" });
   const required = await f.host.createSession("prologue", { ...owner, directory, title: "Workspace" }, authority);
-  await assert.rejects(f.host.start("prologue", { ...request, session: required }, authority), /原会话/);
+  await assert.rejects(f.host.start("prologue", { ...request, session: required }, authority), { code: "agent.session_unknown", text_key: "common.error.invalid" });
   assert.equal(f.starts.length, 0);
   const unavailable = fixture(false); assert.equal(unavailable.host.availableRoles("prologue", authority.manifest)[0]!.available, false);
-  await assert.rejects(unavailable.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Bad" }, authority), /尚未接通/);
+  await assert.rejects(unavailable.host.createSession("prologue", { ...owner, workspace: "none", role_id: "analyst", title: "Bad" }, authority), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
   const invalid = structuredClone(authority.manifest); invalid.roles[0]!.host_tools = ["read-file"];
   assert.match(manifestProblems(declarationManifest({ agent: invalid })), /无工作区/);
-  await assert.rejects(f.host.start("prologue", request, { ...authority, manifest: invalid }), /没有声明/);
+  await assert.rejects(f.host.start("prologue", request, { ...authority, manifest: invalid }), { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
 });
 
 test("project-scoped imported Character text cannot escape its root", () => {
   const character = { instructions: "Keep references", import_snapshot: { project_root: "/original", rules: [], skills: [] } } as never;
-  assert.throws(() => importedCharacterInstructions(character, undefined, []), /原项目目录/);
+  assert.throws(() => importedCharacterInstructions(character, undefined, []), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-project" });
   assert.match(importedCharacterInstructions({ ...character as object, import_snapshot: { rules: [], skills: [] } } as never, undefined, []), /Keep references/);
 });

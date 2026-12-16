@@ -23,8 +23,8 @@ const TABLES = { requirements: REQUIREMENT, deliveries: DELIVERY, checks: CHECK,
 type Table = keyof typeof TABLES;
 const ORDER: Record<Table, string> = { requirements: "seq", deliveries: "round", checks: "clock, check_id", decisions: "clock, decision_id, requirement_id" };
 
-const invalid = () => new ActionError("actions.input_invalid", "要求与认可的同步内容与原项目不符");
-const collision = () => new ActionError("actions.conflict", "两台设备各自改了同一件工作的要求或交付，原件已保留");
+const invalid = () => new ActionError("actions.input_invalid", "Synced acceptance records do not match the project", { text_key: "common.error.invalid" });
+const collision = () => new ActionError("actions.conflict", "Acceptance histories diverged across devices", { text_key: "workbench.acceptance.error.sync-conflict" });
 const same = (a: unknown, b: unknown) => canonicalJsonText(a, "null") === canonicalJsonText(b, "null");
 const pick = (row: Record<string, unknown>, columns: readonly string[]): Row => Object.fromEntries(columns.map(column => [column, (row[column] ?? null) as Cell]));
 

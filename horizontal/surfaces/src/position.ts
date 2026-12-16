@@ -24,12 +24,12 @@ export function positionFor(slot: SurfaceSlot, plugins: readonly SurfacePlugin[]
     case "home": return home;
     case "plugin-slot": {
       const active = plugins.filter(entry => entry.plugin_id === slot.plugin_id && entry.state === "running");
-      if (!active.length) throw surfaceErrors.slot_unknown("找不到这个挂载位置");
+      if (!active.length) throw surfaceErrors.slot_unknown("No active mount at this position", { key: "common.error.not-found" });
       const mounts = active.flatMap(plugin => plugin.slots.filter(entry => entry.slot_id === slot.slot_id && entry.accepts_forms?.length));
       const mount = mounts.length === 1 ? mounts[0] : undefined;
       return { forms: PRESENTATION_FORM_KINDS.filter(form => mount?.accepts_forms?.includes(form)), max: mount?.max ?? Infinity, refuse: new Set(mount?.refuse_kinds) };
     }
-    default: throw surfaceErrors.slot_unknown("这个位置尚未提供组合");
+    default: throw surfaceErrors.slot_unknown("Position does not support composition", { key: "common.error.not-found" });
   }
 }
 
@@ -38,7 +38,7 @@ export function deliveredSubjects(request: SurfaceRequest): ReadonlySet<string> 
   const selected = new Set(keys);
   const asked = new Set(request.subjects?.map(subjectKey));
   if (selected.size !== keys.length || keys.some(key => !asked.has(key))) {
-    throw new ActionError("actions.input_invalid", "交付的对象必须在请求对象里，每个只列一次");
+    throw new ActionError("actions.input_invalid", "Delivered subjects must be requested and unique", { text_key: "common.error.invalid" });
   }
   return selected;
 }

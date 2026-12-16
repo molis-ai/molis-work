@@ -1,13 +1,12 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
-import { ImError } from "./errors.js";
+import { collaborationRefusal, ImError } from "../errors.js";
 
 // L5-16: local IM parses the complete JSON request in memory.
 const MAX_BODY_BYTES = 64_000;
 export function readImBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const contentType = request.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
-  if (contentType !== "application/json") throw new ImError("im.invalid_content_type", "请使用 JSON 提交消息", 415);
+  if (contentType !== "application/json") throw new ImError("im.invalid_content_type", "Expected a JSON message request", 415, { text_key: "common.error.invalid" });
   return new Promise((resolve, reject) => {
     let bytes = 0;
     const chunks: Buffer[] = [];
@@ -22,11 +21,11 @@ export function readImBody(request: IncomingMessage): Promise<Record<string, unk
       if (finished) return;
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       bytes += buffer.length;
-      if (bytes > MAX_BODY_BYTES) { fail(new ImError("im.body_too_large", `群聊 JSON 请求超过本机 ${MAX_BODY_BYTES} 字节的缓冲容量`, 413)); return; }
+      if (bytes > MAX_BODY_BYTES) { fail(new ImError("im.body_too_large", "IM request exceeds the local buffer limit", 413, { text_key: "workbench.local-collab.error.message-too-large", text_args: { bytes: MAX_BODY_BYTES } })); return; }
       chunks.push(buffer);
     });
-    request.once("aborted", () => fail(new ImError("im.request_aborted", "提交已中断，请重试原消息", 400)));
-    request.once("error", () => fail(new ImError("im.request_failed", "无法读取提交内容", 400)));
+    request.once("aborted", () => fail(new ImError("im.request_aborted", "IM request aborted", 400, { text_key: "workbench.local-collab.error.send-aborted" })));
+    request.once("error", () => fail(new ImError("im.request_failed", "Failed to read IM request", 400, { text_key: "workbench.local-collab.error.send-failed" })));
     request.once("end", () => {
       if (finished) return;
       try {
@@ -34,7 +33,7 @@ export function readImBody(request: IncomingMessage): Promise<Record<string, unk
         if (!body || typeof body !== "object" || Array.isArray(body)) throw new Error("object required");
         finished = true;
         resolve(body as Record<string, unknown>);
-      } catch { fail(new ImError("im.invalid_json", "提交内容必须是 JSON 对象")); }
+      } catch { fail(new ImError("im.invalid_json", "Expected a JSON message object", 400, { text_key: "common.error.invalid" })); }
     });
   });
 }
@@ -46,12 +45,19 @@ export function imJson(response: ServerResponse, status: number, value: unknown)
 }
 
 export function imFailure(response: ServerResponse, error: unknown): void {
-  if (error instanceof ActionError) { const failure = actionErrorResponse(error); imJson(response, failure.status, failure.body); return; }
-  if (error instanceof ImError) { imJson(response, error.status, { code: error.code, error: error.message }); return; }
-  // Identity providers may expose their own typed authentication errors.
+  const failure = collaborationRefusal(imRefusal(error));
+  imJson(response, failure.status, failure.body);
+}
+
+function imRefusal(error: unknown): ImError | ActionError {
+  if (error instanceof ActionError || error instanceof ImError) return error;
+  // An injected identity provider can refuse with its own class. Only the code and status cross this boundary.
   if (error instanceof Error && "status" in error && [400, 401, 403, 409, 422].includes(Number(error.status))
     && "code" in error && typeof error.code === "string") {
-    imJson(response, Number(error.status), { code: error.code, error: error.message }); return;
+    const status = Number(error.status);
+    return new ImError(error.code, "Identity provider refused the request", status,
+      status === 401 || status === 403 ? { text_key: "common.error.forbidden" }
+        : status === 409 ? { text_key: "common.error.conflict" } : { text_key: "common.error.invalid" });
   }
-  imJson(response, 500, { code: "im.internal", error: "群聊暂时无法处理，请保留原消息并重试" });
+  return new ImError("im.internal", "Unhandled IM request failure", 500, { text_key: "workbench.local-collab.error.request-failed" });
 }

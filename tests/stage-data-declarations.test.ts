@@ -117,7 +117,7 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
   // RAC-2503: a project that does not show Schedule is refused before anything is drawn or read.
   const refused = await fetch(`${base(bare.project_id)}/api/stage/${builtinPluginUuid("schedule")}`);
   assert.equal(refused.status, 403);
-  assert.equal((await refused.json() as { code: string }).code, "actions.plugin_disabled");
+  assert.partialDeepStrictEqual(await refused.json(), { code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" });
   // A plugin whose stage declares no read, or a path below a plugin, is not this route's: the page has no such redraw.
   for (const path of [`/api/stage/${builtinPluginUuid("pages")}`, `/api/stage/${builtinPluginUuid("schedule")}/tasks`, "/api/stage/no-such-plugin"]) {
     const response = await fetch(base(scheduled.project_id) + path);

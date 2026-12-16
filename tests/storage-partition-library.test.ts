@@ -392,7 +392,7 @@ test("SLIM-05 D7 home.db refuses a table name another owner registered, a second
     const once = { block: "home", owner: "tests/owner-c", schema: "CREATE TABLE slim05_plain (id TEXT)" };
     const empty = { block: "home", owner: "tests/owner-d", schema: "SELECT 1" };
     for (const tables of [owned, owned, taken, reshaped, once, empty]) storage.registerHomeTables(tables);
-    const outcome = run => { try { return { ok: run() }; } catch (error) { return { code: error.code, message: error.message }; } };
+    const outcome = run => { try { return { ok: run() }; } catch (error) { return { code: error.code, text_key: error.text_key, message: error.message }; } };
     const result = {
       taken: outcome(() => storage.openHomeDatabase(home, taken)),
       reshaped: outcome(() => storage.openHomeDatabase(home, reshaped)),
@@ -404,9 +404,10 @@ test("SLIM-05 D7 home.db refuses a table name another owner registered, a second
     storage.releaseHeldHomeSqlite(home);
     process.stdout.write(JSON.stringify(result));`;
   const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", child], { encoding: "utf8" })) as
-    Record<string, { ok?: unknown; code?: string; message?: string }> & { kept: boolean };
+    Record<string, { ok?: unknown; code?: string; text_key?: string; message?: string }> & { kept: boolean };
   assert.equal(result.taken!.code, "actions.input_invalid");
-  assert.match(result.taken!.message!, /slim05_shared 已由 tests\/owner-a 登记在 home\.db，tests\/owner-b 不能在 home\.db 再用这个名字/u, "another owner cannot take the name");
+  assert.equal(result.taken!.text_key, "common.error.invalid");
+  assert.match(result.taken!.message!, /slim05_shared.*tests\/owner-a.*home\.db.*tests\/owner-b.*home\.db/u, "another owner cannot take the name");
   assert.equal(result.reshaped!.code, "actions.input_invalid", "one name never has two shapes");
   assert.equal(result.once!.code, "actions.input_invalid", "every open runs it again");
   assert.equal(result.empty!.code, "actions.input_invalid", "it has to make a table");
@@ -486,7 +487,7 @@ test("SLIM-05 113-4② item 9: a table name is the Home's, not a block's, and a 
       const copy = { block: "observation", owner: "tests/name-first", schema: first.schema };
       const unknown = { block: "bogus", owner: "tests/name-unknown", schema: "CREATE TABLE IF NOT EXISTS slim05_unknown_block (id TEXT PRIMARY KEY)" };
       for (const tables of [first, copy, unknown]) storage.registerHomeTables(tables);
-      const outcome = run => { try { return { ok: run() }; } catch (error) { return { code: error.code, message: error.message }; } };
+      const outcome = run => { try { return { ok: run() }; } catch (error) { return { code: error.code, text_key: error.text_key, message: error.message }; } };
       const result = {
         copy: outcome(() => storage.withHomeDatabase(home, copy, () => 1)),
         unknown: outcome(() => storage.withHomeDatabase(home, unknown, () => 1)),
@@ -496,12 +497,14 @@ test("SLIM-05 113-4② item 9: a table name is the Home's, not a block's, and a 
       storage.releaseHeldHomeSqlite(home);
       process.stdout.write(JSON.stringify(result));`;
     const result = JSON.parse(execFileSync(process.execPath, ["--input-type=module", "-e", child], { encoding: "utf8" })) as
-      Record<string, { ok?: unknown; code?: string; message?: string }> & { blocks: string[] };
+      Record<string, { ok?: unknown; code?: string; text_key?: string; message?: string }> & { blocks: string[] };
     assert.equal(result.copy!.code, "actions.input_invalid");
-    assert.match(result.copy!.message!, /slim05_one_name 已由 tests\/name-first 登记在 home\.db，tests\/name-first 不能在 observation\.db 再用这个名字/u,
+    assert.equal(result.copy!.text_key, "common.error.invalid");
+    assert.match(result.copy!.message!, /slim05_one_name.*tests\/name-first.*home\.db.*tests\/name-first.*observation\.db/u,
       "even its own owner cannot keep a second copy of a table in another block");
     assert.equal(result.unknown!.code, "actions.input_invalid");
-    assert.match(result.unknown!.message!, /块 bogus 不是 Home 的块/u, "a block is added by adding it to HOME_BLOCKS, nowhere else");
+    assert.equal(result.unknown!.text_key, "common.error.invalid");
+    assert.match(result.unknown!.message!, /tests\/name-unknown.*bogus/u, "a block is added by adding it to HOME_BLOCKS, nowhere else");
     assert.deepEqual(result.first, { ok: 1 }, "the owner that listed the name first opens as before");
     assert.deepEqual(result.blocks, ["home", "observation", "search", "sync"]);
     assert.equal(existsSync(join(home, "observation")), false, "the refused registrations made no block");
@@ -696,7 +699,7 @@ test("SLIM-05 113-4② home.db opens only for tables registered by the Host's li
   mkdirSync(home, { recursive: true });
   t.after(() => releaseHeldHomeSqlite(home));
   const unlisted = { block: "home" as const, owner: "tests/home-unlisted", schema: "CREATE TABLE IF NOT EXISTS slim05_unlisted (id TEXT PRIMARY KEY)" };
-  assert.throws(() => openHomeDatabase(home, unlisted), { code: "actions.definition_invalid", message: /tests\/home-unlisted.*HOME_DATABASE_TABLES/u },
+  assert.throws(() => openHomeDatabase(home, unlisted), { code: "actions.definition_invalid", text_key: "common.error.invalid", message: /tests\/home-unlisted.*HOME_DATABASE_TABLES/u },
     "a package that opens home.db with tables the Host does not list is refused at once, not later by a backup");
   assert.throws(() => withHomeDatabase(home, unlisted, () => undefined), { code: "actions.definition_invalid" });
   const sameName = { block: "home" as const, owner: "tests/home-unlisted-name", schema: unlisted.schema };

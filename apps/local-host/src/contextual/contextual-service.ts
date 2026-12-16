@@ -1,6 +1,8 @@
 import { isDeepStrictEqual } from "node:util";
 import { assertActionInput, subjectOfferChoiceKey } from "@molis-ai/molis-work-kernel";
-import { ActionError, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionAvailability, type ActionCallContext, type ActionClient,
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readErrorWord, readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
+import { ActionError, actionErrorFromAvailability, SUBJECT_OFFERS_INPUT_TYPE, SUBJECT_OFFERS_OUTPUT_TYPE, type ActionAvailability, type ActionCallContext, type ActionClient,
   type ActionReference, type ActionView, type FragmentOffersInput, type SubjectActionOffer, type SubjectOffersInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { SurfaceFocus } from "@molis-ai/molis-work-contracts/services/contextual";
 
@@ -49,7 +51,7 @@ export async function prepareSubjectOffer(actions: ContextualDirectory, subject:
   names: (offer: PreparedSubjectOffer) => boolean): Promise<PreparedSubjectOffer> {
   const { offers } = await prepareSubjectOffers(actions, { subject, request_id: requestId }, source);
   const offer = offers.find(names);
-  if (!offer) throw new ActionError("actions.offer_changed", "事项或动作参数已变化，请重新载入后选择");
+  if (!offer) throw new ActionError("actions.offer_changed", "Subject or offer input changed", { text_key: "workbench.contextual.error.offer-changed" });
   return offer;
 }
 
@@ -58,9 +60,9 @@ export async function confirmSubjectOffer(actions: ContextualDirectory, input: S
   const offer = await prepareSubjectOffer(actions, input.subject, input.request_id, input.offer.source, item => item.offer_id === input.offer.offer_id);
   if (!sameReference(offer.action, input.offer.action) || !isDeepStrictEqual(offer.input, input.offer.input) || offer.title !== input.offer.title
     || (input.offer.recommendation_key !== undefined && input.offer.recommendation_key !== offer.recommendation_key)) {
-    throw new ActionError("actions.offer_changed", "事项或动作参数已变化，请重新载入后选择");
+    throw new ActionError("actions.offer_changed", "Subject or offer input changed", { text_key: "workbench.contextual.error.offer-changed" });
   }
-  if (!offer.availability.available) throw new ActionError(offer.availability.code, offer.availability.reason);
+  if (!offer.availability.available) throw actionErrorFromAvailability(offer.availability);
   return offer;
 }
 
@@ -72,31 +74,33 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
   const directory = await actions.discover();
   const providers = directory.filter(view => view.action.input_type === SUBJECT_OFFERS_INPUT_TYPE && view.action.output_type === SUBJECT_OFFERS_OUTPUT_TYPE
     && view.action.subject_kinds.includes(input.subject.kind) && (!source || sameReference(source, { ...view, provider_id: view.provider.provider_id })));
-  if (source && providers.length !== 1) throw new ActionError("actions.offer_source_changed", "原动作提供方已不可访问，请重新载入事项");
+  if (source && providers.length !== 1) throw new ActionError("actions.offer_source_changed", "Offer provider is no longer accessible", { text_key: "workbench.contextual.error.offer-changed" });
   const offers: PreparedSubjectOffer[] = [], issues: string[] = [], sources: ActionReference[] = [];
+  const issue = (action: string, error: unknown) => readWorkbenchText("workbench.contextual.error.offer-issue", undefined,
+    textArgs({ action, reason: resolveActionErrorText(error) ?? readErrorWord("common.error.unavailable") }));
   for (const provider of providers) {
     const providerReference = { capability_id: provider.capability_id, provider_id: provider.provider.provider_id };
-    if (!provider.availability.available) { issues.push(`${provider.action.title}：${provider.availability.reason}`); continue; }
+    if (!provider.availability.available) { issues.push(issue(provider.action.title, actionErrorFromAvailability(provider.availability))); continue; }
     try {
       const result = await actions.invoke(providerReference, input) as { offers: SubjectActionOffer[] };
       const current = await actions.discover();
-      if (!current.some(view => sameReference(providerReference, { ...view, provider_id: view.provider.provider_id }) && view.availability.available)) throw new ActionError("actions.offer_source_changed", "动作提供方在准备期间已失效");
+      if (!current.some(view => sameReference(providerReference, { ...view, provider_id: view.provider.provider_id }) && view.availability.available)) throw new ActionError("actions.offer_source_changed", "Provider changed during offer preparation", { text_key: "workbench.contextual.error.offer-changed" });
       const ids = new Set<string>();
       for (const offer of result.offers) {
-        if (ids.has(offer.offer_id)) throw new ActionError("actions.offer_invalid", "插件返回了重复动作标识");
+        if (ids.has(offer.offer_id)) throw new ActionError("actions.offer_invalid", "Duplicate offer id", { text_key: "common.error.conflict" });
         ids.add(offer.offer_id);
-        if (offer.action.provider_id && offer.action.provider_id !== providerReference.provider_id) throw new ActionError("actions.offer_invalid", "事项动作不能借用另一个提供方的身份");
+        if (offer.action.provider_id && offer.action.provider_id !== providerReference.provider_id) throw new ActionError("actions.offer_invalid", "Offer references a different provider", { text_key: "common.error.conflict" });
         const action = { ...offer.action, provider_id: providerReference.provider_id };
         const declaration = provider.action.subject_offer_choices?.find(choice => choice.offer_id === offer.offer_id);
         if (declaration && (declaration.action.capability_id !== action.capability_id
-          || !(declaration.subject_kinds ?? provider.action.subject_kinds).includes(input.subject.kind))) throw new ActionError("actions.offer_invalid", "实际动作与插件声明的推荐选项不符");
+          || !(declaration.subject_kinds ?? provider.action.subject_kinds).includes(input.subject.kind))) throw new ActionError("actions.offer_invalid", "Offer does not match its declaration", { text_key: "common.error.conflict" });
         const target = current.find(view => sameReference(action, { ...view, provider_id: view.provider.provider_id }));
-        let state: ActionAvailability = target?.availability ?? { available: false, code: "actions.missing", reason: "原动作尚未注册或当前授权不可访问" };
+        let state: ActionAvailability = target?.availability ?? { available: false, code: "actions.missing", reason: "Offer target is not accessible", text_key: "common.error.not-found" };
         // The offer carries the input as the action will get it (batch 113 W1-b): a field its schema does not declare is not shown as if it ran.
         let kept = offer.input;
         if (target && state.available) {
           try { kept = assertActionInput(target.action.input_schema, offer.input) as typeof kept; }
-          catch { state = { available: false, code: "actions.input_invalid", reason: "插件尚未提供符合动作合同的完整输入" }; }
+          catch { state = { available: false, code: "actions.input_invalid", reason: "Invalid offer input", text_key: "common.error.invalid" }; }
         }
         offers.push({ ...offer, input: kept, action, source: providerReference, availability: state,
           ...(declaration ? { recommendation_key: subjectOfferChoiceKey(providerReference, declaration) } : {}) });
@@ -106,7 +110,7 @@ export async function prepareSubjectOffers(actions: ContextualDirectory, input: 
       if (source) throw error;
       // Do not keep a partially accepted batch from a malformed or withdrawn provider.
       for (let i = offers.length - 1; i >= 0; i--) if (sameReference(offers[i]!.source, providerReference)) offers.splice(i, 1);
-      issues.push(`${provider.action.title}：${error instanceof ActionError ? error.message : "暂时无法读取可用动作"}`);
+      issues.push(issue(provider.action.title, error));
     }
   }
   return { offers, issues, sources };

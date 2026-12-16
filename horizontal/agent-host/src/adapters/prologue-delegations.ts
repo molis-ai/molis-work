@@ -46,7 +46,7 @@ function exactGrantFor(rows: readonly PermissionGrantRecord[], cap: string): Per
 function readStoredFromGrant(grant: PermissionGrantRecord, expectedKey: string): StoredDelegationState {
   const raw = grant.coverage && typeof grant.coverage === "object" && "state" in grant.coverage ? grant.coverage.state : undefined;
   const value = readDelegationState(raw);
-  if (workDelegationKey(value.subject) !== expectedKey) throw agentErrors.delegation_unreadable("授权存储版本或主体不一致");
+  if (workDelegationKey(value.subject) !== expectedKey) throw agentErrors.delegation_unreadable("Stored delegation version or subject does not match", { key: "common.error.unavailable" });
   return value;
 }
 
@@ -61,7 +61,7 @@ function isAutomaticGrant(state: StoredDelegationState): boolean {
  * permanent by default, with immediate `onRevoked` / `revocationSignal` notification (`C-09`).
  */
 export function createPrologueDelegations(permissions: UnifiedPermissionService): WorkDelegationStore {
-  if (!permissions) throw agentErrors.delegation_invalid("工作授权存储需要 UnifiedPermissionService，不能回退到私有内存副本");
+  if (!permissions) throw agentErrors.delegation_invalid("Delegation storage requires the permission service", { key: "common.error.invalid" });
 
   const storage: WorkDelegationStorage = {
     async read(id) {
@@ -72,7 +72,7 @@ export function createPrologueDelegations(permissions: UnifiedPermissionService)
     },
     async compareAndSet(id, expectedVersion, value, control) {
       const next = readDelegationState(value);
-      if (workDelegationKey(next.subject) !== id) throw agentErrors.delegation_unreadable("授权存储键与主体不一致");
+      if (workDelegationKey(next.subject) !== id) throw agentErrors.delegation_unreadable("Delegation key does not match the subject", { key: "common.error.unavailable" });
       const cap = delegationCapability(id);
       const scope = delegationScopeOf(next.subject);
       const subjectKey = subjectKeyOf(delegationPermissionSubject(next.subject));
@@ -85,7 +85,7 @@ export function createPrologueDelegations(permissions: UnifiedPermissionService)
       }, existing => {
         control.assertCurrent();
         const currentVersion = existing ? readStoredFromGrant(existing, id).storage_version : 0;
-        if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("授权已变化，请按当前范围重新决定");
+        if (currentVersion !== expectedVersion) throw agentErrors.delegation_changed("Delegation version changed", { key: "workbench.agent-host.error.permission-changed" });
       });
     },
     async list() {
@@ -116,7 +116,7 @@ function assertWorkOwner(delegation: NonNullable<PrologueStartInput["delegation"
   if (subject.kind !== "work" || subject.actor_id !== owner.actor_id || sessionOwner !== owner.project_id
     || subject.project_id !== null && subject.project_id !== sessionOwner
     || executor.plugin_id !== owner.plugin_id || executor.install_id !== owner.install_id || executor.role_id !== roleId) {
-    throw agentErrors.delegation_invalid("工作授权与原会话及角色不一致");
+    throw agentErrors.delegation_invalid("Delegation does not match the original session and role", { key: "common.error.invalid" });
   }
   return subject;
 }
@@ -139,7 +139,7 @@ function createWorkDelegation(store: WorkDelegationStore, permission: WorkDelega
   let active: Run | undefined, invalidated = false, ended = false, withdrawn = false;
   const done = new AbortController();
   const assertCurrent = () => {
-    if (invalidated) throw agentErrors.delegation_changed("原工作的权限已变化，请按当前范围重新开始");
+    if (invalidated) throw agentErrors.delegation_changed("Work permissions changed after delegation", { key: "workbench.agent-host.error.restart-permission-changed" });
     permission.assertCurrent();
   };
   const release = store.subscribe(change => {

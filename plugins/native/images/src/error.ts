@@ -25,7 +25,7 @@ export const imagesErrors = defineErrorCodes("images", {
   request_conflict: "conflict",
   running: "conflict",
   sync_busy: "unavailable",
-});
+}, { key_required: "reconnect" });
 
 /** Whether a failure is Images' own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isImagesFailure(error: unknown): error is ActionError {

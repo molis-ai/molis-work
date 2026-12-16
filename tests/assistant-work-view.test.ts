@@ -77,7 +77,7 @@ test("decision 91 a work's own rounds are paged, never dropped, and every half-w
   assert.ok(pages.length > 1, "a long work is paged");
   await assert.rejects(service.rounds(work.work_id, "run-elsewhere"), (error: unknown) => (error as { code?: string }).code === "assistant.not_found");
 
-  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => Object.assign(new Error(message), { code }) });
+  const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
   const asked = Array.from({ length: 7 }, (_, index) => [`pending-${index}`, { answer: `第 ${index} 个回答 🟢\n${"细节".repeat(100)}` }] as const);
   for (const [pendingId, values] of asked) drafts.save(work.work_id, pendingId, values);
   assert.deepEqual(drafts.read(work.work_id), Object.fromEntries(asked), "all of them, as written");

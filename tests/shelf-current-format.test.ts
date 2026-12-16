@@ -20,14 +20,16 @@ test("RAC-2376 RAC-2377 W1-18-SHELF-FORMAT-01 current Shelf data reopens, while 
     const missingArray = JSON.parse(current); delete missingArray.items[0].source_item_ids;
     const missingVerdict = JSON.parse(current); delete missingVerdict.items[0].status;
     const missingChildren = JSON.parse(current); delete missingChildren.items[0].children;
+    const renderedFailure = JSON.parse(current); renderedFailure.items[0].failure_reason = "Rendered diagnosis";
+    const invalidArguments = JSON.parse(current); invalidArguments.items[0].failure_reason = { code: "shelf.job_failed", text_args: { name: [] } };
     const missingJobArray = JSON.parse(current);
     missingJobArray.jobs = [{ job_id: "retained-job", item_id: item.item_id, option_id: null, runtime: "", status: "succeeded" }];
     const priorVersion = { version: 1, items: [{ item_id: "prior-item", kind: "text", title: "Old" }] };
-    for (const input of [priorVersion,changedVersion,missingDigest, oldSource, missingArray, missingVerdict, missingChildren, missingJobArray]) {
+    for (const input of [priorVersion,changedVersion,missingDigest, oldSource, missingArray, missingVerdict, missingChildren, renderedFailure, invalidArguments, missingJobArray]) {
       const bytes = JSON.stringify(input); writeFileSync(filename, bytes);
       const reopened = openTestShelfStore(home);
-      assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
-      assert.throws(() => reopened.settings(), error => isShelfFailure(error) && error.code === "shelf.invalid_file");
+      assert.throws(() => reopened.snapshot(), error => isShelfFailure(error) && error.code === "shelf.invalid_file" && error.text_key === "common.error.invalid");
+      assert.throws(() => reopened.settings(), error => isShelfFailure(error) && error.code === "shelf.invalid_file" && error.text_key === "common.error.invalid");
       assert.equal(readFileSync(filename, "utf8"), bytes, "refusal cannot stamp a version or rewrite the file");
     }
     writeFileSync(filename, current);

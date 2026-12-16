@@ -45,10 +45,10 @@ function recordHandlers(drafts: CharactersService) {
     subject: (input: SubjectContextRequest, caller: ActionCallContext) => {
       // S-15: plugins may list or resolve roles, never read full character instructions via subject context.
       if (caller.audience === "plugin" || caller.principal?.kind === "plugin") {
-        throw new ActionError("actions.forbidden", "插件不能读取角色正文");
+        throw new ActionError("actions.forbidden", "Plugins may not read character content", { text_key: "workbench.characters.error.plugin-read-denied" });
       }
       const draft = drafts.get(input.subject_id);
-      if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "角色已删除");
+      if (!draft || draft.state === "tombstoned") throw new ActionError("characters.not_found", "Character deleted", { text_key: "workbench.characters.error.deleted" });
       return subjectContextPage({ subject: { kind: "character", id: draft.character_id }, revision: draft.updated_at, title: draft.title || "未命名角色",
         content: draft.instructions, open: { surface: "characters", id: draft.character_id } }, input, caller);
     },
@@ -82,7 +82,7 @@ function importHandlers(drafts: CharactersService, runtime: CharactersActionRunt
   const projectId = runtime.projectId;
   return {
     runs: (input: CharacterRunsInput) => {
-      if (!drafts.get(input.id)) throw characterErrors.not_found("角色不存在");
+      if (!drafts.get(input.id)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
       return imports().runs(input.id).then(runs => ({ runs }));
     },
     discover: (input: Record<string, unknown>) => ({ candidates: imports().discover(input).map(candidate => ({ ...candidate, snapshot: characterSnapshotPreview(candidate.snapshot) })) }),
@@ -162,12 +162,12 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     ),
     pluginTemplates: () => ({ templates: templates?.list() ?? [] }),
     adoptPluginTemplate: async (input: PluginRoleTemplateRef & { request_id: string }) => {
-      if (!templates) throw characterErrors.invalid("当前项目没有可用的随包角色");
+      if (!templates) throw characterErrors.invalid("No character template provider in this project", { key: "workbench.characters.error.templates-missing" });
       const selected = templates.read({ plugin_id: input.plugin_id, role_id: input.role_id });
       const adopted: CharacterTemplateAdoptionInput = { origin: selected.origin, layer: "project", selection: { kind: "create" },
         request_id: input.request_id, template: { title: { literal: selected.name }, instructions: selected.body } };
       const problems = inspectCharacterTemplateAdoption(adopted);
-      if (problems.length) throw characterErrors.invalid(problems.map(problem => problem.reason).join("；"));
+      if (problems.length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       return write(() => {
         selected.assertCurrent();
         return roles.adopt(requireProject(projectId), adopted, content => drafts.insertSaved(content));
@@ -175,7 +175,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
     },
     fromTemplate: async (input: CharacterTemplateAdoptionInput) => {
       const problems = inspectCharacterTemplateAdoption(input);
-      if (problems.length) throw characterErrors.invalid(problems.map(problem => problem.reason).join("；"));
+      if (problems.length) throw characterErrors.invalid("Invalid character template for adoption", { key: "workbench.characters.error.template-invalid" });
       const target = input.selection.kind === "reuse"
         ? (input.selection.role.kind === "personal" ? input.selection.role.character_id : input.selection.role.member_id)
         : "create";
@@ -186,7 +186,7 @@ function roleHandlers(drafts: CharactersService, projectId: string, write: Write
 
 /** Member actions need a partition (a project or the personal space); the 本人级 layer has no members. */
 function requireProject(projectId: string): string {
-  if (!projectId) throw characterErrors.invalid("成员只能在项目或个人空间里管理");
+  if (!projectId) throw characterErrors.invalid("Member management requires a project or personal space", { key: "workbench.characters.error.project-required" });
   return projectId;
 }
 
@@ -197,15 +197,15 @@ function requireProject(projectId: string): string {
  */
 export function createCharactersActionHandlers(ports: CharactersActionPorts, runtime: CharactersActionRuntime, beforeWrite: () => Promise<void> = async () => {}, current: () => void = () => {}) {
   const store = ports.open(), drafts = store.service;
-  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new ActionError("actions.unavailable", "外部 AI 工具导入服务尚未就绪"); return ports.imports; };
+  const imports = (): CharactersImportPorts => { if (!ports.imports) throw new ActionError("actions.unavailable", "External character import service not ready", { text_key: "common.error.unavailable" }); return ports.imports; };
   const write: WriteCharacter = async (operation, ...targets) => {
     const requiredTargets = targets.filter((id): id is string => Boolean(id));
     const check = () => {
       current();
       // Every write must authorize at least one target through UPS (`asset:edit:character:*`); empty targets never bypass auth.
-      if (requiredTargets.length === 0) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
+      if (requiredTargets.length === 0) throw new ActionError("actions.forbidden", "Caller cannot edit this character", { text_key: "workbench.characters.error.edit-denied" });
       for (const id of requiredTargets) {
-        if (!ports.mayEdit?.(id)) throw new ActionError("actions.forbidden", "当前调用方没有修改这个角色的权限");
+        if (!ports.mayEdit?.(id)) throw new ActionError("actions.forbidden", "Caller cannot edit this character", { text_key: "workbench.characters.error.edit-denied" });
       }
     };
     check();

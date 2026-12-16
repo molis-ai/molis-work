@@ -71,8 +71,10 @@ test("committed SDK receipts notify real project consumers once; history, other 
       gitRevision = await revision(GIT);
       await queue.refresh(DEMO_PROJECT_ID);await platform.events.resume(DEMO_PROJECT_ID);await drain();
       const receipt = queue.receipt(request.review_id)!;
-      if (receipt.effect_uncertain) queue.uncertain(request.review_id, receipt.effect_uncertain);
-      else queue.settle(request.review_id, { ok: receipt.effect_settled, ...(receipt.effect_error ? { error: receipt.effect_error } : {}) });
+      // The receipt reads its recorded notices as words; the queue keeps them as facts (code and key), so a repeat names the same facts.
+      if (receipt.effect_uncertain) queue.uncertain(request.review_id, { code: "actions.outcome_unknown", text_key: "workbench.assistant-card-view.status-unknown" });
+      else queue.settle(request.review_id, { ok: receipt.effect_settled, ...(receipt.effect_error ? { error: { code: "actions.execution_failed", text_key: "workbench.prologue.error.operation-failed" } } : {}) });
+      assert.deepEqual(queue.receipt(request.review_id), receipt, "a repeat of the recorded outcome changes nothing");
       assert.equal(log().length, before + 1, "ordinary reads and repeat receipts never manufacture another operation");
       assert.equal(await revision(GIT), gitRevision);
     }

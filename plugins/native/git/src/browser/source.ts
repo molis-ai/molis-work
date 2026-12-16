@@ -2,7 +2,6 @@ import { postChunkedJson } from "@molis-ai/molis-work-plugin-sdk/chunked-json";
 import { currentResult, selectResult } from "./result-selection.js";
 import { rememberOperation, reconcileEdits, forgetUnsentOperation } from "./draft-operations.js";
 import { loadForm, rememberForm, updateDraftButton } from "./form-drafts.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { setOptions } from "./dom.js";
 import { installConflicts, renderConflicts, openConflict } from "./conflicts.js";
 import { refresh } from "./list.js";
@@ -100,7 +99,7 @@ async function loadOperations(page: GitPage, append = false): Promise<boolean> {
     if (page.resultSelection?.kind === "review" && page.resultSelection.operationId === prepared.operationId) diffNotice.textContent = scStatus.textContent;
     return true;
   } catch (error) {
-    if (current() && append) scStatus.textContent = messageOf(error);
+    if (current() && append) molisWorkRequest.show(scStatus, error, uiText.text("git.error.read-failed"), { retry: () => void loadOperations(page, true) });
     else if (current() && prepared) scStatus.textContent = uiText.text("git.op.no-receipt", { reason });
     return false;
   } finally {
@@ -118,7 +117,7 @@ export async function loadSource(page: GitPage): Promise<void> {
     page.summary = summary;
     page.scWorkspace = value.workspace.workspace_id;
     sc.hidden = true;
-    if (!summary) { renderConflicts(page); scStatus.textContent = (value.message || ""); return; }
+    if (!summary) { renderConflicts(page); molisWorkRequest.show(scStatus, value, uiText.text("git.error.status-unreadable"), { retry: () => void loadSource(page) }); return; }
     sc.hidden = false;
     if (!await loadForm(page, page.scWorkspace, epoch)) return;
     page.draft = value.draft || "";
@@ -160,7 +159,7 @@ export async function loadSource(page: GitPage): Promise<void> {
     setOptions(base, others, page.formDraft?.entry.value?.prBase && others.includes(page.formDraft.entry.value.prBase) ? page.formDraft.entry.value.prBase : ["main", "master"].find((branch) => others.includes(branch)));
     if (summary.conflicted.length) scStatus.textContent = uiText.text("git.conflict.count", { count: summary.conflicted.length });
     await loadOperations(page);
-  } catch (error) { if (active(page, epoch)) { sc.hidden = !page.summary; scStatus.textContent = messageOf(error); } }
+  } catch (error) { if (active(page, epoch)) { sc.hidden = !page.summary; molisWorkRequest.show(scStatus, error, uiText.text("git.error.status-unreadable"), { retry: () => void loadSource(page) }); } }
 }
 
 /** Asks the Host to review one operation against the repository as shown, and opens the review. */
@@ -212,7 +211,7 @@ export async function prepare(page: GitPage, operation: { action: string } & Rec
     await showReviews(page);
     if (current()) await afterDecision(page, { workspaceId: page.workspace, state: "pending" });
   } catch (error) {
-    if (current()) { scStatus.textContent = (messageOf(error)); await loadSource(page); }
+    if (current()) { molisWorkRequest.show(scStatus, error, uiText.text("git.error.read-failed")); await loadSource(page); }
   }
 }
 
@@ -237,7 +236,7 @@ export async function afterDecision(page: GitPage, outcome: DecisionOutcome): Pr
       if (!currentResult(page, selection)) return;
       const own = settled.items.find(row => row.result.review.review_id === reviewId);
       if (own) diffNotice.textContent = `${outcomeLabel(readText, own.result.outcome)} ${uiText.text("git.decision.reopen")}`;
-    } catch (error) { if (currentResult(page, selection)) diffNotice.textContent = messageOf(error); }
+    } catch (error) { if (currentResult(page, selection)) molisWorkRequest.show(diffNotice, error, uiText.text("git.error.read-failed")); }
   }
   await refresh(page);
 }
@@ -251,8 +250,7 @@ const toggle = (page: GitPage, button: HTMLElement, form: HTMLElement): void => 
   });
 };
 
-function pullRequestNote(support: PrSupportAnswer): string {
-  if (support.outcome !== "pr-support") return support.message;
+function pullRequestNote(support: Extract<PrSupportAnswer, { outcome: "pr-support" }>): string {
   switch (support.tool) {
     case "ready": return uiText.text("git.host.pr-ready", { host: support.host ?? "" });
     case "missing": return uiText.text("git.pr.support-missing");
@@ -284,9 +282,10 @@ function installPullRequest(page: GitPage): void {
       const support = await request<PrSupportAnswer>(page, inFolder("/pr-support", page.workspace));
       if (!active(page, epoch)) return;
       note.translate = support.outcome === "pr-support";
-      note.textContent = pullRequestNote(support);
+      if (support.outcome === "pr-support") note.textContent = pullRequestNote(support);
+      else molisWorkRequest.show(note, support, uiText.text("git.error.read-failed"));
       create.disabled = support.outcome !== "pr-support" || support.tool !== "ready";
-    } catch (error) { if (active(page, epoch)) { note.translate = false; note.textContent = messageOf(error); } }
+    } catch (error) { if (active(page, epoch)) { note.translate = false; molisWorkRequest.show(note, error, uiText.text("git.error.read-failed")); } }
   });
   page.lifetime.listen(s("[data-git-pr-create]"), "click", (event) => void prepare(page, {
     action: "pr-create", base: s<HTMLSelectElement>("[data-git-pr-base]").value, title: s<HTMLInputElement>("[data-git-pr-title]").value,

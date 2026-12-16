@@ -21,10 +21,10 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
   const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway, selectPrompt: authority.selectPrompt,
     assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined);
   const tools = parts.actionTools;
-  if (!tools) throw agentErrors.capability_unavailable("业务子任务缺少动作工具绑定");
+  if (!tools) throw agentErrors.capability_unavailable("Business subtask has no bound action tools", { key: "common.error.invalid" });
   // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
   const allowed = [...role.host_tools.map(prologueToolName), ...businessChildTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
-  if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("子任务请求了当前未授权的业务工具");
+  if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("Subtask requested unauthorized action tools", { key: "workbench.agent-host.error.subtask-tools" });
   // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
   const readers = promptReader ? [promptReader] : [];
   if (requested.includes(ROUND_TEXT_READER)) readers.push(roundTextReader(async (id, offset, length) => {
@@ -34,7 +34,7 @@ export async function bindBusinessSubagent(deps: Pick<RunDeps, "runtime" | "stat
     return page;
   }, ref.id, authority.selectPrompt));
   const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches), ...readers] });
-  if (!session) throw agentErrors.session_unknown("业务子会话不存在");
+  if (!session) throw agentErrors.session_unknown("Business child session not found", { key: "workbench.agent-host.error.session-missing" });
   deps.state.sessions.set(ref.id, ref);
   deps.state.actionToolSessions.add(ref.id);
   deps.state.childActionControllers.get(ref.id)?.abort();

@@ -28,7 +28,7 @@ const goals_goal_tree_proposal = defineErrorCodes("goals.goal_tree_proposal", {
   relation_type_invalid: "invalid",
 });
 
-const goals = defineErrorCodes("goals", {
+const goalErrors = defineErrorCodes("goals", {
   not_found: "invalid",
 });
 
@@ -60,7 +60,7 @@ export const commandErrors = {
   "goals.goal.trashed": goals_goal.trashed,
   "goals.goal_tree_proposal.relation_not_active": goals_goal_tree_proposal.relation_not_active,
   "goals.goal_tree_proposal.relation_type_invalid": goals_goal_tree_proposal.relation_type_invalid,
-  "goals.not_found": goals.not_found,
+  "goals.not_found": goalErrors.not_found,
   "goals.relation.already_exists": goals_relation.already_exists,
   "goals.relation.not_active": goals_relation.not_active,
   "goals.relation.not_found": goals_relation.not_found,

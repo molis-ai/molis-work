@@ -1,6 +1,6 @@
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { bindDirectoryListHandler, collectPagesSync, objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CreatedIssue, Issue, IssueListResult, IssueStore } from "./store.js";
 import { captureInput, createInput, creationToken, cursor, deleteInput, description, discardInput, draftInput, id, images, listInput, namingInput, text, title, type, updateInput, version,
@@ -8,7 +8,6 @@ import { captureInput, createInput, creationToken, cursor, deleteInput, descript
 import { IssueCaptures, type IssueNamed } from "./capture.js";
 import { ISSUE_IMAGE_LIMIT, validateIssueImages } from "./images.js";
 import { nameIssue, type IssueNaming } from "./naming.js";
-import { issueError } from "./errors.js";
 
 export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
 
@@ -54,7 +53,7 @@ export const issuesActions = {
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 /** Words and screenshots being edited on a saved record, checked as a capture's are; nothing about them is kept. */
 function editing(input: IssueNamingInput): IssueNamingInput {
-  if (!input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
+  if (!input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "Issue naming needs a description or an image", { text_key: "issues.error.describe-or-image" });
   validateIssueImages(input.images ?? []);
   return input;
 }
@@ -74,7 +73,7 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
     }]),
     bindActionHandler(issuesActions.subject, (input, caller) => {
       const [issue] = store.list({ id: input.subject_id }).items;
-      if (!issue) throw issueError("actions.subject_unavailable", "issues.error.issue-missing");
+      if (!issue) throw new ActionError("actions.subject_unavailable", "Issue subject not found", { text_key: "issues.error.issue-missing" });
       return subjectContextPage({ subject: { kind: "issue", id: issue.id }, revision: String(issue.version),
         title: issue.title, content: issue.description, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }, input, caller);
     }),

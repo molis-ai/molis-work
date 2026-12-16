@@ -353,7 +353,7 @@ test("C-04 S-10 A-54 sendPublicHttps asks for the encodings it decodes, whatever
   assert.equal(seen.at(-1)!.headers["accept-encoding"], "gzip, br", "the caller's accept-encoding is the door's");
   // The answer never ends: only a door that counts the decoded bytes and stops at the bound refuses it as too large; one that kept reading
   // would end at the time limit instead.
-  await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /解压后太大（超过 1MB）/u.test(error.message));
+  await assert.rejects(send("/endless", {}), (error: unknown) => error instanceof Refused && error.reason === "too_large" && /Decoded response exceeds limit/u.test(error.message));
 });
 
 test("S-57 buffered HTTPS can finish after the former deadline", async t => {

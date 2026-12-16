@@ -1,13 +1,9 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { statusOf } from "./dom.js";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { loadJobs, ensureContext, rememberJob } from "./jobs.js";
 import { askAccount } from "./connections.js";
 import type { ImageConnection, ImageJob, ImagesPage } from "./types.js";
 
 const uiText = globalThis.t;
-
-// A submission with no answer may still have reached the Host: the person is told so, and the same words reuse the same key.
-const unconfirmed = (error: unknown): boolean => statusOf(error) === 0 || ["ui_host.outcome_unknown", "ui_host.invalid_response"].includes((error as { code?: string } | null)?.code || "");
 
 /**
  * The picked service has no usable key: the platform's connection card asks for one (`askAccount`). Connected, the same generation is
@@ -22,7 +18,7 @@ async function needKey(page: ImagesPage, connection: ImageConnection): Promise<v
     // Still the same service: generated once more (should it still have no key, submit finds this card's place taken and stops).
     if (page.s.cid === connection.id) await submit(page);
   } catch (error) {
-    if ((error as Error).name !== "AbortError") page.say(messageOf(error) || uiText.text("images.error.request"), true);
+    if ((error as Error).name !== "AbortError") page.showFailure(error);
   }
 }
 
@@ -44,7 +40,7 @@ async function submit(page: ImagesPage): Promise<void> {
   page.syncGenerate();
   page.say("");
   try {
-    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body);
+    const payload = await page.request<{ job: ImageJob }>("POST", "/jobs", body, undefined, s.pending.request_id);
     if (!page.life.alive || currentContext !== page.projectId()) return;
     s.pending = null;
     s.jobId = payload.job.id;
@@ -55,10 +51,12 @@ async function submit(page: ImagesPage): Promise<void> {
     void loadJobs(page).catch(() => undefined);
   } catch (error) {
     if (currentContext !== page.projectId()) return;
-    // The key went away between reading the services and starting (another page removed it): asked for in place, as above.
-    if ((error as { code?: string }).code === "images.key_required") { void needKey(page, connection); return; }
-    page.say(unconfirmed(error) ? uiText.text("images.compose.unconfirmed") : messageOf(error), true);
-    void loadJobs(page).catch(() => undefined);
+    const check = () => {
+      if (currentContext === page.projectId()) void loadJobs(page).catch(() => undefined);
+    };
+    page.showFailure(error, stepOf(error) === "check_result" ? uiText.text("images.compose.unconfirmed") : uiText.text("images.error.request"),
+      undefined, { check_result: check });
+    check();
   } finally {
     if (page.life.alive && currentContext === page.projectId()) {
       s.submitting = false;

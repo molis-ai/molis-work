@@ -1,15 +1,15 @@
 import { WEB_PAGE_SESSION_HEADER, webPageToken, type WebSessionConnection } from './web-sessions.js';
 import { createPersonalAccountProtocol } from './personal-account-protocol.js';
-import { createPersonalPageHttp } from './personal-page-http.js';
+import { createPersonalPageHttp, personalSignInRequired } from './personal-page-http.js';
 import { AccountRefreshPages } from './account-refresh-pages.js';
 import { TeamAccessRevoked } from './team-spaces.js';
 import { describeAccountConfigState } from './active-release-profile.js';
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID, randomBytes } from "node:crypto";
 import { fileAccountSecrets, personalCloudConfig, PersonalAuth, type PersonalAccountLease } from "./personal-auth.js";
-import { sendLocalWebJson } from "./web-http.js";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readErrorWord, readWorkbenchText, type CommonErrorKey } from "./ui-error-words.js";
+import { sendLocalWebJson, writeLocalJson, respondLocalWebRefusal, sendLocalWebRefusal } from "./web-http.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { readErrorWord, type CommonErrorKey } from "./ui-error-words.js";
 import { PersonalWebSessions, type AccountNavigation, type WebAccountSession, WEB_ACCOUNT_COOKIE } from './personal-web-sessions.js';
 
 /** Only real local work surfaces can be resumed; never redirect to a caller's origin. */
@@ -65,7 +65,7 @@ function createNativeWebAttachment(webSessions:PersonalWebSessions) {
     handle(request:IncomingMessage,response:ServerResponse,url:URL,origin:string,auth:PersonalAuth|null):boolean {
       if(request.method!=='POST'||url.pathname!=='/api/personal/native-attach')return false;
       const service=consumeNativeTicket(tickets,auth,url.searchParams.get('ticket')??'');
-      if(!service){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return true;}
+      if(!service){personalSignInRequired(response);return true;}
       response.setHeader('Set-Cookie',webSessions.cookie(session(service),origin.startsWith('https:')));
       sendLocalWebJson(response,200,{attached:true});return true;
     },
@@ -111,7 +111,7 @@ async function respondPersonalStatus({desktop,session,response,service,setupErro
   navigation:AccountNavigation|null;
 }):Promise<void> {
   const statusCurrent=browserStatusFence(desktop,session,response,!!service);
-  if(desktop && setupErrorKey){sendLocalWebJson(response,503,{error:readErrorWord(setupErrorKey)});return;}
+  if(desktop && setupErrorKey){sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account setup failed", { text_key: setupErrorKey }));return;}
   let generation=service?.accountGeneration();const restoring=desktop&&!service?.identity();
   let offline=false;
   let identity:ReturnType<PersonalAuth['identity']>=null;
@@ -153,15 +153,15 @@ async function openAnonymousSession(load:()=>PersonalAuth|null,sessions:Personal
     const navigation=pending();
     const occupied=()=>shared.loginPending()||!!pending()&&!pending()!.complete&&pending()!.expires>Date.now();
     // Admission retains the original page/attempt across upstream identity reads.
-    if(occupied()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return null;}
+    if(occupied()){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account operation already in progress", { text_key: "common.error.account-busy" }));return null;}
     await shared.currentIdentity();
-    if(!current()){sendLocalWebJson(response,403,{error:readErrorWord('common.error.account-page-expired')});return null;}
+    if(!current()){sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Account page no longer current", { text_key: "common.error.account-page-expired" }));return null;}
     if(occupied()||navigation!==pending()){
-      sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return null;
+      sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account operation already in progress", { text_key: "common.error.account-busy" }));return null;
     }
     const session=sessions.adopt(shared,false);
     response.setHeader('Set-Cookie',sessions.cookie(session,origin.startsWith('https:')));return session;
-  } catch {sendLocalWebJson(response,503,{error:readErrorWord('common.error.account-service-unavailable')});return null;}
+  } catch {sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account service unavailable", { text_key: "common.error.account-service-unavailable" }));return null;}
 }
 
 /** Construct lazily in the server's Home scope; no credentials/configuration means no network. */
@@ -238,10 +238,10 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
     const startingLogin=request.method==='POST' && ['/api/personal/login','/api/personal/switch'].includes(url.pathname);
     if(startingLogin && (!config || config.productOrigin!==origin)){
       // Refuse before opening credentials or allocating an anonymous session. The callback stays pinned.
-      const error=config
-        ? readWorkbenchText("common.error.account-callback-origin", null, textArgs({port:new URL(config.productOrigin).port || "80"}))
-        : readErrorWord(config===null?"common.error.account-config-missing-env":"common.error.account-config-invalid-env");
-      sendLocalWebJson(response,503,{error});return true;
+      sendLocalWebRefusal(response, config
+        ? new ActionError("actions.service_unavailable", "Login callback origin mismatch", { text_key: "common.error.account-callback-origin", text_args: { port: new URL(config.productOrigin).port || "80" } })
+        : new ActionError("actions.service_unavailable", "Account configuration unavailable", { text_key: config === null ? "common.error.account-config-missing-env" : "common.error.account-config-invalid-env" }));
+      return true;
     }
     const setSessionCookie=()=>response.setHeader('Set-Cookie',webSessions.cookie(session,origin.startsWith('https:')));
     if(!desktop && !session && startingLogin){
@@ -256,12 +256,17 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         return true;
       }
       if(request.method==='GET'&&url.pathname==='/api/personal/events')return pageHttp(request,response,url,service,desktop||!!session?.authenticated);
-      if(!service){sendLocalWebJson(response,configured?401:503,{error:desktop&&setupErrorKey?readErrorWord(setupErrorKey):readErrorWord('common.error.account-session-expired')});return true;}
+      if (!service) {
+        const key = desktop && setupErrorKey ? setupErrorKey : "common.error.account-session-expired";
+        if (configured) personalSignInRequired(response, key);
+        else sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account service not configured", { text_key: key }));
+        return true;
+      }
       if(!desktop&&!session?.authenticated&&!['/api/personal/login','/api/personal/switch','/api/personal/login-cancel'].includes(url.pathname)){
-        sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return true;
+        personalSignInRequired(response);return true;
       }
       if(request.method==='POST'&&url.pathname==='/api/personal/login-cancel'){
-        if(!navigation||navigation.complete||navigation.id!==url.searchParams.get('attempt')||navigation!==pendingNavigation&&(pendingNavigation!==null||service.loginPending())){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-page-expired')});return true;}
+        if(!navigation||navigation.complete||navigation.id!==url.searchParams.get('attempt')||navigation!==pendingNavigation&&(pendingNavigation!==null||service.loginPending())){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Login attempt no longer current", { text_key: "common.error.account-page-expired" }));return true;}
         service.cancelLogin();
         pendingNavigation = null;
         pendingBrowser = null;
@@ -272,12 +277,12 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
       if(pageHttp(request,response,url,service,desktop||!!session?.authenticated))return true;
       if(request.method==='POST' && url.pathname==='/api/personal/space') {
         const kind=url.searchParams.get('kind');
-        if(kind!=='personal'&&kind!=='team'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.account-local-only-disabled')});return true;}
-        if(!service.identity()||!desktop&&!session?.authenticated){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return true;}
+        if(kind!=='personal'&&kind!=='team'){sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Local space unavailable on this installation", { text_key: "common.error.account-local-only-disabled" }));return true;}
+        if(!service.identity()||!desktop&&!session?.authenticated){personalSignInRequired(response);return true;}
         if(kind==='team'||environment?.status().teamSpace||url.searchParams.has('preparation')){
           const teamIds=url.searchParams.getAll('teamId'),teamId=teamIds[0];
           if(!environment?.selectSpace||kind==='team'&&(teamIds.length!==1||!/^[a-z0-9][a-z0-9._:-]{0,159}$/iu.test(teamId!))){
-            sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;
+            sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid account request", { text_key: "common.error.invalid" }));return true;
           }
           const page=url.searchParams.get('page')??'',preparation=url.searchParams.get('preparation')??'',lease=service.accountLease();
           refreshPages.requirePrepared(page,lease,preparation,'switch');
@@ -289,7 +294,8 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           } catch (error) {
             if(!lease.signal.aborted&&refreshPages.snapshot(lease)?.id===preparation)refreshPages.cancel(page,lease,preparation);
             if(error instanceof TeamAccessRevoked){
-              sendLocalWebJson(response,403,{code:error.code,error:readErrorWord('common.error.account-changed')});return true;
+              respondLocalWebRefusal({ respond: (_, body) => writeLocalJson(response, 403, { ...body, code: error.code }) },
+                new ActionError("actions.forbidden", "Team access revoked", { text_key: "common.error.account-changed" }));return true;
             }
             throw error;
           }
@@ -304,7 +310,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
           const resume=new URL('/',origin);resume.searchParams.set('accountLogin',loginNonce);
           sendLocalWebJson(response,200,{loginUrl:resume.href,loginAttempt:navigation.id});return true;
         }
-        if(service.loginPending()||(!desktop&&!session?.authenticated&&!!service.identity()&&refreshPages.snapshot(service.accountLease()))){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return true;}
+        if(service.loginPending()||(!desktop&&!session?.authenticated&&!!service.identity()&&refreshPages.snapshot(service.accountLease()))){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account operation already in progress", { text_key: "common.error.account-busy" }));return true;}
         // Signing in again after the login expired only takes the same person's login back (BLIND-10): nothing changes hands, so no
         // page prepares, and another account is refused at the callback. Changing who is signed in stays with 切换账号.
         const renew=url.pathname==='/api/personal/login'&&(desktop||!!session?.authenticated)&&service.expired();
@@ -322,13 +328,13 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         refreshPages.requirePrepared(url.searchParams.get('page')??'',service.accountLease(),url.searchParams.get('preparation')??'','logout');
         navigation=null;if(desktop)desktopNavigation=null;
         const scope=url.searchParams.get('scope')??'CURRENT_LOGIN';
-        if(scope!=='CURRENT_LOGIN'&&scope!=='ALL_MOLIS_PRODUCTS'){sendLocalWebJson(response,400,{error:readErrorWord('common.error.invalid')});return true;}
+        if(scope!=='CURRENT_LOGIN'&&scope!=='ALL_MOLIS_PRODUCTS'){sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid account request", { text_key: "common.error.invalid" }));return true;}
         const remoteRevoked=await service.logout(scope);
         nativeAttachment.clear();pendingNavigation=null;pendingBrowser=null;loginNonce=null;desktopNavigation=null;await environment?.ready(true);
         if(session){webSessions.remove(session);session=null;setSessionCookie();}
         sendLocalWebJson(response,200,{signedOut:true,remoteRevoked,redirectTo:home});return true;
       }
-      sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});
+      writeLocalJson(response, 405, { error: "Method not allowed" });
     }catch{
       const failedLogin=(['/api/personal/login','/api/personal/switch'].includes(url.pathname))&&navigation!==null&&navigation===pendingNavigation;
       if(failedLogin){
@@ -343,7 +349,7 @@ export function createPersonalAccountHttp(isNativeRequest: (request:IncomingMess
         const lease=service.accountLease(),preparation=refreshPages.snapshot(lease);if(preparation)refreshPages.cancel(preparation.ownerPageId,lease,preparation.id);
       }
       // Keep the user at a useful local surface, without echoing codes or upstream responses.
-      sendLocalWebJson(response,503,{error:readErrorWord('common.error.account-service-unavailable')});
+      sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "Account service unavailable", { text_key: "common.error.account-service-unavailable" }));
     }
     return true;
   }

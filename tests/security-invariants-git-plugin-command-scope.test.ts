@@ -231,8 +231,10 @@ test("S-git-plugin-command-scope ③ a pull request's title and description atta
   assert.deepEqual(plan("--title=- fix the parser", "--body=- first\n- second").argv, ["pr", "create", "--title=- fix the parser", "--body=- first\n- second"]);
   const description = "- 原因  和细节\r\n".repeat(2_000) + "最后一行 🟢";
   assert.equal(plan("--title=t", `--body=${description}`).argv.at(-1), `--body=${description}`);
-  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), { code: "vcs.args_too_large" });
-  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large" });
+  assert.throws(() => plan("--title=t", `--body=${description.repeat(2)}`), {
+    code: "vcs.args_too_large", text_key: "workbench.plugin-vcs.error.pr-body-too-large", text_args: { limit: 64 }, details: { option: "--body", max_bytes: 65_536 },
+  });
+  assert.throws(() => plan(`--title=${description}`), { code: "vcs.args_too_large", text_key: "common.error.too-large" });
   assert.throws(() => plan("--title=t", `--body=${description}`, "--body=another"), { code: "vcs.option_not_allowed" });
   assert.throws(() => plan("--title=t", "--body", "-x"), (error: ActionError) => error.code.startsWith("vcs."), "a separate value is still read as an option");
   assert.throws(() => plan("--title="), (error: ActionError) => error.code.startsWith("vcs."), "a pull request needs a title");
@@ -288,9 +290,11 @@ test("S-git-plugin-command-scope ⑤ a parent repository and a .git pointer else
   await writeFile(path.join(checkout, "long.txt"), sample);
   const input = { directory: derived, path: "long.txt" };
   assert.equal((await f.read.readFile({ ...input, max_bytes: bytes })).text, sample);
-  await assert.rejects(f.read.readFile({ ...input, max_bytes: bytes - 1 }), { code: "vcs.output_too_large" });
+  await assert.rejects(f.read.readFile({ ...input, max_bytes: bytes - 1 }), {
+    code: "vcs.output_too_large", text_key: "workbench.plugin-vcs.error.file-too-large", text_args: { limit: bytes - 1 }, details: { max_bytes: bytes - 1 },
+  });
   await writeFile(path.join(checkout, "other.bin"), Buffer.from([0]));
-  await assert.rejects(f.read.readFile({ directory: derived, path: "other.bin" }), { code: "vcs.file_invalid" });
+  await assert.rejects(f.read.readFile({ directory: derived, path: "other.bin" }), { code: "vcs.file_invalid", text_key: "workbench.project.error.text-only" });
   const namespace = path.dirname(checkout);
   await mkdir(path.join(namespace, "w2"));
   await writeFile(path.join(namespace, "w2", ".git"), `gitdir: ${path.join(f.root, "projects", "in", ".git")}\n`);
@@ -467,6 +471,25 @@ test("S-git-plugin-command-scope ⑨ S-11 writeReviewedFiles and publishIndex re
   assert.match(await git(f.out, "ls-files", "--stage", "--", "a.txt"), new RegExp(blobB, "u"));
   await git(f.out, "reset", "-q", "--", "a.txt");
   await w.close();
+});
+
+test("A reviewed write interrupted after the first file asks the person to check what changed", async t => {
+  const f = await fixture();
+  const files = ["first.txt", "second.txt"].map(name => ({ path: name, before_text: null, after_text: name, before_mode: null, after_mode: "100644" as const }));
+  const cancel = new AbortController();
+  const writer = f.writer(review(files), { signal: cancel.signal, before: async () => {
+    if ((await readdir(f.out)).includes("first.txt")) cancel.abort();
+  } });
+  t.after(async () => {
+    await writer.close();
+    for (const file of files) await rm(path.join(f.out, file.path), { force: true });
+  });
+  await assert.rejects(writer.writeReviewedFiles({ directory: { workspace_id: "out" },
+    files: files.map(({ path, after_text, after_mode }) => ({ path, before_fingerprint: null, after_text, after_mode })) }), {
+    code: "vcs.uncertain", text_key: "workbench.plugin-vcs.error.partial-write", recovery: "check_result", details: { written: 1 },
+  });
+  assert.equal(await readFile(path.join(f.out, "first.txt"), "utf8"), "first.txt");
+  await assert.rejects(lstat(path.join(f.out, "second.txt")), { code: "ENOENT" });
 });
 
 test("S-git-plugin-command-scope ⑩ writing outside a review's execution, a failing beforeEffect, a cancelled call, a stopped installation and a source run refused before execution start nothing", async () => {
@@ -737,8 +760,9 @@ test("S-53 C-02 the configuration listing's values stay inside the check: a toke
   await assert.rejects(() => client.run(v.diff), (error: unknown) => { unreadable = error; return true; });
   await writeFile(config, kept);
   for (const failure of [refusal, unreadable]) {
-    const error = failure as { message?: string; code?: string; details?: unknown; stack?: string };
-    for (const text of [error.message, error.code, JSON.stringify(error.details ?? null), error.stack]) assert.ok(!String(text).includes(token), "no configuration value leaves the check");
+    const error = failure as ActionError;
+    for (const text of [error.message, error.code, JSON.stringify(error.details ?? null), error.stack, error.text_key, JSON.stringify(error.text_args ?? null)])
+      assert.ok(!String(text).includes(token), "no configuration value leaves the check");
   }
   assert.ok(!JSON.stringify(v.records).includes(token), "no configuration value in a record");
 });
@@ -803,7 +827,7 @@ test("D8 VCS processes run without platform wall-clock timeouts and still termin
     program: process.execPath as never, argv: ["-e", "setInterval(() => {}, 1000)"], cwd: v.repo, env: {}, purpose: "run", signal: cancel.signal,
   });
   setTimeout(() => cancel.abort(new Error("user cancelled vcs")), 20);
-  await assert.rejects(pending, { code: "vcs.cancelled" });
+  await assert.rejects(pending, { code: "vcs.cancelled", text_key: "common.error.cancelled" });
 });
 
 test("BL removal executor binds target and data loss to the exact approved review", async () => {

@@ -7,6 +7,7 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { catalogIntegrationManifest } from "@molis-ai/molis-work-integration-catalog";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { HOST_SEARCH_PATH_ENV } from "@molis-ai/molis-work-service-runtime-host";
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { useLocalCli } from "./fixtures/connector-local-cli.js";
 import { oauthNetwork } from "./fixtures/oauth-network.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -73,6 +74,6 @@ test("S-36 a PowerShell module that is not a plain module name is refused when t
     ...service, auth: { ...service.auth, methods: service.auth.methods.map(method => method.kind === "cli" ? { ...method, powershell_module } : method) },
   }] });
   for (const name of ["X; Remove-Item ~", "X' ; exit 0 #", "$(whoami)", "Mod`ule", "-Force", "", "a b", "x".repeat(129)])
-    assert.throws(() => declare(name), /declares a PowerShell module that is not a plain module name/u, JSON.stringify(name));
+    assert.throws(() => declare(name), declarationRefusal(/declares a PowerShell module that is not a plain module name/u), JSON.stringify(name));
   assert.doesNotThrow(() => declare("Microsoft.Graph.Authentication"));
 });

@@ -129,15 +129,15 @@ test("RAC-2541: a verification address that is not https, carries an account, po
   for (const address of ["http://github.com/login/device", "https://user:pass@github.com/login/device", "https://github.com:8443/login/device", "https://github.com/login/device#x",
     "https://evil.example/login/device", "https://github.com.evil.example/login/device", "https://gist.github.com/login/device", "not a url", "", `https://github.com/login/device?x=${"a".repeat(2100)}`]) {
     remote.options.verification = address;
-    await assert.rejects(startDeviceOAuth(home, START), /验证地址/u, address);
+    await assert.rejects(startDeviceOAuth(home, START), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.device-address" }, address);
     remote.options.verification = undefined;
   }
   remote.options.complete = `https://github.com/login/device?user_code=${"A".repeat(2100)}`;
-  await assert.rejects(startDeviceOAuth(home, START), /验证地址/u, "the address with the code filled in is bounded too");
+  await assert.rejects(startDeviceOAuth(home, START), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.device-address" }, "the address with the code filled in is bounded too");
   remote.options.complete = "https://evil.example/login/device?user_code=ABCD-EFGH";
-  await assert.rejects(startDeviceOAuth(home, START), /验证地址/u, "the address with the code filled in is judged as strictly");
+  await assert.rejects(startDeviceOAuth(home, START), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.device-address" }, "the address with the code filled in is judged as strictly");
   remote.options.complete = undefined;
-  for (const code of ["", "ab\ncd", "<script>", "x".repeat(65)]) { remote.options.userCode = code; await assert.rejects(startDeviceOAuth(home, START), /设备码无效/u, code); }
+  for (const code of ["", "ab\ncd", "<script>", "x".repeat(65)]) { remote.options.userCode = code; await assert.rejects(startDeviceOAuth(home, START), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.device-code" }, code); }
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
   assert.equal(remote.of(TOKEN_URL).length, 0);
   // The address with the code filled in is handed over when it passes.
@@ -210,7 +210,7 @@ test("RAC-2543: an authorization that ends without a token writes only its statu
     assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
     assert.ok(!secrets.get("device"), "the device code is gone with the authorization");
     time.advance(6);
-    await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }), /授权会话不存在或已过期/u, "the record is gone");
+    await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-expired" }, "the record is gone");
     assert.equal(remote.of(USER_URL).length, 0);
   }
 });
@@ -411,7 +411,7 @@ test("RAC-2544: a reauthorization of a device connection is the same account: an
   const before = connectionState(home, connection);
   const other = await startDeviceOAuth(home, { ...START, connectionId: connection });
   time.advance(6); remote.options.polls = [{ ...tokenAnswer, access_token: "access-3" }];
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: other.state }), /新增一条连接/u);
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: other.state }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.account-unconfirmed" });
   assert.equal(connectionState(home, connection), before);
   // A connection of the old device flow's shape has no account to compare: it is not reauthorized, the person adds a new one.
   const old = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "Old device", token: "old-device-token", authMethod: "oauth" }));
@@ -419,7 +419,7 @@ test("RAC-2544: a reauthorization of a device connection is the same account: an
   remote.options.user = { id: 12, login: "octo" };
   const again = await startDeviceOAuth(home, { ...START, connectionId: old.connection_id });
   time.advance(6); remote.options.polls = [tokenAnswer];
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }), /新增一条连接/u);
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.account-unconfirmed" });
   assert.equal(JSON.stringify(withConnectorConnections(home, store => store.require(old.connection_id))), oldBefore);
 });
 
@@ -435,7 +435,7 @@ test("S-37 a new device reauthorization aborts the pending token poll for the sa
   const entered = Promise.withResolvers<AbortSignal | undefined>(), release = Promise.withResolvers<void>();
   remote.options.tokenPoll = (_body, signal) => { entered.resolve(signal); return release.promise; };
   time.advance(6);
-  const refused = assert.rejects(poll(stale.state), /设备授权未完成/u);
+  const refused = assert.rejects(poll(stale.state), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.authorization-incomplete" });
   try {
     const signal = await entered.promise;
     const newer = await restart();
@@ -461,7 +461,7 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
   time.advance(6);
   // The registration is gone: nothing is sent, and the authorization ends.
   current = undefined;
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, undefined, owners), /停用或变更/u);
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }, undefined, owners), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-owner" });
   assert.equal(remote.of(TOKEN_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
   for (const change of [{ plugin_id: "296d2525-b2bf-43fb-bdc6-a908599c22b8" }, { install_id: "install-2" },
@@ -470,7 +470,7 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
     const again = await startDeviceOAuth(home, START, undefined, owners);
     time.advance(6);
     current = { ...owner, ...change };
-    await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }, undefined, owners), /变更/u);
+    await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: again.state }, undefined, owners), { code: "connector.connection.invalid", text_key: "method" in change ? "workbench.connectors.error.oauth-changed" : "workbench.connectors.error.oauth-owner" });
   }
   assert.equal(remote.of(TOKEN_URL).length, 0);
   // Losing the registration while polling refuses the token before the account is read.
@@ -478,7 +478,7 @@ test("RAC-2544: the declaring plugin and its method are judged before every requ
   const last = await startDeviceOAuth(home, START, undefined, owners);
   time.advance(6);
   remote.options.tokenPoll = () => { current = undefined; return Response.json(tokenAnswer); };
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: last.state }, undefined, owners), { message: /插件在授权期间已停用或变更/ });
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: last.state }, undefined, owners), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-owner" });
   assert.equal(remote.of(TOKEN_URL).length, 1);
   assert.equal(remote.of(USER_URL).length, 0);
   assert.deepEqual(withConnectorConnections(home, store => store.list()), []);
@@ -490,13 +490,13 @@ test("RAC-2545: a token is claimed once, and a state the Host never issued, or i
   time.advance(6); remote.options.polls = [tokenAnswer];
   await pollDeviceOAuth(home, { origin: ORIGIN, state: started.state });
   time.advance(6);
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }), /授权会话不存在或已过期/u, "a second poll finds the record taken");
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: started.state }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-expired" }, "a second poll finds the record taken");
   assert.equal(remote.of(TOKEN_URL).length, 1);
   assert.equal(withConnectorConnections(home, store => store.list()).length, 1);
   // A state the Host never issued, or issued for another origin, reads nothing.
-  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: "forged" }), { message: /授权状态无效/ });
+  await assert.rejects(pollDeviceOAuth(home, { origin: ORIGIN, state: "forged" }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.state-invalid" });
   const other = await startDeviceOAuth(home, { ...START, displayName: "Other" });
-  await assert.rejects(pollDeviceOAuth(home, { origin: "http://127.0.0.1:19999", state: other.state }), { message: /授权会话不存在或已过期/ });
+  await assert.rejects(pollDeviceOAuth(home, { origin: "http://127.0.0.1:19999", state: other.state }), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.session-expired" });
   assert.equal(remote.of(TOKEN_URL).length, 1);
 });
 
@@ -511,7 +511,7 @@ test("RAC-2546: GitHub's product client comes from MOLIS_WORK_CONNECTOR_GITHUB_O
   process.env.MOLIS_WORK_GITHUB_CLIENT_ID = "old-name-app"; process.env.GITHUB_CLIENT_ID = "older-name-app";
   const input = { serviceId: "github", displayName: "GitHub", origin: ORIGIN };
   assert.equal(await deviceLoginReady(), false);
-  await assert.rejects(startDeviceOAuth(home, input), /Client ID/u, "neither the old names nor the saved client make it ready");
+  await assert.rejects(startDeviceOAuth(home, input), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-id" }, "neither the old names nor the saved client make it ready");
   assert.equal(remote.sent.length, 0);
   process.env.MOLIS_WORK_CONNECTOR_GITHUB_OAUTH_CLIENT_ID = "product-app";
   assert.equal(await deviceLoginReady(), true, "a device client needs no secret");
@@ -524,7 +524,7 @@ test("RAC-2547: a GitHub connection of the dedicated flow's shape is reauth_requ
   const stale = withConnectorConnections(home, store => store.createToken({ serviceId: "github", displayName: "GitHub · octo", token: "stale-device-token", authMethod: "oauth" }));
   const view = listConnectorConnectionViews(home, "github")[0] as { state: string };
   assert.equal(view.state, "reauth_required");
-  await assert.rejects(resolveApiConnection(home, stale.connection_id, connectorControl(), "github"), { message: /旧的授权方式/ });
+  await assert.rejects(resolveApiConnection(home, stale.connection_id, connectorControl(), "github"), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.replaced-auth" });
   assert.equal(await resolveApiConnection(home, stale.connection_id, connectorControl(), "github", "if_available"), null);
   assert.deepEqual(remote.sent, []);
   // A pasted token is read as it always was.
@@ -534,8 +534,8 @@ test("RAC-2547: a GitHub connection of the dedicated flow's shape is reauth_requ
   const web = await startApiOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "own-app", clientSecret: "own-secret", origin: ORIGIN });
   assert.equal(new URL(web.authorization_url).origin + new URL(web.authorization_url).pathname, "https://github.com/login/oauth/authorize");
   await assert.rejects(startApiOAuth(home, { serviceId: "github", displayName: "GitHub", clientId: "own-app", origin: ORIGIN }, undefined,
-    async (_service, grant) => (grant === "device" ? (await homeIntegrationRegistry(home)).oauthOwner("github", grant) : undefined)), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no authorization-code method, no web flow");
-  await assert.rejects(startDeviceOAuth(home, START, undefined, async () => undefined), /没有已启用的宿主插件声明这个服务的 OAuth 连接/u, "no device method, no device flow");
+    async (_service, grant) => (grant === "device" ? (await homeIntegrationRegistry(home)).oauthOwner("github", grant) : undefined)), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-unavailable" }, "no authorization-code method, no web flow");
+  await assert.rejects(startDeviceOAuth(home, START, undefined, async () => undefined), { code: "connector.connection.invalid", text_key: "workbench.connectors.error.oauth-unavailable" }, "no device method, no device flow");
 });
 
 test("RAC-2548: the verification address is compared as a parsed origin, so spelling does not make a lookalike the same", async t => {

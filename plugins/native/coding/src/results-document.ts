@@ -31,11 +31,11 @@ function codingChangeSetMarkdown(change: CodingChangeSet): string {
  */
 function readCodingResultDocument(context: PluginStartContext, ref: ArtifactReference): CodingResultDocument {
   const artifacts = codingArtifacts(context);
-  if (!context.services?.processItems) throw new ActionError("actions.unredeemed", "Coding 需要项目过程项服务");
+  if (!context.services?.processItems) throw new ActionError("actions.unredeemed", "Process item service is missing", { text_key: "common.error.unavailable" });
   const record = artifacts.readOwn(ref) ?? context.services.processItems.readOwn(ref);
-  if (!record || record.project_id !== context.project_id || record.lifecycle_state !== "active") throw codingResultErrors.shelf_material_invalid("原成果已归档或不属于当前项目");
+  if (!record || record.project_id !== context.project_id || record.lifecycle_state !== "active") throw codingResultErrors.shelf_material_invalid("Result is inactive or outside the project", { key: "coding.error.result-inactive" });
   const report = codingReportPreview(record), changes = codingChangeSetPreview(record);
-  if (!report && !changes) throw codingResultErrors.shelf_material_invalid("这份成果不是可接收的 Coding 固定报告或固定变更");
+  if (!report && !changes) throw codingResultErrors.shelf_material_invalid("Result is not a fixed report or change set", { key: "coding.error.result-unsupported" });
   const value = report ?? changes!;
   return { reference: value.reference, title: value.title, saved_at: value.saved_at, markdown: report ? report.body_markdown : codingChangeSetMarkdown(changes!.change) };
 }

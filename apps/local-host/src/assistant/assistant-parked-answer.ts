@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTerminalAgentPhase, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { assistantFailure } from "./assistant-error.js";
+import { assistantFailureWords } from "./assistant-error.js";
 
 /**
  * A question the Assistant asked before a restart, answered after it (specs/ai-interaction-experience §15.9, BL-156). A
@@ -30,10 +30,10 @@ export function sessionProblem(recovery: AgentSessionView["recovery"], runs: Par
  */
 export async function roundAfterParkedAnswer(start: () => Promise<unknown>, look: () => Promise<unknown>): Promise<string | undefined> {
   try { await start(); return undefined; } catch (error) {
-    if ((error as { code?: unknown }).code !== "agent.session_busy") return assistantFailure(error).message;
+    if ((error as { code?: unknown }).code !== "agent.session_busy") return assistantFailureWords(error);
   }
   await look().catch(() => undefined);
-  try { await start(); return undefined; } catch (error) { return assistantFailure(error).message; }
+  try { await start(); return undefined; } catch (error) { return assistantFailureWords(error); }
 }
 
 /**

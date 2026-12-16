@@ -12,7 +12,7 @@ import type {
   ProjectWorkspaceMembership,
   ProjectWorkspaceRef,
 } from "@molis-ai/molis-work-contracts/modules/projects";
-import { directoryReadOnly, projectCatalogErrors as catalogErrors, projectDirectoryErrors } from "@molis-ai/molis-work-contracts/modules/projects";
+import { directoryReadOnly, projectCatalogErrors as errors, projectDirectoryErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { isProjectOutputWorkspaceId, PROJECT_OUTPUT_PATH_PREFIX, projectOutputId } from "./project-output.js";
@@ -123,7 +123,7 @@ export class ProjectWorkspaceService {
   /** Where a read, a write or a run that names no folder goes. Every registered project has one; a project in the recycle bin answers none. */
   defaultDirectory(projectId: string): ProjectWorkspaceRef {
     const chosen = this.repository.workspaces.projectDirectoryRows(this.requiredProjectId(projectId)).find(row => row.is_default);
-    if (!chosen) throw catalogErrors.project_storage_invalid("这个项目没有默认工作目录（项目可能在回收站里）");
+    if (!chosen) throw errors.project_storage_invalid("Project has no default working directory", { key: "workbench.projects.error.no-default-directory" });
     return { workspace_id: chosen.workspace_id, canonical_path: chosen.canonical_path, realpath_verified: chosen.realpath_verified, display_name: chosen.display_name };
   }
 
@@ -190,7 +190,7 @@ export class ProjectWorkspaceService {
 
   requireDirectory(workspaceId: string): ProjectWorkspaceDirectoryRecord {
     const record = this.listDirectory().find((workspace) => workspace.workspace_id === workspaceId);
-    if (!record) throw catalogErrors.workspace_membership_not_found("找不到这条工作目录记录");
+    if (!record) throw errors.workspace_membership_not_found("Workspace record not found", { key: "workbench.projects.error.directory-not-found" });
     return record;
   }
 
@@ -202,17 +202,17 @@ export class ProjectWorkspaceService {
    * project's default location itself has a row, so anywhere else there is refused (`projects.directory_duplicate`).
    */
   private link(projectId: string, actorId: string, candidate: string, intent: "explicit" | "session"): { workspace_id: string; created: boolean } | null {
-    if (typeof candidate !== "string" || !path.isAbsolute(candidate)) throw catalogErrors.workspace_required("工作目录必须是绝对路径");
+    if (typeof candidate !== "string" || !path.isAbsolute(candidate)) throw errors.workspace_required("Workspace path must be absolute", { key: "workbench.projects.error.absolute-path-required" });
     const boundBy = intent === "session" ? toolBoundBy(actorId) : actorId;
     const place = this.repository.workspaces.placeOf(candidate);
     if (place.kind === "inside-outputs") {
-      if (intent === "explicit") throw projectDirectoryErrors.directory_duplicate("这个位置在 Molis Work 存放默认位置的文件夹里，只能关联某个项目的默认位置本身");
+      if (intent === "explicit") throw projectDirectoryErrors.directory_duplicate("Expected a project output root within the output directory", { key: "workbench.projects.error.default-location-only" });
       return null;
     }
     if (place.kind === "project-output") {
       const owner = place.project_id === projectId ? projectId : this.repository.projects.getProject(place.project_id)?.project_id;
       if (!owner) {
-        if (intent === "explicit") throw projectDirectoryErrors.directory_missing("找不到这个项目的默认位置");
+        if (intent === "explicit") throw projectDirectoryErrors.directory_missing("Project output directory not found", { key: "workbench.projects.error.default-location-missing" });
         return null;
       }
       return this.member(place.row?.workspace_id ?? this.outputRowOf(owner), projectId, actorId, boundBy);
@@ -220,7 +220,7 @@ export class ProjectWorkspaceService {
     let verified = false;
     try { verified = statSync(realpathSync.native(place.canonical_path)).isDirectory(); } catch { verified = false; }
     if (!verified) {
-      if (intent === "explicit") throw projectDirectoryErrors.directory_missing("找不到这个文件夹，或没有权限读取它");
+      if (intent === "explicit") throw projectDirectoryErrors.directory_missing("Directory is missing or unreadable", { key: "workbench.projects.error.folder-inaccessible" });
       return null;
     }
     let workspaceId = place.row?.workspace_id;
@@ -247,8 +247,8 @@ export class ProjectWorkspaceService {
   /** The person unlinks a folder: the files stay where they are. The default directory is changed first, so the project always has one. */
   private remove(current: ProjectDirectories, workspaceId: string, projectId: string, actorId: string): void {
     const directory = current.directories.find(item => item.workspace_id === workspaceId);
-    if (!directory) throw catalogErrors.workspace_membership_not_found("这个文件夹不是当前项目的目录");
-    if (directory.default) throw new ActionError("actions.input_invalid", "这是默认工作目录，先选另一个默认工作目录再移除它");
+    if (!directory) throw errors.workspace_membership_not_found("Directory does not belong to this project", { key: "workbench.projects.error.folder-not-linked" });
+    if (directory.default) throw new ActionError("actions.input_invalid", "Cannot remove the default working directory", { text_key: "workbench.projects.error.remove-default" });
     this.repository.workspaces.removeWorkspaceMembership(workspaceId, projectId);
     this.repository.workspaces.removeWorkspaceIfEmpty(workspaceId);
     this.appendEvent(projectId, "project.workspace_unlinked", actorId, { workspace_id: workspaceId });
@@ -260,8 +260,8 @@ export class ProjectWorkspaceService {
    */
   private checkAccess(current: ProjectDirectories, workspaceId: string, access: DirectoryAccess, projectId: string, actorId: string): void {
     const directory = current.directories.find(item => item.workspace_id === workspaceId);
-    if (!directory) throw catalogErrors.workspace_membership_not_found("这个文件夹不是当前项目的目录");
-    if (directory.default && access === "read") throw new ActionError("actions.input_invalid", "默认工作目录总是可读写；先选另一个默认工作目录，再把它设为只读");
+    if (!directory) throw errors.workspace_membership_not_found("Directory does not belong to this project", { key: "workbench.projects.error.folder-not-linked" });
+    if (directory.default && access === "read") throw new ActionError("actions.input_invalid", "Cannot make the default working directory read-only", { text_key: "workbench.projects.error.read-only-default" });
     if (directory.access !== access) this.appendEvent(projectId, "project.workspace_access_set", actorId, { workspace_id: workspaceId, access });
   }
 
@@ -288,7 +288,7 @@ export class ProjectWorkspaceService {
   /** A `DirectoryTarget` as one of this project's folders: an existing one (claimed when the person chose it), a path linked now, or this project's default location. */
   private target(current: ProjectDirectories, target: DirectoryTarget, projectId: string, actorId: string): { workspace_id: string; created: boolean } {
     if ("workspace_id" in target) {
-      if (!current.directories.some(item => item.workspace_id === target.workspace_id)) throw catalogErrors.workspace_membership_not_found("这个文件夹不是当前项目的目录");
+      if (!current.directories.some(item => item.workspace_id === target.workspace_id)) throw errors.workspace_membership_not_found("Directory does not belong to this project", { key: "workbench.projects.error.folder-not-linked" });
       return this.member(target.workspace_id, projectId, actorId, actorId);
     }
     if ("workspace_path" in target) return this.link(projectId, actorId, target.workspace_path, "explicit")!;
@@ -307,15 +307,15 @@ export class ProjectWorkspaceService {
   /** The folder moved: only a folder that is gone may be repaired, its id stays, and every project linked to it follows (§3). */
   private repair(current: ProjectDirectories, workspaceId: string, workspacePath: string, actorId: string): void {
     const directory = current.directories.find(item => item.workspace_id === workspaceId);
-    if (!directory) throw catalogErrors.workspace_membership_not_found("这个文件夹不是当前项目的目录");
-    if (directory.state !== "missing") throw new ActionError("actions.input_invalid", "这个文件夹还在原处，不用修复；要换成别的文件夹，先移除再添加");
-    if (typeof workspacePath !== "string" || !path.isAbsolute(workspacePath)) throw catalogErrors.workspace_required("新的工作目录必须是绝对路径");
+    if (!directory) throw errors.workspace_membership_not_found("Directory does not belong to this project", { key: "workbench.projects.error.folder-not-linked" });
+    if (directory.state !== "missing") throw new ActionError("actions.input_invalid", "Cannot repair a directory that is still present", { text_key: "workbench.projects.error.repair-existing" });
+    if (typeof workspacePath !== "string" || !path.isAbsolute(workspacePath)) throw errors.workspace_required("Workspace path must be absolute", { key: "workbench.projects.error.absolute-path-required" });
     const place = this.repository.workspaces.placeOf(workspacePath);
-    if (place.kind !== "folder") throw projectDirectoryErrors.directory_duplicate("不能把文件夹修到 Molis Work 存放默认位置的文件夹里");
+    if (place.kind !== "folder") throw projectDirectoryErrors.directory_duplicate("Cannot repair a directory inside the output directory", { key: "workbench.projects.error.repair-output" });
     let isDir = false;
     try { isDir = statSync(realpathSync.native(place.canonical_path)).isDirectory(); } catch { isDir = false; }
-    if (!isDir) throw projectDirectoryErrors.directory_missing("找不到新的位置，或没有权限读取它");
-    if (place.row) throw projectDirectoryErrors.directory_duplicate("新的位置已经是另一个目录，不会合并两个目录");
+    if (!isDir) throw projectDirectoryErrors.directory_missing("Directory is missing or unreadable", { key: "workbench.projects.error.folder-inaccessible" });
+    if (place.row) throw projectDirectoryErrors.directory_duplicate("Replacement path belongs to another workspace", { key: "workbench.projects.error.folder-already-used" });
     if (this.repository.workspaces.hasSourceLinks(workspaceId)) this.assertOutsideHome(place.canonical_path);
     this.repository.workspaces.repairWorkspacePath(workspaceId, place.canonical_path, path.basename(place.canonical_path) || place.canonical_path, this.now());
     for (const projectId of this.repository.workspaces.projectsOf(workspaceId)) {
@@ -325,17 +325,17 @@ export class ProjectWorkspaceService {
 
   /** Names this project's folder for another device's directory (§3 「另一台设备上的引用」); the user only, by the action's declaration. */
   private mapSource(current: ProjectDirectories, sourceWorkspaceId: string, target: DirectoryTarget, projectId: string, actorId: string): void {
-    if (current.directories.some(item => item.workspace_id === sourceWorkspaceId)) throw projectDirectoryErrors.directory_duplicate("这个目录已经是当前项目的文件夹，不需要指定");
+    if (current.directories.some(item => item.workspace_id === sourceWorkspaceId)) throw projectDirectoryErrors.directory_duplicate("Source directory already belongs to this project", { key: "workbench.projects.error.folder-already-linked" });
     if ("workspace_path" in target) {
       const place = this.repository.workspaces.placeOf(target.workspace_path);
       if (place.kind === "folder") {
         try {
           const resolved = realpathSync.native(place.canonical_path);
-          if (!statSync(resolved).isDirectory()) throw projectDirectoryErrors.directory_missing("找不到这个文件夹，或没有权限读取它");
+          if (!statSync(resolved).isDirectory()) throw projectDirectoryErrors.directory_missing("Directory is missing or unreadable", { key: "workbench.projects.error.folder-inaccessible" });
           this.assertOutsideHome(resolved);
         } catch (error) {
           if (error instanceof ActionError) throw error;
-          throw projectDirectoryErrors.directory_missing("找不到这个文件夹，或没有权限读取它");
+          throw projectDirectoryErrors.directory_missing("Directory is missing or unreadable", { key: "workbench.projects.error.folder-inaccessible" });
         }
       }
     }
@@ -357,7 +357,7 @@ export class ProjectWorkspaceService {
     try { home = realpathSync.native(home); } catch { /* compared as given */ }
     try { target = realpathSync.native(target); } catch { /* compared as given */ }
     if (inside(path.relative(home, target)) || inside(path.relative(target, home))) {
-      throw new ActionError("actions.input_invalid", "这个文件夹和 Molis Work 的数据目录互相包含，不能用来对应另一台设备的文件夹");
+      throw new ActionError("actions.input_invalid", "Mapped directory overlaps the application data directory", { text_key: "workbench.projects.error.folder-overlaps-data" });
     }
   }
 
@@ -380,20 +380,20 @@ export class ProjectWorkspaceService {
 
   private requiredProjectId(value: string): string {
     const projectId = value.trim();
-    if (!projectId) throw catalogErrors.project_not_found("项目 ID 不能为空");
-    if (!this.repository.projects.getProject(projectId)) throw catalogErrors.project_not_found("找不到 Molis Work 项目");
+    if (!projectId) throw errors.project_not_found("Missing project ID", { key: "common.error.not-found" });
+    if (!this.repository.projects.getProject(projectId)) throw errors.project_not_found("Project not found", { key: "workbench.index.project-not-found" });
     return projectId;
   }
 
   private requiredWorkspaceId(value: string): string {
     const workspaceId = value.trim();
-    if (!workspaceId) throw catalogErrors.workspace_required("必须选择一个项目目录");
+    if (!workspaceId) throw errors.workspace_required("Missing project directory selection", { key: "workbench.projects.error.directory-required" });
     return workspaceId;
   }
 
   private requiredActorId(value: string): string {
     const actorId = value.trim();
-    if (!actorId) throw catalogErrors.user_confirmation_required("项目操作必须记录执行者");
+    if (!actorId) throw errors.user_confirmation_required("Missing actor for project operation", { key: "common.error.invalid" });
     return actorId;
   }
 }

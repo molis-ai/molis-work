@@ -1,6 +1,6 @@
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { sceneMismatchUnavailable, subjectOfferMismatch, type ActionService, type ActionSelection } from "@molis-ai/molis-work-kernel";
-import { sceneConfigurationActions, ActionError, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sceneConfigurationActions, ActionError, actionErrorFromAvailability, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionReference, type ActionSceneView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostSceneClient, LocalHostOptions } from "./local-host-types.js";
 import { hostAuthorityContext, snapshotCaller } from "./local-host-caller.js";
 import { normalizeReference } from "./local-host-project-line.js";
@@ -32,7 +32,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
   const prepare = async (caller: ActionCallContext): Promise<ActionCallContext> => {
     host.assertRunning();
     caller.signal?.throwIfAborted();
-    if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "场景上下文与项目不一致");
+    if (caller.project_id !== (project?.project_id ?? null)) throw new ActionError("actions.scope_mismatch", "Scene context project mismatch", { text_key: "common.error.forbidden" });
     const bound = hostAuthorityContext(verifiedCaller(snapshotCaller(caller)), () => host.authorityCurrent(project));
     if (project) await host.withRuntime(project, () => undefined);
     caller.signal?.throwIfAborted();
@@ -66,7 +66,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
   ) => {
     const raw = await host.actionService.sceneViewOneAsync(caller, sceneRef, judgment);
     const scene = raw ? (await withPolicy(caller, [raw], () => host.discoverActions(caller), judgment))[0] : undefined;
-    if (!scene) throw new ActionError("actions.scene_missing", "场景不存在或不可访问");
+    if (!scene) throw new ActionError("actions.scene_missing", "Scene missing or inaccessible", { text_key: "workbench.scene.error.missing" });
     const availability = use === "configure" ? scene.configuration_availability : scene.availability;
     const stored = typeof use === "object" ? use.run : undefined, mismatch = scene.mismatch;
     const refused = !availability.available ? availability : !mismatch ? undefined
@@ -74,7 +74,7 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         : mismatch.code === "judgment_missing" ? (await host.actionService.usages(caller, judgment, sceneRef)).find(usage => usage.binding_id === stored)?.availability
           ?? sceneMismatchUnavailable("actions.binding_invalid", mismatch)
           : sceneMismatchUnavailable("actions.binding_invalid", mismatch);
-    if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { kind: refused.kind, text_key: refused.text_key, text_args: refused.text_args });
+    if (refused && !refused.available) throw actionErrorFromAvailability(refused);
   };
   const queue = <Result>(id: string, version: number, operation: () => Promise<Result>) => host.queueScene(project, id, version, operation);
   return {
@@ -111,14 +111,14 @@ export function createSceneClient(host: SceneHost, reference?: LocalHostProjectR
         const source = availableScenes.find(scene => scene.definition.scene_id === target.scene_id && scene.definition.version === target.scene_version && scene.provider.provider_id === target.provider_id);
         const management = source ? sceneConfigurationActions(source.definition) : undefined;
         const managed = (definition: ActionDefinition | undefined) => actions.find(action => action.capability_id === definition?.capability_id && action.provider.provider_id === target.provider_id)?.availability
-          ?? { available: false as const, code: "actions.forbidden", reason: "当前调用者未获此场景操作的授权" };
+          ?? { available: false as const, code: "actions.forbidden", reason: "Caller lacks scene permission", text_key: "common.error.forbidden" };
         const disable = managed(management?.disable), enable = managed(management?.enable);
         const configurationAvailability = !target.configuration_availability.available ? target.configuration_availability
-          : !source ? { available: false as const, code: "actions.scene_missing", reason: "此用途已不存在" } : !source.configuration_availability.available ? source.configuration_availability : disable;
+          : !source ? { available: false as const, code: "actions.scene_missing", reason: "Scene no longer exists", text_key: "workbench.scene.error.missing" } : !source.configuration_availability.available ? source.configuration_availability : disable;
         return { ...target, configuration_availability: configurationAvailability, availability: !target.availability.available ? target.availability
-          : !source ? { available: false as const, code: "actions.scene_missing", reason: "此用途已不存在" }
+          : !source ? { available: false as const, code: "actions.scene_missing", reason: "Scene no longer exists", text_key: "workbench.scene.error.missing" }
             : !source.availability.available ? source.availability : source.mismatch ? sceneMismatchUnavailable("actions.scene_incompatible", source.mismatch)
-              : !enable.available ? enable : judgment ? fn?.availability ?? { available: false as const, code: "actions.forbidden", reason: "判断能力不可访问" } : target.availability };
+              : !enable.available ? enable : judgment ? fn?.availability ?? { available: false as const, code: "actions.forbidden", reason: "Judgment action inaccessible", text_key: "common.error.forbidden" } : target.availability };
       });
     },
     bind: async (caller, binding, options) => {

@@ -283,7 +283,8 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   const failures: Array<{ code?: string; status?: number }> = [];
   const prefix = `/projects/project-a/api/plugins/${builtinPluginUuid("images")}`;
 
-  const mockFetch = async (input: string, init?: { method?: string; body?: string }) => {
+  const postKeys: (string | null)[] = [];
+  const mockFetch = async (input: string, init?: { method?: string; body?: string; headers?: HeadersInit }) => {
     const url = String(input), method = init?.method ?? "GET";
     if (method === "GET" && url.endsWith("/connections")) {
       const data = await client.invoke(actions.connections, {});
@@ -296,6 +297,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     if (method === "POST" && url.endsWith("/jobs")) {
       const body = JSON.parse(init?.body ?? "{}") as Record<string, unknown>;
       posts.push(body);
+      postKeys.push(new Headers(init?.headers).get("x-molis-work-idempotency-key"));
       const result = await client.invoke(actions.start, body as unknown as (typeof actions.start extends ActionDefinition<infer Input, unknown> ? Input : never));
       accepted.push({ status: 202, id: result.job.id });
       if (posts.length === 1) {
@@ -334,13 +336,13 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   vm.runInContext(pageTextScript("zh", "images"), ctx);
   vm.runInContext(UI_REQUEST_CLIENT_SCRIPT, ctx);
   const realRequest = (win as { molisWorkRequest: (...args: unknown[]) => Promise<unknown> }).molisWorkRequest;
-  (win as { molisWorkRequest: (...args: unknown[]) => Promise<unknown> }).molisWorkRequest = async (...args: unknown[]) => {
+  (win as { molisWorkRequest: (...args: unknown[]) => Promise<unknown> }).molisWorkRequest = Object.assign(async (...args: unknown[]) => {
     try { return await realRequest(...args); }
     catch (error) {
       failures.push({ code: (error as { code?: string }).code, status: (error as { status?: number }).status });
       throw error;
     }
-  };
+  }, realRequest);
 
   const visibleCallbacks: Array<(signal: AbortSignal) => void> = [];
   const life = {
@@ -389,6 +391,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   assert.equal(posts.length, 2, "the person explicitly retries once");
   assert.deepEqual(posts[1], posts[0], "the retry keeps the exact original body and request_id");
   assert.equal(posts[0]!.request_id, storedAfterFirst.pending!.request_id);
+  assert.deepEqual(postKeys, [posts[0]!.request_id, posts[0]!.request_id], "an explicit retry reuses the write key");
   assert.equal(posts[0]!.connection_id, connection.id);
   assert.equal(JSON.stringify(Object.fromEntries(Object.entries(posts[0]!).filter(([k]) => k !== "request_id"))), storedAfterFirst.pending!.fingerprint);
   assert.equal(accepted[0]!.status, 202);

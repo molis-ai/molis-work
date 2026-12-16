@@ -104,7 +104,7 @@ export class FeedConnectorSync {
           { operation_id: operationId, error_code: errorCode },
         );
       });
-      throw feedErrors.source_sync_interrupted("连接器同步未取得可信终态，本次没有写成成功；可稍后安全重试。");
+      throw feedErrors.source_sync_interrupted("Connector pull ended without a confirmed result", { key: "feed.error.pull-interrupted" });
     }
     await beforeEffect();
     const completedAt = new Date().toISOString();
@@ -120,9 +120,6 @@ export class FeedConnectorSync {
       const action = typeof connectorReceipt.recovery_action === "string"
         ? connectorReceipt.recovery_action
         : undefined;
-      const publicMessage = failure === "needs_auth"
-        ? `${source.name} 授权已失效或不可用，请打开任务设置中的“管理账号连接”重新授权。`
-        : action ? `${message} — ${action}` : message;
       await write(() => {
         const latest = this.feed.sources.get(this.projectId, source.source_id);
         const retrySchedule = failure === "rate_limited"
@@ -143,10 +140,11 @@ export class FeedConnectorSync {
           ...(action ? { action } : {}),
           ...(retryAfterAt ? { retry_after_at: retryAfterAt } : {}),
         });
-        this.recordActionableSourceFault(latest, listenerResult.error_code!, publicMessage, completedAt);
+        this.recordActionableSourceFault(latest, listenerResult.error_code!, completedAt);
       });
       await this.feed.flushPendingJudgments();
-      throw feedErrors.connector_failed(publicMessage, { error_code: listenerResult.error_code! });
+      throw feedErrors.connector_failed("Account source pull failed", connectorFailureText(failure, source.name), { error_code: listenerResult.error_code! },
+        failure === "needs_auth" ? "reconnect" : undefined);
     }
     const mode = connectorReceipt.mode === "fixture" ? "fixture" : "live";
     const cursor = listener.checkpoint().cursor;
@@ -186,10 +184,9 @@ export class FeedConnectorSync {
   private recordActionableSourceFault(
     source: FeedSourceRecord,
     errorCode: string,
-    message: string,
     at: string,
   ): void {
-    const publicError = toFeedPublicError({ code: errorCode, message });
+    const publicError = toFeedPublicError({ code: errorCode });
     if (publicError.retryable || !["auth", "configuration", "stale_cursor"].includes(publicError.category)) return;
     const stored = this.feed.createInboxEntry({
       projectId: this.projectId,
@@ -212,16 +209,25 @@ export class FeedConnectorSync {
 
 }
 
+/** The provider's receipt stays in the journal. The refusal uses its structured failure, never the provider's prose. */
+function connectorFailureText(failure: string, name: string) {
+  if (failure === "needs_auth") return { key: "feed.error.source-reauthorize", args: { name } };
+  if (failure === "configuration") return { key: "feed.error.pull-configuration" };
+  if (failure === "rate_limited") return { key: "feed.error.pull-rate-limited" };
+  if (failure === "stale_history") return { key: "feed.error.pull-history-expired" };
+  return { key: "feed.run.source-unavailable" };
+}
+
 /** Refuses a source a connector pull cannot run on: not an account connector, disconnected, or paused. */
 function assertConnectorPullable(source: FeedSourceRecord): void {
   if (!isAccountConnectorSyncKind(source.sync_kind)) {
-    throw feedErrors.connector_wrong_sync_kind("这个来源不是账号连接器");
+    throw feedErrors.connector_wrong_sync_kind("Connector pull requires an account source", { key: "common.error.invalid" });
   }
   if (source.status === "disconnected") {
-    throw feedErrors.connector_needs_auth("连接已断开，请重新授权后再同步");
+    throw feedErrors.connector_needs_auth("Source account is disconnected", { key: "feed.error.account-disconnected" });
   }
   if (!source.enabled || source.status === "paused") {
-    throw feedErrors.source_paused("来源已暂停，请先恢复");
+    throw feedErrors.source_paused("Source is paused", { key: "feed.error.source-paused" });
   }
 }
 

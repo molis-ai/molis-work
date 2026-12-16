@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { actionSchemaForModel, ActionError, type ActionCallContext, type ActionClient, type ActionReference,
   type ActionSchema, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { McpProtocolPorts, McpToolDefinition } from "./protocol.js";
-import { formatMcpToolError } from "./tool-error.js";
+import { formatMcpToolError, mcpRefusalWords } from "./tool-error.js";
 
 /** Stable public names; neither install identity nor catalog order changes them. */
 export function actionMcpToolName(reference: ActionReference): string {
@@ -84,13 +84,12 @@ export function actionMcpToolDefinition(view: ActionView, name = actionMcpToolNa
   };
 }
 
-// Errors a tool call returns are read by the model: one English copy, whatever the caller's language; the code is the contract.
 function mcpUnavailableError(): ActionError {
-  return new ActionError("actions.mcp_unavailable", "This capability isn’t authorized, enabled, or available right now. Refresh the tool list and try again.", { kind: "unavailable" });
+  return new ActionError("actions.mcp_unavailable", "MCP tool unavailable to this caller", { kind: "unavailable", text_key: "workbench.mcp-access.error.action-gone" });
 }
 
 function mcpInputFieldError(): ActionError {
-  return new ActionError("actions.input_invalid", "Arguments for this capability must be passed inside the input field.", { kind: "invalid" });
+  return new ActionError("actions.input_invalid", "Expected MCP arguments wrapped in the input field", { kind: "invalid", text_key: "common.error.invalid" });
 }
 
 /** Context is bound by the authenticated transport. Model arguments and _meta confer no authority. */
@@ -141,6 +140,6 @@ export function createActionMcpPorts(options: {
         ? result as Record<string, unknown> : { result: result ?? null };
       return { content: [{ type: "text", text: JSON.stringify(structuredContent) }], structuredContent, isError: false };
     },
-    formatToolError: formatMcpToolError,
+    formatToolError: error => formatMcpToolError(error, undefined, mcpRefusalWords(error)),
   };
 }

@@ -10,7 +10,8 @@ export function pagesRequest(host: PagesHost): PagesRequest {
     readRefusal: true,
     fallback: () => uiText.text("pages.error.request"),
   });
-  return (method, tail, body, signal) => request(method, "/pages" + tail, body, signal);
+  return (method, tail, body, signal) => request(method, "/pages" + tail, body, signal,
+    typeof body?.request_id === "string" ? body.request_id : undefined);
 }
 
 /** A document's route tail: `/<id>` and what follows it. */

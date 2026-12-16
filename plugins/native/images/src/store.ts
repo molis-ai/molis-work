@@ -17,7 +17,7 @@ export function pagePosition(cursor: string): [string, string] {
   let position: unknown;
   try { position = JSON.parse(cursor); } catch { /* Checked below together with the shape. */ }
   if (!Array.isArray(position) || position.length !== 2 || typeof position[0] !== "string" || typeof position[1] !== "string") {
-    throw imagesErrors.invalid("分页位置无效。");
+    throw imagesErrors.invalid("Invalid image page cursor", { key: "common.error.invalid" });
   }
   return [position[0], position[1]];
 }
@@ -74,21 +74,21 @@ export class ImagesStore {
 
   getJob(id: string): ImageJob {
     const job = this.findJob(id);
-    if (!job) throw imagesErrors.not_found("找不到这次图片生成记录。");
+    if (!job) throw imagesErrors.not_found("Image job not found", { key: "images.error.job-not-found" });
     return job;
   }
 
   deleteJob(id: string, retained?:{spaceId:string;job:ImageJob;images:PortableImage[];authorize():void}): ImageJob {
     const job = this.getJob(id);
-    if (job.status === "running") throw imagesErrors.running("请先停止生成，再删除记录。");
+    if (job.status === "running") throw imagesErrors.running("Cannot delete a running image job", { key: "images.error.running" });
     if(retained){
-      if(JSON.stringify(job)!==JSON.stringify(retained.job))throw imagesErrors.request_conflict("图片记录已更新，原件已保留。");
+      if(JSON.stringify(job)!==JSON.stringify(retained.job))throw imagesErrors.request_conflict("Image job changed before deletion", { key: "images.error.job-changed" });
 
-      if (!this.sync) throw imagesErrors.invalid("个人空间同步服务未提供");
+      if (!this.sync) throw imagesErrors.invalid("Image retention requires personal sync", { key: "common.error.invalid" });
       this.sync.retain("saved_images",this.db,JSON.stringify([job.project_id,'image',job.id]),{format:1,spaceId:retained.spaceId,project:{id:job.project_id,title:job.project_id},record:Object.fromEntries(portableColumns.map(key=>[key,job[key]])),images:retained.images});
     }
     const result = this.db.run("DELETE FROM jobs WHERE id = ? AND status != 'running'", [id]);
-    if (Number(result.changes) !== 1) throw imagesErrors.running("请先停止生成，再删除记录。");
+    if (Number(result.changes) !== 1) throw imagesErrors.running("Conditional image job deletion did not remove one row", { key: "images.error.running" });
     removeImagesOverview(this.db, id);
     return job;
   }
@@ -96,15 +96,15 @@ export class ImagesStore {
   findRequest(requestId: string, inputHash: string): ImageJob | null {
     const row = this.db.get("SELECT * FROM jobs WHERE request_id = ?", [requestId]) as Row | undefined;
     if (!row) return null;
-    if (row.input_hash !== inputHash) throw imagesErrors.request_conflict("该请求 ID 已用于其他生成内容，请创建新的请求。");
+    if (row.input_hash !== inputHash) throw imagesErrors.request_conflict("Image generation request ID reused with different input", { key: "images.error.generation-conflict" });
     return this.jobFromRow(row);
   }
 
   insertJob(job: ImageJob, inputHash: string, live: readonly string[]): ImageJob | null {
     const existing = this.findRequest(job.request_id, inputHash);
     if (existing) return existing;
-    const count = this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)]);
-    if (Number(count?.count) >= 2) throw imagesErrors.busy("已有 2 个生成任务在进行，请等待完成或停止等待后再生成。");
+    const count = Number(this.db.get("SELECT COUNT(*) AS count FROM jobs WHERE status = 'running' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(live)])?.count);
+    if (count >= 2) throw imagesErrors.busy("Image job concurrency limit reached", { key: "images.error.busy", args: { count } });
     this.insert(job, inputHash);
     return null;
   }
@@ -122,7 +122,7 @@ export class ImagesStore {
 
   editCopy(id: string, prompt: string): ImageJob {
     const job = this.getJob(id);
-    if (job.status !== "saved") throw imagesErrors.invalid("只能编辑另存的副本。");
+    if (job.status !== "saved") throw imagesErrors.invalid("Only saved image copies are editable", { key: "images.error.copy-required" });
     if (job.prompt === prompt) return job;
     this.db.run("UPDATE jobs SET prompt = ? WHERE id = ?", [prompt, id]);
     this.changedJobs?.push(id);

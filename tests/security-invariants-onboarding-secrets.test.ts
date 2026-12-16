@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { onboardingProposal } from "./fixtures/onboarding-model.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -378,7 +379,7 @@ test("S-onboarding-secret-hold rejected beforeEffect leaves zero staged text fil
       assert.equal(res.status, 403);
       const errBody = await res.json() as { error?: string; code?: string };
       assert.equal(errBody.code, "actions.forbidden");
-      assert.match(String(errBody.error ?? ""), /caller_revoked_before_effect/);
+      assert.equal(errBody.error, pageText("zh")("common.error.forbidden"), "the raise's diagnostic never reaches the person; the shared words for the code do");
       assert.deepEqual(await listTexts(), [], `rejected beforeEffect on ${decision} must write zero files into texts/`);
     }
   } finally {
@@ -489,7 +490,7 @@ test("S-onboarding-secret-hold C-09 a decision whose call ends while its text is
         (error: unknown) => {
           const err = error as { status?: number; code?: string; message?: string };
           return err.status === expectedStatus && err.code === expectedCode
-            && (change === "cancelled" || /call_ended/.test(String(err.message ?? "")));
+            && (change === "cancelled" || err.message === pageText("zh")("common.error.forbidden"));
         },
         `${decision} ${change}`,
       );

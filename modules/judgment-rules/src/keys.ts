@@ -21,14 +21,14 @@ export function suggestFunctionKey(name: string, primitive: string = "choice"): 
 
 export function assertFunctionKey(value: string): string {
   if (!FUNCTION_KEY_PATTERN.test(value)) {
-    throw functionsErrors.invalid("函数 key 须为小写字母开头、最长 64 位的字母数字下划线");
+    throw functionsErrors.invalid("Invalid function key syntax or length", { key: "common.error.invalid" });
   }
   return value;
 }
 
 export function assertOptionKey(value: string): string {
   if (!OPTION_KEY_PATTERN.test(value)) {
-    throw functionsErrors.invalid("选项 key 须为小写字母开头、最长 64 位的字母数字下划线或点号");
+    throw functionsErrors.invalid("Invalid option key syntax or length", { key: "common.error.invalid" });
   }
   return value;
 }

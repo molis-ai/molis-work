@@ -189,7 +189,7 @@ const editorControls: Command = async (page, button) => {
   if (button.matches("[data-todo-reload],[data-todo-reload-here]")) {
     if (state.saving) await state.saving.catch(() => undefined);
     closeMenu(button);
-    const refreshList = () => page.load().catch((error: Error) => page.showNote(error.message || uiText.text("todo.error.request"), { error: true }));
+    const refreshList = () => page.load().catch((error: Error) => page.showFailure(error));
     if (state.dirtyKeys.size) {
       await page.ask(uiText.text("todo.confirm.reload"), uiText.text("todo.action.reload"), async () => {
         clearTimeout(state.saveTimer);
@@ -235,9 +235,8 @@ export async function runCommand(page: TodoPage, button: HTMLButtonElement): Pro
   try {
     for (const command of CHAIN) if (await command(page, button)) return;
   } catch (error) {
-    const message = (error as Error).message || uiText.text("todo.error.request");
-    if (page.state.selected && button.closest("[data-todo-stage-workspace]")) page.detailHint(message, true);
-    else page.showNote(message, { error: true });
+    if (page.state.selected && button.closest("[data-todo-stage-workspace]")) page.detailFailure(error);
+    else page.showFailure(error);
     if (code(error) === "todo.conflict") void page.load().catch(() => undefined);
   }
 }

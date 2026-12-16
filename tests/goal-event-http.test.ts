@@ -16,6 +16,7 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/services/project-approvals";
 import { prepareWebReview, webGoalReviews } from "./fixtures/project-review-entry.js";
 import { pluginDocument } from "./fixtures/plugin-documents.js";
+import { pageText } from "./fixtures/page-text.js";
 
 test("HTTP event APIs persist intent, blank planning, typed reports, decisions and closure through SQLite restart", async t => {
   const served = await openTestHome(t);
@@ -515,7 +516,9 @@ test("HTTP progress uses the Goal cursor and legal field ids stay content", asyn
     assert.equal(replayCreateBody.observed_event_cursor, firstCreateBody.observed_event_cursor);
     const differentCreate = await postCreate({ ...createBody, goal_id: "old-guard-second", title: "不同输入" }, "create-replay-key");
     assert.equal(differentCreate.status, 400, await differentCreate.clone().text());
-    assert.match((await differentCreate.json() as { error: string }).error, /不同|conflict|different|idempot/i);
+    const different = await differentCreate.json() as { code: string; text_key: string };
+    assert.equal(different.code, "goals.request.idempotency_key_reused");
+    assert.equal(different.text_key, "goals.error.request.idempotency-key-reused");
     assert.equal(boardSnapshot(store, BOARD).goals.filter((goal) => goal.goal_id === "old-guard-first").length, 1);
     assert.equal(boardSnapshot(store, BOARD).goals.some((goal) => goal.goal_id === "old-guard-second"), false);
   } finally {
@@ -1199,6 +1202,25 @@ test("HTTP goal-tree reject prefills displayed relation conflict and keeps the s
       project_id: BOARD, proposal_id: submitted.proposal.proposal_id,
     }).proposals[0];
     assert.equal(replayedStored?.items[0]?.decision?.reason, rewritten);
+
+    // This time the relation was already inactive at submission. The preview catches the command's refusal and saves it for the page.
+    const again = app.goalTreeSubmission.submitGoalTreeProposal({
+      project_id: BOARD, actor_id: "runtime:test:session", root_goal_id: child.goal.goal_id,
+      summary: "再次解除关系", idempotency_key: "inactive-propose",
+      items: [{ item_id: "inactive", kind: "relation", operation: "deactivate", confidence: 1, source_refs: ["runtime"], reason: "复核",
+        payload: { relation_id: relation.relation_id, from_goal_id: child.goal.goal_id, to_goal_id: parent.goal.goal_id, type: "part_of" } }],
+    });
+    const preview = app.goalTreeCheck.checkGoalTreeProposal({ project_id: BOARD, actor_id: "runtime:test:session",
+      proposal_id: again.proposal.proposal_id, idempotency_key: "inactive-check" });
+    const conflict = preview.proposal.items[0]!.conflict;
+    assert.equal(conflict?.code, "goals.goal_tree_proposal.relation_not_active");
+    const key = "goals.error.goal-tree-proposal.relation-not-active";
+    assert.deepEqual(conflict?.message_text, { owner: builtinPluginUuid("goals"), key });
+    const updated = pluginDocument(await (await fetchProject(`${origin}/goals/${encodeURIComponent(child.goal.goal_id)}`)).text(), builtinPluginUuid("goals"));
+    const reason = updated.match(/<form\b[^>]*data-goal-tree-decision-form[^>]*>[\s\S]*?<textarea name="reason"[^>]*>([\s\S]*?)<\/textarea>/)?.[1] ?? "";
+    assert.ok(reason.includes(pageText("zh", "goals")(key)));
+    assert.ok(conflict && !("message" in conflict) && !("recovery" in conflict));
+    assert.ok(!reason.includes(conflict.code));
   } finally {
     store.close();
   }
@@ -1221,7 +1243,9 @@ test("W3-02-H-02 Goals HTTP saves stale configuration edits and leaves facts int
       "x-molis-work-idempotency-key": randomUUID() }, body });
   const invalid = await post("", JSON.stringify({ title: "" }));
   assert.equal(invalid.status, 400);
-  const badInput = await invalid.json(); assert.equal(badInput.code, "actions.input_invalid"); assert.equal(badInput.error, "title 不能为空");
+  const badInput = await invalid.json() as { code: string; text_key: string };
+  assert.equal(badInput.code, "actions.input_invalid");
+  assert.equal(badInput.text_key, "goals.error.goal.title-required");
   const jsonFailure = await post("", "{"); assert.equal(jsonFailure.status, 400); assert.equal((await jsonFailure.json()).code, "actions.input_invalid");
   assert.deepEqual(await facts(), before);
   const configure = "/" + encodeURIComponent(goalId) + "/event-configure";

@@ -46,9 +46,9 @@ export function createPrologueSchedule() {
     claim: () => { const claim = runtime.queue.claim(); return { survives_window_close: claim.survivesWindowClose, why: claim.why }; },
     enqueue: async (input, control) => {
       const session = await index.read(input.session_id);
-      if (!session) throw agentErrors.session_unknown("会话不存在，不能安排定时");
+      if (!session) throw agentErrors.session_unknown("Cannot schedule a missing session", { key: "workbench.prologue.error.session-missing" });
       const due = Date.parse(input.due_at);
-      if (!Number.isFinite(due)) throw agentErrors.capability_unavailable("定时的时间无效");
+      if (!Number.isFinite(due)) throw agentErrors.capability_unavailable("Invalid scheduled time", { key: "workbench.prologue.error.schedule-time" });
       return view(await runtime.queue.enqueue({ key: input.key, sessionRef: session.ref, work: { kind: input.kind, payload: { ...input.payload } }, dueAtMs: due,
         maxAttempts: input.max_attempts ?? 1 }, control));
     },

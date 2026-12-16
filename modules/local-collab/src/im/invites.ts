@@ -9,7 +9,7 @@ const errors = defineErrorCodes("im.invite", { invalid_token: "invalid", token_c
 
 /** Validate a current generation intent once. */
 export function invitationTokenHash(value: unknown): string {
-  if (typeof value !== "string" || !/^[0-9a-f]{64}$/u.test(value)) throw errors.invalid_token("请使用本次生成的安全随机邀请令牌");
+  if (typeof value !== "string" || !/^[0-9a-f]{64}$/u.test(value)) throw errors.invalid_token("Invalid invitation token format", { key: "workbench.local-collab.error.invite-invalid" });
   return createHash("sha256").update(value).digest("hex");
 }
 
@@ -20,8 +20,8 @@ export class ImInvites {
   state(roomId: string, memberId: string): ImInviteState {
     this.reads.assertMember(roomId, memberId);
     const room = this.reads.room(roomId);
-    if (room.project_id) throw new ImError("im.project_invite", "成员由项目权限统一管理", 403);
-    if (room.owner_id !== memberId) throw new ImError("im.owner_required", "只有群创建者可以管理邀请链接", 403);
+    if (room.project_id) throw new ImError("im.project_invite", "Project membership controls invitations", 403, { text_key: "workbench.local-collab.error.project-invite-managed" });
+    if (room.owner_id !== memberId) throw new ImError("im.owner_required", "Only the room creator may manage invitations", 403, { text_key: "workbench.local-collab.error.invite-owner-required" });
     const row = this.db.prepare<unknown[], { invite_token_hash: string | null }>("SELECT invite_token_hash FROM im_rooms WHERE id=?").get(roomId)!;
     return { room_id: roomId, token_hash: row.invite_token_hash };
   }
@@ -29,7 +29,7 @@ export class ImInvites {
   /** The route's current-owner guard runs inside the same transaction before this effect or a replay. */
   rotate(roomId: string, tokenHash: string): ImInviteState {
     if (this.db.prepare("SELECT 1 FROM im_rooms WHERE invite_token_hash=? AND id<>?").get(tokenHash, roomId)) {
-      throw errors.token_conflict("这个邀请令牌已被使用，请明确生成另一条链接");
+      throw errors.token_conflict("Invitation token already used", { key: "workbench.local-collab.error.token-conflict" });
     }
     this.db.prepare("UPDATE im_rooms SET invite_token_hash=? WHERE id=?").run(tokenHash, roomId);
     this.events.append({ scopeKind: "room", scopeId: roomId, kind: "invite", entityId: roomId });

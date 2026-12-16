@@ -31,7 +31,7 @@ test('Runtime contributions prepare only selected installed owners and lose auth
  f.closeWith(async()=>client.close());
  client.status();await client.run();assert.equal(preparations,0,'passive discovery and unselected rounds do not read history');
  await client.save({...client.policy(),selections:[registrations[0]!.selection]});await client.run();assert.equal(client.status().error,null);assert.ok(preparations>0);assert.equal(reads,preparations);
- await assert.rejects(()=>registrations[0]!.prepare({key:JSON.stringify(['foreign-project','item']),value:{},revision:1,base:0,operationId:'foreign'}),/尚未安装/);
+ await assert.rejects(()=>registrations[0]!.prepare({key:JSON.stringify(['foreign-project','item']),value:{},revision:1,base:0,operationId:'foreign'}),{code:'actions.plugin_unavailable',text_key:'common.error.plugin-unavailable'});
  const before=completed;revokeOnRead=true;await client.run();assert.equal(completed,before,'a revoked awaited read cannot continue preparing its owner');assert.throws(()=>client.status(),/REVOKED/);
  active=true;revokeOnRead=false;supervisor.revoke(definition.manifest.plugin_uuid);const prepared=preparations;await client.run();assert.equal(preparations,prepared,'a revoked installation is not revived by discovery');
 });

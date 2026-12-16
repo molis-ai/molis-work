@@ -33,14 +33,14 @@ export class ImReads {
       ? this.db.prepare("SELECT 1 FROM mw_access WHERE project_id = ? AND member_id = ?").get(project.project_id, memberId)
       : this.db.prepare("SELECT 1 FROM im_members WHERE room_id = ? AND member_id = ?").get(roomId, memberId);
     if (!allowed) {
-      throw new ImError("im.forbidden", "你还不是这个群的成员", 403);
+      throw new ImError("im.forbidden", "Caller is not a room member", 403, { text_key: "workbench.local-collab.error.not-member" });
     }
   }
 
   discussionProject(roomId: string, memberId: string): string {
     this.assertMember(roomId, memberId);
     const project = this.db.prepare<[string], { project_id: string | null }>("SELECT project_id FROM im_rooms WHERE id=?").get(roomId)?.project_id;
-    if (!project) throw new ImError("im.forbidden", "这里不是项目讨论", 403);
+    if (!project) throw new ImError("im.forbidden", "Room is not a project discussion", 403, { text_key: "workbench.local-collab.error.not-discussion" });
     return project;
   }
 
@@ -50,7 +50,7 @@ export class ImReads {
         LEFT JOIN im_messages shared ON shared.id = m.shared_message_id
         WHERE m.room_id = r.id AND m.thread_id IS NULL ORDER BY m.sequence DESC LIMIT 1) AS latest_message
       FROM im_rooms r WHERE r.id = ?`).get(roomId) as unknown as Row | undefined;
-    if (!row) throw new ImError("im.room_not_found", "找不到这个群", 404);
+    if (!row) throw new ImError("im.room_not_found", "IM room not found", 404, { text_key: "workbench.local-collab.error.room-missing" });
     return { id: String(row.id), project_id: row.project_id === null ? null : String(row.project_id), title: String(row.title), owner_id: String(row.owner_id),
       created_at: String(row.created_at), updated_at: String(row.updated_at),
       member_count: Number(row.member_count), latest_message: row.latest_message === null ? null : String(row.latest_message) };
@@ -67,7 +67,7 @@ export class ImReads {
     const row = this.db.prepare(`SELECT t.*, (SELECT COUNT(*) FROM im_messages WHERE thread_id = t.id) AS reply_count,
       (SELECT body FROM im_messages WHERE thread_id = t.id ORDER BY sequence DESC LIMIT 1) AS latest_reply
       FROM im_threads t WHERE t.id = ? AND t.room_id = ?`).get(threadId, roomId) as unknown as Row | undefined;
-    if (!row) throw new ImError("im.thread_not_found", "找不到这个群里的话题", 404);
+    if (!row) throw new ImError("im.thread_not_found", "Thread not found in this room", 404, { text_key: "workbench.local-collab.error.thread-missing" });
     return { id: String(row.id), room_id: String(row.room_id), title: String(row.title),
       source_message_id: row.source_message_id === null ? null : String(row.source_message_id), created_by: String(row.created_by),
       created_at: String(row.created_at), updated_at: String(row.updated_at),
@@ -93,7 +93,7 @@ export class ImReads {
   message(roomId: string, messageId: string): ImMessage {
     const row = this.db.prepare(`SELECT m.*, p.display_name FROM im_messages m JOIN mw_members p ON p.id = m.author_id
       WHERE m.id = ? AND m.room_id = ?`).get(messageId, roomId) as unknown as Row | undefined;
-    if (!row) throw new ImError("im.message_not_found", "找不到这个群里的消息", 404);
+    if (!row) throw new ImError("im.message_not_found", "Message not found in this room", 404, { text_key: "workbench.discussion.message-unavailable" });
     let shared_reply: ImMessage["shared_reply"] = null;
     if (row.shared_message_id) {
       const shared = this.db.prepare(`SELECT m.id, m.body, m.author_id, m.thread_id, p.display_name, t.title
@@ -123,7 +123,7 @@ export class ImReads {
         AND original.id=CASE json_extract(requested.value,'$.part') WHEN 'quote' THEN m.quote_id WHEN 'share' THEN m.shared_message_id ELSE m.id END
       ORDER BY requested.key`);
     const read = () => query.all(input, roomId);
-    const unavailable = () => new ActionError("actions.subject_unavailable", "原讨论消息已经变化或不可读");
+    const unavailable = () => new ActionError("actions.subject_unavailable", "Original discussion message changed or unreadable", { text_key: "workbench.local-collab.error.message-changed" });
     const sampled = read();
     if (sampled.some(row => row.message_id === null)) throw unavailable();
     return {

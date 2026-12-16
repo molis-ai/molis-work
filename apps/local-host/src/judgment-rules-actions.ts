@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
+import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, projectRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
@@ -47,10 +48,10 @@ export class SystemFunctionsActions {
         const directory = await context(caller).actions.discover(caller);
         for (const reference of references) {
           const action = directory.find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
-          if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "原推荐能力或版本不可访问，映射已保留");
-          if (!action.availability.available) throw new ActionError(action.availability.code, action.availability.reason);
+          if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "Recommended action or version is inaccessible", { text_key: "workbench.judgment-rules.error.recommendation-missing" });
+          if (!action.availability.available) throw refusalFromAvailability(action.availability);
           if (record.subject_kinds.length && action.action.subject_kinds.length && !record.subject_kinds.some(kind => action.action.subject_kinds.includes(kind))) {
-            throw new ActionError("actions.recommendation_incompatible", "原推荐能力不适用于所选对象类型，映射已保留");
+            throw new ActionError("actions.recommendation_incompatible", "Recommended action does not support this subject kind", { text_key: "workbench.judgment-rules.error.incompatible-recommendation" });
           }
           await caller.validate_authority?.(reference);
         }
@@ -73,13 +74,13 @@ export class SystemFunctionsActions {
           const matches = consumers.filter(view => view.definition.scene_id === next.scene_id
             && (!next.scene_version || view.definition.version === next.scene_version)
             && (!next.scene_provider_id || view.provider.provider_id === next.scene_provider_id));
-          if (matches.length > 1) throw new ActionError("actions.scene_ambiguous", "此用途有多个版本，请选择具体场景版本和提供方");
+          if (matches.length > 1) throw new ActionError("actions.scene_ambiguous", "Multiple versions match the selected scene", { text_key: "workbench.judgment-rules.error.ambiguous-scene" });
           const matched = matches[0];
-          if (!matched) throw new ActionError("actions.scene_missing", "所选用途不存在或不可访问，这次没有保存");
+          if (!matched) throw new ActionError("actions.scene_missing", "Selected scene not found", { text_key: "workbench.judgment-rules.error.scene-missing" });
           const purpose = liveHostJudgmentRuleAuthoringCatalog(directory, matches).destinations.find(row => row.destination_id === next.scene_id
             && row.scene_version === matched.definition.version && row.provider_id === matched.provider.provider_id);
-          if (!purpose) throw new ActionError("actions.scene_missing", "所选用途不存在或当前调用者无权使用，这次没有保存");
-          if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason, { text_key: purpose.availability.text_key, text_args: purpose.availability.text_args });
+          if (!purpose) throw new ActionError("actions.scene_missing", "Selected scene is inaccessible to the caller", { text_key: "workbench.judgment-rules.error.scene-missing" });
+          if (purpose.availability?.available === false) throw refusalFromAvailability(purpose.availability);
           scene = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         }
         if (bound.length) {
@@ -89,11 +90,11 @@ export class SystemFunctionsActions {
             const target = consumers.find(view => view.definition.scene_id === usage.scene_id && view.definition.version === usage.scene_version
               && (!usage.scene_provider_id || view.provider.provider_id === usage.scene_provider_id));
             if (!target) continue;
-            if (target.definition.scene_id !== next.scene_id) throw new ActionError("actions.scene_incompatible", "这条规则正在别的用途里使用，不能改到另一个用途");
+            if (target.definition.scene_id !== next.scene_id) throw new ActionError("actions.scene_incompatible", "A bound rule cannot change scenes", { text_key: "workbench.judgment-rules.error.scene-in-use" });
             const mismatch = actionSceneMismatch(target.definition,
               { ...definition, provider: { provider_id: FUNCTIONS_PROVIDER_ID, kind: "system", title: "判断规则" }, availability: { available: true } }, undefined, directory, target.provider);
             const refused = mismatch && sceneMismatchUnavailable("actions.scene_incompatible", mismatch);
-            if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { text_key: refused.text_key, text_args: refused.text_args });
+            if (refused && !refused.available) throw refusalFromAvailability(refused);
           }
         }
         caller.signal?.throwIfAborted();
@@ -138,7 +139,7 @@ export class SystemFunctionsActions {
           const nested = retainActionAuthority(caller, { ...functionContextActions.configure, provider_id: FUNCTIONS_PROVIDER_ID });
           const scene = (await scenes.discoverScenes(nested)).find(scene => scene.definition.scene_id === args.scene_id && scene.definition.version === args.scene_version
             && scene.provider.provider_id === args.provider_id && scene.definition.configuration_permissions);
-          if (!scene) throw new ActionError("actions.binding_missing", "原配置位置已不存在或不可访问");
+          if (!scene) throw new ActionError("actions.binding_missing", "Original binding is missing or inaccessible", { text_key: "workbench.judgment-rules.error.binding-missing" });
           const configuration = sceneConfigurationActions(scene.definition);
           await actions.invoke(nested, { ...(args.enabled ? configuration.enable : configuration.disable), provider_id: args.provider_id },
             { binding_id: args.binding_id, judgment: ruleFunctionReference(record),

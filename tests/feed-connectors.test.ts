@@ -24,7 +24,7 @@ import { LocalProjectDatabase } from "@molis-ai/molis-work-app-local-host";
 import { createLocalFeedApplication, createLocalFeedConnectorSync, seedLocalFeedSourceAccount } from "./fixtures/feed-library.js";
 
 /** A sync the provider reported as failed is one Feed code, and the provider's own code (what a run and a source fault store) rides in its details. */
-function providerFailure(error: unknown, providerCode: string): boolean {
+function providerFailure(error: unknown, providerCode: string): error is ActionError {
   return error instanceof ActionError && error.code === "feed.connector_failed" && error.details?.error_code === providerCode;
 }
 
@@ -558,8 +558,10 @@ test("Connector service persists cursor only after success and safely replays or
       async sync() { calls += 1; return next; },
     };
     const service = connectorService(store, home, port);
+    const name = "我的  订阅「週報」🌿";
     const source = service.feed.sources.upsert({
       ...service.accountSource("github"),
+      name,
       status: "active",
     });
 
@@ -583,7 +585,14 @@ test("Connector service persists cursor only after success and safely replays or
     next = failure("needs_auth");
     await assert.rejects(
       service.sync(source.source_id, { idempotencyKey: "connector-sync-0002" }),
-      (error: unknown) => providerFailure(error, "connector.needs_auth") && /管理账号连接/.test((error as Error).message),
+      (error: unknown) => {
+        assert.ok(providerFailure(error, "connector.needs_auth"));
+        assert.equal(error.text_key, "feed.error.source-reauthorize");
+        assert.deepEqual(error.text_args, { name });
+        assert.equal(error.recovery, "reconnect", "a source whose account needs signing in again offers the connection settings");
+        assert.ok(!error.message.includes(name));
+        return true;
+      },
     );
     assert.deepEqual(service.feed.sources.get(DEMO_PROJECT_ID, source.source_id).cursor, cursor1);
     const fault = service.feed.listInboxEntries(DEMO_PROJECT_ID).find(
@@ -666,7 +675,7 @@ test("Connector configuration failure is terminal: replaying the key never pulls
     let refused: unknown;
     await assert.rejects(service.sync(source.source_id, { idempotencyKey: "connector-private-address-1" }), (error: unknown) => {
       refused = error;
-      return providerFailure(error, "connector.configuration");
+      return providerFailure(error, "connector.configuration") && error.text_key === "feed.error.pull-configuration";
     });
     assert.deepEqual(
       { category: toFeedPublicError(refused).category, retryable: toFeedPublicError(refused).retryable, user_action: toFeedPublicError(refused).user_action },
@@ -742,7 +751,7 @@ test("disconnected connector stops before any Provider pull", async () => {
     assert.equal(disconnected.status, "disconnected");
     await assert.rejects(
       service.sync(disconnected.source_id, { idempotencyKey: "disconnected-must-not-pull" }),
-      (error: unknown) => error instanceof ActionError && error.code === "feed.connector_needs_auth",
+      (error: unknown) => error instanceof ActionError && error.code === "feed.connector_needs_auth" && error.text_key === "feed.error.account-disconnected" && error.recovery === "reconnect",
     );
     assert.equal(calls, 0);
   });

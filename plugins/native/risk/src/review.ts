@@ -75,7 +75,7 @@ async function ask<T>(ports: RiskReviewPorts, reference: ActionReference, input:
   catch (error) {
     if (error instanceof ActionError && (error.code === "actions.missing" || error.code === "actions.dependency_missing"
       || error.code === "actions.unredeemed" || error.code === "actions.plugin_disabled" || error.code === "actions.plugin_unavailable"))
-      throw riskErrors.review_unavailable("复查由 Schedule 来排：这个项目没有启用 Schedule，或调用者没有使用它的权限", { cause: error.code });
+      throw riskErrors.review_unavailable("No scheduler can take the review: none is enabled in the project, or the caller may not use it", { key: "risk.error.review-scheduler-unavailable" }, { cause: error.code });
     throw error;
   }
 }
@@ -141,7 +141,7 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
   const existing = async (riskId: string) => {
     ports.read(store => store.get(riskId));
     const found = await current(riskId);
-    if (!found) throw riskErrors.not_found("这条风险还没有安排复查");
+    if (!found) throw riskErrors.not_found("The risk has no review scheduled", { key: "risk.error.review-not-scheduled" });
     return found;
   };
   const beforeEffect = async (caller: ActionExecutionContext) => { await caller.beforeEffect(); };
@@ -157,7 +157,7 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
     }),
     bindActionHandler(riskReviewActions.schedule, async ({ risk_id, at, focus }, caller) => oneAtATime(risk_id, async () => {
       const risk = ports.read(store => store.get(risk_id));
-      if (risk.status === "closed") throw riskErrors.closed("这条风险已关闭，重新打开后才能安排复查");
+      if (risk.status === "closed") throw riskErrors.closed("The risk is closed; a review needs it reopened", { key: "risk.error.closed-review" });
       const words = focus?.trim() || risk.statement.trim() || risk.title;
       // The review task carries the risk's whole title; Schedule shortens it only where it shows it.
       const fields = { title: risk.title, instructions: words, repeat: "none", at, subject: { kind: RISK_KIND, id: risk_id } };
@@ -166,7 +166,7 @@ export function createRiskReviewHandlers(ports: RiskReviewPorts): ActionHandlerB
       if (task) await ask(ports, SCHEDULE_TASKS.update, { task_id: task.task_id, ...fields });
       else await ask(ports, SCHEDULE_TASKS.create, fields);
       const review = await current(risk_id);
-      if (!review) throw riskErrors.review_unavailable("Schedule 没有留下这次复查");
+      if (!review) throw riskErrors.review_unavailable("The scheduler no longer has the review", { key: "risk.error.review-missing" });
       return { risk_id, review };
     })),
     bindActionHandler(riskReviewActions.enabled, async ({ risk_id, enabled }, caller) => oneAtATime(risk_id, async () => {

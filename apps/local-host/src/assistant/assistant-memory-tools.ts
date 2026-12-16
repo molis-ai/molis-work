@@ -35,13 +35,13 @@ type ToolControl = Parameters<NonNullable<AgentMemoryTools["remember"]>>[1];
 /** One tool invocation retains its authority through every SDK commit and synchronous ledger operation. */
 async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolControl, scope?: MemoryScope,
   selectSources?: (available: readonly AgentMemorySourceSnapshot[]) => readonly AgentMemorySourceSnapshot[], suggesting = false, checked = false) {
-  if (!call?.signal || !call.operation_id) throw memoryErrors.forbidden("记忆工具缺少本次执行控制");
+  if (!call?.signal || !call.operation_id) throw memoryErrors.forbidden("Missing execution control for memory tool", { key: "common.error.forbidden" });
   const invocation = new AbortController(), signal = invocation.signal;
   const stop = () => invocation.abort(call.signal.reason);
   if (call.signal.aborted) stop(); else call.signal.addEventListener("abort", stop, { once: true });
   const sourceIds = new Set<string>(), withdrawals = new Set<string>();
   let bound = false, sources: readonly AgentMemorySourceSnapshot[] = [], originals: string[] = [];
-  const cancelSource = () => invocation.abort(memoryErrors.forbidden("原始输入正在撤回，停止记忆写入"));
+  const cancelSource = () => invocation.abort(memoryErrors.forbidden("Original input withdrawn or inaccessible", { key: "workbench.assistant.error.memory-withdrawn" }));
   const unbindSource = selectSources ? input.onSourceWithdrawal(eventId => {
     if (!bound) withdrawals.add(eventId); else if (sourceIds.has(eventId)) cancelSource();
   }) : () => {};
@@ -57,32 +57,32 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
       || current.continuation_hold === "input" && !input.currentInput()
       || !isDeepStrictEqual(current.delegated_by, input.work.delegated_by) || workPartition(current) !== input.projectId
       || current.character?.character_id !== work.character?.character_id || JSON.stringify(current.character?.ref ?? null) !== JSON.stringify(work.character?.ref ?? null))
-      throw memoryErrors.forbidden("原工作已停止或权限已变化，停止记忆写入");
+      throw memoryErrors.forbidden("Work or authority changed during memory write", { key: "workbench.assistant.error.memory-stopped" });
     if (scope) {
       const permitted = (target: "personal" | "project") => {
         const prefs = input.memory.prefsFor(input.actorId, target, target === "personal" ? null : projectId);
-        if (!prefs.enabled) throw memoryErrors.off("这个范围的记忆已关闭；仍可查看和删除，启用后才能保存或恢复");
+        if (!prefs.enabled) throw memoryErrors.off("Memory disabled in this scope", { key: "workbench.assistant.error.memory-off" });
         if (!formationAllowed(input.memory.prefsFor(input.actorId, "personal", null), prefs)) {
-          if (suggesting) throw memoryErrors.off("用户关掉了“允许记住”，不要提出记忆建议");
-          throw assistantErrors.invalid("没有记住：你关掉了“允许记住”，这条没有记住，也没有留作建议", { reason: "formation-off" });
+          if (suggesting) throw memoryErrors.off("Memory suggestions disabled", { key: "workbench.assistant.error.memory-suggestions-off" });
+          throw assistantErrors.invalid("Memory formation disabled", { key: "workbench.assistant.error.memory-formation-off" }, { reason: "formation-off" });
         }
         return consumerAccess(prefs, "assistant", undefined, "explicit").allowed;
       };
       if (!permitted(scope === "personal" ? "personal" : "project") || projectId && !permitted("project"))
-        throw memoryErrors.forbidden("用户没有允许本次记忆写入");
+        throw memoryErrors.forbidden("Memory write not permitted", { key: "workbench.assistant.error.memory-write-denied" });
       if (suggesting && !input.memory.prefsFor(input.actorId, scope === "personal" ? "personal" : "project", scope === "personal" ? null : projectId).learn_from_work)
-        throw memoryErrors.forbidden(scope === "project" ? "用户没有允许从项目工作里提出项目约定" : "用户没有允许从工作里提出个人偏好", { reason: "suggestion-off", scope });
+        throw memoryErrors.forbidden("Learning from work disabled", { key: scope === "project" ? "workbench.assistant.error.project-learning-off" : "workbench.assistant.error.personal-learning-off" }, { reason: "suggestion-off", scope });
     }
     if (scope && owner && !input.memory.sourceAllowed(input.actorId, scope, owner, sources))
-      throw memoryErrors.forbidden("这份来源已遗忘，停止记忆写入");
+      throw memoryErrors.forbidden("Memory source forgotten", { key: "workbench.assistant.error.memory-forgotten" });
     if (changeTarget && !consumerAccess(input.memory.prefsFor(input.actorId, changeTarget.scope, changeTarget.project), "assistant", undefined, "explicit").allowed)
-      throw memoryErrors.forbidden("用户没有允许助理变更这条记忆");
+      throw memoryErrors.forbidden("Assistant cannot edit this memory", { key: "workbench.assistant.error.memory-edit-denied" });
   };
   const bindChangeTarget: NonNullable<MemoryServicePorts["bindChangeTarget"]> = target => {
     const expectedOwner = target.scope === "personal" ? input.actorId : target.scope === "character" && input.caller.character && projectId
       ? characterOwner(projectId, input.caller.character.id) : target.scope === "project" ? projectId : null;
     if (!expectedOwner || target.owner !== expectedOwner || target.project !== (target.scope === "personal" ? null : projectId)
-      || changeTarget && !isDeepStrictEqual(changeTarget, target)) throw memoryErrors.forbidden("记忆变更目标不属于本次工作");
+      || changeTarget && !isDeepStrictEqual(changeTarget, target)) throw memoryErrors.forbidden("Memory target outside this work", { key: "common.error.forbidden" });
     changeTarget = { ...target };
     assertCurrent();
   };
@@ -92,7 +92,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
       actor_id: input.actorId, project_id: projectId, consumer: "assistant", current_scene: "assistant", source_use: "explicit", purpose: "management",
       ...(work.session_id ? { session_id: work.session_id } : {}), ...(input.caller.character ? { character_id: input.caller.character.id } : {}),
     }, { app_id: PROLOGUE_APP_ID, target: { scope: scope === "personal" ? "user" : scope, owner }, signal,
-      identities: sources.map(({ text: _text, ...identity }) => identity) }))) throw memoryErrors.forbidden("原始输入已撤回或不再允许使用，停止记忆写入");
+      identities: sources.map(({ text: _text, ...identity }) => identity) }))) throw memoryErrors.forbidden("Original input withdrawn or inaccessible", { key: "workbench.assistant.error.memory-withdrawn" });
     assertCurrent();
   };
   try {
@@ -109,7 +109,7 @@ async function memoryInvocation(input: AssistantMemoryToolsInput, call: ToolCont
     await beforeEffect();
     const memory = checked ? input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget, true)
       : input.controlled({ beforeEffect, assert_current: assertCurrent }, bindChangeTarget);
-    if (!memory) throw memoryErrors.unavailable("当前没有受控记忆服务");
+    if (!memory) throw memoryErrors.unavailable("Controlled memory service missing", { key: "common.error.unavailable" });
     return { memory, dispose, sources, originals, caller: { ...input.caller, operation_id: call.operation_id, signal,
       ...(work.session_id ? { session_id: work.session_id } : {}) } };
   } catch (error) { dispose(); throw error; }
@@ -140,7 +140,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
   return {
     ...(mayPropose ? { propose } : {}),
     ...(work.delegated_by || !formsPersonal && !formsProject ? {} : { remember: async (request: Parameters<NonNullable<AgentMemoryTools["remember"]>>[0], call: ToolControl) => {
-      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("这一轮不是由某个角色承担的，不能记为角色记忆", { reason: "no-character" });
+      if (request.scope === "character" && !caller.character) throw assistantErrors.scope("Character memory requires a character", { key: "workbench.assistant.error.no-character" }, { reason: "no-character" });
       // Calling remember is the model's judgment that the person asked to keep this. “You said” is the person's only when the text is found word for word in one message they typed
       // in this work: the gate judges it against these saved messages (not against the quote the model gives), and what is kept is that whole message as they wrote it.
       // A paraphrase or anything not in their messages is the Assistant's own suggestion, which waits for the person.
@@ -154,7 +154,7 @@ export function assistantMemoryTools(input: AssistantMemoryToolsInput): AgentMem
           ...(request.expires_at ? { expires_at: request.expires_at } : {}) },
           { originals, ...(selected.length ? { sources: selected.map(({ event_id, version }) => ({ event_id, version })) } : {}) });
         // Only what really went into memory counts as kept; the reply must say what happened instead.
-        if (result.outcome === "refused") throw assistantErrors.invalid(`没有记住：${result.reason}`);
+        if (result.outcome === "refused") throw assistantErrors.invalid("Memory service refused the write", { key: "workbench.assistant.error.memory-refused" });
         // Only the outcome: why the gate held it is the person's to read on the card, not a rule for the model to repeat (specs/ai-input-receipts D32).
         // A suggestion means 允许记住 is on for this scope (the memory service refuses outright when it is off), so the model is told that too, rather than guessing a reason (D32-b).
         // BL-323: the card from this controlled write is the outcome; no second list read or unrelated card can replace it.

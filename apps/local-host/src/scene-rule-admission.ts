@@ -29,7 +29,7 @@ export function admitProviderRules(homeDirectory: string | undefined, provider: 
   const declarer = ruleDeclarer(provider);
   for (const { default_rule: rule } of scenes) {
     const owner = rule ? hostRuleKeyOwners().get(rule.function_key) : undefined;
-    if (rule && owner !== undefined && owner !== declarer) throw functionsErrors.rule_key_taken(`默认规则 ${rule.function_key} 是 ${owner} 的，${declarer} 不能声明`);
+    if (rule && owner !== undefined && owner !== declarer) throw functionsErrors.rule_key_taken("Default rule key belongs to another provider", { key: "common.error.conflict" });
   }
   admitSceneRules(homeDirectory, provider, scenes);
 }

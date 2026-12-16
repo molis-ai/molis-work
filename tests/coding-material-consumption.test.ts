@@ -54,8 +54,10 @@ test("Coding actually consumes the version Shelf saved into project knowledge af
   assert.ok(states.body.states.some(row => row.kind === "artifact" && row.id === artifactSubjectId(pinned.body.reference)), JSON.stringify(states.body));
   const kept = await call(project.project_id, "/api/knowledge/exclude", { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, excluded: true });
   assert.equal(kept.status, 200, JSON.stringify(kept.body));
-  const keptRun = await call<{ error: string }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, start);
-  assert.equal(keptRun.status, 400); assert.match(keptRun.body.error, /材料「notes」读不到/u); assert.equal(rounds().length, 1);
+  const keptRun = await call<{ code: string; text_key: string; text_args: { title: string } }>(project.project_id, prefix + `/sessions/${session.body.session.session_id}/runs`, start);
+  assert.equal(keptRun.status, 400);
+  assert.deepEqual([keptRun.body.code, keptRun.body.text_key, keptRun.body.text_args.title], ["coding.material_unreadable", "coding.error.material-unreadable", "notes"]);
+  assert.equal(rounds().length, 1);
   // P1-20 (plugins-08 zero-compat): legacy `{ recorded: { kind, id }, title }` material entries are rejected cleanly;
   // only exact `MaterialRef` selections are accepted.
   assert.equal((await call(project.project_id, "/api/knowledge/exclude", { subject: { kind: "artifact", id: artifactSubjectId(pinned.body.reference) }, excluded: false })).status, 200);

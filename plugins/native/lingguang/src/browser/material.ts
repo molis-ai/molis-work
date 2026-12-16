@@ -1,6 +1,5 @@
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { MATERIAL_PASTED_FIELD_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import { isAbort, required } from "./dom.js";
 import type { Failure, LingguangPage, Reading, Spark } from "./types.js";
@@ -69,6 +68,6 @@ export function installMaterial(page: LingguangPage): void {
       for (let start = 0; start < bytes.length; start += 32768) binary += String.fromCharCode(...bytes.subarray(start, start + 32768));
       const reading = await page.readMaterial(`${api}/material`, { file_name: file.name, data_base64: btoa(binary) });
       if (reading) await page.keepReading(reading, file.name.replace(/\.[^.]+$/, ""), uiText.text("lingguang.reading.origin-file", { name: file.name }));
-    })().catch((error: unknown) => page.showNote(messageOf(error), true));
+    })().catch((error: unknown) => page.showFailure(error));
   });
 }

@@ -174,11 +174,11 @@ export class PluginHostExecutor implements PluginExecutor {
         || this.options.project_id !== expected.project_id || this.options.actor_id !== expected.actor_id
         || !definition || definition.operation !== "command" || !definition.action.audiences?.includes("plugin")
         || reference.provider_id !== context.provider_id)
-        throw new ActionError("actions.provider_stopped", "原来源安装或自有动作已不再可用");
+        throw new ActionError("actions.provider_stopped", "Source installation or owned action is unavailable", { text_key: "workbench.capabilities.capability-selection-unavailable" });
     };
     check(); await control.beforeEffect(); check();
     const actions = held!.session.context.services?.actions;
-    if (!actions) throw new ActionError("actions.unredeemed", "当前来源安装没有动作入口");
+    if (!actions) throw new ActionError("actions.unredeemed", "Source installation has no action entry point", { text_key: "common.error.unavailable" });
     const result = await outsidePluginAction(() => actions.invoke(definition!, input, { ...control,
       assert_authority_current: check, beforeEffect: async () => { await control.beforeEffect(); check(); } }));
     check(); return result as Output;

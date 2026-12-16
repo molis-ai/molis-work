@@ -5,7 +5,7 @@ import test, { type TestContext } from "node:test";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
+import { captureHostLog, type HostLogEntry, hostCompleteText, homeAgentDefinitions, LOCALE_COOKIE, installHostUiText, openPartitionPluginDatabase, partitionPluginScope, registeredBuiltinText, runWithLocale, runWithRegisteredText, textModelAvailability } from "@molis-ai/molis-work-app-local-host";
 import { IssueStore, IssueCaptures, ISSUES_PLUGIN_ID,
   createIssuesPlugin, issueActionHandlers, issuesActions, issuesManifest, issuesSkills, ISSUE_BODY_BYTES, type Issue, type IssueListResult } from "@molis-ai/molis-work-plugin-issues";
 import type { ActionExecutionContext } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -145,8 +145,8 @@ test("FSS-36 ISSUE-50 screenshots alone for a model marked as not reading images
   }
   // A model that is not there at all is still reported as that, not as the screenshots.
   const draft_id = crypto.randomUUID(); await drafts.prepare({ draft_id, description: "", images: shots }, caller);
-  const gone = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.connection_required" });
+  const gone = model(() => assert.fail("an unavailable model is never asked"), textModelAvailability(() => null));
+  await assert.rejects(drafts.name(draft_id, caller, gone.client), { code: "actions.model_required", recovery: "open_model_settings" });
   assert.equal(count(), 0);
 });
 
@@ -156,9 +156,15 @@ test("ISSUE-50 too little to go on, no model, a refused write or a draft retired
   // Too little: the one question comes back and the draft is kept for the person to add to.
   const asks = model(() => ({ status: "needs_input", question: ISSUE_ASK }));
   assert.deepEqual(await drafts.name(draft_id, caller, asks.client), { status: "needs_input", question: ISSUE_ASK }); assert.equal(count(), 0);
-  const off = model(() => assert.fail("an unavailable model is never asked"), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.connection_required", message: "请先在「模型设置」里连接文字模型" });
-  await assert.rejects(issueText("zh", () => drafts.name(draft_id, caller, undefined)), { code: "actions.connection_required" });
+  const state = textModelAvailability(() => null);
+  assert.ok(!state.available);
+  const off = model(() => assert.fail("an unavailable model is never asked"), state);
+  await assert.rejects(drafts.name(draft_id, caller, off.client), { code: "actions.model_required", message: state.reason,
+    text_key: state.text_key, ...(state.text_args ? { text_args: state.text_args } : {}), recovery: "open_model_settings" });
+  const unreadable = model(() => assert.fail("unreadable settings must stop naming"), { available: false, code: "actions.configuration_unavailable",
+    reason: "Cannot read model settings", kind: "unavailable", text_key: "common.error.unavailable" });
+  await assert.rejects(drafts.name(draft_id, caller, unreadable.client), { code: "actions.configuration_unavailable", kind: "unavailable", text_key: "common.error.unavailable" });
+  await assert.rejects(drafts.name(draft_id, caller, undefined), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   const named = () => model(() => ({ status: "named", title: "点保存没有反应", type: "bug" }));
   // Revoked or cancelled after the model answered, and a model binding that changed under the call.
   await assert.rejects(drafts.name(draft_id, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }, named().client), /revoked/);
@@ -199,8 +205,9 @@ test("ISSUE-51 suggesting a name for a saved record's edit writes nothing", asyn
   assert.deepEqual(data(fake.calls[0]!), { source: "issue-edit", description: "补充后保存没反应", page: "Issue", screenshots: { count: 1, attached: true } });
   assert.deepEqual(store.read(original.id), original); assert.equal(count(), 1);
   // The words are checked as a capture's are, before the model is asked.
-  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid" });
-  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>, { code: "actions.input_invalid" });
+  await assert.rejects(suggest.handle(caller, { description: "  " }) as Promise<unknown>, { code: "actions.input_invalid", text_key: "issues.error.describe-or-image" });
+  await assert.rejects(suggest.handle(caller, { description: "x", images: [{ name: "a.gif", data_url: "data:image/gif;base64,R0lGOD" }] }) as Promise<unknown>,
+    { code: "actions.input_invalid", text_key: "issues.error.image-type" });
   assert.equal(fake.calls.length, 1);
 });
 
@@ -268,7 +275,7 @@ test("ISSUE-50 ISSUE-51 through the Host: the page's draft is named by the Host'
   const post = (path: string, body: unknown) => bare.request(`/projects/${bareSpace.project_id}/api/plugins/${ISSUES_PLUGIN_ID}/${path}`, { method: "POST", body });
   assert.equal((await post("prepare", { draft_id: unnamed, description: "点保存没反应" })).status, 200);
   const refused = await post("name-draft", { draft_id: unnamed });
-  assert.notEqual(refused.status, 200); assert.equal((await refused.json() as { code: string }).code, "actions.connection_required");
+  assert.notEqual(refused.status, 200); assert.equal((await refused.json() as { code: string }).code, "actions.model_required");
   assert.equal((await post("capture", { draft_id: unnamed, title: "点保存没有反应", type: "bug" })).status, 200);
 });
 

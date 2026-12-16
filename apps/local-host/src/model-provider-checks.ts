@@ -43,7 +43,7 @@ export function modelCheckTarget(home: string, provider: ModelProviderRecord): M
 export function rememberModelCheck(home: string, provider: ModelProviderRecord, target: ModelCheckTarget | undefined, outcome: "connected" | "failed", reason?: ModelProviderCheckReason): void {
   if (!target) return;
   rememberConnectorCheck(home, target.connection_id, { at: new Date().toISOString(), revision: target.revision, outcome,
-    authorization: outcome === "connected" ? "verified" : reason === "key_rejected" ? "required" : "unknown",
+    authorization: outcome === "connected" ? "verified" : reason === "key_rejected" || reason === "permission_denied" ? "required" : "unknown",
     ...(reason ? { code: `model_provider.${reason}` } : {}), subject: { kind: "model-provider", id: provider.provider_id, revision: modelCheckRevision(provider) } });
 }
 

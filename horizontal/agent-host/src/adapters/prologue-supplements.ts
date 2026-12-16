@@ -12,7 +12,7 @@ export async function stageSupplement(store: SessionIndexStore, session: string,
   await store.update(session, current => {
     check?.();
     const prior = current.supplements?.[identity];
-    if (prior && !isDeepStrictEqual(facts, prior)) throw agentErrors.control_failed("这条补充的资料已经变化，请重新发送");
+    if (prior && !isDeepStrictEqual(facts, prior)) throw agentErrors.control_failed("Supplement materials changed", { key: "workbench.prologue.error.supplement-changed" });
     (current.supplements ??= {})[identity] = facts;
   });
 }

@@ -14,11 +14,11 @@ interface QuestionScope { session: ExactRef<"session">; owner: SessionIndex["own
 
 /** Missing child indexes are normal for read-only children; a damaged or mismatching index is never a fallback. */
 export async function childQuestionScope(index: SessionIndexStore, parentRun: AgentRunRef, child: SubagentHandle): Promise<QuestionScope> {
-  if (child.parentSession.id !== parentRun.session_id || child.parentRun.id !== parentRun.run_id) throw agentErrors.collaboration_unknown("问题不属于原父任务");
+  if (child.parentSession.id !== parentRun.session_id || child.parentRun.id !== parentRun.run_id) throw agentErrors.collaboration_unknown("Question belongs to another parent run", { key: "common.error.invalid" });
   const parent = await index.read(parentRun.session_id), saved = await index.read(child.session.id);
-  if (!parent?.attempts.some(attempt => attempt.run_id === parentRun.run_id)) throw agentErrors.run_unknown("原父任务归属不可读取");
+  if (!parent?.attempts.some(attempt => attempt.run_id === parentRun.run_id)) throw agentErrors.run_unknown("Cannot verify parent run ownership", { key: "common.error.invalid" });
   if (saved && (saved.ref.id !== child.session.id || saved.parent_run?.session_id !== parentRun.session_id || saved.parent_run.run_id !== parentRun.run_id
-    || (["project_id", "plugin_id", "install_id", "actor_id"] as const).some(key => saved.owner[key] !== parent.owner[key]))) throw agentErrors.collaboration_unknown("原子会话归属不一致");
+    || (["project_id", "plugin_id", "install_id", "actor_id"] as const).some(key => saved.owner[key] !== parent.owner[key]))) throw agentErrors.collaboration_unknown("Subtask session owner mismatch", { key: "common.error.invalid" });
   return { session: child.session, owner: parent.owner };
 }
 
@@ -40,7 +40,7 @@ export function questionReader(runtime: Runtime) {
     const pending = await runtime.effects.pendings.read({ kind: "pending", id, revision });
     if (!pending || pending.origin?.session !== run.session_id || pending.origin.run !== run.run_id
       || !["text", "questionnaire"].includes(pending.kind)) {
-      throw agentErrors.pending_not_open("原问题不属于本轮执行，不能提交答案");
+      throw agentErrors.pending_not_open("Question is not pending on this run", { key: "workbench.prologue.error.question-inactive" });
     }
     return pending;
   };
@@ -67,24 +67,24 @@ export function answerPending(deps: QuestionDeps, scope?: QuestionScope): NonNul
   return async (run, answer) => {
     const { runtime } = deps;
     if (!Number.isInteger(answer.pending_revision) || answer.pending_revision! < 1) {
-      throw agentErrors.pending_not_open("原问题缺少精确版本，不能提交答案");
+      throw agentErrors.pending_not_open("Missing original question revision", { key: "common.agent.question.unreadable" });
     }
     const pending = await deps.readQuestion(run, answer.pending_id, answer.pending_revision!);
     const live = Boolean(deps.state.activeRuns.get(run.run_id)?.live() && runtime.effects.pendings.hasLiveWaiter(pending.ref));
     const parked = !live && pending.state === "open" ? await parkedOn(runtime, deps.index, run, pending.ref, scope?.session) : undefined;
     const unavailable = questionUnavailable(pending, live || parked !== undefined);
-    if (unavailable) throw agentErrors.pending_not_open(unavailable, undefined, { key: AGENT_QUESTION_UNAVAILABLE_KEYS[unavailable] });
+    if (unavailable) throw agentErrors.pending_not_open(`Question is ${unavailable}`, { key: AGENT_QUESTION_UNAVAILABLE_KEYS[unavailable] });
     let reply: PendingAnswer;
     if (pending.kind === "text") {
-      if (typeof answer.text !== "string" || !answer.text.trim() || answer.answers !== undefined) throw agentErrors.answer_invalid("请填写原问题的文字回答");
+      if (typeof answer.text !== "string" || !answer.text.trim() || answer.answers !== undefined) throw agentErrors.answer_invalid("Missing text answer", { key: "workbench.agent-question-card.this-question-needs-an-answer" });
       reply = { kind: "text", text: answer.text };
     } else {
-      if (!answer.answers || answer.text !== undefined) throw agentErrors.answer_invalid("请按原问卷逐题回答");
+      if (!answer.answers || answer.text !== undefined) throw agentErrors.answer_invalid("Expected questionnaire answers", { key: "workbench.prologue.error.questionnaire-required" });
       // A picked object is used only while its owner still hands it to the session's owner, under the owner's label (S-26).
       const owned = await ownedReferences(deps.options.readReferences, scope?.owner ?? (await deps.index.read(run.session_id))?.owner, pending.questions, answer.answers);
       const problems = answerProblems(pending.questions, owned.answers);
-      if (problems.length) throw Object.assign(agentErrors.answer_invalid(`有 ${problems.length} 道题的回答不能提交`, { problems }), { problems });
-      if (owned.refused.length) throw Object.assign(agentErrors.answer_invalid("选的对象现在不能用，请重新选择", { problems: owned.refused }), { problems: owned.refused });
+      if (problems.length) throw Object.assign(agentErrors.answer_invalid("Questionnaire validation failed", { key: "workbench.prologue.error.answers-invalid", args: { count: problems.length } }, { problems }), { problems });
+      if (owned.refused.length) throw Object.assign(agentErrors.answer_invalid("Selected answer reference unavailable", { key: "workbench.agent-question-card.the-object-you-picked-is-gone-or-not-available-to-you-now-pick-aga" }, { problems: owned.refused }), { problems: owned.refused });
       reply = { kind: "questionnaire", answers: owned.answers };
     }
     await deps.effects.beforeEffect();

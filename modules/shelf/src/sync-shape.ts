@@ -3,7 +3,7 @@ import type { ShelfArtifactSource, ShelfItemRecord, ShelfJobRecord } from './con
 import type { SyncBlobReference } from '@molis-ai/molis-work-contracts/platform/sync-transport';
 import { shelfErrors } from './errors.js';
 
-export type ShelfPortableRecord = Omit<ShelfItemRecord, 'relative_path' | 'artifact_source'> & {
+export type ShelfPortableRecord = Omit<ShelfItemRecord, 'relative_path' | 'artifact_source' | 'failure_reason'> & {
   copy_hash: string;
   artifact_source?: Omit<ShelfArtifactSource, 'project_path'>;
 };
@@ -13,11 +13,11 @@ export interface ShelfPortableItem { record: ShelfPortableRecord; files: ShelfPo
 export interface ShelfPortableContent { format: 1; spaceId: string; items: ShelfPortableItem[]; jobs: ShelfPortableJob[] }
 
 export const SHELF_PORTABLE_ITEM_FIELDS = ['item_id','group','kind','name','mime','size_bytes','origin_hash','copy_hash','hidden','created_at',
-  'source_item_id','source_item_ids','job_id','preview_text','status','failure_reason','children'] as const;
+  'source_item_id','source_item_ids','job_id','preview_text','status','children'] as const;
 export const SHELF_PORTABLE_JOB_FIELDS = ['job_id','recipe','status','item_id','item_ids','option_id','result_item_id','created_at','finished_at'] as const;
 const kinds = ['pdf','image','text','markdown','url','website','file','folder'];
 const recipes = ['extract_text','summarize','extract_structure','translate','to_markdown','redact','combine','shortcut'];
-const invalid = (): never => { throw shelfErrors.invalid_file('Shelf 同步内容未通过完整格式校验，原内容已保留'); };
+const invalid = (): never => { throw shelfErrors.invalid_file('Invalid Shelf sync data', { key: 'common.error.invalid' }); };
 
 export function shelfSyncObject(input: unknown, keys?: readonly string[], optional: readonly string[] = []): Record<string, unknown> {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return invalid();
@@ -51,7 +51,7 @@ export function validateShelfPortableRecord(input: unknown): ShelfPortableRecord
     || !text(row.name,1000) || !row.name || !text(row.mime,200) || !size(row.size_bytes) || typeof row.hidden !== 'boolean'
     || !stamp(row.created_at) || !nullableId(row.source_item_id) || !ids(row.source_item_ids) || !nullableId(row.job_id)
     || !(row.preview_text === null || text(row.preview_text,32*1024*1024)) || !['done','failed'].includes(String(row.status))
-    || !(row.failure_reason === null || text(row.failure_reason,2000)) || !coverage(row.material_coverage)
+    || !coverage(row.material_coverage)
     || !Array.isArray(row.children) || row.children.length > 10000) return invalid();
   const empty = row.status === 'failed' && row.size_bytes === 0;
   if (!(shelfSyncDigest(row.origin_hash) || (empty && row.origin_hash === '')) || !(shelfSyncDigest(row.copy_hash) || (empty && row.copy_hash === ''))) return invalid();

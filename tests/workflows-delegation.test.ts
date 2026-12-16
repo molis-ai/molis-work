@@ -13,6 +13,7 @@ import { simulatedPrincipal } from "./fixtures/principals.js";
 import { openTestHome } from "./fixtures/test-home.js";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { workflowChoices } from "./fixtures/workflows-actions.js";
+import { pageText } from "./fixtures/page-text.js";
 import { typedActionClient } from "./fixtures/typed-actions.js";
 
 /**
@@ -39,9 +40,8 @@ const ADMIN = desk("admin", ["delegate:admin"]);
 const ERASE_SAVED = desk("erase", ["model:invoke"]);
 const irreversible = (effect: "destructive" | "external_send"): ActionDefinition => ({ ...ERASE_SAVED, action: { ...ERASE_SAVED.action, effect } });
 const ERASE = irreversible("destructive");
-/** What a workflow says at such a step until 「执行前先问」 reaches it (the kernel's `workflowIrreversibleRefusal`): why, and what to do instead. */
+/** The kernel's own refusal when called directly as a workflow. */
 const STOPS_AT_DELETE = "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。";
-const STOPS_AT_SEND = "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。";
 /**
  * The Host's own provider (`HOST_PROVIDER_ID`), where the person holds what each action asks (PG-007 stage 4): a made-up host provider
  * would give the person nothing, so the page could not reach NOTE or SETTINGS for a reason this file does not test.
@@ -137,8 +137,8 @@ test("W5-01-WORKFLOWS-01 the Manifest asks for the permissions the plugin needs,
     const partial = await createWorkflowsPlugin().start(contextWith(required.filter(permission => permission !== missing), services));
     assert.ok(partial.actions?.length, `start without ${missing} succeeds and leaves enforcement to lazy service checks`);
   }
-  await assert.rejects(createWorkflowsPlugin().start(contextWith(required, noDatabase)), { code: "actions.unredeemed" });
-  await assert.rejects(createWorkflowsPlugin().start(contextWith(required, noActions)), { code: "actions.unredeemed" });
+  await assert.rejects(createWorkflowsPlugin().start(contextWith(required, noDatabase)), { code: "actions.unredeemed", text_key: "common.error.unavailable" });
+  await assert.rejects(createWorkflowsPlugin().start(contextWith(required, noActions)), { code: "actions.unredeemed", text_key: "common.error.unavailable" });
 });
 
 test("W5-01-WORKFLOWS-01 a project runs the plugin, and every Workflows action is still registered under its plugin id", async t => {
@@ -233,16 +233,20 @@ test("W5-01-WORKFLOWS-05 an Agent whose action list leaves the step out is refus
  * stops with a plain reason and nothing is deleted; the editor no longer offers it; an MCP client granted the step does not reach it through a
  * workflow either. The person still runs it directly.
  */
-for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send", STOPS_AT_SEND]] as const) {
+for (const [effect, key] of [["destructive", "workflows.error.action-delete"], ["external_send", "workflows.error.action-send"]] as const) {
   test(`S-irreversible-callers a saved ${effect} step that declares a permission stops with the plain reason, never runs, leaves no attempt, and is not offered again`, async t => {
     const step = irreversible(effect);
+    const args = { action: ERASE_SAVED.action.title };
+    const words = pageText("zh", "workflows")(key, args);
     const s = await setup(t, [NOTE, ERASE_SAVED]);
     const id = await s.run(ERASE_SAVED);
     s.reoffer([NOTE, step]);
     const stopped = await s.call("POST", `/workflows/instances/${id}/continue`, {});
     assert.notEqual(stopped.status, 200);
     assert.equal(stopped.body.code, "workflows.unavailable");
-    assert.match(JSON.stringify(stopped.body), new RegExp(stops), "the person reads why the run stopped and what to do, not a generic failure");
+    assert.equal(stopped.body.text_key, key);
+    assert.deepEqual(stopped.body.text_args, args);
+    assert.equal(stopped.body.error, words, "the person reads why this action stopped and what to do");
     assert.deepEqual(s.reached, [], "nothing was deleted or sent");
     assert.equal(attempted(await s.instance(id)), undefined, "and no attempt waits on the run");
     assert.notEqual((await s.instance(id)).status, "done");
@@ -254,7 +258,9 @@ for (const [effect, stops] of [["destructive", STOPS_AT_DELETE], ["external_send
     for (const hidden of [step.capability_id, charactersActions.state.capability_id]) assert.equal(offered.some(row => row.ref.capability_id === hidden), false, `${hidden} is not offered as a step`);
     const saved = await s.call("POST", "/workflows", { title: "交出去", chain: s.chain(step) });
     assert.equal(saved.body.code, "workflows.unavailable");
-    assert.match(JSON.stringify(saved.body), new RegExp(stops));
+    assert.equal(saved.body.text_key, key);
+    assert.deepEqual(saved.body.text_args, args);
+    assert.equal(saved.body.error, words);
 
     const person: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, project_id: s.projectId, permissions: step.action.permissions };
     assert.deepEqual(await s.client.invoke(person, step, { title: "本人直接做" }), { ok: true }, "the person's own call is not what this stops");
@@ -271,7 +277,9 @@ test("S-irreversible-callers an MCP client granted a delete-class step does not 
   assert.ok(erase);
   await s.grant("client-erase", s.projectId, [ref(workflowsActions.continue), ref(workflowsActions.instance), ...await s.feedContent(), erase]);
   const mcp = await s.mcp("client-erase", s.projectId);
-  await assert.rejects(mcp.client.invoke(mcp.caller, ref(workflowsActions.continue), { id }), { code: "workflows.unavailable", message: new RegExp(STOPS_AT_DELETE) });
+  await assert.rejects(mcp.client.invoke(mcp.caller, ref(workflowsActions.continue), { id }), {
+    code: "workflows.unavailable", text_key: "workflows.error.action-delete", text_args: { action: ERASE_SAVED.action.title },
+  });
   assert.deepEqual(s.reached, []);
   assert.equal(attempted(await s.instance(id)), undefined);
 });
@@ -295,8 +303,11 @@ test("S-irreversible-callers characters.state tombstoned is refused to a workflo
   // A workflow call as the same person (a station, or a plugin's actions:delegate call): the directory says why, and the call is refused.
   const workflow: ActionCallContext = { ...person, audience: "workflow", principal: simulatedPrincipal("workflow") };
   const [view] = (await s.client.discover(workflow)).filter((row: ActionView) => row.capability_id === charactersActions.state.capability_id);
-  assert.deepEqual(view!.availability, { available: false, code: "actions.unavailable", reason: STOPS_AT_DELETE });
-  await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", message: STOPS_AT_DELETE });
+  assert.ok(view && !view.availability.available);
+  const { reason, ...refusal } = view.availability;
+  assert.ok(reason);
+  assert.deepEqual(refusal, { available: false, code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
+  await assert.rejects(s.client.invoke(workflow, charactersActions.state, tombstone), { code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
   assert.deepEqual(await readRole(), before);
 
   // An MCP client: the state change needs no permission, yet it is no longer open without the person's grant (mcp-client-calls openByDefault).

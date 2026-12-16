@@ -46,7 +46,7 @@ export interface ProjectPluginHttpPorts extends ProjectPluginPorts {
 /** How many plugin deliveries wait on the person in this project; the market resolves them (the page's attention read). */
 export async function pluginEventsPending(ports: ProjectPluginHttpPorts): Promise<number> {
   const record = await ensureProjectPlugins(ports);
-  if (record.error) throw new Error(record.error);
+  if (record.failure) throw new ActionError(record.failure.code, "Project plugin startup failed", record.failure);
   // Every per-partition instance reads the one event table of this partition's database, so one of them counts each delivery once.
   const first = projectPluginPlatforms(record)[0];
   return first ? first.events.recoveries(ports.projectId).length : 0;
@@ -59,10 +59,13 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   if (pluginRoute && !isPluginOrPlatformId(pluginRoute[1])) return false;
   if (!runtimeUpdates && !runtimeEvents && !pluginRoute) return false;
   const record = await ensureProjectPlugins(ports);
-  if (record.error) { sendLocalWebJson(response, 503, { error: record.error }); return true; }
+  if (record.failure) {
+    sendLocalWebRefusal(response, new ActionError(record.failure.code, "Project plugin startup failed", record.failure));
+    return true;
+  }
   if (runtimeEvents) {
     const first = projectPluginPlatforms(record)[0];
-    if (!first) { sendLocalWebJson(response, 503, { error: "插件运行平台未能启动" }); return true; }
+    if (!first) { sendLocalWebRefusal(response, new ActionError("actions.service_unavailable", "No project plugin platform started", { text_key: "workbench.project-plugin-stages.start-failed" })); return true; }
     await handlePluginEventHttp(request, response, url, {
       events: first.events,
       eventsFor: pluginId => projectPluginPlatform(record, pluginId)?.events,
@@ -81,16 +84,19 @@ export async function handleProjectPluginHttp(request: IncomingMessage, response
   if (!platform) {
     const failure = record.partitions?.failure(pluginId);
     if (!failure && !record.partitions?.runs(pluginId)) return false;
-    sendLocalWebJson(response, 503, { error: failure?.reason ?? "插件已停止", ...failure?.code ? { code: failure.code } : {} });
+    sendLocalWebRefusal(response, new ActionError(failure?.code ?? "actions.plugin_unavailable", "Project plugin is not running", {
+      kind: "unavailable", text_key: failure?.text_key ?? (failure ? "workbench.project-plugin-stages.start-failed" : "workbench.project-plugin-stages.plugin-not-running"),
+      text_args: failure?.text_args,
+    }));
     return true;
   }
   await announceProjectOpened(platform, ports);
   const abort = new AbortController(), pageAuthority = pluginPageRequest(request);
-  const stop = () => abort.abort(new ActionError("actions.cancelled", "这次调用已结束"));
+  const stop = () => abort.abort(new ActionError("actions.cancelled", "Plugin call ended", { text_key: "common.error.cancelled" }));
   request.once("aborted", stop); response.once("close", stop);
   let routed: ReturnType<typeof projectRouteControl> | undefined;
   try {
-    const current = () => { if (platform.supervisor.state(pluginId)?.status !== "running") throw new ActionError("actions.plugin_unavailable", "插件已停止"); };
+    const current = () => { if (platform.supervisor.state(pluginId)?.status !== "running") throw new ActionError("actions.plugin_unavailable", "Plugin stopped", { text_key: "workbench.project-plugin-stages.plugin-not-running" }); };
     const plain = { ...pluginRouteControl(pageAuthority ? AbortSignal.any([abort.signal, pageAuthority.signal]) : abort.signal, current, pageAuthority?.assertCurrent),
       page_context: clientPageContext(request, url) };
     abort.signal.throwIfAborted();
@@ -166,7 +172,7 @@ function installedPluginPage(input: {
   selection?: ReturnType<typeof installedPageSelection>;
 }) {
   const { release, projectId, prefix } = input, record = input.running();
-  const unavailable = () => new ActionError("actions.provider_changed", "插件的已安装版本已更改，请重新打开");
+  const unavailable = () => new ActionError("actions.provider_changed", "Installed plugin version changed", { text_key: "workbench.project.error.plugin-changed" });
   if (!record || record.state !== "running" || record.plugin_id !== release.pluginId || record.package_digest !== release.digest) throw unavailable();
   const { install_id, installation_generation, manifest_digest } = record;
   const authorization = pluginPagesFor(input.home).open(release.pluginId, projectId, input.actorId, undefined, input.selection ?? {
@@ -270,10 +276,6 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     signal.throwIfAborted();
     pageAuthority?.assertCurrent();
   };
-  const refuse = (status: number, key: string) => {
-    sendLocalWebJson(response, status, { error: uiText.text(key) });
-    return true;
-  };
   const sendHtml = (html: string) => {
     response.writeHead(200, {
       "content-type": "text/html; charset=utf-8",
@@ -285,9 +287,9 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     return true;
   };
   try {
-    if (!options.homeDirectory) throw new ActionError("actions.unavailable", "安装插件需要本机数据目录");
+    if (!options.homeDirectory) throw new ActionError("actions.unavailable", "Plugin installation requires a home directory", { text_key: "common.error.unavailable" });
     const expected = installedPage && method === "GET" ? requestedStageInstallation(url) : undefined;
-    if (expected?.scope === "home") throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
+    if (expected?.scope === "home") throw new ActionError("actions.provider_changed", "Stage installation changed", { text_key: "workbench.project.error.plugin-changed" });
     const installed = await ensureProjectInstalledPlugins({ ...options, homeDirectory: options.homeDirectory });
     assertCurrent();
     const current = () => installed.records().find(item => item.plugin_id === pluginId);
@@ -305,8 +307,8 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     const release = installed.releaseFor(pluginId);
     const manifest = installed.platformFor(pluginId).supervisor.manifest(pluginId);
     if (!installedStageReleaseMatches(record, release, manifest)) {
-      if (expected) throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
-      return refuse(404, "workbench.installed-plugin.not-found");
+      if (expected) throw new ActionError("actions.provider_changed", "Stage installation changed", { text_key: "workbench.project.error.plugin-changed" });
+      throw new ActionError("actions.missing", "Installed plugin release not found", { text_key: "workbench.installed-plugin.not-found" });
     }
     if (!framed) {
       response.writeHead(302, { location: prefix + "/?openSurface=" + encodeURIComponent(release.pluginId), "cache-control": "no-store" });
@@ -321,7 +323,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     const viewId = url.searchParams.get("side");
     const side = entry && viewId !== null ? runtimeSideView(platform, entry, viewId) : undefined;
     const owner = viewId === null ? entry && captureRuntimeStageOwner(platform, "project", entry) : side?.owner;
-    if (!owner) throw new ActionError("actions.provider_changed", "原舞台实例已变化，请重新打开");
+    if (!owner) throw new ActionError("actions.provider_changed", "Stage instance changed", { text_key: "workbench.project.error.plugin-changed" });
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
       prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,

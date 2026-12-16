@@ -33,7 +33,7 @@ export async function dispatchMcpProjectTool(
     return actions;
   };
   const bound = (actions: McpManagementActions, projectId: unknown) => {
-    if (projectId !== actions.project_id) throw new ActionError("actions.scope_mismatch", "The request does not belong to the current project.");
+    if (projectId !== actions.project_id) throw new ActionError("actions.scope_mismatch", "MCP request outside the bound project", { text_key: "workbench.cli.protocol-scope-mismatch" });
   };
   let result: unknown;
   switch (name) {

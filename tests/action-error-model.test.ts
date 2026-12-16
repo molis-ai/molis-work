@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -12,6 +13,8 @@ import test from "node:test";
 import {
   ACTION_ERROR_CODE,
   ACTION_ERROR_KINDS,
+  ACTION_ERROR_TEXT_KEYS,
+  actionErrorFromAvailability,
   ActionError,
   defineErrorCodes,
   pluginMayNameTextKey,
@@ -23,7 +26,7 @@ import {
 import { bindLocalWebActions, changeMcpClientCredential, handleAgentReviewHttp, handleFunctionsHttp, installHostUiText, LocalActionGatewayClient, LocalMcpServer, MolisWorkLocalHost, rememberUiLocale, runWithLocale, sendLocalWebJson, sendUnhandledWebError } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
-import { AgentHost, AgentReviewQueue, applyRunEvent, classifyPrologueStopReason, emptyPrologueStreamState, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
+import { AgentHost, AgentReviewQueue, applyRunEvent, emptyPrologueStreamState, modelFailureReason, presentToolReview, reviewField, reviewPresentation, reviewText } from "@molis-ai/molis-work-service-agent-host";
 import {
   actionErrorBody,
   actionErrorFromResponse,
@@ -38,8 +41,10 @@ import { todoErrors } from "@molis-ai/molis-work-plugin-todo";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -96,21 +101,24 @@ test("the kind comes from the error itself, then from the platform table, and a 
 });
 
 test("an error with no code of ours is an internal failure, and so is anything that is not an error", () => {
+  const error = actionErrorBody(null).error;
+  assert.match(error, /^Action .*fail[a-z]*$/i);
+  const hidden = { status: 500, body: { error, code: "actions.execution_failed", text_key: "common.error.internal" } };
   assert.equal(actionErrorKind(new Error("boom")), "internal");
   assert.equal(actionErrorKind("boom"), "internal");
   assert.equal(actionErrorKind(undefined), "internal");
   assert.equal(actionErrorKind(Object.assign(new Error("no such file"), { code: "ENOENT" })), "internal", "a system error code is not one of our codes");
-  assert.deepEqual(actionErrorResponse(new Error("boom")), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(actionErrorResponse(new Error("boom")), hidden);
   // Ruling A6 / C-02: the body never leaks uncoded raw Error.message (e.g. OS paths, SQLite internals) or foreign codes/details.
   for (const foreignCode of ["ENOENT", "ERR_SQLITE_ERROR", "Todo.not_found", "todo", "todo."]) {
     const foreign = Object.assign(new Error("no such file, open /x/y"), { code: foreignCode, details: { path: "/x/y" } });
-    assert.deepEqual(actionErrorResponse(foreign), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } }, foreignCode);
+    assert.deepEqual(actionErrorResponse(foreign), hidden, foreignCode);
   }
   // A foreign code with a kind of its own is still not a code of ours: status, code, message and details agree on one generic internal answer.
   assert.deepEqual(actionErrorResponse(new ActionError("ENOENT", "no such file", { kind: "not_found", details: { path: "/x/y" } })),
-    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
-  assert.deepEqual(actionErrorResponse("boom"), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
-  assert.deepEqual(actionErrorResponse(null), { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+    hidden);
+  assert.deepEqual(actionErrorResponse("boom"), hidden);
+  assert.deepEqual(actionErrorResponse(null), hidden);
 });
 
 test("the body is { error, code, details? } for an ActionError and for a coded error another realm's class made", () => {
@@ -135,8 +143,11 @@ test("translate applies to the message only", () => {
   const response = actionErrorResponse(new ActionError("todo.invalid", "日期不对", { details: { field: "due_date" } }), { translate });
   assert.deepEqual(response, { status: 400, body: { error: "EN:日期不对", code: "todo.invalid", details: { field: "due_date" } } });
   assert.deepEqual(seen, ["日期不对"]);
-  assert.equal(actionErrorBody(new Error("boom"), { translate }).error, "EN:能力执行失败");
-  assert.equal(actionErrorBody("x", { translate }).error, "EN:能力执行失败");
+  const generic = actionErrorBody(null).error;
+  for (const failure of [new Error("boom"), "x"]) {
+    assert.deepEqual(actionErrorBody(failure, { translate }), { error: `EN:${generic}`, code: "actions.execution_failed", text_key: "common.error.internal" });
+  }
+  assert.deepEqual(seen, ["日期不对", generic, generic]);
 });
 
 test("a response round-trips into the same code, kind and details", () => {
@@ -154,7 +165,44 @@ test("a response round-trips into the same code, kind and details", () => {
   // A body whose code is not ours is read as no code, the same way the edge writes it.
   assert.equal(actionErrorFromResponse(500, { error: "x", code: "ENOENT" }).code, "actions.execution_failed");
   const bare = actionErrorFromResponse(502, null);
-  assert.deepEqual([bare.code, bare.message, bare.kind], ["actions.execution_failed", "能力执行失败", "upstream"]);
+  assert.deepEqual([bare.code, bare.message, bare.kind, bare.text_key], ["actions.execution_failed", actionErrorBody(null).error, "upstream", "common.error.internal"]);
+  assert.equal(actionErrorFromResponse(404, { code: "notes.missing", error: "Missing note" }).text_key, "common.error.not-found");
+});
+
+test("104-2 availability keeps the owner's kind and words, or names the shared words for the failure", () => {
+  const text_args = { title: "  Monday {2}  ", count: 3 };
+  const blocked = actionErrorFromAvailability({ available: false, code: "notes.closed", kind: "conflict", reason: "Note closed", text_key: "notes.error.closed", text_args });
+  assert.deepEqual([blocked.code, blocked.kind, blocked.text_key, blocked.text_args], ["notes.closed", "conflict", "notes.error.closed", text_args]);
+  const denied = actionErrorFromAvailability({ available: false, code: "actions.forbidden", reason: "Denied" });
+  assert.equal(denied.text_key, "common.error.forbidden");
+  const model = actionErrorFromAvailability({ available: false, code: "actions.model_required", reason: "Missing text model", text_key: "common.error.model-required" });
+  assert.deepEqual([model.code, model.text_key, model.recovery], ["actions.model_required", "common.error.model-required", "open_model_settings"]);
+});
+
+test("104-2 a failure's next step comes from its owner and survives the body, the HTTP round trip and the extension process", () => {
+  // An owner declares the step a code implies; a platform code implies its own; a raise site may name another.
+  const pages = defineErrorCodes("pages", { save_failed: "internal", gone: "not_found" }, { save_failed: "retry_save" });
+  assert.equal(pages.save_failed("Save failed", { key: "common.error.internal" }).recovery, "retry_save");
+  assert.equal(Object.hasOwn(pages.gone("Gone", { key: "common.error.not-found" }), "recovery"), false, "no step unless one is named");
+  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed").recovery, "check_result");
+  assert.equal(new ActionError("actions.connection_required", "Connect first").recovery, "reconnect");
+  // No usable text model is the platform's own refusal: any owner raises it with the shared words, and it offers the model settings.
+  assert.equal(new ActionError("actions.model_required", "No text model", { text_key: "common.error.model-required" }).recovery, "open_model_settings");
+  assert.equal(pluginMayNameTextKey("common.error.model-required"), true);
+  assert.equal(actionHttpStatus(new ActionError("actions.model_required", "No text model")), 503);
+  assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed", { recovery: "retry_save" }).recovery, "retry_save");
+  for (const failure of [pages.save_failed("Save failed"), new ActionError("actions.outcome_unknown", "Not confirmed")]) {
+    const response = actionErrorResponse(failure);
+    assert.equal(response.body.recovery, failure.recovery);
+    assert.equal(actionErrorFromResponse(response.status, response.body).recovery, failure.recovery);
+    assert.equal(receiveError(sendError(failure)) instanceof ActionError, true);
+    assert.equal((receiveError(sendError(failure)) as ActionError).recovery, failure.recovery, "the extension process copy keeps the step");
+  }
+  // A body naming a step that is not one of the platform's is read as naming none.
+  assert.equal(Object.hasOwn(actionErrorFromResponse(500, { error: "x", code: "owner.broken", recovery: "reinstall" }), "recovery"), false);
+  assert.equal(Object.hasOwn(actionErrorBody({ code: "owner.broken", message: "x", recovery: "reinstall" }), "recovery"), false);
+  assert.throws(() => defineErrorCodes("notes", { gone: "not_found" }, { missing: "retry" } as never), /not declared/u);
+  assert.throws(() => defineErrorCodes("notes", { gone: "not_found" }, { gone: "reinstall" } as never), /Recovery "reinstall"/u);
 });
 
 test("every row of ACTION_ERROR_KINDS is a code in the one format a code has, and its kind answers a status", () => {
@@ -182,7 +230,7 @@ test("defineErrorCodes declares an owner's codes once, each raising an ActionErr
   const missing = errors.not_found("找不到这条笔记");
   assert.ok(missing instanceof ActionError);
   assert.deepEqual([missing.code, missing.message, missing.kind, missing.details], ["notes.not_found", "找不到这条笔记", "not_found", undefined]);
-  assert.deepEqual(errors.stale("过期了", { current_revision: 2 }).details, { current_revision: 2 });
+  assert.deepEqual(errors.stale("过期了", undefined, { current_revision: 2 }).details, { current_revision: 2 });
   assert.equal(actionHttpStatus(errors.stale("过期了")), 409);
   // A second segment after the owner is allowed (`goals.event.version_conflict`); every code has the shape the platform checks.
   const grouped = defineErrorCodes("notes.export", { too_big: "too_large" });
@@ -226,9 +274,11 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
   const server = await serveNativeHttp((request, response, url) => handleFunctionsHttp(request, response, url, "/unused", { actions: never }));
   try {
     const notJson = await server.post("/api/functions/settings", "{not json");
-    assert.deepEqual([notJson.status, notJson.body.code, notJson.body.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
+    assert.deepEqual([notJson.status, notJson.body.code, notJson.body.text_key, notJson.body.error],
+      [400, "actions.input_invalid", "common.error.invalid", readErrorWord("common.error.invalid")]);
     const tooLarge = await server.post("/api/functions/settings", "x".repeat(1_100_000));
-    assert.deepEqual([tooLarge.status, tooLarge.body.code, tooLarge.body.error], [413, "actions.input_too_large", "请求内容过大"]);
+    assert.deepEqual([tooLarge.status, tooLarge.body.code, tooLarge.body.text_key, tooLarge.body.error],
+      [413, "actions.input_too_large", "common.error.too-large", readErrorWord("common.error.too-large")]);
   } finally { await server.close(); }
 });
 
@@ -261,10 +311,11 @@ test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 
   // Todo is a partition plugin since batch 108: its route is the personal space's.
   const items = `/projects/${(await f.personal([builtinPluginUuid("todo")])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   const notJson = await request(items, { method: "POST", raw: "{not json" });
-  const notJsonBody = await notJson.json() as { code: string; error: string };
-  assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
+  const notJsonBody = await notJson.json() as { code: string; text_key: string };
+  assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.text_key], [400, "actions.input_invalid", "common.error.invalid"]);
   const tooLarge = await request(items, { method: "POST", raw: JSON.stringify({ padding: " ".repeat(1_100_000) }) });
-  const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number } };
+  const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number }; text_key: string; text_args: { limit: number } };
+  assert.deepEqual([tooLargeBody.text_key, tooLargeBody.text_args], ["workbench.http.error.request-too-large", { limit: 1_000_000 }]);
   assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
 });
 
@@ -288,11 +339,12 @@ test("a Runtime route answers a failure with the status of its kind: the platfor
   ];
   const id = "e5272148-2238-470f-849b-edffc3bc1e59";
   // Batch 113: the words an in-process plugin's failure names leave its action door only when they are its own or the shared refusal words;
-  // any other key (the Host's `workbench.*`, a Host-only `common.error.*` sentence) is dropped there, so no Host exit can read it out.
+  // any other key (the Host's `workbench.*`, a Host-only `common.error.*` sentence) gives way there to its kind's shared words (decision 97),
+  // so no Host exit can read it out.
   const refused = (text_key: string) => new ActionError("failing.refused", "插件自己的拒绝", { kind: "invalid", text_key, text_args: { n: 1 } });
   const words: Array<[string, ActionError, string | undefined]> = [
-    ["the Host's own words are not the plugin's to name", refused("workbench.mainline.error.item-missing"), undefined],
-    ["nor a Host-only common sentence", refused("common.error.account-session-expired"), undefined],
+    ["the Host's own words are not the plugin's to name", refused("workbench.mainline.error.item-missing"), "common.error.invalid"],
+    ["nor a Host-only common sentence", refused("common.error.account-session-expired"), "common.error.invalid"],
     ["its own words pass", refused(`${id}.refused`), `${id}.refused`],
     ["and so does a shared refusal word", refused("common.error.forbidden"), "common.error.forbidden"],
   ];
@@ -458,7 +510,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   rememberUiLocale(home, "ja");
   const missingLocaleFailure = await tool.invoke(mcpCaller, probes[0]!.run, { key: own }).then(() => assert.fail("refuses"), (error: unknown) => error);
   assert.ok(missingLocaleFailure instanceof ActionError);
-  assert.equal(missingLocaleFailure.text_key, undefined, "unresolved plugin key in target locale is stripped at gateway exit");
+  assert.equal(missingLocaleFailure.text_key, ACTION_ERROR_TEXT_KEYS[actionErrorKind(missingLocaleFailure)], "an unresolved plugin key gives way to its kind's shared words at the gateway exit");
   assert.equal(missingLocaleFailure.text_args, undefined);
 
   const spoofDef: ActionDefinition<Record<string, never>, never> = {
@@ -489,7 +541,7 @@ test("a Runtime route and a plugin action refuse in their plugin's own words in 
   await tool.discover(mcpCaller);
   const directGatewayFailure = await tool.invoke(mcpCaller, spoofView, {}).then(() => assert.fail("spoof refuses"), (error: unknown) => error);
   assert.ok(directGatewayFailure instanceof ActionError);
-  assert.equal(directGatewayFailure.text_key, undefined, "gateway strips plugin-forged workbench.* text_key");
+  assert.equal(directGatewayFailure.text_key, ACTION_ERROR_TEXT_KEYS[actionErrorKind(directGatewayFailure)], "a plugin-forged workbench.* key gives way to its kind's shared words");
   assert.equal(directGatewayFailure.text_args, undefined, "gateway strips plugin-forged text_args");
   assert.notEqual(directGatewayFailure.message, enMessages.messages[workbenchKey]);
 });
@@ -545,7 +597,7 @@ test("P1-06 (Decision 97): forwarding LocalMcpServer cannot render plugin-forged
   assert.equal(mcpReply.result.isError, true);
   const mcpErrorBody = JSON.parse(mcpReply.result.content[0]!.text) as { error: string; code: string; text_key?: string; text_args?: unknown };
   assert.equal(mcpErrorBody.code, "spoof.denied", JSON.stringify(mcpErrorBody));
-  assert.equal(mcpErrorBody.text_key, undefined, "forwarding MCP output carries no forged workbench text_key");
+  assert.ok(mcpErrorBody.text_key === undefined || Object.values(ACTION_ERROR_TEXT_KEYS).includes(mcpErrorBody.text_key as never), "forwarding MCP output carries no forged workbench text_key, only its kind's shared one");
   assert.equal(mcpErrorBody.text_args, undefined, "forwarding MCP output carries no forged text_args");
   assert.notEqual(mcpErrorBody.error, enMessages.messages[workbenchKey], "forwarding MCP never renders spoofed workbench.* sentence");
 });
@@ -596,13 +648,13 @@ test("Host error edge localizes account.*, technical leaks, and opposite-languag
       }
     }
 
-    // Opposite-language domain errors are mapped cleanly by status/code; same-language domain errors are preserved.
-    const zhDomainInZh = await server.post("/todo-missing?locale=zh", "{}");
-    assert.equal(zhDomainInZh.body.error, "找不到这件待办，可能已被删除");
-    const zhDomainInEn = await server.post("/todo-missing?locale=en", "{}");
-    assert.doesNotMatch(String(zhDomainInEn.body.error), /\p{Script=Han}/u);
-    const zhDomainInJa = await server.post("/todo-missing?locale=ja", "{}");
-    assert.match(String(zhDomainInJa.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+    // 104-2 (decision 97): a body that names no words reads as its code's sentence in every language, even one written in the
+    // reader's language: what a raise site wrote is for developers, never shown.
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const answer = await server.post(`/todo-missing?locale=${locale}`, "{}");
+      assert.equal(answer.body.code, "todo.not_found");
+      assert.equal(answer.body.error, pageText(locale)("common.error.not-found"), locale);
+    }
   } finally {
     await server.close();
   }
@@ -655,20 +707,17 @@ test("B-14 an input that does not fit its contract says which field and why in z
   }
 });
 
-test("Host error edge preserves English errors with unquoted CJK user titles while replacing raw Chinese/Japanese backend errors", async () => {
-  const preservedCases = [
+test("Host error edge never shows a message in any language: a body without words reads the shared sentence for its code or status", async () => {
+  // Decision 97: the exit no longer guesses a message's language to keep or replace it. English with a CJK title, Chinese, Japanese,
+  // mixed prose: none of it reaches the person, in any interface language.
+  const messages = [
     "Project 季度复盘 was updated by someone else.",
     "Couldn’t find 季度复盘.",
-    "Can’t delete 設計メモ right now.",
-    "File 季度复盘.md not found.",
-    "You can't edit 季度复盘 because it's locked.",
-  ];
-  const replacedInEn = [
     "找不到这件待办，可能已被删除",
     "Plugin manifest 无效请检查配置并重试",
-    "Codex 会话不存在",
-    "无法保存 todo 记录",
     "この操作を行う権限がありません。",
+    "无法读取プロジェクト详情",
+    "権限不足",
   ];
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "en") as "zh" | "en" | "ja";
@@ -679,38 +728,20 @@ test("Host error edge preserves English errors with unquoted CJK user titles whi
     return true;
   });
   try {
-    for (const message of preservedCases) {
-      const answer = await server.post(`/check?locale=en&message=${encodeURIComponent(message)}`, "{}");
-      assert.equal(answer.body.error, message, `should preserve in en: ${message}`);
-    }
-    for (const message of replacedInEn) {
-      const answer = await server.post(`/check?locale=en&message=${encodeURIComponent(message)}`, "{}");
-      assert.notEqual(answer.body.error, message, `should replace in en: ${message}`);
-      assert.doesNotMatch(String(answer.body.error), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, `no CJK leak in en for: ${message}`);
-    }
-    const jaInZh = await server.post(`/check?locale=zh&message=${encodeURIComponent("この操作を行う権限がありません。")}`, "{}");
-    assert.doesNotMatch(String(jaInZh.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
-    // IUI-01 + F-hc2-27: unexpected 5xx raw English prose is caught in zh (clean 4xx refusals preserved),
-    // localized zh with unquoted katakana titles is preserved, concise pure-kanji ja errors are preserved,
-    // and Chinese prose (even with unquoted kana) is replaced in ja.
-    const enProseInZh = await server.post(`/check?locale=zh&status=500&message=${encodeURIComponent("The requested resource could not be loaded")}`, "{}");
-    assert.notEqual(enProseInZh.body.error, "The requested resource could not be loaded");
-    assert.match(String(enProseInZh.body.error), /\p{Script=Han}/u);
-    const zhWithKanaTitle = "无法读取プロジェクト详情";
-    const zhKanaRes = await server.post(`/check?locale=zh&message=${encodeURIComponent(zhWithKanaTitle)}`, "{}");
-    assert.equal(zhKanaRes.body.error, zhWithKanaTitle);
-    const kanjiOnlyJa = "権限不足";
-    const kanjiJaRes = await server.post(`/check?locale=ja&message=${encodeURIComponent(kanjiOnlyJa)}`, "{}");
-    assert.equal(kanjiJaRes.body.error, kanjiOnlyJa);
-    for (const zhMessage of ["无法读取此项目，请检查权限", "无法读取プロジェクト，请检查权限"]) {
-      const res = await server.post(`/check?locale=ja&message=${encodeURIComponent(zhMessage)}`, "{}");
-      assert.notEqual(res.body.error, zhMessage, `should replace Chinese prose in ja: ${zhMessage}`);
-      assert.match(String(res.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      for (const message of messages) {
+        const answer = await server.post(`/check?locale=${locale}&message=${encodeURIComponent(message)}`, "{}");
+        assert.equal(answer.body.error, readErrorWord("common.error.conflict", locale), `${locale}: ${message}`);
+        assert.equal(answer.body.code, "projects.conflict");
+      }
+      const failed = await server.post(`/check?locale=${locale}&status=500&message=${encodeURIComponent("The requested resource could not be loaded")}`, "{}");
+      assert.equal(failed.body.error, readErrorWord("common.error.internal", locale), `${locale}: an unexpected 500 reads the internal sentence`);
     }
   } finally {
     await server.close();
   }
 });
+
 
 test("Host error, assistant-error, and assistant-stop keys resolve from single-source workbench/{zh,en,ja}.json with zero drift", async () => {
   const packs = Object.fromEntries(
@@ -727,7 +758,8 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
 
   // Runtime check both before and after installHostUiText(): HTTP error edge returns the exact workbench/{zh,en,ja}.json wording.
   const runtimeChecks: Array<[string, number, Record<string, unknown>, string]> = [
-    ["/overflow", 500, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "actions.execution_failed" }, "common.error.model-context-overflow"],
+    // The exit reads codes, never a message: a runtime code in the words (`MODEL_CONTEXT_OVERFLOW: …`) says nothing; the structured code does.
+    ["/overflow", 413, { error: "MODEL_CONTEXT_OVERFLOW: prompt too long", code: "model_provider.context_overflow" }, "common.error.model-context-overflow"],
     ["/expired", 403, { error: "Account session has expired", code: "account.login_required" }, "common.error.account-session-expired"],
     ["/credential-store", 503, { error: "Could not read the local record", code: "account.unavailable", details: { reason: "credential_store" } }, "common.error.account-credential-store"],
     ["/unavailable-lookalike", 503, { error: "Service mentions its keychain", code: "account.unavailable" }, "common.error.account-service-unavailable"],
@@ -735,12 +767,12 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/account-changed", 409, { error: "An unrelated operation is in progress", code: "account.conflict", details: { reason: "changed" } }, "common.error.account-changed"],
     ["/account-conflict-lookalike", 409, { error: "The requested value already changed", code: "account.conflict" }, "common.error.conflict"],
     ["/busy", 503, { error: "SQLITE_BUSY: database is locked", code: "storage.owner.busy" }, "common.error.storage-busy"],
-    ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.execution_failed" }, "common.error.outcome-unknown"],
-    ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.path-protected"],
-    ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
-    ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
+    ["/reconcile", 500, { error: "EFFECT_RECONCILE_REQUIRED: The MODEL_TIMEOUT write timed out", code: "actions.outcome_unknown" }, "common.error.outcome-unknown"],
+    // A runtime code only in the words reads as what its structured code is (`ROOT_PATH_PROTECTED`, `STORAGE_UNAVAILABLE`,
+    // `RESOURCE_CAPACITY_FULL` are named by the round's stop category, tested below), here the internal sentence.
+    ["/protected", 500, { error: "ROOT_PATH_PROTECTED: That path is read-only on this authorized root.", code: "actions.execution_failed" }, "common.error.internal"],
   ];
-  // A store refused for its version keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
+  // A store refused for its version reads the storage words in every language, never its message and not 「请检查输入」.
   const storeRefusals: Array<[string, number, Record<string, unknown>]> = [
     ["/store-version", 400, { error: "home/home.db 的结构版本是 2，这个版本的 Molis Work 用 1，不能在这里使用。它没有被改动：请备份后移走它让它重建。", code: "storage.schema_version_mismatch" }],
   ];
@@ -758,7 +790,8 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
       for (const locale of ["zh", "en", "ja"] as const) {
         for (const [path, , body] of storeRefusals) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
-          assert.equal(res.body.error, locale === "zh" ? body.error : packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+          assert.equal(res.body.error, packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+          assert.ok(!String(res.body.error).includes(String(body.error)), "the message stays a diagnostic");
         }
         for (const [path, , body, key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
@@ -790,45 +823,56 @@ test("RAC-2920 material size refusals tell the person how to continue in the req
   }
 });
 
-test("classifyPrologueStopReason is the single canonical stop-category classifier", () => {
-  const cases: Array<[string, string | null]> = [
-    ["MEMORY_SCOPE_DENIED: forbidden", "memory-permission"],
-    ["too many tool turns", "turn-limit"],
-    ["MODEL_CONTEXT_OVERFLOW: prompt is too long", "context-overflow"],
-    ["AGENT_BUDGET_EXCEEDED: This run already used 1200 of its 390 tokens", "budget"],
-    ["MODEL_TIMEOUT: timed out", "time-limit"],
-    ["MODEL_HTTP_ERROR: 401 unauthorized", "auth"],
-    ["MODEL_HTTP_ERROR: 529 overloaded", "rate-limit"],
-    ["MODEL_HTTP_ERROR: 503 Service Unavailable", "service-unavailable"],
-    ["MODEL_NETWORK_FAILED: fetch failed", "network"],
-    ["MODEL_REFUSED: safety", "refused"],
-    ["MODEL_OUTPUT_TRUNCATED", "output-truncated"],
-    ["RUN_INTERRUPTED", "interrupted"],
-    ["compaction-cancelled", "compaction-cancelled"],
-    ["CONTEXT_COMPACTION_FAILED", "compaction-failed"],
-    ["guardrail safety failed", "guardrail-error"],
-    ["guardrail safety", "guardrail"],
-    ["cancelled", "cancelled"],
-    // The Host's own sentences are not read back: the stop that wrote them carries `stop_category`.
-    ["被护栏 safety 拦下：policy", null],
-    ["已取消", null],
-    ["stopped", "stopped"],
-    ["RUNTIME_INTERNAL_CRASH", "model-error"],
-    // Prologue #235: a write that timed out or an owner-gated tool that failed ends the run in reconcile-required.
-    ["EFFECT_RECONCILE_REQUIRED: The write timed out; its outcome is unknown.", "outcome-unknown"],
-    ["ROOT_PATH_PROTECTED: That path resolves to a credential file and is not reachable through the workspace.", "path-protected"],
-    ["STORAGE_UNAVAILABLE: The lease store could not be read.", "storage-unavailable"],
-    // What the Home handles at once filled the pool, in memory or on disk: the runtime's own code.
-    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.", "room-full"],
-    ["RESOURCE_CAPACITY_FULL: Publishing this batch would pass the total resource capacity limit.", "room-full"],
-    ["RESOURCE_CAPACITY_FULL: Publishing this resource would pass the stored capacity limit.", "room-full"],
-    ["ordinary domain message", null],
+test("104-2 a run's failure is read from the runtime's code and facts: the provider's reason is the one a single call gets", () => {
+  type Failed = { code: string; safeMessage: string; status?: number; providerReason?: string; bodyRejected?: true };
+  const ended = (error: Failed) => {
+    const state = emptyPrologueStreamState();
+    applyRunEvent(state, { type: "failed", error } as Parameters<typeof applyRunEvent>[1], null);
+    return [state.stop_category, state.model_failure ?? null] as const;
+  };
+  // Every provider failure ends the round as model-failed with exactly the reason the single call path names for the same facts.
+  const provider: Failed[] = [
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 401 }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 403 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 400, bodyRejected: true }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 429 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 429, providerReason: "quota-exceeded" }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 402 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 408 }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 413 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 529 }, { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 503 },
+    { code: "MODEL_HTTP_ERROR", safeMessage: "x", status: 404, providerReason: "model-not-found" }, { code: "MODEL_NETWORK_FAILED", safeMessage: "x" },
+    { code: "MODEL_RESPONSE_INVALID", safeMessage: "x" }, { code: "MODEL_REFUSED", safeMessage: "x" }, { code: "MODEL_OUTPUT_TRUNCATED", safeMessage: "x" },
+    { code: "CONTEXT_BUDGET_EXCEEDED", safeMessage: "x" },
   ];
-  for (const [reason, expected] of cases) {
-    assert.equal(classifyPrologueStopReason(reason), expected, reason);
+  for (const error of provider) {
+    const reason = modelFailureReason(error.code, { status: error.status, provider_reason: error.providerReason, body_rejected: error.bodyRejected === true });
+    assert.ok(reason, JSON.stringify(error));
+    assert.deepEqual(ended(error), ["model-failed", reason], JSON.stringify(error));
   }
+  // The same diagnostic words with different facts are different failures, and words that say one thing never override the facts.
+  const words = "The model provider rejected the request (rate limit).";
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 401 }), ["model-failed", "key_rejected"]);
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 403 }), ["model-failed", "permission_denied"]);
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 429, providerReason: "quota-exceeded" }), ["model-failed", "quota_exhausted"]);
+  assert.deepEqual(ended({ code: "MODEL_HTTP_ERROR", safeMessage: words, status: 429 }), ["model-failed", "rate_limited"]);
+  // The runtime's other codes say their own kind of stop.
+  const runtime: Array<[string, string, string]> = [
+    ["MEMORY_SCOPE_DENIED", "forbidden", "memory-permission"],
+    ["AGENT_BUDGET_EXCEEDED", "This run used all of its 20 turns", "turn-limit"],
+    ["AGENT_BUDGET_EXCEEDED", "This run already used 1200 of its 390 tokens", "budget"],
+    ["AGENT_BUDGET_EXCEEDED", "The run passed its wall clock limit", "time-limit"],
+    ["RUN_INTERRUPTED", "interrupted", "interrupted"],
+    ["CONTEXT_COMPACTION_FAILED", "x", "compaction-failed"],
+    ["GUARDRAIL_FAILED", "x", "guardrail-error"],
+    ["EFFECT_RECONCILE_REQUIRED", "The write timed out; its outcome is unknown.", "outcome-unknown"],
+    ["ROOT_PATH_PROTECTED", "That path resolves to a credential file.", "path-protected"],
+    ["STORAGE_UNAVAILABLE", "The lease store could not be read.", "storage-unavailable"],
+    ["RESOURCE_CAPACITY_FULL", "Publishing this resource would pass the total capacity limit.", "room-full"],
+    ["RUNTIME_INTERNAL_CRASH", "boom", "model-error"],
+  ];
+  for (const [code, safeMessage, category] of runtime) assert.deepEqual(ended({ code, safeMessage }), [category, null], code);
   // The runtime's other size limits, and the pool's earlier words under the earlier code, are not the pool being full.
-  for (const reason of POOL_FULL_LOOKALIKES) assert.notEqual(classifyPrologueStopReason(reason), "room-full", reason);
+  for (const reason of POOL_FULL_LOOKALIKES) {
+    const [code, ...rest] = reason.split(": ");
+    assert.notEqual(ended({ code: code!, safeMessage: rest.join(": ") })[0], "room-full", reason);
+  }
 });
 
 test("a round's stop category comes from the event that ended it, not from the words it shows", () => {
@@ -904,21 +948,22 @@ test("GET /api/agent/reviews guarantees stable structured field.key on tool-oper
   }
 });
 
-test("F-hc2-27 Host error edge localizes pure English prose errors in zh locale", async () => {
+test("F-hc2-27 104-2 an English diagnostic never reaches the person: the Host edge reads the code's words in every language", async () => {
   const server = await serveNativeHttp(async (_request, response, url) => {
     if (url.pathname !== "/en-in-zh") return false;
-    runWithLocale("zh", () => sendLocalWebJson(response, 500, {
+    runWithLocale((url.searchParams.get("locale") ?? "zh") as never, () => sendLocalWebJson(response, 500, {
       error: "Unexpected failure while loading workspace resource",
       code: "actions.execution_failed",
     }));
     return true;
   });
   try {
-    const answer = await server.post("/en-in-zh", "{}");
-    assert.equal(answer.status, 500);
-    assert.equal(answer.body.code, "actions.execution_failed");
-    assert.notEqual(answer.body.error, "Unexpected failure while loading workspace resource");
-    assert.match(String(answer.body.error), /\p{Script=Han}/u, "zh locale replaces raw English prose with Chinese wording");
+    for (const locale of ["zh", "en", "ja"] as const) {
+      const answer = await server.post(`/en-in-zh?locale=${locale}`, "{}");
+      assert.equal(answer.status, 500);
+      assert.equal(answer.body.code, "actions.execution_failed");
+      assert.equal(answer.body.error, pageText(locale)("common.error.internal"), locale);
+    }
   } finally {
     await server.close();
   }
@@ -930,11 +975,11 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.equal(Object.hasOwn(plain, field), false, field);
   }
   const ownerErrors = defineErrorCodes("sample", { missing: "not_found", limited: "invalid" });
-  const keyed = ownerErrors.missing("主线上没有这件事项", { item: "i-1" }, { key: "workbench.mainline.error.item-missing" });
+  const keyed = ownerErrors.missing("主线上没有这件事项", { key: "workbench.mainline.error.item-missing" }, { item: "i-1" });
   assert.equal(keyed.text_key, "workbench.mainline.error.item-missing");
   assert.equal(Object.hasOwn(keyed, "text_args"), false);
 
-  const parameterized = ownerErrors.limited("仅提取前 10 页", undefined, {
+  const parameterized = ownerErrors.limited("仅提取前 10 页", {
     key: "workbench.material-native.issue.pdf-page-limit",
     args: { limit: 10 },
   });
@@ -994,17 +1039,19 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.deepEqual(back.text_args, { choice: "归档" });
 
     // A routed body comes from any plugin: only registered scene-mismatch and common error words are read, arguments stay plain text.
+    // A key it may not name reads as no key: the shared sentence for its code, never its message.
+    const missing = readErrorWord("common.error.not-found", "en"), forbidden = readErrorWord("common.error.forbidden", "en");
     const routed = (body: unknown) => server.post(`/routed-body?locale=en&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
     const hostWords = await routed({ error: "Item not found", code: "actions.missing", text_key: "workbench.mainline.error.item-missing" });
-    assert.equal(hostWords.body.error, "Item not found", "a plugin cannot make the Host say its own workbench words");
+    assert.equal(hostWords.body.error, missing, "a plugin cannot make the Host say its own workbench words");
     const otherOwner = await routed({ error: "Nope", code: "actions.missing", text_key: "feed.rule-authoring.judgment-unavailable" });
-    assert.equal(otherOwner.body.error, "Nope", "nor another owner's words");
+    assert.equal(otherOwner.body.error, missing, "nor another owner's words");
     const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.scene-mismatch.not-a-code" });
-    assert.equal(unregistered.body.error, "Nope", "an unknown shared key reads as no key");
+    assert.equal(unregistered.body.error, missing, "an unknown shared key reads as no key");
     const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
-    assert.equal(freeText.body.error, "Nope", "a registered shared entry outside the refusal words carries free text, so it reads as no key");
+    assert.equal(freeText.body.error, missing, "a registered shared entry outside the refusal words carries free text, so it reads as no key");
     const hostOnly = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.account-session-expired" });
-    assert.equal(hostOnly.body.error, "Nope", "a Host-only common error sentence is not a shared refusal word");
+    assert.equal(hostOnly.body.error, forbidden, "a Host-only common error sentence is not a shared refusal word");
     const sharedWords = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.forbidden" });
     const padded = await routed({ error: "Nope", code: "actions.forbidden", text_key: " common.error.forbidden " });
     assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");

@@ -103,7 +103,7 @@ function mountBrowser() {
       }
       if (message.type === "error") {
         invalidateCopy();
-        say(message.message, true);
+        fail(message);
       }
     });
     socket.addEventListener("close", () => {

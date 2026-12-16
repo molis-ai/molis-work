@@ -409,8 +409,8 @@ test("ONB-41, C9: the model-failure classifier covers all six recoverable classe
   assert.equal(classifyContextModelFailure({ code: "MODEL_STRUCTURED_INVALID" }), "invalid_output");
   assert.equal(classifyContextModelFailure(Object.assign(new Error("empty"), { code: "agent.inference.empty" })), "invalid_output");
   assert.equal(classifyContextModelFailure({ name: "TimeoutError" }), "timeout");
-  assert.equal(classifyContextModelFailure(new Error("fetch failed")), "connection");
-  assert.equal(classifyContextModelFailure(new Error("maximum context length exceeded")), "context_limit");
+  assert.equal(classifyContextModelFailure(Object.assign(new Error("fetch failed"), { code: "ECONNRESET" })), "connection");
+  assert.equal(classifyContextModelFailure(Object.assign(new Error("maximum context length exceeded"), { code: "model_provider.context_overflow" })), "context_limit");
   assert.equal(classifyContextModelFailure(Object.assign(new Error("x"), { code: "onboarding.context.notes_not_shorter" })), "context_limit");
   assert.equal(classifyContextModelFailure(new Error("something else")), "unknown");
 });
@@ -425,5 +425,8 @@ test("decision 90: the onboarding classifier uses structured failures before pro
   assert.equal(classifyContextModelFailure({ code: "model_provider.key_rejected" }), "auth");
   assert.equal(classifyContextModelFailure({ name: "AbortError", message: "Quota lookup interrupted" }), "timeout");
   assert.equal(classifyContextModelFailure({ status: 503, message: "The last request said invalid API key" }), "unknown");
-  assert.equal(classifyContextModelFailure(new Error("The server replied: invalid API key")), "auth");
+  for (const message of ["fetch failed", "maximum context length exceeded", "The server replied: invalid API key"]) {
+    assert.equal(classifyContextModelFailure(new Error(message)), "unknown");
+  }
+  assert.equal(classifyContextModelFailure({ get message() { return assert.fail("no diagnostic should be read"); } }), "unknown");
 });

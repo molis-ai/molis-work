@@ -4,13 +4,13 @@ import { canonicalArtifactJson } from './content.js';
 import { ArtifactsRepository, type ArtifactsSqliteDatabase, type VersionStoreTables } from './repository.js';
 import { ArtifactsService, type ArtifactsServiceOptions } from './service.js';
 import type { ArtifactReplicationContext } from './replication.js';
-import { ARTIFACT_INLINE_ENCODING, fixedVersionInvalid as fail, fixedVersionRegistration, validateFixedVersionBundle, type PortableVersionBundle } from './fixed-version-replication-shape.js';
+import { ARTIFACT_INLINE_ENCODING, fixedVersionErrors, fixedVersionInvalid as fail, fixedVersionRegistration, validateFixedVersionBundle, type PortableVersionBundle } from './fixed-version-replication-shape.js';
 
 /** The same immutable-version engine in its two owner-declared stores. Tables are never selected by a network value. */
 export function createFixedVersionReplication<R extends FixedVersionRecord>(db: ArtifactsSqliteDatabase, context: ArtifactReplicationContext, options: ArtifactsServiceOptions, tables: VersionStoreTables) {
   const homeOwner = tables.library ? context.homeOwner : undefined;
   const repository = new ArtifactsRepository<R>(db, tables, homeOwner);
-  const check = () => { context.authorize(); if (!context.spaceId || !context.projectId) fail('固定版本同步缺少可信空间'); };
+  const check = () => { context.authorize(); if (!context.spaceId || !context.projectId) fail('Missing trusted space or project for fixed version sync'); };
   const validate = (input: unknown) => validateFixedVersionBundle<R>(input, context, tables.library);
   const service = (at?: string, archiveOwner?: string, serviceOptions: ArtifactsServiceOptions = options) => new ArtifactsService<R, RecordFixedVersionInput>(
     archiveOwner === undefined ? repository : new ArtifactsRepository<R>(db, tables, archiveOwner),
@@ -26,10 +26,12 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
         db.prepare('UPDATE ' + tables.versions + ' SET created_at=? WHERE artifact_id=? AND visibility=? AND version=?')
           .run(version.created_at, version.artifact_id, tables.visibility, version.version);
       }
-      if (result.artifact.lifecycle_state === 'archived' && version.lifecycle_state !== 'archived') fail('不能通过同步撤销归档');
-      if (result.artifact.availability === 'unavailable' && version.availability !== 'unavailable') fail('不能通过同步覆盖不可用状态');
-      if (result.artifact.availability === 'unavailable' && result.artifact.unavailable_reason !== version.unavailable_reason) fail('不可用原因冲突');
-      if (result.artifact.lifecycle_state === 'archived' && (result.artifact.archived_at !== version.archived_at || result.artifact.archived_by !== version.archived_by)) fail('归档历史冲突');
+      if (result.artifact.lifecycle_state === 'archived' && version.lifecycle_state !== 'archived') fail('Sync cannot unarchive a version');
+      if (result.artifact.availability === 'unavailable' && version.availability !== 'unavailable') fail('Sync cannot restore an unavailable version');
+      if (result.artifact.availability === 'unavailable' && result.artifact.unavailable_reason !== version.unavailable_reason) fail('Conflicting unavailability reasons');
+      if (result.artifact.lifecycle_state === 'archived' && (result.artifact.archived_at !== version.archived_at || result.artifact.archived_by !== version.archived_by)) {
+        throw fixedVersionErrors.sync_invalid('Conflicting archive histories', { key: 'workbench.artifacts.error.archive-conflict' });
+      }
       const reference = { project_id: context.projectId, version_uuid: result.artifact.version_uuid, actor_id: version.owner_actor_id };
       if (version.availability === 'unavailable') service(undefined, undefined, serviceOptions).markUnavailable({ ...reference, reason: version.unavailable_reason! });
       if (version.lifecycle_state === 'archived') {
@@ -63,10 +65,12 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
           const { project_id, created_at: _existingCreatedAt, ...rawExisting } = existing;
           const { created_at: _incomingCreatedAt, ...incomingIdentity } = snapshot.identity;
           const comparable = homeOwner ? { ...rawExisting, owner_actor_id: homeOwner } : rawExisting;
-          if (project_id !== context.projectId || canonicalArtifactJson(comparable) !== canonicalArtifactJson(incomingIdentity)) fail('固定版本身份冲突');
+          if (project_id !== context.projectId || canonicalArtifactJson(comparable) !== canonicalArtifactJson(incomingIdentity)) fail('Conflicting fixed version identities');
         }
         const incoming = new Set(snapshot.versions.map(version => version.version));
-        if (repository.listVersions(context.projectId, snapshot.identity.artifact_id).some(version => !incoming.has(version.version))) fail('远端缺少本机已有版本');
+        if (repository.listVersions(context.projectId, snapshot.identity.artifact_id).some(version => !incoming.has(version.version))) {
+          throw fixedVersionErrors.sync_invalid('Remote history omits a local version', { key: 'workbench.artifacts.error.history-incomplete' });
+        }
         writeVersions(snapshot);
         check();
       });
@@ -79,7 +83,7 @@ export function createFixedVersionReplication<R extends FixedVersionRecord>(db: 
         check();
         const existing = repository.getIdentityById(snapshot.identity.artifact_id);
         if (existing) {
-          if (existing.project_id !== context.projectId) fail('固定版本身份冲突');
+          if (existing.project_id !== context.projectId) fail('Conflicting fixed version identities');
           const localVersions = repository.listVersions(context.projectId, snapshot.identity.artifact_id);
           for (const version of [...localVersions].sort((a, b) => b.version - a.version)) {
             db.prepare('DELETE FROM ' + tables.versions + ' WHERE artifact_id=? AND visibility=? AND version=?')

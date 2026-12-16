@@ -72,7 +72,9 @@ export interface ArtifactsServiceOptions {
 function declaredOnly<T extends { producer_plugin_id: string; artifact_type_id: string; schema_version: number }>(normalized: T,
   declared: ArtifactsServiceOptions["declared"], kind: VersionStoreKind): T {
   const undeclared = declared?.({ plugin_id: normalized.producer_plugin_id }, normalized, kind);
-  if (undeclared) throw artifactErrors["artifacts.artifact.type_undeclared"](undeclared, { artifact_type_id: normalized.artifact_type_id, producer_plugin_id: normalized.producer_plugin_id });
+  if (undeclared) throw artifactErrors.type_undeclared("Producer declaration does not permit this version", { key: "common.error.invalid" }, {
+    artifact_type_id: normalized.artifact_type_id, producer_plugin_id: normalized.producer_plugin_id,
+  });
   return normalized;
 }
 
@@ -203,7 +205,7 @@ export class ArtifactsService<
   }
 
   existingReferences(projectId: string, references: readonly ArtifactReference[]): ArtifactReference[] {
-    if (!Array.isArray(references) || references.length > 200 || references.some(reference => !reference || !isUuid(reference.version_uuid))) throw artifactErrors["artifacts.artifact.input_invalid"]("固定引用查询必须是不超过 200 项的有效版本引用");
+    if (!Array.isArray(references) || references.length > 200 || references.some(reference => !reference || !isUuid(reference.version_uuid))) throw artifactErrors.input_invalid("Expected at most 200 valid fixed version references", { key: "common.error.invalid" });
     return references.length ? this.#repository.existingReferences(projectId, references.map(({ version_uuid }) => ({ version_uuid }))) : [];
   }
 
@@ -223,7 +225,7 @@ export class ArtifactsService<
     return this.#repository.immediate(() => {
       const globalIdentity = this.#repository.getIdentityById(normalized.artifact_id);
       if (globalIdentity && globalIdentity.project_id !== normalized.project_id) {
-        throw artifactErrors["artifacts.artifact.board_mismatch"]("成果 ID 已属于另一个 Project", {
+        throw artifactErrors.board_mismatch("Artifact ID belongs to another project", { key: "common.error.invalid" }, {
           artifact_id: normalized.artifact_id,
         });
       }
@@ -237,7 +239,7 @@ export class ArtifactsService<
       );
       if (existing) {
         if (!sameVersion(existing, normalized)) {
-          throw artifactErrors["artifacts.artifact.version_conflict"]("同一成果 id + version 已有不同内容", {
+          throw artifactErrors.version_conflict("Artifact version already registered with different content", { key: "workbench.artifacts.error.version-conflict" }, {
             artifact_id: normalized.artifact_id,
             version: normalized.version,
           });
@@ -251,7 +253,7 @@ export class ArtifactsService<
 
       const latest = this.#repository.latestVersion(normalized.project_id, normalized.artifact_id);
       if (latest && normalized.version <= latest.version) {
-        throw artifactErrors["artifacts.artifact.version_not_increasing"]("成果版本必须由 Plugin 严格递增", {
+        throw artifactErrors.version_not_increasing("Artifact version did not increase", { key: "common.error.invalid" }, {
           artifact_id: normalized.artifact_id,
           latest_version: latest.version,
           requested_version: normalized.version,
@@ -259,14 +261,14 @@ export class ArtifactsService<
       }
       if (normalized.supersedes_version !== null) {
         if (normalized.supersedes_version >= normalized.version) {
-          throw artifactErrors["artifacts.artifact.supersession_invalid"]("supersedes_version 必须早于当前 version");
+          throw artifactErrors.supersession_invalid("Superseded version must precede the new version", { key: "common.error.invalid" });
         }
         if (!this.#repository.getVersion(
           normalized.project_id,
           normalized.artifact_id,
           normalized.supersedes_version,
         )) {
-          throw artifactErrors["artifacts.artifact.supersession_missing"]("找不到被替代的成果版本");
+          throw artifactErrors.supersession_missing("Superseded artifact version not found", { key: "common.artifact.artifact-version-not-found" });
         }
       }
 
@@ -378,7 +380,7 @@ export class ArtifactsService<
     // A personal version belongs to the Home's owner even when its identity names a producer (first registered for a team project).
     const owner = this.#repository.readOwner(identity.owner_actor_id, input.scope);
     if (owner !== input.owner_actor_id) {
-      throw artifactErrors["artifacts.artifact.not_owner"]("只有成果 owner 可以注册新 version", {
+      throw artifactErrors.not_owner("Only the artifact owner can register a version", { key: "workbench.artifacts.error.owner-required" }, {
         owner_actor_id: owner,
         actor_id: input.created_by,
         requested_owner_actor_id: input.owner_actor_id,
@@ -388,13 +390,13 @@ export class ArtifactsService<
       identity.producer_plugin_id !== input.producer_plugin_id
       || identity.producer_binding_signature !== input.producer_binding_signature
     ) {
-      throw artifactErrors["artifacts.artifact.producer_mismatch"]("Producer binding 已变化，请将结果作为新的成果处理");
+      throw artifactErrors.producer_mismatch("Artifact producer binding changed", { key: "workbench.artifacts.error.producer-changed" });
     }
   }
 
   private requireVersion(projectId: string, reference: ArtifactReference): R {
     const artifact = this.getVersionByUuid(projectId, reference?.version_uuid);
-    if (!artifact) throw artifactErrors["artifacts.artifact.not_found"]("找不到成果版本");
+    if (!artifact) throw artifactErrors.not_found("Artifact version not found", { key: "common.artifact.artifact-version-not-found" });
     return artifact;
   }
 
@@ -410,7 +412,7 @@ export class ArtifactsService<
   ): R {
     const artifact = this.requireVersion(projectId, reference);
     if (artifact.owner_actor_id !== actorId && artifact.created_by !== actorId) {
-      throw artifactErrors["artifacts.artifact.not_owner"]("只有成果的 owner 或生产它的行为者可以修改版本状态");
+      throw artifactErrors.not_owner("Only the owner or producer can change version status", { key: "workbench.artifacts.error.status-denied" });
     }
     return artifact;
   }

@@ -14,7 +14,7 @@ export function syncResponseDetails(code: unknown, status: number) {
     ? {status, server_code:code} : {status};
 }
 
-export function syncResponseCode(code: unknown, status?: number): string {
+export function syncResponseCode(code: unknown, status?: number) {
   if (status === 401) return 'account.login_required';
   switch (code) {
     case 'SYNC_READ_ONLY': return 'sync.maintenance';

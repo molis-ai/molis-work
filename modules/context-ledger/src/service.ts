@@ -20,7 +20,7 @@ export function sameRef(a: ObjectRef, b: ObjectRef): boolean {
 /** Shared owner validation before a caller namespaces keys or issues SQL. */
 export function contextEdgeQueryKeys(value: unknown): readonly string[] | undefined {
   if (value === undefined) return undefined;
-  if (!Array.isArray(value) || value.length > 200 || value.some(key => typeof key !== "string" || !key)) throw ledgerErrors.invalid_reference("引用键必须是不超过 200 个的非空字符串");
+  if (!Array.isArray(value) || value.length > 200 || value.some(key => typeof key !== "string" || !key)) throw ledgerErrors.invalid_reference("Expected at most 200 nonempty reference keys", { key: "common.error.invalid" });
   return value;
 }
 
@@ -52,7 +52,7 @@ export class ContextLedgerService implements ContextLedgerApi, ContextLedgerRela
     put: (access: ContextAccess, input: ContextEdgeInput) => this.put(access, input),
     remove: (access: ContextAccess, key: string, cause: string, recordedAt?: string) => {
       this.checkAccess(access, "write");
-      if (!key.trim() || !cause.trim()) throw ledgerErrors.invalid_reference("关系 key 和 cause 不能为空");
+      if (!key.trim() || !cause.trim()) throw ledgerErrors.invalid_reference("A relation requires a key and a cause", { key: "common.error.invalid" });
       return this.revise(access, key, previous => {
         if (!previous || previous.state === "removed") return previous;
         return { ...previous, revision: previous.revision + 1, state: "removed" as const,
@@ -76,11 +76,11 @@ export class ContextLedgerService implements ContextLedgerApi, ContextLedgerRela
     this.checkRef(access, input.source);
     this.checkRef(access, input.target);
     if (!input.key.trim() || !input.type.trim() || !input.cause.trim()) {
-      throw ledgerErrors.invalid_reference("关系 key、type 和 cause 不能为空");
+      throw ledgerErrors.invalid_reference("A relation requires a key, type and cause", { key: "common.error.invalid" });
     }
     return this.revise(access, input.key, previous => {
       if (previous && (!sameRef(previous.source, input.source) || previous.type !== input.type)) {
-        throw ledgerErrors.key_conflict("关系 key 已属于另一个来源或关系类型");
+        throw ledgerErrors.key_conflict("Relation key belongs to another source or type", { key: "common.error.invalid" });
       }
       if (previous?.state === "active" && sameRef(previous.target, input.target)) return previous;
       return { ...input, revision: (previous?.revision ?? 0) + 1,
@@ -103,15 +103,15 @@ export class ContextLedgerService implements ContextLedgerApi, ContextLedgerRela
 
   private checkAccess(access: ContextAccess, operation: "read" | "write"): void {
     if (!access.actor_id.trim() || !access.scope.id.trim() || !this.options.authorize(access, operation)) {
-      throw ledgerErrors.access_denied("无权访问这个关系分区");
+      throw ledgerErrors.access_denied("Access to the relation partition denied", { key: "common.error.invalid" });
     }
   }
 
   private checkRef(access: ContextAccess, ref: ObjectRef): void {
-    if (!sameScope(access.scope, ref.scope)) throw ledgerErrors.scope_mismatch("跨分区引用不能进入同一关系记录");
+    if (!sameScope(access.scope, ref.scope)) throw ledgerErrors.scope_mismatch("Relation references span multiple partitions", { key: "common.error.invalid" });
     if (!ref.id.trim() || (ref.version !== null && (!Number.isSafeInteger(ref.version) || ref.version < 1))
       || (ref.module === "artifacts" && (ref.version !== null || !isUuid(ref.id))) || (ref.plugin_id !== undefined && (ref.module !== "plugins" || !ref.plugin_id.trim()))) {
-      throw ledgerErrors.invalid_reference("对象引用必须具有有效身份；成果必须指定精确版本");
+      throw ledgerErrors.invalid_reference("Invalid object identity or missing artifact version", { key: "common.error.invalid" });
     }
   }
 }

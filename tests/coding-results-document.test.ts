@@ -74,7 +74,7 @@ test("W5-01-CODING-04 archived, other-project, other-kind, forged and unavailabl
   await assert.rejects(ask(fakePlatform({ artifacts: [forged] }, CODING_TYPES), REPORT_REFERENCE), refused(code));
   await assert.rejects(ask(fakePlatform({ processItems: [changeSetRecord({ lifecycle_state: "archived" })] }, CODING_TYPES), CHANGESET_REFERENCE), refused(code));
   await assert.rejects(ask(fakePlatform({}, CODING_TYPES), REPORT_REFERENCE), refused(code), "a version the project does not hold");
-  await assert.rejects(ask(held({ lifecycle_state: "archived" }), REPORT_REFERENCE), { message: /原成果已归档或不属于当前项目/ }, "the person is told in words");
+  await assert.rejects(ask(held({ lifecycle_state: "archived" }), REPORT_REFERENCE), { code: "coding.shelf_material_invalid", text_key: "coding.error.result-inactive" }, "the person is told in words");
 });
 
 test("W5-01-CODING-05 a version another producer pinned is refused by the platform before Coding looks at it", async () => {

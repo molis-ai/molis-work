@@ -11,9 +11,5 @@ export const gitText = (key: string, args?: TextArgs): OwnedTextRef => {
   return { owner: GIT_TEXT_OWNER, key, ...(list.length ? { args: list } : {}) };
 };
 
-/**
- * One of Git's sentences in the current language, for an answer read now (a refusal, a read's message); what is kept is a `gitText`. Where no
- * language is in scope (a background call with no reader), the key itself: the Host shows a structured refusal by its kind instead
- * (`common.error.*`), and a page draws the key a refusal carries in `details.text`.
- */
+/** A sentence for a read result in the current language, or its key outside a reader's language scope. */
 export const gitSays = (key: string, args?: TextArgs): string => tryUiText(key, args) ?? key;

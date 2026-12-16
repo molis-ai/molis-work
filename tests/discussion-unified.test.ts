@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { renderAssistantDock } from "../apps/workbench/dist/assistant-dock.js";
@@ -120,7 +121,7 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
       const id = project.projectId;
       return { close: () => closed.push(id) };
     },
-    async molisWorkRequest(path: string, options?: { body?: unknown }) {
+    molisWorkRequest: Object.assign(async (path: string, options?: { body?: unknown }) => {
       if (path === "/im/api/session") {
         if (project.projectId === "offline") throw new Error("connection lost");
         return { member: { id: "me" } };
@@ -132,7 +133,7 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
         return { thread: { id: "t-1" } };
       }
       return {};
-    },
+    }, { show: showFailureWords }),
   };
   browserModule("side-tools/discussion/entry", page).mountDiscussion(search ? () => ({ search, update() {} }) : undefined);
   const api = (page as typeof page & { molisWorkDiscussion: { dockRight(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void } }).molisWorkDiscussion;

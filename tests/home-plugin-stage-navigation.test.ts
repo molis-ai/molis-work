@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions } from "@molis-ai/molis-work-app-local-host";
+import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
@@ -154,16 +154,16 @@ test("RAC-2623 a package that did not come back stays on the tool bar, and its p
   const host = new MolisWorkLocalHost({ homeDirectory: h.home.home, completeText: null });
   const served = await serveTestHost(null, { home: h.home.home, host });
   try {
-    const reason = /启动失败，已记录为 crashed/u;
+    const reason = runWithLocale("zh", () => uiText.text("workbench.project-plugin-stages.start-failed"));
     const project = await h.page(h.projectPath, served.origin);
     const opened = await h.page(h.pluginPath(PACKAGE_PLUGIN_ID, "?frame=workbench"), served.origin);
     assert.equal(opened.status, 200);
-    assert.match(opened.text, reason, "the page says why");
+    assert.ok(opened.text.includes(reason), "the page says why");
     assert.ok(!opened.text.includes('"mode":"code"'), "and is not the package's page");
     assert.deepEqual(stagesOf(project.text), [], "no stage is drawn for it in the project");
     assert.ok(directoryEntry(project.text, surface), "it is still in the switcher, under the surface it ran at");
     assert.match(project.text, new RegExp(`<button [^>]*data-work-surface-open="${escaped(surface)}"`, "u"), "with its button");
-    assert.match(project.text, reason, "the project's placeholder says why");
+    assert.ok(project.text.includes(reason), "the project's placeholder says why");
     // The placeholder marks it as not started, so the switcher and the Dock draw the amber point for it (07-1 S4b), as the Home's did.
     const at = `data-work-surface="${escaped(surface)}"`, mark = "data-project-plugin-unavailable";
     assert.match(project.text, new RegExp(`<[^>]*(?:${at}[^>]*${mark}|${mark}[^>]*${at})`, "u"));

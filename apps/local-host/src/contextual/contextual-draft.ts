@@ -3,7 +3,7 @@ import { ActionError, FRAGMENT_OFFERS_INPUT_TYPE, takesSelectedText, type Action
 import type { ContextualCandidate, ContextualDraft, SurfaceFocus, SurfaceLanding } from "@molis-ai/molis-work-contracts/services/contextual";
 import type { DraftMaterial, DraftTarget } from "../drafting/draft-data.js";
 import { draftIntake, type DraftInput, type DraftPorts } from "../drafting/draft-service.js";
-import { chosenCandidate } from "./contextual-choice.js";
+import { chosenCandidate, unavailableChoice } from "./contextual-choice.js";
 import { contextualErrors, invalid, readEntry, readJudgeRequest, readString } from "./contextual-request.js";
 import { fragmentOffersInput, type ContextualDirectory } from "./contextual-service.js";
 
@@ -23,7 +23,7 @@ type Intake = PersonIntake;
 function entryView(views: readonly ActionView[], reference: { capability_id: string; provider_id?: string }, intakeId: string): (ActionView & { action: { intake: Intake } }) | undefined {
   const view = views.find(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider.provider_id === reference.provider_id) && item.action.intake?.intake_id === intakeId);
-  if (view && !takesSelectedText(view.action.intake!)) throw new ActionError("actions.input_invalid", "这个创建入口不收文字，不能按它起草");
+  if (view && !takesSelectedText(view.action.intake!)) throw new ActionError("actions.input_invalid", "Creation entry does not accept text", { text_key: "workbench.contextual.error.no-text" });
   return view as (ActionView & { action: { intake: Intake } }) | undefined;
 }
 
@@ -67,9 +67,9 @@ export interface DraftRequestContext {
 /** The draft of one chosen creation entry for what is in hand, with the sentence the person added, if they did. */
 async function draftForCandidate(candidate: ContextualCandidate, focus: SurfaceFocus, said: string | undefined, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
   const view = entryView(views, candidate.action, candidate.offer_id);
-  if (!view) throw contextualErrors.stale("这个去处已不在当前的候选里，请重新选择");
+  if (!view) throw contextualErrors.stale("Destination no longer offered", { key: "workbench.contextual.error.destination-changed" });
   const text = passage(focus);
-  if (!text.trim()) throw contextualErrors.empty("没有可以放进去的内容");
+  if (!text.trim()) throw contextualErrors.empty("Nothing to insert", { key: "workbench.context-bus.there-nothing-put" });
   const prepared = await preparedBy(view, views, context.actions, focus, requestId);
   const outcome = await draftIntake({ target: targetOf(view), material: { text, source: sourceOf(focus), ...(said ? { said } : {}) }, request_id: requestId, ...(prepared ? { prepared } : {}) },
     context.ports, context.signal);
@@ -79,8 +79,8 @@ async function draftForCandidate(candidate: ContextualCandidate, focus: SurfaceF
 /** The draft of a creation entry for a sentence the person wrote on the plugin's own page. */
 async function draftForSentence(entry: ReturnType<typeof readEntry>, said: string, requestId: string, views: readonly ActionView[], context: DraftRequestContext): Promise<ContextualDraft> {
   const view = entryView(views, entry, entry.intake_id);
-  if (!view) throw contextualErrors.stale("这个创建入口已不存在，请重新载入页面");
-  if (!view.availability.available) throw contextualErrors.unavailable(view.availability.reason);
+  if (!view) throw contextualErrors.stale("Creation entry no longer exists", { key: "workbench.contextual.error.entry-missing" });
+  if (!view.availability.available) throw unavailableChoice(view.availability);
   const outcome = await draftIntake({ target: targetOf(view), material: { text: said }, request_id: requestId }, context.ports, context.signal);
   return { intake_id: view.action.intake.intake_id, title: view.action.intake.verb, provider_title: view.provider.title, ...outcome,
     action: { capability_id: view.capability_id, provider_id: view.provider.provider_id } };
@@ -105,6 +105,6 @@ export async function draftRequest(body: Record<string, unknown>, views: readonl
 /** A destination the person chose in the bar. Only creation entries are drafted here; adding to an object is prepared elsewhere. */
 export async function draftChosen(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, key: string, said: string | undefined, requestId: string, context: DraftRequestContext): Promise<ContextualDraft> {
   const candidate = chosenCandidate(views, focus, landing, key);
-  if (candidate.origin !== "intake") throw contextualErrors.not_drafted("这个去处还不能由起草服务准备");
+  if (candidate.origin !== "intake") throw contextualErrors.not_drafted("Destination does not support drafting", { key: "workbench.contextual.error.draft-unavailable" });
   return draftForCandidate(candidate, focus, said, requestId, views, context);
 }

@@ -8,12 +8,12 @@ import { catalogErrors } from "./project-catalog-contract.js";
 function requireProjectLibrary(projects: string, id: string, directory: string): void {
   const library = join(directory, basename(projectDatabasePath(projects, id)));
   if (!lstatSync(directory).isDirectory() || !lstatSync(library).isFile()) {
-    throw catalogErrors.project_storage_invalid("托管目录或项目库不是本机普通目录和文件，已保留原件");
+    throw catalogErrors.project_storage_invalid("Expected a local directory and regular database file", { key: "common.error.invalid" });
   }
   const db = openSqliteConnection(library, { readonly: true });
   try {
     const roots = listProjectRoots(db);
-    if (roots.length !== 1 || roots[0]!.project_id !== id) throw catalogErrors.project_storage_invalid("暂存目录里的数据库不属于这个项目，已保留原件");
+    if (roots.length !== 1 || roots[0]!.project_id !== id) throw catalogErrors.project_storage_invalid("Staged database belongs to another project", { key: "common.error.invalid" });
   } finally { db.close(); }
 }
 
@@ -28,7 +28,7 @@ export function planProjectStage(projects: string, id: string): string {
 export function stageProjectDirectory(projects: string, id: string, stage: string): void {
   const source = projectDirectoryPath(projects, id);
   if (lstatSync(stage, { throwIfNoEntry: false })) {
-    if (lstatSync(source, { throwIfNoEntry: false })) throw catalogErrors.project_storage_invalid("原目录和暂存目录同时存在，已保留两处内容");
+    if (lstatSync(source, { throwIfNoEntry: false })) throw catalogErrors.project_storage_invalid("Both original and staged directories exist", { key: "workbench.project.error.both-kept" });
     requireProjectLibrary(projects, id, stage);
     return;
   }

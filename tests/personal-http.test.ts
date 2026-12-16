@@ -413,7 +413,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
     const missing=await login();
     assert.equal(missing.status,503);
     assert.equal(missing.headers.get('set-cookie'),null);
-    assert.deepEqual(await missing.json(),{error:missingStatus.configHint});
+    assert.deepEqual(await missing.json(),{error:missingStatus.configHint,code:'actions.service_unavailable',text_key:'common.error.account-config-missing-env'});
     for(const malformed of ['{bad-json-test-private-value','[]','{}','null','{"foo":"bar"}']){
       process.env.MOLIS_WORK_ACCOUNT_CONFIG=malformed;
       const invalid=await fetch(`${origin}/api/personal/status`);
@@ -427,7 +427,7 @@ test('AC-T5-03 and AC-T5-04: account page reports missing or invalid config and 
       const invalidLogin=await login();
       assert.equal(invalidLogin.status,503);
       assert.equal(invalidLogin.headers.get('set-cookie'),null);
-      assert.deepEqual(await invalidLogin.json(),{error:invalidStatus.configHint});
+      assert.deepEqual(await invalidLogin.json(),{error:invalidStatus.configHint,code:'actions.service_unavailable',text_key:'common.error.account-config-invalid-env'});
     }
     delete process.env.MOLIS_WORK_ACCOUNT_CONFIG;
     const rejected=await fetch(`${origin}/api/personal/login`,{method:'POST',headers:{Origin:'https://attacker.example','content-type':'application/json'},body:'{}'});
@@ -464,7 +464,7 @@ test('ASR-02 first launch shows the login entry and refuses an anonymous busines
       assert.equal(login.status,503);
       assert.equal(login.headers.get('set-cookie'),null);
       const error=say.text({owner:'workbench',key:'common.error.account-callback-origin',args:textArgs({port})});
-      assert.deepEqual(await login.json(),{error});
+      assert.deepEqual(await login.json(),{error,code:'actions.service_unavailable',text_key:'common.error.account-callback-origin',text_args:{port}});
     }
     const choice=await fetch(origin+'/api/personal/local?desktop=1',{method:'POST',headers:{Origin:origin,'content-type':'application/json','x-molis-work-control-token':controlToken,'x-molis-work-idempotency-key':'test-local-choice-001'},body:'{}'});
     assert.equal(choice.status,404);assert.equal(choice.headers.get('set-cookie'),null);

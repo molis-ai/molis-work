@@ -19,19 +19,19 @@ export function pageTerminalOwnership(home?: string) {
       assertCapturedPluginActionCurrent(invocation, invocation);
       const owner: Owner = { install_id: invocation.install_id, project_id: invocation.caller.project_id, actor_id: invocation.caller.actor_id };
       const existing = owners.get(panelId);
-      if (!existing && (attachOnly || alive)) throw new ActionError("actions.forbidden", "不能接管其他入口创建的终端");
+      if (!existing && (attachOnly || alive)) throw new ActionError("actions.forbidden", "Terminal belongs to a different entry", { text_key: "common.error.forbidden" });
       if (existing && (existing.install_id !== owner.install_id || existing.project_id !== owner.project_id || existing.actor_id !== owner.actor_id))
-        throw new ActionError("actions.forbidden", "终端不属于当前插件调用");
+        throw new ActionError("actions.forbidden", "Terminal belongs to another plugin call", { text_key: "common.error.forbidden" });
       owners.set(panelId, owner);
     },
     connect(pageId: string): PageTerminalAccess {
-      if (!home) throw new ActionError("actions.unavailable", "插件终端需要 Home");
+      if (!home) throw new ActionError("actions.unavailable", "Plugin terminal requires a Home", { text_key: "common.error.unavailable" });
       const page = pluginPagesFor(home).terminalAccess(pageId);
       return { async assertPanel(panelId) {
         await page.assertCurrent();
         const owner = owners.get(panelId);
         if (!owner || owner.install_id !== page.install_id || owner.actor_id !== page.actor_id)
-          throw new ActionError("actions.forbidden", "终端不属于当前插件页面");
+          throw new ActionError("actions.forbidden", "Terminal belongs to another plugin page", { text_key: "common.error.forbidden" });
         if (owner.project_id === page.project_id) return;
         // A Home-scoped plugin page (`page.project_id === null`) may attach to a terminal it opened in a project
         // only while that plugin is proven enabled/visible in `owner.project_id`; no catalog or an undecided judge refuses (fails closed).
@@ -42,7 +42,7 @@ export function pageTerminalOwnership(home?: string) {
             : false;
           if (allowed) return;
         }
-        throw new ActionError("actions.forbidden", "终端不属于当前插件页面");
+        throw new ActionError("actions.forbidden", "Terminal belongs to another plugin page", { text_key: "common.error.forbidden" });
       } };
     },
     ownerOf(panelId: string): Owner | undefined { return owners.get(panelId); },

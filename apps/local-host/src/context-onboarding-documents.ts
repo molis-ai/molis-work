@@ -1,9 +1,10 @@
+import { contextFailure, contextOnboardingErrors } from "./context-onboarding-errors.js";
 import { materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { createHash } from "node:crypto";
 import { SECRET_TOKEN_PATTERNS } from "@molis-ai/molis-work-plugin-sdk";
 import { readsWholeByKind, readWholeMaterial } from "./material-extraction.js";
 import { sessionKeyOf } from "./context-onboarding-sessions.js";
-import type { ContextReference, ContextSourceKind, HeldSecretMaterial, ImportFile, SecretSendDecision } from "./context-onboarding-store.js";
+import type { ContextReadIssue, ContextReference, ContextSourceKind, HeldSecretMaterial, ImportFile, SecretSendDecision } from "./context-onboarding-store.js";
 import { diskFull, readStagedFile, stageContextText, stageContextUpload, unreadableReason } from "./context-onboarding-staging.js";
 
 /** True when a file had no suffix the reader reads by kind and was accepted by content inspection (ONB-37). */
@@ -92,7 +93,7 @@ export function stripMaterialSecrets(text: string): string {
 
 type PreparedContextDocumentResult =
   | { reference: ContextReference }
-  | { issue: { path: string; reason: string } }
+  | { issue: ContextReadIssue }
   | { secret_hold: HeldSecretMaterial }
   | { excluded_secret: { key: string; path: string } };
 
@@ -101,10 +102,13 @@ function extractMaterialBody(
   result: Awaited<ReturnType<typeof readWholeMaterial>>,
 ): { body: string; title: string } {
   if (materialFormatOf(filename)?.extractor === "pdf" && result.coverage.status !== "sufficient") {
-    throw new Error(result.coverage.issues.join("；") || "PDF 没有可读取的文本层");
+    const missing = result.pages.find(page => !page.text);
+    throw contextOnboardingErrors.invalid("Incomplete PDF text layer", result.text && missing
+      ? { key: "workbench.material-native.issue.pdf-page-empty", args: { page: missing.number } }
+      : { key: "workbench.context-onboarding.error.pdf-text" });
   }
   const body = result.text.trim();
-  if (!body) throw new Error("文件没有可读取的正文");
+  if (!body) throw contextOnboardingErrors.invalid("No readable document text", { key: "workbench.context-onboarding.error.no-text" });
   const title = result.title || filename.replace(/\.[^.]+$/u, "");
   return { body, title };
 }
@@ -125,7 +129,8 @@ export async function prepareContextDocument(
 ): Promise<PreparedContextDocumentResult> {
   signal?.throwIfAborted();
   try {
-    if (file.reason || (file.staged === undefined && file.bytes === undefined)) throw new Error(file.reason || "没有读取到文件");
+    if (file.failure) return { issue: { path: file.path, failure: file.failure } };
+    if (file.reason || (file.staged === undefined && file.bytes === undefined)) throw contextOnboardingErrors.invalid("Missing input file", { key: "workbench.context-onboarding.couldn-t-read-file" });
     const original = file.bytes ? await stageContextUpload(home, journeyId, file.bytes, beforePublish) : null;
     const sha256 = original?.sha256 ?? file.staged!;
     const bytes = file.bytes ?? await readStagedFile(home, journeyId, sha256), filename = file.path.split("/").at(-1)!;
@@ -209,17 +214,15 @@ async function stageContextReference(
   };
 }
 
-function formatDocumentReadIssue(path: string, error: unknown): { issue: { path: string; reason: string } } {
+function formatDocumentReadIssue(path: string, error: unknown): { issue: ContextReadIssue } {
   // A full disk is not this file's fault: the round stops and goes on at this file once there is room.
   if (diskFull(error)) throw error;
-  const message = error instanceof Error ? error.message : "无法读取文件";
-  // Whole characters, not UTF-16 units: unit 600 can fall inside a two-unit character. The first slice bounds what is spread.
-  return { issue: { path, reason: unreadableReason(error) ?? [...message.slice(0, 1_200)].slice(0, 600).join("") } };
+  return { issue: { path, failure: unreadableReason(error) ?? contextFailure(error) } };
 }
 
 export type PreparedHeldSecretInMemory =
   | { draft: ContextReferenceDraft & { secretMode: "strip" | "raw" } }
-  | { issue: { path: string; reason: string } };
+  | { issue: ContextReadIssue };
 
 /**
  * Reads and redacts/validates a held secret material in memory without writing to `texts/` on disk,
@@ -264,7 +267,7 @@ export async function stagePreparedHeldSecretReference(
   journeyId: string,
   prepared: PreparedHeldSecretInMemory,
   assertCurrent: () => void,
-): Promise<{ reference: ContextReference } | { issue: { path: string; reason: string } }> {
+): Promise<{ reference: ContextReference } | { issue: ContextReadIssue }> {
   if ("issue" in prepared) return prepared;
   return await stageContextReference(home, journeyId, prepared.draft, assertCurrent);
 }

@@ -108,7 +108,7 @@ test("S-35 once the placement service has closed, a moved object is not put back
   assert.deepEqual(w.locate(old), { object: old, moved: false }, "no location edge was written");
 
   const opened = w.counts.opened;
-  await assert.rejects(placementCallPorts(w.ports, origin, () => false).revert!("q4"), { code: "actions.expired", message: "原放置服务已关闭" });
+  await assert.rejects(placementCallPorts(w.ports, origin, () => false).revert!("q4"), { code: "actions.expired", text_key: "common.error.conflict" });
   assert.equal(w.counts.opened, opened, "a refused move-back does not open the partition");
 });
 
@@ -445,7 +445,7 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
     const origin: ActionExecutionContext = {
       ...owner("personal"),
       beforeEffect: async () => {
-        if (cancelled) throw new ActionError("actions.cancelled", "已取消");
+        if (cancelled) throw new ActionError("actions.cancelled", "Call cancelled", { text_key: "common.error.cancelled" });
       },
     };
     const wrappedPorts = placementCallPorts(w.ports, origin, () => true);
@@ -487,7 +487,7 @@ test("AP-12 carryMove checks beforeEffect before noteCarrying, clears carrying e
     const w = carryWorld({ putting: async () => { throw new Error("ambiguous IO failure"); } });
     await assert.rejects(w.service().move(old, "q4"), /ambiguous IO failure/u);
     assert.equal(w.service().pendingCarries(), 1, "ambiguous failure keeps carrying edge for settlement");
-    const blocked = new PlacementService({ ...w.ports, beforeEffect: async () => { throw new ActionError("actions.cancelled", "已取消"); } });
+    const blocked = new PlacementService({ ...w.ports, beforeEffect: async () => { throw new ActionError("actions.cancelled", "Call cancelled", { text_key: "common.error.cancelled" }); } });
     assert.equal(await blocked.settleCarries(), 1, "cancelled beforeEffect keeps carry_not_put unsettled");
     assert.equal(w.service().pendingCarries(), 1, "cancelled settleCarry does not mutate ledger on carry_not_put");
     await assert.rejects(blocked.move(old, "q4"), { code: "actions.cancelled" }, "move propagates cancelled settleCarry beforeEffect");

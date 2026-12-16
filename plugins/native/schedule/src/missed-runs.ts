@@ -166,7 +166,7 @@ export function createScheduleRunsHandlers(projectId: string, ports: {
   write<T>(caller: ActionExecutionContext, operation: () => T): Promise<T>; now?(): Date;
 }): ActionHandlerBinding[] {
   const here = (caller: ActionCallContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "这件事不属于这个项目");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Scheduled run belongs to a different project", { text_key: "common.error.forbidden" });
   };
   return [
     bindDirectoryListHandler(scheduleRunsActions.directoryList, caller => {

@@ -1,3 +1,4 @@
+import { toastFailure } from "../failure-toast.js";
 import type { DeferredHost, PrepareIntent } from "./ports.js";
 import type { FramePack, FrameScope } from "../plugin-frame/types.js";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
@@ -208,7 +209,6 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
         retry.type = "button";
         retry.className = "mw-btn mw-btn--ghost";
         retry.textContent = globalThis.t.text("workbench.deferred-plugin-client.reload");
-        retry.title = (error as Error)?.message || "";
         retry.dataset.uiClientRetry = "true";
         retry.onclick = () => {
           notice.remove();
@@ -216,7 +216,7 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
         };
         notice.append(retry);
         root.prepend(notice);
-        host.showToast?.((error as Error).message, true);
+        toastFailure(error, globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"));
         return false;
       }
     })();

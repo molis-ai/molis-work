@@ -7,6 +7,7 @@ import { dirname, join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
 import "@molis-ai/molis-work-app-local-host";
 import { ensureStorageSpace, releaseHeldHomeSqlite, teamStorageSpace } from "@molis-ai/molis-work-storage";
@@ -63,7 +64,7 @@ test("Memory panel reload checks the original publication after a lost response 
     const file=new URL("../../resources/locales/"+language+".json",source);
     const messages: Record<string,string>=JSON.parse(await readFile(file,"utf8")).messages;
     packs.set(language,Object.fromEntries(Object.entries(messages).filter(([key])=>
-      key.startsWith("workbench.team-memory.")||key==="common.control.cancel")));
+      key.startsWith("workbench.team-memory.")||key==="common.control.cancel"||key==="workbench.spaces.unavailable")));
   }
   const server=createServer((req,res)=>{
     const url=new URL(req.url!,"http://localhost");
@@ -73,11 +74,11 @@ test("Memory panel reload checks the original publication after a lost response 
     res.writeHead(200,{"content-type":"text/html; charset=utf-8"});
     res.end(`<!doctype html><body><script>
       const words=${JSON.stringify(packs.get(locale))}, locale=${JSON.stringify(locale)};
-      globalThis.molisWorkRequest=async(url,opts)=>{
+      ${UI_REQUEST_CLIENT_SCRIPT}
+      globalThis.molisWorkRequest=Object.assign(async(url,opts)=>{
         const reply=await fetch(url,{...opts,body:JSON.stringify(opts.body)});
         const data=await reply.json();if(!reply.ok)throw data;return data;
-      };
-      molisWorkRequest.text=()=>"unavailable";
+      },globalThis.molisWorkRequest);
     </script><script src="/panel.js"></script><script>
       Memory.installTextForTest({locale,packs:[{format_version:1,owner:"workbench",locale,messages:words}]});
       globalThis.t=Memory.t;

@@ -20,8 +20,8 @@ export function parseSkillRefs(value: unknown): SkillRef[] {
     return typeof x === "object" && x !== null && x.source?.kind === "plugin" && typeof x.source.plugin_id === "string"
       && Boolean(x.source.plugin_id) && x.source.plugin_id.length <= 200 && typeof x.skill_id === "string" && /^[a-z0-9][a-z0-9-]{0,199}$/.test(x.skill_id);
   };
-  if (!Array.isArray(value) || !value.every(valid)) throw new Error("技能要写成 { source: { kind: \"plugin\", plugin_id }, skill_id }");
+  if (!Array.isArray(value) || !value.every(valid)) throw new Error("Expected a list of plugin skill references with a plugin_id and skill_id");
   const keys = value.map(ref => `${ref.source.plugin_id}\0${ref.skill_id}`);
-  if (new Set(keys).size !== keys.length) throw new Error("技能重复");
+  if (new Set(keys).size !== keys.length) throw new Error("Duplicate skill reference");
   return value.map(ref => ({ source: { kind: "plugin", plugin_id: ref.source.plugin_id }, skill_id: ref.skill_id }));
 }

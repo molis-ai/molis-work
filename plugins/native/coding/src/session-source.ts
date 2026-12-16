@@ -12,7 +12,7 @@ import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { CodingExecution } from "./routes.js";
 
-const sourceErrors = defineErrorCodes("coding", { subject_archived: "unavailable", subject_changed: "conflict" });
+const sourceErrors = defineErrorCodes("coding", { subject_archived: "unavailable", subject_changed: "conflict" }, { subject_changed: "retry" });
 
 /** The owner's existing listing material; updated_at/state retain their original Search invalidation meaning. */
 export function codingSessionEntry(record: CodingSessionRecord, goalTitle?: string): SearchEntry {
@@ -27,9 +27,9 @@ export async function codingSessionSubject(a: CodingActivation, request: PluginR
   const record = selected(a, request, execution);
   const current = () => {
     const now = execution.sessions.get(a.projectId, record.session_id);
-    if (now.archived) throw sourceErrors.subject_archived("已归档会话不供任务读取；本人可在会话详情查看历史");
+    if (now.archived) throw sourceErrors.subject_archived("Archived sessions cannot serve as task sources", { key: "coding.error.source-archived" });
     if (now.runtime_id !== record.runtime_id || now.runtime_session_id !== record.runtime_session_id || now.updated_at !== record.updated_at) {
-      throw sourceErrors.subject_changed("会话在读取时发生变化，请重试");
+      throw sourceErrors.subject_changed("Session changed during read", { key: "coding.error.session-changed" });
     }
   };
   current();

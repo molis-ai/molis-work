@@ -221,6 +221,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   for (const surface of ["persisted-detail", "frame-block"]) {
     const refused = await request(`${path}/objects/node%252Fone?surface=${surface}&actor_id=imposter&project_id=foreign&extra=never`);
     assert.equal(refused.status, 400, "FBR-06 undeclared identity input is refused");
+    assert.partialDeepStrictEqual(await refused.json(), { code: "actions.input_invalid", text_key: "common.error.invalid" });
     const response = await request(`${path}/objects/node%252Fone?surface=${surface}`);
     assert.equal(response.status, 200); assert.match(await response.text(), new RegExp(`data-owner-probe="${surface}"`));
     assert.deepEqual(seen.at(-1)!.input, { object_id: "node%2Fone" }); assert.equal(seen.at(-1)!.caller.actor_id, LOCAL_PERSON_ACTOR_ID);

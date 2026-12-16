@@ -74,7 +74,8 @@ test("ISSUE-09 image type, payload and count limits reject the whole write and p
     assert.deepEqual(store.read(saved.id),saved);
   }
   const large = Buffer.alloc(2*1024*1024); Buffer.from(picture.data_url.split(",")[1]!,"base64").copy(large);
-  await assert.rejects(store.create({...original,images:Array.from({length:5},()=>({...picture,data_url:"data:image/png;base64,"+large.toString("base64")}))},caller),{code:"actions.input_invalid"});
+  await assert.rejects(store.create({...original,images:Array.from({length:5},()=>({...picture,data_url:"data:image/png;base64,"+large.toString("base64")}))},caller),
+    { code: "actions.input_invalid", text_key: "issues.error.images-total", text_args: { limit: 8 } });
   assert.equal(store.list({}).items.length,1);
 });
 
@@ -100,7 +101,7 @@ test("ISSUE-03 ISSUE-04 store preserves original words, persists versions and al
   assert.equal(new IssueStore(two.client, "another-owner").list({}).items.length, 0);
   assert.throws(() => new IssueStore(two.client, "another-owner").read(issue.id), { code: "actions.missing" });
   await first.delete({ id: issue.id }, caller);
-  assert.throws(() => second.read(issue.id), { code: "actions.missing" });
+  assert.throws(() => second.read(issue.id), { code: "actions.missing", text_key: "issues.error.issue-missing" });
 });
 
 test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a deleted cursor row", async t => {
@@ -125,7 +126,7 @@ test("ISSUE-03 SLIM-20 issue pages keep their place across a newer record and a 
   assert.deepEqual(selected.items, [page.items[0]]);
   assert.equal("images" in selected.items[0]!, false);
   assert.deepEqual(new IssueStore(connection.client, "another-owner").list({ id: before[0] }).items, []);
-  assert.throws(() => store.list({ cursor: "broken" }), { code: "actions.input_invalid" });
+  assert.throws(() => store.list({ cursor: "broken" }), { code: "actions.input_invalid", text_key: "common.error.invalid" });
   assert.throws(() => store.list({ page_size: 101 }), { code: "actions.input_invalid" });
   await assert.rejects(store.create({ ...original, title: " \n" }, caller), { code: "actions.input_invalid" });
 });
@@ -149,11 +150,12 @@ test("ISSUE-04 ISSUE-05 cancellation, revocation, async bodies and failures leav
     escaped = tx; tx.run("UPDATE issues SET title='async' WHERE id=?", [issue.id]); await resume.promise;
     tx.run("DELETE FROM issues WHERE id=?", [issue.id]);
   }), { code: "actions.async_required" });
-  assert.throws(() => escaped!.run("DELETE FROM issues WHERE id=?", [issue.id]), /事务已结束/u);
+  assert.throws(() => escaped!.run("DELETE FROM issues WHERE id=?", [issue.id]), { code: "actions.forbidden", text_key: "common.error.forbidden" });
   resume.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(store.read(issue.id).title, original.title);
-  assert.throws(() => connection.client.get("UPDATE issues SET title='bypass' RETURNING id"), /读取仅接受/u);
-  assert.throws(() => connection.client.all("ATTACH DATABASE ':memory:' AS other"), /跨库/u);
+  const readOnly = { code: "actions.forbidden", text_key: "common.error.forbidden", details: { reason: "read_statement_required" } };
+  assert.throws(() => connection.client.get("UPDATE issues SET title='bypass' RETURNING id"), readOnly);
+  assert.throws(() => connection.client.all("ATTACH DATABASE ':memory:' AS other"), readOnly);
   assert.equal(store.read(issue.id).title, original.title);
   connection.close(); assert.throws(() => store.read(issue.id), { code: "actions.plugin_unavailable" });
 });

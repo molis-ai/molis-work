@@ -7,7 +7,7 @@
  * Bundled into the worker: nothing but this directory.
  */
 import type { ExtensionHostDatabaseBridge, ExtensionHostTransaction } from "./database-bridge-types.js";
-import { sendHandlesAs } from "./marshal.js";
+import { callbackErrorId, markCallbackError, sendHandlesAs } from "./marshal.js";
 
 /** Maps frozen worker-side transaction / row handle objects back to their opaque Host-issued tokens without adding enumerable keys. */
 const handleTokens = new WeakMap<object, string>();
@@ -19,7 +19,7 @@ const thenable = (value: unknown): value is PromiseLike<unknown> => !!value && (
 /** The Host's `actions.async_required`, raised here: the Host rebuilds it as its own error from the code. */
 function asyncRequired(value: PromiseLike<unknown>, message: string): Error {
   void Promise.resolve(value).catch(() => undefined);
-  return Object.assign(new Error(message), { name: "ActionError", code: "actions.async_required" });
+  return Object.assign(new Error(message), { name: "ActionError", code: "actions.async_required", text_key: "common.error.internal" });
 }
 
 export function adaptFromHost(tag: string, bridged: Record<string, unknown>): unknown {
@@ -45,7 +45,7 @@ function database(bridge: ExtensionHostDatabaseBridge) {
       let result!: T;
       ownErrors(call => write(transaction => call(() => {
         result = body(transactionHandle(transaction));
-        if (thenable(result)) throw asyncRequired(result, "插件数据库事务必须同步完成，不能包含异步等待");
+        if (thenable(result)) throw asyncRequired(result, "Plugin transaction must be synchronous");
       })));
       return result;
     },
@@ -58,14 +58,17 @@ function database(bridge: ExtensionHostDatabaseBridge) {
  * transaction held the Host too long, and the plugin's code then threw on the ended transaction) stays the Host's.
  */
 function ownErrors(host: (call: <R>(code: () => R) => R) => void): void {
-  let thrown: { readonly error: unknown } | undefined;
+  let thrown: { readonly error: unknown; readonly id: number } | undefined;
   try {
     host(code => {
-      try { return code(); } catch (error) { thrown = { error }; throw error; }
+      try { return code(); } catch (error) {
+        const sent = error instanceof Error ? error : new Error("Plugin callback failed");
+        thrown = { error, id: markCallbackError(sent) };
+        throw sent;
+      }
     });
   } catch (error) {
-    const copy = thrown && (error as { message?: unknown })?.message === (thrown.error as { message?: unknown })?.message;
-    throw copy ? thrown!.error : error;
+    throw thrown && callbackErrorId(error) === thrown.id ? thrown.error : error;
   }
 }
 
@@ -78,7 +81,7 @@ function transactionHandle(transaction: ExtensionHostTransaction) {
       let value!: T;
       ownErrors(call => transaction.savepoint(() => call(() => {
         const result = body();
-        if (thenable(result)) throw asyncRequired(result, "插件数据库保存点必须同步完成，不能包含异步等待");
+        if (thenable(result)) throw asyncRequired(result, "Plugin savepoint must be synchronous");
         value = result.value;
         return result.keep === true;
       })));

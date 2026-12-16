@@ -58,19 +58,19 @@ function isConflict(index: string, worktree: string): boolean {
 }
 
 function splitPath(raw: string): string[] {
-  if (raw === "") throw gitStatusErrors.path_unsafe("路径为空");
+  if (raw === "") throw gitStatusErrors.path_unsafe("Empty path in Git status", { key: "common.error.invalid" });
   const segments = raw.split("/");
-  if (segments.length > MAX_SEGMENTS) throw gitStatusErrors.path_unsafe("路径层级过深");
+  if (segments.length > MAX_SEGMENTS) throw gitStatusErrors.path_unsafe("Git status path exceeds the segment limit", { key: "git.error.path-too-deep", args: { limit: MAX_SEGMENTS } });
   for (const segment of segments) {
     if (segment === "" || segment === "." || segment === "..") {
-      throw gitStatusErrors.path_unsafe(`路径片段无效：${segment}`);
+      throw gitStatusErrors.path_unsafe("Invalid relative path segment in Git status", { key: "common.error.invalid" });
     }
     if (segment.length > MAX_SEGMENT_LENGTH) {
-      throw gitStatusErrors.path_unsafe("路径片段过长");
+      throw gitStatusErrors.path_unsafe("Git status path segment exceeds the length limit", { key: "git.error.path-name-too-long", args: { limit: MAX_SEGMENT_LENGTH } });
     }
     for (let index = 0; index < segment.length; index += 1) {
       if (segment.charCodeAt(index) < 32) {
-        throw gitStatusErrors.path_unsafe("路径含控制字符");
+        throw gitStatusErrors.path_unsafe("Control character in Git status path", { key: "git.error.path-control-character" });
       }
     }
   }
@@ -110,7 +110,7 @@ export function parsePorcelainStatus(input: PorcelainInput): GitStatus {
       continue;
     }
     if (record.length < 4 || record[2] !== " ") {
-      throw gitStatusErrors.status_unreadable(`读不懂的状态记录：${record.slice(0, 40)}`);
+      throw gitStatusErrors.status_unreadable("Malformed Git status record", { key: "common.error.invalid" });
     }
     const indexLetter = record[0]!;
     const worktreeLetter = record[1]!;
@@ -119,7 +119,7 @@ export function parsePorcelainStatus(input: PorcelainInput): GitStatus {
     if (indexLetter === "R" || indexLetter === "C") {
       const origin = records[index + 1];
       if (origin === undefined || origin === "") {
-        throw gitStatusErrors.status_unreadable("重命名记录缺少原路径");
+        throw gitStatusErrors.status_unreadable("Git rename or copy record lacks its original path", { key: "common.error.invalid" });
       }
       change = { ...change, orig_path: splitPath(origin) };
       index += 1;

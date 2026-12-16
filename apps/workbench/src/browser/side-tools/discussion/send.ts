@@ -33,7 +33,7 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
       subjects = state.subjects.slice();
     if (!body && !state.subjects.length) return { state: "failed", message: globalThis.t.text("workbench.discussion.write-placeholder") };
     if (!(await ensureReady()) || !state.room)
-      return { state: "failed", message: state.error || globalThis.t.text("workbench.discussion.request-failed") };
+      return { state: "failed", message: typeof state.error === "object" ? errorText(state.error.cause) : state.error || globalThis.t.text("workbench.discussion.request-failed") };
     if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id))
       return { state: "failed", message: globalThis.t.text("workbench.discussion.request-failed") };
     const key = draftKey();
@@ -65,7 +65,7 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
         await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
       } catch (error) {
         const message = errorText(error);
-        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry) setError(message);
+        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry) setError({ cause: error });
         return { state: "failed", message };
       }
       if (submissions.get(receiptKey) !== entry) return { state: "sent" };

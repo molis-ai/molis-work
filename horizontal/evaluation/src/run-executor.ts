@@ -65,7 +65,7 @@ async function collectEvaluationRecords(
     const scenarioId = input.replay_scenario_id ?? sample.sample_id;
     const scenario = ctx.scenarios.get(scenarioId);
     if (!scenario || !ctx.runInReplayScope) {
-      throw evaluationErrors.replay_unavailable(`隔离回放场景 ${scenarioId} 未登记或当前环境未启用回放作用域`);
+      throw evaluationErrors.replay_unavailable(`Replay scenario unavailable: ${scenarioId}`, { key: "workbench.evaluation.error.replay-unavailable" });
     }
     const replayId = `replay-${randomUUID()}`;
     const executed = await executeIsolatedReplay({

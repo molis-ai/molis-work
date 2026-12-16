@@ -170,9 +170,9 @@ test("parent stop cancels an in-flight selection once, never commits late output
   const pending = f.compact({ older, signal: abort.signal });
   await new Promise(resolve => setImmediate(resolve));
   abort.abort(); f.emit({ type: "text-delta", text: '{"selections":[]}' }); f.emit({ type: "completed" });
-  await assert.rejects(pending, /取消/);
+  await assert.rejects(pending, { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
   assert.deepEqual(f.counts(), { creates: 1, cancels: 1, unsubscribes: 1 });
-  await assert.rejects(f.compact({ older, signal: abort.signal }), /取消/);
+  await assert.rejects(f.compact({ older, signal: abort.signal }), { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
   assert.equal(f.counts().creates, 1);
 });
 
@@ -181,7 +181,7 @@ test("stop during SDK start is a cancel and keeps nothing; a tool call, an empty
   const pending = f.compact({ older, signal: abort.signal });
   await new Promise(resolve => setImmediate(resolve)); abort.abort(); f.releaseStart();
   // C-09: a cancel is reported as a cancel, not as a bad answer.
-  await assert.rejects(pending, (error: { code?: string; message?: string }) => error.code === "CANCELLED" && /取消/.test(error.message ?? ""));
+  await assert.rejects(pending, { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
   assert.equal(f.counts().cancels, 1);
   for (const events of [
     [{ type: "tool-call", call: { name: "write" } }],
@@ -230,7 +230,9 @@ test("compaction awaits parent receipt persistence before returning; failed sele
   await run; assert.equal(saved, true);
   const invalid = fixture([{ type: 'usage-recorded', callId: 'failed', receipt }, { type: 'text-delta', text: '{"selections":[{"record":9,"startPart":1,"endPart":1}]}' }, { type: 'completed' }]);
   let captured = 0;
-  await assert.rejects(invalid.compact({ older, reportUsage: async () => { captured++; } }), /范围/);
+  await assert.rejects(invalid.compact({ older, reportUsage: async () => { captured++; } }), { code: "CONTEXT_COMPACTION_INVALID", text_key: "workbench.assistant-stop.compaction-failed" });
+  const repair = parseFencedMaterials<{ error: unknown }>(invalid.input().messages.at(-1).text);
+  assert.deepEqual(repair.error, { code: "invalid_range" });
   assert.equal(captured, 2, "one format repair retains both model receipts");
   const failed = fixture([{ type: 'usage-recorded', callId: 'c1', receipt }, { type: 'text-delta', text: '{"selections":[]}' }, { type: 'completed' }]);
   await assert.rejects(failed.compact({ older, reportUsage: async () => { throw new Error('ledger not saved'); } }), /ledger not saved/);
@@ -281,7 +283,7 @@ test("stop while starting a repair cancels that request and cannot return late e
   const pending = compact({older,signal:abort.signal});
   await new Promise(resolve => setImmediate(resolve));
   assert.equal(starts,2);release();
-  await assert.rejects(pending,/取消/);
+  await assert.rejects(pending,{ code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
   assert.equal(cancels,1,"the newly returned repair Run is cancelled");
 });
 
@@ -486,7 +488,7 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "anthropic bad budget" } as never,
         { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] }),
-      { code: "actions.input_invalid" },
+      { code: "actions.input_invalid", text_key: "workbench.prologue.error.output-limit" },
     );
   } finally {
     await adapter.close();

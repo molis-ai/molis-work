@@ -15,24 +15,24 @@ export async function handleAccountAuthenticationHttp(request: IncomingMessage, 
   const sensitive = /^\/api\/account\/(password\/change|login-methods\/(bind|([a-zA-Z0-9_-]+)\/(replace|unlink)))$/u.exec(url.pathname);
   const match = /^\/api\/account\/auth\/transactions\/([a-zA-Z0-9_-]+)(?:\/(submit|resend|cancel))?$/u.exec(url.pathname);
   if (!capabilities && !login && !create && !reset && !reauth && !sensitive && !match) return false;
-  if (["cross-site", "same-site"].includes(String(request.headers["sec-fetch-site"] ?? ""))) throw accountErrors.forbidden("Authentication requires a same-origin request");
+  if (["cross-site", "same-site"].includes(String(request.headers["sec-fetch-site"] ?? ""))) throw accountErrors.forbidden("Authentication requires a same-origin request", { key: "common.error.forbidden" });
   const operation = capabilities ? "get" : login ?? (create ? "create" : reset ? "reset" : reauth ? "reauthenticate" : sensitive ? "mutate" : match![2] ?? "get"), handle = match?.[1] ?? "";
-  if (request.method !== (operation === "get" ? "GET" : "POST")) throw accountErrors.invalid_request("Invalid authentication method");
+  if (request.method !== (operation === "get" ? "GET" : "POST")) throw accountErrors.invalid_request("Invalid authentication method", { key: "common.error.invalid" });
   // S-unified-account-borrowed-home: the installation entry owns login and switching; a borrowed Home refuses direct login endpoints.
-  if (login && account.borrowedSession) throw accountErrors.conflict("Use the installation account entry to sign in or switch accounts");
+  if (login && account.borrowedSession) throw accountErrors.conflict("Use the installation account menu", { key: "workbench.account.error.installation" });
   const stop = new AbortController();
   const disconnected = () => { if (!response.writableEnded) stop.abort(); };
   response.once("close", disconnected);
   try {
     const body = operation === "get" ? undefined : await readLocalWebBody(request, 4096);
-    if (operation === "get" && (request.headers["transfer-encoding"] || Number(request.headers["content-length"] ?? 0) !== 0)) throw accountErrors.invalid_request("Authentication reads do not accept a body");
-    if ((operation === "resend" || operation === "cancel") && !validateAccountContract("Empty", body)) throw accountErrors.invalid_request("Unexpected authentication fields");
+    if (operation === "get" && (request.headers["transfer-encoding"] || Number(request.headers["content-length"] ?? 0) !== 0)) throw accountErrors.invalid_request("Authentication reads do not accept a body", { key: "common.error.invalid" });
+    if ((operation === "resend" || operation === "cancel") && !validateAccountContract("Empty", body)) throw accountErrors.invalid_request("Unexpected authentication fields", { key: "common.error.invalid" });
     const data = await account.authenticate(`http://${requestHost(request)}`, stop.signal, async (auth, control) => {
       if (capabilities) return auth.capabilities(control);
       if (operation === "reauthenticate") return auth.reauthenticate(body, control);
       if (operation === "mutate") {
         const key = request.headers["idempotency-key"];
-        if (typeof key !== "string") throw accountErrors.invalid_request("Idempotency key required");
+        if (typeof key !== "string") throw accountErrors.invalid_request("Idempotency key required", { key: "common.error.invalid" });
         const action = sensitive![1] === "password/change" ? "password" : sensitive![2] === "bind" ? "bind" : sensitive![4] as "replace" | "unlink";
         return auth.mutate(action, body, key, control, sensitive![3]);
       }
@@ -44,7 +44,7 @@ export async function handleAccountAuthenticationHttp(request: IncomingMessage, 
       if (operation === "cancel") return auth.cancel(handle, control);
       return auth.get(handle, control);
     });
-    if (stop.signal.aborted) throw accountErrors.cancelled("Authentication request cancelled");
+    if (stop.signal.aborted) throw accountErrors.cancelled("Authentication request cancelled", { key: "common.error.cancelled" });
     sendLocalWebJson(response, 200, { data, requestId: randomUUID() });
   } finally { response.off("close", disconnected); }
   return true;

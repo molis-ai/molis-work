@@ -1,13 +1,13 @@
 import { fencedMaterials, internalPrompt, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
 import {
-  FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE, isIrreversible, type EffectClass, type ActionView, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentRole,
+  FRAGMENT_ANY_OBJECT, FRAGMENT_INTENTS, FRAGMENT_OFFERS_INPUT_TYPE, FRAGMENT_OFFERS_OUTPUT_TYPE, type EffectClass, type ActionView, type FragmentGranularity, type FragmentIntent, type FragmentOfferChoice, type FragmentRole,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ASSISTANT_FORMS, type AssistantForm, type ContextualCandidate, type ContextualJudgment, type ContextualLayoutPlan, type SurfaceFocus,
   type SurfaceLanding,
 } from "@molis-ai/molis-work-contracts/services/contextual";
-import { destinationCandidates, isDestination, MAX_JUDGED_DESTINATIONS } from "./contextual/destinations.js";
+import { candidateAvailability, destinationCandidates, isDestination, MAX_JUDGED_DESTINATIONS } from "./contextual/destinations.js";
 import { subjectOfferChoices } from "./subject-offer-choices.js";
 
 export { destinationCandidates, isDestination, MAX_JUDGED_DESTINATIONS, privateObjectKinds } from "./contextual/destinations.js";
@@ -75,12 +75,10 @@ export function fragmentCandidates(directory: readonly ActionView[], focus: Surf
       // preview directly; anything that writes goes through the confirmation of `record`; irreversible is never offered.
       const effect: EffectClass = target ? target.action.effect : "read";
       const apply = effect === "read" ? choice.apply : "record";
-      const unavailable = !view.availability.available ? view.availability.reason
-        : !target ? "原执行能力尚未注册或当前授权不可访问"
-          : !target.availability.available ? target.availability.reason
-            : isIrreversible(effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
+      const availability = !view.availability.available ? view.availability : target?.availability
+        ?? { available: false as const, code: "actions.missing", reason: "Offer action missing or inaccessible", text_key: "common.error.not-found" };
       return { key: fragmentCandidateKey(source, choice), offer_id: choice.offer_id, title: choice.title, intent: choice.intent, apply,
-        hint: choice.hint, source, action, provider_title: view.provider.title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}),
+        hint: choice.hint, source, action, provider_title: view.provider.title, ...candidateAvailability(availability, effect),
         ...(whole ? { scope: "object" as const } : {}) };
     });
   });
@@ -103,11 +101,9 @@ function subjectCandidates(directory: readonly ActionView[], kind: string, focus
     const action = { capability_id: choice.action.capability_id, provider_id: choice.action.provider_id! };
     const target = views.get(JSON.stringify([action.provider_id, action.capability_id]));
     const effect: EffectClass = target ? target.action.effect : "local_write";
-    const unavailable = !choice.availability.available ? choice.availability.reason
-      : isIrreversible(effect) ? "不可撤回的动作不在情境推荐里提供" : undefined;
     return { key: choice.key, offer_id: choice.offer_id, title: choice.title, intent: "advance" as const, apply: effect === "read" ? "result" as const : "record" as const,
       hint: target?.action.description ?? "", source: { capability_id: choice.source.capability_id, provider_id: choice.source.provider_id! },
-      action, provider_title: choice.provider_title, available: unavailable === undefined, ...(unavailable ? { reason: unavailable } : {}), origin: "subject" as const };
+      action, provider_title: choice.provider_title, ...candidateAvailability(choice.availability, effect), origin: "subject" as const };
   });
 }
 

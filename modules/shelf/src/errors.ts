@@ -1,11 +1,13 @@
 import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { ShelfJobFailure } from "./contract.js";
 
 /**
  * Shelf's own error codes, every one `shelf.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status (plugin SDK
  * `actionHttpStatus`), so Shelf keeps no status table of its own. Every status is the one the Shelf route answered for the code before: a
- * material that is not on the shelf 404, a shortcut or a model that is not there 409, a refusal to write over what changed 409, and every
+ * material that is not on the shelf 404, a shortcut that is not there 409, a refusal to write over what changed 409, and every
  * other refusal of a request 400.
  *
  * Two codes say "not there". `item_not_found` is what the store and its routes raise for a material, a task or a clipboard entry that is not on the
@@ -28,7 +30,6 @@ export const shelfErrors = defineErrorCodes("shelf", {
   item_not_found: "not_found",
   job_failed: "invalid",
   missing_output: "invalid",
-  no_model: "conflict",
   no_ocr: "invalid",
   no_text: "invalid",
   not_found: "not_found",
@@ -46,6 +47,12 @@ export const shelfErrors = defineErrorCodes("shelf", {
 /** A Shelf failure may carry the receipt of the model run behind it; the job record keeps it. */
 export type ShelfFailure = ActionError & { execution?: BoundedInferenceReceipt };
 
+/** Read the words when the result or background job is opened, in that request's language. */
+export function jobFailureText(failure: ShelfJobFailure): string | null {
+  return (failure.text_key && tryUiText(failure.text_key, failure.text_args))
+    || tryUiText("shelf.panes.the-job-failed") || null;
+}
+
 /** Whether a failure is Shelf's own (read by its code, not its class: another copy of the contracts makes another class). */
 export function isShelfFailure(error: unknown): error is ShelfFailure {
   const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
@@ -58,6 +65,6 @@ export function isShelfFailure(error: unknown): error is ShelfFailure {
  */
 export function readShelfCopy(files: PluginOwnerFilesReader, relative: string): Buffer {
   const bytes = files.read(relative);
-  if (!bytes) throw shelfErrors.missing_output("这份副本的文件已不在架子上，请重新放入");
+  if (!bytes) throw shelfErrors.missing_output("Shelf copy is missing", { key: "workbench.shelf.error.copy-missing" });
   return Buffer.from(bytes);
 }

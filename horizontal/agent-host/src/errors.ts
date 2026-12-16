@@ -33,7 +33,6 @@ export const agentErrors = defineErrorCodes("agent", {
   /** The key a model or connection call uses changed under it, or cannot be read: the person reconnects it. */
   model_credential_changed: "conflict",
   model_credential_unavailable: "unavailable",
-  model_not_configured: "invalid",
   /** An external MCP server the person named cannot be saved, connected or used as asked: the message says why. */
   mcp_refused: "invalid",
   memory_conflict: "conflict",
@@ -75,4 +74,4 @@ export const agentErrors = defineErrorCodes("agent", {
   write_checker_invalid: "invalid",
   /** A stored write-checker record has another shape than this build reads: a Host-side record, not the caller's input. */
   write_checker_unreadable: "internal",
-});
+}, { command_receipt_unknown: "check_result" });

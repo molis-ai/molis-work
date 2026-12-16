@@ -1,7 +1,7 @@
 import { noticeFields } from "./model-data.js";
 import { projectDirectories } from "./project-folders.js";
 import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
-import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginActionClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, type AgentMcpToolRef, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -41,7 +41,7 @@ interface SessionRead {
 }
 
 const known = (mode: string) => {
-  if (!CODING_EXECUTOR_MODES.some(id => id === mode)) throw executorErrors.executor_mode_unknown(`Coding 没有「${mode}」这种方式`);
+  if (!CODING_EXECUTOR_MODES.some(id => id === mode)) throw executorErrors.executor_mode_unknown("Unsupported executor mode", { key: "coding.error.mode-unavailable", args: { mode } });
 };
 /**
  * The project's default working directory: where a round the Assistant starts runs (SSC-17). Not the folder a panel shows — looking
@@ -62,8 +62,8 @@ const kept = (a: CodingActivation, sessionId: string): Settings | null => {
 async function settings(call: CodingActionCall, own: Settings | null, mode?: string): Promise<Settings> {
   if (own) return mode === undefined ? own : { ...own, intent: mode };
   const model = call.execution.models.list()[0], workspace = await currentWorkspace(call.api);
-  if (!model) throw executorErrors.executor_unprepared("Coding 还没有可用的模型，先在模型设置里添加");
-  if (!workspace) throw executorErrors.executor_unprepared("Coding 需要先为这个项目关联工作目录：在项目设置里关联");
+  if (!model) throw new ActionError("actions.model_required", "No model available to the executor", { text_key: "common.error.model-required" });
+  if (!workspace) throw executorErrors.executor_unprepared("Executor requires a default project directory", { key: "coding.error.link-folder" });
   return { intent: mode ?? DEFAULT_MODE, provider_id: model.provider_id, model_id: model.model_id, workspace_id: workspace.workspace_id };
 }
 /** Saved to the session itself, so the page starts its next round the same way. */

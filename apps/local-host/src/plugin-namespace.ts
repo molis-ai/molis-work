@@ -8,7 +8,7 @@
  * namespace can be a prefix of another's; with a dot, an owner `a` would cover the names of an owner `a.b` (BL-506).
  */
 export function pluginNamespace(owner: string): { named(name: string): string; bare(name: string): string; owns(name: string): boolean } {
-  if (owner.includes(":")) throw new Error(`插件号 ${owner} 含冒号，不能做命名空间`);
+  if (owner.includes(":")) throw new Error("Plugin namespace owner contains a colon");
   const prefix = `${owner}:`;
   return Object.freeze({
     named: (name: string) => prefix + name,

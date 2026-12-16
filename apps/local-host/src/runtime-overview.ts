@@ -162,7 +162,7 @@ export interface RuntimeRunDecisionRequest extends RunDecision { readonly scope_
 export function runtimeRunDecisionRequest(body: Record<string, unknown>): RuntimeRunDecisionRequest {
   const { scope_project_id: scope, provider_id: provider, run_id: run, decision } = body;
   if (!(scope === null || text(scope, 120)) || !text(provider, 200) || !text(run, 300) || (decision !== "run_now" && decision !== "skip"))
-    throw new ActionError("actions.input_invalid", "要处理的那件事说得不完整");
+    throw new ActionError("actions.input_invalid", "Incomplete runtime decision", { text_key: "common.error.invalid" });
   return { scope_project_id: scope, provider_id: provider, run_id: run, decision };
 }
 
@@ -177,7 +177,7 @@ export async function decideRuntimeRun(ports: Pick<RuntimeOverviewPorts, "within
       && (request.scope_project_id === null ? entry.provider.provider_id === request.provider_id : entry.provider.plugin_id === request.provider_id));
     if (!view) return { state: "gone" } satisfies RunDecided;
     const answer = await client.invoke(referenceOf(view), { run_id: request.run_id, decision: request.decision } satisfies RunDecision) as Partial<RunDecided> | null;
-    if (answer?.state !== "started" && answer?.state !== "skipped" && answer?.state !== "gone") throw new ActionError("actions.output_invalid", "这件事的主人没有给出处理结果");
+    if (answer?.state !== "started" && answer?.state !== "skipped" && answer?.state !== "gone") throw new ActionError("actions.output_invalid", "Run owner did not return a decision result", { text_key: "common.error.internal" });
     return { state: answer.state } satisfies RunDecided;
   });
   return decided ?? { state: "gone" };
@@ -185,7 +185,7 @@ export async function decideRuntimeRun(ports: Pick<RuntimeOverviewPorts, "within
 
 /** The summary the person read, as the panel sends it back: the `through` of that summary. */
 export function runtimeExpiredSeenRequest(body: Record<string, unknown>): { through: string } {
-  if (!instant(body.through)) throw new ActionError("actions.input_invalid", "要记下的时刻无效");
+  if (!instant(body.through)) throw new ActionError("actions.input_invalid", "Invalid expiration timestamp", { text_key: "common.error.invalid" });
   return { through: body.through };
 }
 

@@ -1,3 +1,4 @@
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -6,10 +7,27 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { createServer, type IncomingHttpHeaders, type Server } from "node:http";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { fetchModelList, listProviderModels, modelListRequest, readModelListPage } from "@molis-ai/molis-work-service-agent-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 // ASC-56: the settings page asks a model service for its models (spec assistant-service-connections §13.2, PF-A04).
+
+test("list connection failures follow the cause code even when the diagnostic says the same thing", async t => {
+  let code: string | undefined;
+  t.mock.method(globalThis, "fetch", async () => {
+    throw new TypeError("ECONNREFUSED", { cause: Object.assign(new Error("ECONNREFUSED"), { code }) });
+  });
+  for (const [cause, reason, text_key] of [
+    ["ENOTFOUND", "dns", "workbench.model-provider-setup.host-address-could-not-be-found-check-base"],
+    ["ECONNREFUSED", "refused", "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base"],
+    [undefined, "unreachable", "workbench.model-provider-setup.could-not-connect-address-check-base-url-network"],
+  ] as const) {
+    code = cause;
+    await assert.rejects(fetchModelList({ url: new URL("https://example.com"), headers: {} }, new AbortController().signal),
+      { code: "agent.model_list.unreachable", text_key, details: { reason } });
+  }
+});
 
 const listen = async (server: Server) => {
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -56,7 +74,17 @@ test("ASC-56 每种格式按自己的地址和头要列表，读出去重、排�
     [405, "agent.model_list.unsupported"], [429, "agent.model_list.rate_limited"], [500, "agent.model_list.provider_failed"], [302, "agent.model_list.provider_failed"]];
   for (const [status, code] of answers) {
     await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "secret-key-value" },
-      { send: async () => ({ status, body: "" }) }), (error: { code?: string; message: string }) => error.code === code && !error.message.includes("secret-key-value"));
+      { send: async () => ({ status, body: "" }) }), (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        assert.equal(error.code, code);
+        assert.doesNotMatch(error.message, /secret-key-value/);
+        if (status === 401 || status === 403) {
+          assert.equal(error.text_key, "workbench.model-provider-list.service-rejected-api-key-status-check-key-correct");
+          assert.deepEqual(error.text_args, { status });
+          assert.deepEqual(error.details, { status });
+        }
+        return true;
+      });
   }
 });
 
@@ -94,7 +122,7 @@ test("ASC-56 服务分页时取完每一页，不设条数上限；没说还有�
   // A cursor that points back at a page already asked for is a broken answer, not a reason to ask forever.
   await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
     send: async () => ({ status: 200, body: JSON.stringify({ data: [{ id: "loop" }], has_more: true, last_id: "loop" }) }),
-  }), (error: { code?: string; details?: { reason?: string } }) => error.code === "agent.model_list.response_invalid" && error.details?.reason === "paging");
+  }), { code: "agent.model_list.response_invalid", text_key: "workbench.model-provider-list.error.paging", details: { reason: "paging" } });
   // A later page refused by the service is refused like the first.
   let call = 0;
   await assert.rejects(listProviderModels({ base_url: "https://example.com", api_format: "anthropic-messages", api_key: "k" }, {
@@ -225,7 +253,12 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     response = await ask({ base_url: serviceB, api_format: "anthropic-messages" });
     assert.equal(response.status, 400);
     const refused = await response.text();
-    assert.match(refused, /别处还在用/u);
+    const refusal = (text: string, code: string, text_key: string, text_args?: Record<string, string | number>) => {
+      const body = JSON.parse(text);
+      assert.deepEqual([body.code, body.text_key, body.text_args], [code, text_key, text_args]);
+      assert.equal(body.error, resolveActionErrorText({ text_key, text_args }, "zh"));
+    };
+    refusal(refused, "model_provider.connection_pinned", "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", { pinned: serviceA, origin: serviceB });
     assert.equal(refused.includes(secret), false);
     assert.equal(seen.filter((row) => row.origin === serviceB).length, reachedB);
     assert.equal(await connections(), pinned);
@@ -238,25 +271,31 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     // A provider with nothing saved and nothing typed has no key to ask with.
     const unsaved = await fetch(`${origin}/api/settings/models/other/models`, { method: "POST", headers: headers(), body: JSON.stringify({ base_url: serviceA, api_format: "anthropic-messages" }) });
     assert.equal(unsaved.status, 400);
-    assert.match(await unsaved.text(), /API Key/u);
+    refusal(await unsaved.text(), "model_provider.list_invalid", "workbench.model-provider-list.enter-api-key-choose-saved-connection");
 
     // Each refusal from the service is told in words the page shows, never with the key.
-    for (const [status, words] of [[401, /拒绝了这个 API Key（401）/u], [404, /不提供模型列表/u], [429, /额度用完/u], [503, /没有给出模型列表（503）/u]] as const) {
+    for (const [status, key] of [
+      [401, "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct"],
+      [403, "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct"],
+      [404, "workbench.model-provider-list.service-does-not-list-its-models-type-model"],
+      [429, "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used"],
+      [503, "workbench.model-provider-list.service-did-not-return-model-list-status-try"],
+    ] as const) {
       answer = { status, body: "{}" };
       response = await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret });
       assert.equal(response.status, 400);
       const text = await response.text();
-      assert.match(text, words);
+      refusal(text, "model_provider.list_failed", key, status === 401 || status === 403 || status === 503 ? { status } : undefined);
       assert.equal(text.includes(secret), false);
     }
     answer = { status: 200, body: "<html>not json</html>" };
     response = await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret });
-    assert.match(await response.text(), /不是模型列表/u);
+    refusal(await response.text(), "model_provider.list_failed", "workbench.model-provider-list.service-s-answer-not-model-list-check-base");
     // A service that is not there.
     await new Promise<void>((resolve) => second.close(() => resolve()));
     response = await ask({ base_url: serviceB, api_format: "openai-chat-completions", api_key: secret });
     assert.equal(response.status, 400);
-    assert.match(await response.text(), /连不上这个地址/u);
+    refusal(await response.text(), "model_provider.list_failed", "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base");
     assert.equal(await connections(), pinned);
   } finally {
     for (const server of [first, second, web]) if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));

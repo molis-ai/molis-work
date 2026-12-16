@@ -215,7 +215,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
     const taken = await adapter.messages!.act!("b", asked.message_id, "record", { event: "started" }, "user");
     assert.deepEqual(taken.history!.map(entry => [entry.event, entry.state, entry.by, entry.note ?? null]),
       [["sent", "queued", "user", null], ["delivered", "delivered", "user", null], ["accepted", "accepted", "user", "发送第一轮即视为接受"], ["started", "accepted", "user", null]]);
-    await assert.rejects(adapter.messages!.sendForPeople!("another", { from_session: g.session.session_id, to_session: h.session.session_id, kind: "request", body: "x" }, "user"), /只能在这个项目的两个会话之间发信/);
+    await assert.rejects(adapter.messages!.sendForPeople!("another", { from_session: g.session.session_id, to_session: h.session.session_id, kind: "request", body: "x" }, "user"), { code: "agent.message_refused", text_key: "workbench.prologue.error.message-project" });
     // No handover without steps: another board, or no step, sends nothing and says how; a request asks for the work.
     const i = await run("I", { task: "I_TASK 把 b.ts 的一部分交给 B" });
     await ended((await i.start()).ref);

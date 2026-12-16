@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { ActionError, actionResultSubject, bindActionClient, requireSynchronous, type ActionCallContext, type ActionClient, type ActionDefinition, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { homeLayoutActions, SURFACES_PROVIDER_ID, type HomeBlock, type HomeCustomPageAsset, type HomeLayout, type HomeLayoutState, type SurfaceHomeEnable, type SurfacePluginCard } from "@molis-ai/molis-work-contracts/services/surface-composition";
-import { actionErrorResponse, canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { createHomeCustomPages, startSurfaceRead } from "@molis-ai/molis-work-service-surfaces";
 import { assertStageInstallation, sameInstalledRelease } from "./installed-stage-identity.js";
 import { hasStoredPackage } from "./installed-release.js";
@@ -24,7 +24,7 @@ import { UNSTARTED_GENERATION, type HomeDirectoryEntry, type SurfaceHomeCatalogR
 import { homeReference as reference, ownerReader, projectHomeDisplay, projectHomePeek, type HomeReadSample } from "./surface-home-display.js";
 import { assertHomeDisplayReader, homeObjectClick, openHomeObject, openProvedHomeObject, stageNavigation } from "./surface-home-open.js";
 import { composeSurface, displayValues, preparePositionPlacement, projectSurfaceContext } from "./surface-project-read.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson, writeLocalJson } from "./web-http.js";
 import { projectRoutePrefix, type ProjectRequestContext } from "./web-project-context.js";
 import { attentionPositionGuard, correctSurfacePosition, positionCorrection } from "./surface-position-correction.js";
 import { confirmPositionOffer, positionOfferScope } from "./surface-position-http.js";
@@ -36,9 +36,9 @@ type Intent = { kind: "read"; recent_reader?: string; slice?: string; slice_part
   | { kind: "correct"; correction: NonNullable<ReturnType<typeof positionCorrection>> }
   | { kind: "layout"; change: "save"; layout: HomeLayout } | { kind: "layout"; change: "undo" | "reset" };
 
-const invalid = () => new ActionError("actions.input_invalid", "首页请求无效");
-const changed = () => new ActionError("actions.provider_changed", "原首页卡片已变化，请重新读取");
-const unknown = (cause: unknown) => new ActionError("actions.outcome_unknown", "操作已执行，但原首页或授权已变化，请检查结果", { cause });
+const invalid = () => new ActionError("actions.input_invalid", "Invalid home request", { text_key: "common.error.invalid" });
+const changed = () => new ActionError("actions.provider_changed", "Home card changed", { text_key: "workbench.surfaces.error.home-changed" });
+const unknown = (cause: unknown) => new ActionError("actions.outcome_unknown", "Home or authority changed after dispatch", { cause, text_key: "workbench.surfaces.error.check-home" });
 
 /** One home card click: who clicked in which project and runtime, the request's transport fence, and where the answer goes. */
 interface HomeClick {
@@ -82,7 +82,7 @@ function exactClickClient(client: ActionClient, caller: ActionCallContext, view:
   const target = reference(view);
   if (!view.action.permissions.every(permission => caller.permissions.includes(permission)) || !caller.allowed_actions?.some(action =>
     action.capability_id === target.capability_id && action.provider_id === target.provider_id))
-    throw new ActionError("actions.forbidden", "这项首页操作没有本人执行权限");
+    throw new ActionError("actions.forbidden", "Home action lacks owner authority", { text_key: "common.error.forbidden" });
   return bindActionClient(client, () => ({ ...caller, permissions: view.action.permissions, allowed_actions: [target],
     user_action: { source: "web", conversation_ref: `web:${caller.project_id}`, message_ref: `web:request:${randomUUID()}` } }));
 }
@@ -103,7 +103,7 @@ async function enablePackage({ client, caller, runtime, transport, deliver }: Ho
       ...transport, assert_authority_current: assertCurrent, async beforeEffect() { await transport.beforeEffect(); assertCurrent(); },
     });
   assertCurrent();
-  if (result.state !== "running") throw new ActionError("actions.plugin_unavailable", "插件未能启动");
+  if (result.state !== "running") throw new ActionError("actions.plugin_unavailable", "Plugin failed to start", { text_key: "workbench.project-plugin-stages.start-failed" });
   deliver({ kind: "enabled" });
 }
 
@@ -334,14 +334,14 @@ export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Pro
   if (!isSurfaceHomePath(url.pathname)) return false;
   const click = url.pathname === HOME_SURFACE_CLICK_PATH;
   const disconnected = new AbortController();
-  const cancel = () => { if (!response.writableEnded) disconnected.abort(new ActionError("actions.cancelled", "首页请求已结束")); };
+  const cancel = () => { if (!response.writableEnded) disconnected.abort(new ActionError("actions.cancelled", "Home request ended", { text_key: "common.error.cancelled" })); };
   request.once("aborted", cancel); response.once("close", cancel);
   try {
     if (request.method !== "POST") {
-      sendLocalWebJson(response, 405, { error: "请通过 POST 请求首页" }); return true;
+      writeLocalJson(response, 405, { error: "Method not allowed" }); return true;
     }
-    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "首页只向工作台本人开放");
-    if (!options.project) throw new ActionError("actions.scope_mismatch", "首页需要当前项目");
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Home requires the workbench owner", { text_key: "common.error.forbidden" });
+    if (!options.project) throw new ActionError("actions.scope_mismatch", "Home requires a current project", { text_key: "workbench.local.error.open-project" });
     const body = await readLocalWebBody(request, 64_000), scope = positionOfferScope(hostReference.project_id, "home");
     if (!click && Object.keys(body).length === 1 && Object.hasOwn(body, "offer")) {
       const offer = positionOfferIntent(body.offer);
@@ -361,9 +361,9 @@ export async function handleSurfaceHomeHttp(context: ProjectRequestContext): Pro
     const intent = homeIntent(body, click);
     const delivered = await withPositionOfferWindow(scope, intent.kind === "click" && isPlacementKind(intent.target.kind), window =>
       localHost.surfaceHome(hostReference, intent, projectRoutePrefix(options), disconnected.signal, result => sendLocalWebJson(response, 200, result), window));
-    if (!delivered) throw new ActionError("actions.unavailable", "项目还没有打开");
+    if (!delivered) throw new ActionError("actions.unavailable", "Project not open", { text_key: "workbench.local.error.open-project" });
   } catch (error) {
-    if (!response.destroyed) { const refused = actionErrorResponse(error); sendLocalWebJson(response, refused.status, refused.body); }
+    if (!response.destroyed) sendLocalWebRefusal(response, error);
   } finally {
     request.removeListener("aborted", cancel); response.removeListener("close", cancel);
   }

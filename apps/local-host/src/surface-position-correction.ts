@@ -12,8 +12,8 @@ type Correction = Omit<SurfaceCorrectionInput, "slot" | "position">;
 type Read = (view: ActionView, input: PresentationValuesInput, signal: AbortSignal) => Promise<PresentationValues>;
 const same = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 const text = (value: unknown, limit?: number): value is string => typeof value === "string" && value.length > 0 && (limit === undefined || value.length <= limit);
-const invalid = () => new ActionError("actions.input_invalid", "显示设置请求无效");
-const hidden = () => new ActionError("actions.subject_unavailable", "原对象目前不可读取");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid display correction request", { text_key: "common.error.invalid" });
+const hidden = () => new ActionError("actions.subject_unavailable", "Original subject inaccessible", { text_key: "workbench.surfaces.error.unreadable" });
 
 export function positionRecovery(value: unknown): ActionSubject | undefined {
   if (value === undefined) return undefined;

@@ -1,6 +1,5 @@
 import { clearResultSelection, shownDiff } from "./result-selection.js";
 import { resetEditors } from "./form-drafts.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { open } from "./diff.js";
 import { active, inFolder, reading, request, rowOf, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
@@ -89,7 +88,7 @@ export async function moreChanges(page: GitPage): Promise<void> {
     changesMore.hidden = value.next_cursor === null;
     paint(page, value.view);
   } catch (error) {
-    if (active(page, epoch)) page.notice.textContent = messageOf(error);
+    if (active(page, epoch)) molisWorkRequest.show(page.notice, error, uiText.text("git.error.read-failed"), { retry: () => void moreChanges(page) });
   } finally {
     if (active(page, epoch)) changesMore.disabled = false;
   }
@@ -123,9 +122,9 @@ export async function refresh(page: GitPage): Promise<void> {
     await loadSource(page);
     if (!active(page, epoch)) return;
     const view = value.view;
-    notice.textContent = view.phase === "ready" ? [view.head, page.U(view.upstream), view.message].filter(Boolean).join(" · ")
-      : view.phase === "not-a-repository" ? uiText.text(view.reason === "directory_not_created" ? "git.projection.directory-not-created" : "git.projection.not-repository")
-      : view.message;
+    if (view.phase === "ready") notice.textContent = [view.head, page.U(view.upstream), view.message].filter(Boolean).join(" · ");
+    else if (view.phase === "not-a-repository") notice.textContent = uiText.text(view.reason === "directory_not_created" ? "git.projection.directory-not-created" : "git.projection.not-repository");
+    else molisWorkRequest.show(notice, view, uiText.text("git.error.status-unreadable"), { retry: () => void refresh(page) });
     page.changeRows = [...value.items];
     page.changesCursor = value.next_cursor;
     page.changesMore.hidden = value.next_cursor === null;
@@ -145,7 +144,7 @@ export async function refresh(page: GitPage): Promise<void> {
       page.selected = null;
       clearResults(page);
       history.disabled = true;
-      notice.textContent = (messageOf(error));
+      molisWorkRequest.show(notice, error, uiText.text("git.error.read-failed"), { retry: () => void refresh(page) });
     }
   } finally {
     if (active(page, epoch)) reading(page, false);

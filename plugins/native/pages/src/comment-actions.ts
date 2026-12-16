@@ -39,8 +39,8 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
       const page = store.get(input.subject_id);
       const found = store.comments.get(input.subject_id, input.thread_id);
       const request = found.messages.find(message => message.message_id === input.message_id && message.author === "user");
-      if (!request) throw pagesErrors.not_found("找不到要回复的用户消息");
-      if (input.draft && input.draft.revision !== String(page.version)) throw pagesErrors.conflict("正文已改变，请保存后重新发起评论");
+      if (!request) throw pagesErrors.not_found("User message to reply to not found", { key: "pages.error.reply-target-missing" });
+      if (input.draft && input.draft.revision !== String(page.version)) throw pagesErrors.conflict("Comment draft revision is stale", { key: "pages.comments.doc-changed" });
       const document = input.draft?.text ?? nodesToMarkdown(nodeFromUnknown(page.body).content.content);
       const messages = found.messages.map(message => `${message.author} [${message.message_id}]${message.reply_to ? ` 回复 ${message.reply_to}` : ""}: ${message.body}`).join("\n\n");
       // The document and the whole thread go as written (decision 91): the Host makes long context available by range.
@@ -51,7 +51,7 @@ export function createPagesCommentHandlers(stores: PagesStores): ActionHandlerBi
     bindActionHandler(pagesCommentActions.reply, async (input, caller) => {
       const delivery = caller.assistant_reply;
       if (!delivery || delivery.target.provider_id !== "94020ba8-1177-4976-a21a-f2ee58b702e2" || delivery.target.subject_kind !== "pages_document"
-        || delivery.target.subject_id !== input.subject_id || delivery.target.thread_id !== input.thread_id) throw new ActionError("actions.forbidden", "只能由宿主投递这条评论已完成的助理回复");
+        || delivery.target.subject_id !== input.subject_id || delivery.target.thread_id !== input.thread_id) throw new ActionError("actions.forbidden", "Assistant delivery does not match the requested thread", { text_key: "common.error.forbidden" });
       return stores.write(caller, store => ({ thread: store.comments.reply(input.subject_id, input.thread_id, {
         message_id: randomUUID(), author: "assistant", body: delivery.body, reply_to: delivery.message_id,
         request_id: delivery.request_id, work_id: delivery.work_id, run_id: delivery.run_id, created_at: new Date().toISOString(),

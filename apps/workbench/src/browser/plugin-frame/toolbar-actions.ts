@@ -1,7 +1,8 @@
+import { toastFailure } from "../failure-toast.js";
 import type { ToolbarActionEvent, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import { sanitizeSvgDataUri, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DirectoryViewToolbarAction } from "@molis-ai/molis-work-ui-host";
-import type { FrameDown, FrameHost, FramePack, FrameScope } from "./types.js";
+import type { FrameDown, FramePack, FrameScope } from "./types.js";
 
 const SPRITE_ICON_PATTERN = /^[a-z0-9-]+$/u;
 
@@ -13,7 +14,6 @@ export interface PageToolbarActionsOptions {
   readonly pageId: string;
   readonly route: (path: string) => string;
   readonly ready: () => boolean;
-  readonly showToast?: FrameHost["showToast"];
 }
 
 function renderToolbarButtonIcon(action: DirectoryViewToolbarAction): Element | null {
@@ -51,7 +51,7 @@ export function pageToolbarActions(options: PageToolbarActionsOptions): { enable
     return { enable() {} };
   }
 
-  const { root, port, scope, pageId, route, ready, showToast } = options;
+  const { root, port, scope, pageId, route, ready } = options;
   const header = document.createElement("header");
   header.className = "mw-plugin-view-toolbar";
   header.dataset.pluginViewToolbar = "";
@@ -100,7 +100,7 @@ export function pageToolbarActions(options: PageToolbarActionsOptions): { enable
         }).then(() => {
           if (!action.event) notifyChild();
         }, error => {
-          if (scope.alive) showToast?.(error instanceof Error ? error.message : String(error), true);
+          if (scope.alive) toastFailure(error);
         }).finally(() => {
           if (scope.alive) button.disabled = false;
         });

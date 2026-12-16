@@ -3,7 +3,6 @@ import { ActionError, type ActionCallContext, type ActionExecutionContext } from
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { EXTERNAL_TOOLS, type ExternalToolEntry, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
-  sessionsErrors,
   type ExternalSessionNextStep,
   type ExternalSessionReadScope,
   type ExternalSessionRow,
@@ -64,7 +63,7 @@ export function isPersonalCaller(caller: SessionsCaller): boolean {
 
 export function assertPersonalCaller(caller: SessionsCaller): void {
   if (!isPersonalCaller(caller)) {
-    throw new ActionError("actions.forbidden", "这项操作只有本人能执行");
+    throw new ActionError("actions.forbidden", "Session operation requires a direct human caller", { text_key: "workbench.sessions.error.person-only" });
   }
 }
 
@@ -480,25 +479,15 @@ export function rethrowAdapterError(
   ports: SessionsPorts,
 ): never {
   const failure = readSessionSourceFailure(error);
-  if (failure) {
-    if (failure.kind === "account_changed" || failure.kind === "login_expired") {
-      const existing = store.getSource(entryId, locationKey);
-      store.upsertSource({
-        entry_id: entryId, location_key: locationKey, state: "needs_login", reason: failure.kind,
-        progress_cursor: null, progress_read: existing?.progress_read ?? 0,
-        progress_total: existing?.progress_total ?? null, session_count: existing?.session_count ?? 0,
-        skipped_count: existing?.skipped_count ?? 0, completed_at: existing?.completed_at ?? null,
-        checked_at: nowIso(ports),
-      });
-    }
-    if (failure.kind === "login_expired" || failure.kind === "connection_removed" || failure.kind === "account_changed") {
-      throw sessionsErrors.needs_login(failure.message);
-    }
-    if (failure.kind === "version_mismatch" || failure.kind === "parse_error") {
-      throw sessionsErrors.version_unreadable(failure.message);
-    }
-    throw sessionsErrors.read_failed(failure.message);
+  if (failure?.kind === "account_changed" || failure?.kind === "login_expired") {
+    const existing = store.getSource(entryId, locationKey);
+    store.upsertSource({
+      entry_id: entryId, location_key: locationKey, state: "needs_login", reason: failure.kind,
+      progress_cursor: null, progress_read: existing?.progress_read ?? 0,
+      progress_total: existing?.progress_total ?? null, session_count: existing?.session_count ?? 0,
+      skipped_count: existing?.skipped_count ?? 0, completed_at: existing?.completed_at ?? null,
+      checked_at: nowIso(ports),
+    });
   }
-  if (error instanceof ActionError) throw error;
   throw error;
 }

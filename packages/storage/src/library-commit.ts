@@ -57,7 +57,7 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
     if (!once || !list.includes(effect)) list.push(effect);
   };
   const live = () => {
-    if (!open) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
+    if (!open) throw new ActionError("actions.forbidden", "Transaction has ended", { text_key: "common.error.forbidden" });
   };
   const rollBack = (sql: string) => {
     try { if (connection.inTransaction()) connection.exec(sql); }
@@ -78,7 +78,7 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
       };
       try {
         const result = savepointBody();
-        requireSynchronous(result, "保存点必须同步完成，不能包含异步等待");
+        requireSynchronous(result, "Savepoint callback must be synchronous");
         options.check?.();
         if (!result.keep) undo();
         connection.exec(`RELEASE ${name}`);
@@ -99,7 +99,7 @@ export function runLibraryTransaction<T>(connection: LibraryCommitConnection, bo
   let result: T;
   try {
     result = body(hooks) as T;
-    requireSynchronous(result, "事务必须同步完成，不能包含异步等待");
+    requireSynchronous(result, "Transaction callback must be synchronous");
     options.check?.();
     for (const effect of before) effect();
     connection.exec("COMMIT");

@@ -29,7 +29,7 @@ test("the shared document reader returns semantic content; Pages separately owns
   const prepared = preparePagesImport(materials);
   assert.deepEqual(prepared.documents.map(document => document.key), ["document-1", "document-2"]);
   assert.equal(prepared.documents[1]!.title, "标题"); assert.match(JSON.stringify(prepared.documents[0]!.body), /"type":"strong"/);
-  assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), /截断/);
+  assert.throws(() => preparePagesImport({ ...materials, documents: [{ ...materials.documents[0]!, coverage: { status: "partial", issues: [], truncated: true } }] }), { code: "pages.invalid", text_key: "pages.error.import-truncated", text_args: { name: "source.docx" } });
 });
 
 test("SLIM-20-L1 reads each of 105 selected documents", async () => {
@@ -52,13 +52,13 @@ test("DOCX/ZIP parsing cancellation and timeout release the real worker and do n
   const controller = new AbortController(), stopped = new Error("stop importing");
   const pending = readMaterialDocuments(source, { signal: controller.signal }); controller.abort(stopped);
   await assert.rejects(pending, error => error === stopped); assert.equal(ports(), initial);
-  await assert.rejects(readMaterialDocuments(source, { timeoutMs: 1 }), error => error instanceof ActionError && error.code === "material.timeout" && actionHttpStatus(error) === 502);
+  await assert.rejects(readMaterialDocuments(source, { timeoutMs: 1 }), error => error instanceof ActionError && error.code === "material.timeout" && error.text_key === "workbench.material-native.error.timeout" && actionHttpStatus(error) === 502);
   assert.equal(ports(), initial);
   assert.match((await readMaterialDocuments(source)).documents[0]!.content, /保留事实/); assert.equal(ports(), initial);
 });
 
 test("transport validation precedes parsing and BOM decoding is opt-in for document imports", async () => {
-  await assert.rejects(readMaterialUploads([{ file_name: "bad.txt", data_base64: "YR==" }]), /编码无效/);
+  await assert.rejects(readMaterialUploads([{ file_name: "bad.txt", data_base64: "YR==" }]), { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name: "bad.txt" } });
   const utf16 = Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("中文原文", "utf16le")]);
   const result = await readMaterialUploads([{ file_name: "export.txt", data_base64: utf16.toString("base64") }]);
   assert.equal(result.documents[0]!.content, "中文原文");
@@ -120,7 +120,7 @@ test("decoded archive text also obeys the aggregate output bound without returni
   }
   const bytes = zipSync({ "a.txt": text, "b.txt": text, "c.txt": text }, { level: 6 });
   assert.ok(bytes.length < 10 * 1024 * 1024);
-  await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), /正文合计不能超过 20 MiB/);
+  await assert.rejects(readMaterialDocuments([{ file_name: "expanded.zip", bytes }]), { code: "material.extraction_failed", text_key: "workbench.material.error.text-size" });
 });
 
 test("contextFileSkip allows OOXML .xlsx and .pptx files while marking legacy .xls unreadable", () => {

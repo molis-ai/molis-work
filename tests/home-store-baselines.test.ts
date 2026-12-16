@@ -119,7 +119,7 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
   const file = homeSqlitePath(home, "home");
   const directory = join(home, "home");
   releaseHeldHomeSqlite(home);
-  const checkTamper = (mutate: () => void, expected: RegExp | { code: string; message: RegExp }) => {
+  const checkTamper = (mutate: () => void, expected: { code: string; text_key: string }) => {
     const backup = readFileSync(file), spaceBackup = readFileSync(join(home, "storage-space.json"));
     try {
       mutate();
@@ -137,8 +137,8 @@ test("RAR-02 held RO home.db plugin reads reuse their handle, see live writes, a
     const other = ensureStorageSpace(join(root, "other-owner"));
     const db = new DatabaseSync(file);
     try { db.prepare("UPDATE molis_storage_space SET space_id=?, descriptor=?").run(other.spaceId, JSON.stringify(other)); } finally { db.close(); }
-  }, { code: "actions.forbidden", message: /不属于当前空间/u });
-  checkTamper(() => { rmSync(join(home, "storage-space.json")); }, { code: "actions.forbidden", message: /不属于当前空间/u });
+  }, { code: "actions.forbidden", text_key: "common.error.forbidden" });
+  checkTamper(() => { rmSync(join(home, "storage-space.json")); }, { code: "actions.forbidden", text_key: "common.error.forbidden" });
 });
 
 test("SLIM-05 Characters tables live in unified home/home.db and refuse foreign space bindings intact (C-11)", t => {

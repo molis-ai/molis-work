@@ -5,6 +5,11 @@ import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createJellyPlugin } from "../plugins/native/jelly/src/plugin.js";
 import { weekdaysInOrder, weekStart } from "../plugins/native/jelly/src/browser/util.js";
 
+test("Jelly refuses to start without its database", async () => {
+  await assert.rejects(async () => createJellyPlugin().start!({} as never),
+    { code: "actions.unredeemed", text_key: "common.error.unavailable" });
+});
+
 function inZone(t: test.TestContext, zone: string): void {
   const was = process.env.TZ;
   process.env.TZ = zone;

@@ -1,10 +1,11 @@
-import { GOALS_PLUGIN_ID } from "./identity.js";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { GOALS_PLUGIN_ID, GOALS_TEXT_PREFIX } from "./identity.js";
 import { promptBodies } from "./native-markdown.js";
 import { splitStepsHandler } from "./split-steps.js";
 import { goalSections } from "./sync-sections.js";
 import { MATERIALS_PROVIDER_ID, materialsActions, type MaterialsPinnedResult, type MaterialsReadResult } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { setTimeout } from "node:timers/promises";
-import { ActionError, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, pluginMayNameTextKey, pinActionSubject, pinnableSubjectKinds, type ActionClient, type ActionExecutionContext, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabase, PluginDefinition, PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { goalEntryActions } from "./contract/goal-actions.js";
 import { createGoalItemHandlers, createGoalsPresentationHandlers } from "./presentation.js";
@@ -53,7 +54,7 @@ function projectGovernance(sqlite: PluginSqlite, projectId: string, journal: Ret
   approvalHistory: NonNullable<PluginDatabase["approvalHistory"]>): GovernanceCollaborationModule {
   const eventDecisions = new GovernanceEventDecisions(() => {
     const decision = sqlite.currentDecision();
-    if (!decision) throw new ActionError("actions.forbidden", "需要平台记录的本人决定");
+    if (!decision) throw new ActionError("actions.forbidden", "Missing recorded user decision", { text_key: "common.error.forbidden" });
     return decision;
   });
   return new GovernanceCollaborationModule({ db: sqlite, journal, eventDecisions, treeApprovals: {
@@ -69,7 +70,7 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
   return (binding: ActionHandlerBinding): ActionHandlerBinding => {
     if (SELF_WINDOWED.has(binding.capability_id)) return { ...binding, handle: async (caller, input) => { await ready; return binding.handle(caller, input); } };
     const definition = goalsManifest.actions!.find(entry => entry.capability_id === binding.capability_id);
-    if (!definition) throw new ActionError("actions.unredeemed", `${binding.capability_id} 不在 Goals 的 Manifest 里`);
+    if (!definition) throw new ActionError("actions.unredeemed", `Undeclared Goals capability ${binding.capability_id}`, { text_key: "common.error.unavailable" });
     // Only a call with something prepared before its window gets a third argument; every other handler is called as the platform calls it.
     const handle = (caller: ActionExecutionContext, input: unknown, prepared: unknown) => prepared === undefined
       ? binding.handle(caller, input) : (binding.handle as (caller: ActionExecutionContext, input: unknown, prepared: unknown) => unknown)(caller, input, prepared);
@@ -92,11 +93,11 @@ function bindProjectWindows(window: GoalsProjectWindow, before: ReadonlyMap<stri
  * event, its reminder and its link are written together or not at all.
  */
 export function createGoalsPlugin(): PluginDefinition {
-  let problem: string | null = null;
+  let problem: Pick<ActionError, "code" | "text_key" | "text_args"> | null = null;
   return { manifest: goalsManifest, prompt_bodies: promptBodies,
     syncProjection(_id, scope) {
       const database = scope.database;
-      if (!database) throw new ActionError("actions.unredeemed", "目标引用检查需要当前分区独立库");
+      if (!database) throw new ActionError("actions.unredeemed", "Reference checks require the partition database", { text_key: "common.error.unavailable" });
       return { sections: goalSections, hasReference(projectId, assetId, version) {
         scope.authorize();
         return projectId === scope.projectId && version === undefined && database.get("SELECT goal_id FROM goals WHERE goal_id=?", [assetId]) !== null;
@@ -108,7 +109,7 @@ export function createGoalsPlugin(): PluginDefinition {
     const database = services?.database, attention = services?.attention, ledger = services?.contextLedger, actions = services?.actions, background = services?.background;
     const approvalRules = database?.approvalRules, approvalHistory = database?.approvalHistory;
     if (!projectId || !services || !database?.journal || !approvalRules || !approvalHistory || !attention || !ledger || !actions?.directory || !background) {
-      throw new ActionError("actions.unredeemed", "Goals 需要分区独立库、项目审批规则、提醒、引用账本、动作目录与后台服务");
+      throw new ActionError("actions.unredeemed", "Goals requires a partition database, approvals, attention, the reference ledger, an action directory and background jobs", { text_key: "common.error.unavailable" });
     }
     const directory = actions.directory;
     const sqlite = new PluginSqlite(), clock = () => new Date();
@@ -120,7 +121,7 @@ export function createGoalsPlugin(): PluginDefinition {
     const goals: GoalsModule = new GoalsModule(sqlite, journal, { validateRelationGraph: (project, input) => goals.planning.validateRelationAddition(project, input) },
       { now: clock, deliverables: (project, goalId) => confirmedGoalDeliverables(ledgerApi, project, goalId),
         approvalRules: (project, history) => {
-          if (project !== projectId) throw new ActionError("actions.scope_mismatch", "项目审批规则属于原项目");
+          if (project !== projectId) throw new ActionError("actions.scope_mismatch", "Approval policy belongs to another project", { text_key: "common.error.forbidden" });
           return approvalRules.read(history).rules;
         } });
     // The platform's acceptance, read and hung by Goals itself outside its windows; what a write hung goes once it commits (§10.3).
@@ -212,18 +213,20 @@ export function createGoalsPlugin(): PluginDefinition {
         problem = null;
       } catch (error) {
         control.assert_authority_current();
-        problem = error instanceof Error ? error.message : "Goals 的开板与提醒补齐失败";
+        problem = error instanceof ActionError && error.text_key && pluginMayNameTextKey(error.text_key, GOALS_TEXT_PREFIX)
+          ? { code: error.code, text_key: error.text_key, text_args: error.text_args }
+          : { code: error instanceof ActionError ? error.code : "actions.execution_failed", text_key: "common.error.internal" };
       }
     }).done.then(() => undefined, () => undefined);
 
     // What a call asks of other owners before its window opens (a window is synchronous): the platform's view of the Goal's requirements.
     const windowed = bindProjectWindows(window, acceptance.before, ready, () => {
       const proof = sqlite.currentDecision();
-      if (!proof) throw new ActionError("actions.forbidden", "需要平台记录的原决定");
+      if (!proof) throw new ActionError("actions.forbidden", "Original recorded decision is missing", { text_key: "common.error.forbidden" });
       const { subject, version } = proof.review.target;
       const current = subject.kind === "goal" ? eventDecisionVersion(application.goalEvents.readState(projectId, subject.id))
         : treeDecisionVersion(application.goalTree.readNative(projectId, subject.id));
-      if (current !== version) throw new ActionError("actions.conflict", "原目标或提案已变化");
+      if (current !== version) throw new ActionError("actions.conflict", "The goal or proposal changed since review", { text_key: "goals.error.review-stale" });
     });
 
     const running = handlers.map(windowed);
@@ -231,7 +234,7 @@ export function createGoalsPlugin(): PluginDefinition {
       async snapshot(id, caller) {
         await ready;
         const view = (await acceptance.read(caller, [id]))?.get(id);
-        if (!view) throw new ActionError("goals.event_requirement.unread", "未能读取目标要求");
+        if (!view) throw new ActionError("goals.event_requirement.unread", "Could not read goal requirements", { text_key: "goals.error.event-requirement.unread" });
         return window.read(() => {
           const goal = goals.query.getGoal(projectId, id);
           return goal && !goal.trashed_at ? publishedGoal(goal, view, goals.query.listRelations(projectId, id)) : null;
@@ -259,5 +262,8 @@ export function createGoalsPlugin(): PluginDefinition {
         ...createGoalItemHandlers(projectId, windowed(handlers.find(binding => binding.capability_id === goalEntryActions.create.capability_id)!), goals.query, application.goalEvents,
           window.read, ready, batchReader)],
       routes: goalsRoutes({ actions: request => ({ discover: async () => [], discoverOne: async () => undefined, invoke: (definition, input) => actions.invoke(definition, input, request.execution) }) }) };
-  }, async health() { return problem ? { ok: false, message: problem } : { ok: true, message: "Goals 已接通" }; } };
+  }, async health() {
+    return problem ? { ok: false, message: tryUiText(problem.text_key ?? "common.error.internal", problem.text_args) ?? problem.code }
+      : { ok: true, message: tryUiText("goals.tree-ui.ready") ?? "Ready" };
+  } };
 }

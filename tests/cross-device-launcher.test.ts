@@ -176,7 +176,7 @@ test('the server package answers owner, role, member and closing questions itsel
     assert.equal(identity.roleOf('closed',owner.id),null,'the owner loses access to a closed project too');
     assert.equal(identity.roleOf('closed',joined.member_id!),null);
     assert.equal(identity.roleOf('kept',owner.id),'owner','a project that stays keeps its access');
-    assert.throws(()=>identity.connect({code:open,display_name:'Late',device_label:'phone'},request,response,false),/代码已使用或过期/);
+    assert.throws(()=>identity.connect({code:open,display_name:'Late',device_label:'phone'},request,response,false),{ code: "im.identity.code_invalid", status: 401, text_key: "workbench.local-collab.error.code-expired" });
     assert.deepEqual(continuity.closeProjectsExcept(new Set(['kept'])),['closed'],'closing is repeatable: the record stays, only the access is gone');
     assert.equal(continuity.projectOwner('closed')?.id,owner.id,'history stays');
     const listed=await command(['members','--state',join(directory,'server')]);

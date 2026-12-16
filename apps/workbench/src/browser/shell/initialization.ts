@@ -810,10 +810,13 @@ export function mountShell(ui: ShellUi) {
       });
       await pluginMembership.restored(stage);
     } catch (reason) {
-      const error = reason as Error & { status: number; body?: { state?: { message: string } } };
       const note = button.nextElementSibling;
-      if (error.status === 409 && typeof error.body?.state?.message === "string") error.message = error.body.state.message;
-      molisWorkRequest.show(note!, error);
+      // A refused restart answers with the plugin's state, whose `message` the Host read from its dictionary in this reader's language.
+      const answer = reason as { status?: number; callId?: unknown; recovery?: unknown; body?: { state?: { message?: unknown } } };
+      const refused = answer.status === 409 && typeof answer.body?.state?.message === "string" && answer.body.state.message
+        ? Object.assign(new Error(answer.body.state.message), typeof answer.callId === "string" ? { callId: answer.callId } : {},
+          typeof answer.recovery === "string" ? { recovery: answer.recovery } : {}) : reason;
+      molisWorkRequest.show(note!, refused, globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state"));
       (note as HTMLElement).hidden = false;
       button.disabled = false;
     }

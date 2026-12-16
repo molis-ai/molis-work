@@ -3,13 +3,13 @@ import { choices, date, decision, id, materialInput, open, subject, text, time }
 import { pageFields, pageOutput } from "./pagination.js";
 import { subjectContextPage, actionErrorKind, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { actionAvailabilityForCaller, bindActionHandler, ActionError, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PLUGIN_ID, type TodoBatch, type TodoMaterialFailure, type TodoRawReply } from "./contract.js";
 import { todoReplyLabel } from "./reply-label.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { keepDecisions, onboardingDraftBatch, todoOnboardingActions } from "./onboarding-drafts.js";
 import { localDate } from "./dates.js";
-import { todoErrors } from "./error.js";
+import { todoErrors, todoModelRequired } from "./error.js";
 import { organizeParts, organizePrompt, organizeCandidates, type TodoCandidateDraft } from "./organize-model.js";
 import { replyFlags, TODO_ORGANIZE_REPLY_SCHEMA, type TodoModelCall, type TodoOrganizeReply } from "./model-replies.js";
 import { TodoOrganizer, validEdits, type TodoApplyResult } from "./organize.js";
@@ -126,7 +126,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
   const writing = <T>(caller: ActionExecutionContext, run: (value: TodoOrganizer) => T) => ports.write(caller, store => run(new TodoOrganizer(store)));
   type ExtractInput = typeof todoOrganizeActions.extract extends ActionDefinition<infer I, unknown> ? I : never;
   const organize = async (input: ExtractInput, caller: ActionExecutionContext, access: TodoAccess) => {
-      if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+      if (!ports.complete) throw actionErrorFromAvailability(todoModelRequired());
       const existing = ports.read(store => store.list(access).filter(item => item.archived_at === null));
       const byId = new Map(existing.map(item => [item.id, item]));
       const today = ports.today?.() ?? localDate();
@@ -174,7 +174,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
         reference.push(...parsed.reference_only);
       }
       // Nothing at all came back to keep (every model call failed): that is still a failure, with no batch.
-      if (!rawReplies.length && !organized.size && unorganized.size) throw failure ?? todoErrors.model_invalid("模型没有给出可用的整理结果，请再试一次");
+      if (!rawReplies.length && !organized.size && unorganized.size) throw failure ?? todoErrors.model_invalid("No usable result from to-do extraction", { key: "todo.error.no-organized-result" });
       const materials = input.materials.map((material, index) => {
         const failure = unorganized.get(index);
         return failure ? { ...material, read: organized.has(index) ? "truncated" as const : "failed" as const, failure } : material;
@@ -197,7 +197,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     const replay = reading(value => value.byRequest(requestId, access));
     if (replay) return { batch: replay, replayed: true };
     // The first call failed or the batch has since moved. Only a fresh request may spend another model call.
-    if (active) throw todoErrors.not_found(uiText.text("todo.review.result-unavailable"), undefined, { key: "todo.review.result-unavailable" });
+    if (active) throw todoErrors.not_found("No saved batch for the pending request", { key: "todo.review.result-unavailable" });
     const waiters = new Set<() => void>();
     pending.set(key, waiters);
     try { return await organize(input, caller, access); }
@@ -220,7 +220,7 @@ export function createTodoOrganizeHandlers(ports: TodoOrganizePorts): ActionHand
     bindActionHandler(todoOrganizeActions.list, (input, caller) => reading(value => value.list(ports.access(caller), input.status ?? "open", input))),
     bindActionHandler(todoOrganizeActions.get, (input, caller) => reading(value => ({ batch: value.get(input.id, ports.access(caller)) }))),
     bindActionHandler(todoOrganizeActions.apply, (input, caller) => writing(caller, value => {
-      if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("日期或时间写法不对");
+      if (!input.decisions.every(entry => validEdits(entry.edits))) throw todoErrors.invalid("Invalid date or time in candidate edits", { key: "todo.error.date-time-invalid" });
       return value.apply(input.id, input.decisions, ports.access(caller));
     })),
     bindActionHandler(todoOrganizeActions.close, (input, caller) => writing(caller, value => ({ batch: value.close(input.id, ports.access(caller)) }))),

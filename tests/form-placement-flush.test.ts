@@ -1,3 +1,4 @@
+import { pageRequest } from "./fixtures/page-request.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -206,7 +207,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         removeEventListener() {},
       },
       window: { addEventListener() {}, dispatchEvent() {} },
-      molisWorkRequest: async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
+      molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
         const method = init?.method ?? "GET";
         calls.push({ method, url, body: init?.body });
         if (url.includes("/forms/f1/draft-questions")) {
@@ -217,7 +218,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         if (url.includes("/forms/f1/delete")) return { deleted: true };
         if (url.includes("/forms/f1")) {
           if (method === "POST") {
-            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large" });
+            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large", callId: "form-save-refusal" });
             if (holdSave) return await holdSave.promise;
             version += 1;
             return { form: { ...formA, title: String(init?.body?.title ?? formA.title), version } };
@@ -226,7 +227,10 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         }
         if (url.includes("/forms/f2")) return { form: formB };
         return { items: [formA, formB], next_cursor: null, ai_available: true };
-      },
+      }, pageRequest({
+        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
+        readText: pageTextForPacks("zh", packs),
+      }, trackedElement)),
     });
     const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
@@ -269,6 +273,9 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     flushTimers();
     await settleMicro();
     assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), false, "saveError clears data-draft-kept");
+    const note = parts.get("[data-form-note]")!;
+    assert.equal(note.textContent.trim(), "Payload too large");
+    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "form-save-refusal"), "the save refusal carries its diagnostic ID");
 
     failSave = false;
     title.value = "缩短后的草稿";

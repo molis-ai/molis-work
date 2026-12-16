@@ -15,7 +15,7 @@ import {
 import { continueInput, createInput, id, text, updateInput } from "./action-schema.js";
 import type { WorkflowSummary, WorkflowsStore, WorkflowsStores } from "./store.js";
 import { createWorkflowsSearchHandlers, workflowsSearchActions } from "./search.js";
-import { workflowsErrors } from "./error.js";
+import { refusalReason, workflowsErrors } from "./error.js";
 import { listArg, t as uiText, textArgs, tryOwnedTextRef, WORKBENCH_TEXT_OWNER } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InvalidateTarget, Page } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -72,7 +72,7 @@ export interface WorkflowsActionPorts extends WorkflowsStores {
   fixedVersions: PluginFixedVersionsClient;
   content(caller: ActionExecutionContext): WorkflowContentPorts;
   actions(caller: ActionExecutionContext): WorkflowActionReach;
-  /** Whether the text model can be used now, and why not in the person's words. */
+  /** The model service's availability, including its own refusal code and words. */
   textModel(): ActionAvailability;
   /** The full result, so the synchronous `validateResult()` can run inside the write transaction. */
   complete?(prompt: PromptCall, options: { output: PluginModelSchemaOutput; signal?: AbortSignal; beforeDispatch(): void | Promise<void> }): Promise<PluginModelResult>;
@@ -166,7 +166,7 @@ export const WORKFLOWS_ACTION_PERMISSIONS = [...new Set(WORKFLOWS_ACTIONS.flatMa
 export function createWorkflowsActionHandlers(projectId: string, ports: WorkflowsActionPorts): ActionHandlerBinding[] {
   const runs = createWorkflowRunControls(ports.read);
   const scoped = (caller: ActionExecutionContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与流程所在项目不一致");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Workflow requested for another project", { text_key: "common.error.forbidden" });
     // The workflow is the consumer of each station: the port reaches the directory as the original caller under that audience, so the
     // caller's permissions and exact grants still bound every nested call.
     return ports.content(caller);
@@ -183,14 +183,17 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     });
   const validChain = async (content: WorkflowContentPorts, value: unknown, reach: Reach): Promise<WorkflowChain> => {
     const parsed = parseChain(value);
-    if (parsed.stations[0] && isActionStation(parsed.stations[0])) throw workflowsErrors.invalid("第一站要选一个能挑出内容的插件，动作只能接在后面");
+    if (parsed.stations[0] && isActionStation(parsed.stations[0])) throw workflowsErrors.invalid("The first step cannot be an action", { key: "workflows.step.start-with-picker" });
     const stations = await Promise.all(parsed.stations.map(station => resolveStation(reach, content, station)));
     return { ...parsed, stations: await sourcesFirst(stations, plugin => labelOf(content, plugin)) };
   };
   const describe = async <T extends WorkflowChain>(content: WorkflowContentPorts, chainValue: T, reach: Reach): Promise<T> => ({ ...chainValue,
     stations: await Promise.all(chainValue.stations.map(async station => {
       try { await resolveStation(reach, content, station); return { ...station, availability: { available: true } }; }
-      catch (error) { return { ...station, availability: { available: false, reason: error instanceof Error ? error.message : "站点不可用" } }; }
+      catch (error) {
+        const reason = refusalReason(error instanceof ActionError ? error : undefined, "workflows.content-client.station-unavailable");
+        return { ...station, availability: { available: false, reason } };
+      }
     })),
   });
   const live = (store: WorkflowsStore, instanceId: string): WorkflowInstance => {
@@ -321,8 +324,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     caller.signal?.throwIfAborted();
     caller.assert_authority_current?.();
     const undo = ports.read(store => { store.assertExecutableInstance(input.id); return store.instance(input.id); }).steps[input.step]?.undo;
-    if (!undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", undefined, { key: "workflows.error.undo-none" });
-    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+    if (!undo) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
+    if (!await reach.find(undo.reference)) throw workflowsErrors.unavailable("Step undo command is unavailable", { key: "workflows.error.undo-unavailable" });
     await reach.check(undo.reference, undo.input);
     caller.signal?.throwIfAborted();
     return undo;
@@ -337,7 +340,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     const sentAt = new Date().toISOString();
     const { waiter: sender } = await markUndoActive(claim, signal, input.id, input.step, step => {
       if (!sameUndo(undoable(step, retry), checked))
-        throw workflowsErrors.unavailable("这一步的撤销现在用不了", undefined, { key: "workflows.error.undo-unavailable" });
+        throw workflowsErrors.unavailable("Step undo command changed before dispatch", { key: "workflows.error.undo-unavailable" });
       return { ...withoutSent(step), undo_sent_at: sentAt };
     });
     const ours = (step: WorkflowStep) => step.undo_sent_at === sentAt;
@@ -403,14 +406,14 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
     }),
     bind(workflowsActions.stationItems, async (input, content, caller) => {
       const info = (await content.stations()).find(station => station.plugin === input.plugin || station.plugin_uuid === input.plugin);
-      if (!info?.supported) throw workflowsErrors.invalid("这个插件暂不能串进流程");
+      if (!info?.supported) throw workflowsErrors.invalid("Plugin cannot serve as a workflow station", { key: "workflows.error.unsupported-station" });
       const items = await content.listStartItems(input.plugin, caller.execution_signal ?? caller.signal!);
       return { ...choicePage(items, input, item => [item.title, item.item_id], ITEM_KEY_TYPES), can_start_blank: info.can_start_blank };
     }),
     bind(workflowsActions.start, async (input, content, caller, reach) => {
       const stored = ports.read(store => store.get(input.id));
       const current = { ...stored, ...await validChain(content, stored, reach) };
-      if (current.stations.length < 2) throw workflowsErrors.invalid("流程至少要有两站才能开始");
+      if (current.stations.length < 2) throw workflowsErrors.invalid("A run needs at least two stations", { key: "workflows.run.need-two" });
       const first = current.stations[0]!;
       const itemId = input.item_id?.trim();
       let item: WorkflowStepItem;
@@ -419,7 +422,8 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
         item = { plugin: first.plugin, ...(info?.plugin_uuid ? { plugin_uuid: info.plugin_uuid } : {}), item_id: itemId, title: (await content.read({ plugin: first.plugin, item_id: itemId, title: "" }, first.content)).title };
       } else {
         const info = (await content.stations()).find(station => station.plugin === first.plugin || station.plugin_uuid === first.plugin);
-        if (!info?.can_start_blank) throw workflowsErrors.invalid(`请先在 ${info?.label ?? first.plugin} 里选一条内容`);
+        if (!info?.can_start_blank) throw workflowsErrors.invalid("The first station requires an existing item",
+          info?.label ? { key: "workflows.error.pick-item", args: { station: info.label } } : { key: "workflows.run.pick-first" });
         await caller.beforeEffect();
         item = await content.createBlank(first.plugin, input.title?.trim() ?? "", first.content);
       }
@@ -445,7 +449,7 @@ export function createWorkflowsActionHandlers(projectId: string, ports: Workflow
       const reopened = await commit(original, store => {
         store.assertExecutableInstance(input.id);
         const current = live(store, input.id);
-        if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("这一次刚被推进过，已载入最新进度");
+        if (input.updated_at !== undefined && input.updated_at !== current.updated_at) throw workflowsErrors.conflict("Workflow run changed before retry", { key: "workflows.error.run-changed" });
         return store.saveInstance(current, reopenHeldInstance(current, new Date().toISOString()));
       });
       return continuation({ id: input.id, from: reopened.current, updated_at: reopened.updated_at }, content, caller, reach, original);
@@ -526,9 +530,13 @@ function announce(ports: Pick<WorkflowsActionPorts, "invalidate">, caller: Actio
 }
 
 /** A station that only provides content (the 成果库) starts a run; nothing is handed to it. */
-async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: string) => Promise<string>): Promise<WorkflowStation[]> {
+async function sourcesFirst(stations: WorkflowStation[], labelOf: (plugin: string) => Promise<string | undefined>): Promise<WorkflowStation[]> {
   const late = stations.find((station, index) => index > 0 && !isActionStation(station) && !station.content?.actions.receive);
-  if (late) throw workflowsErrors.invalid(`「${await labelOf(late.plugin)}」只能作为第一站：它提供内容，不接收交过来的内容`);
+  if (late) {
+    const station = await labelOf(late.plugin);
+    throw workflowsErrors.invalid("A source-only station must come first",
+      station ? { key: "workflows.error.source-first", args: { station } } : { key: "workflows.content-client.first-only" });
+  }
   return stations;
 }
 
@@ -566,9 +574,9 @@ function workflowTitle(store: WorkflowsStore, current: WorkflowInstance): string
 
 /** The undo a step can take now: refused when there is none, when it is done, or when one was sent and its outcome is not known yet. */
 function undoable(step: WorkflowStep | undefined, retry: boolean): NonNullable<WorkflowStep["undo"]> {
-  if (!step?.undo) throw workflowsErrors.invalid("这一步没有可以撤销的结果", undefined, { key: "workflows.error.undo-none" });
-  if (step.undone_at) throw workflowsErrors.conflict("这一步已经撤销过了", undefined, { key: "workflows.error.undo-done" });
-  if (step.undo_sent_at && !retry) throw workflowsErrors.conflict("这一步的撤销已经发出，还没确认结果", undefined, { key: "workflows.error.undo-unconfirmed" });
+  if (!step?.undo) throw workflowsErrors.invalid("Step has no undo command", { key: "workflows.error.undo-none" });
+  if (step.undone_at) throw workflowsErrors.conflict("Step already undone", { key: "workflows.error.undo-done" });
+  if (step.undo_sent_at && !retry) throw workflowsErrors.conflict("Step undo sent but unconfirmed", { key: "workflows.error.undo-unconfirmed" });
   return step.undo;
 }
 

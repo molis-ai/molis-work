@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 // RAC-23: both Host routes close on cancellation or instance invalidation, before late effects.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -313,7 +314,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     // W3-02-C: a bundled plugin the project has not enabled answers with the platform's own code and status, the one the action layer uses.
     const notEnabled = await fetch(`${origin}/projects/${project.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
     assert.equal(notEnabled.status, 403, "generic registration must not bypass bundled project enablement");
-    assert.deepEqual(await notEnabled.json(), { error: "此项目未启用该插件", code: "actions.plugin_disabled" });
+    assert.deepEqual(await notEnabled.json(), { error: pageText("zh")("common.error.plugin-disabled"), code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" });
     assert.equal((await request(project.project_id, "restart", {}, false)).status, 403);
     assert.equal((await request(project.project_id, "restart", {})).status, 200);
     platform.supervisor.revoke(pluginId);
@@ -577,16 +578,19 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
   assert.deepEqual(await evaluate("window.restartDispatches"), [], "RAC-613: an unknown operation cannot turn into release-quarantine");
   await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.projectPluginRestart = 'restart'`);
 
-  // The existing Host route returns { state } on 409. Its actual reason must reach the placeholder as text.
-  const restart = platform.supervisor.restart.bind(platform.supervisor), reason = "重启被拒：<b>依赖仍不可用</b>";
+  // The existing Host route returns { state } on 409, its words chosen by the state's status and code (never the message the supervisor gave).
+  // They must reach the placeholder as text.
+  const restart = platform.supervisor.restart.bind(platform.supervisor), reason = pageText("zh")("workbench.project-plugin-stages.start-failed");
+  const supervisorMessage = "重启被拒：<b>依赖仍不可用</b>";
   let refuse = true;
   t.mock.method(platform.supervisor, "restart", async (id: string, options?: Parameters<typeof restart>[1]) => refuse && id === FORM_PLUGIN_ID
-    ? { ...platform.supervisor.state(id)!, status: "failed" as const, code: "plugin.start_failed", message: reason }
+    ? { ...platform.supervisor.state(id)!, status: "failed" as const, code: "plugin.start_failed", message: supervisorMessage }
     : restart(id, options));
   await click(button);
   await waitFor(`document.querySelector(${JSON.stringify(note)})?.textContent === ${JSON.stringify(reason)} && !document.querySelector(${JSON.stringify(button)}).disabled`);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(note)}).hidden`), false);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(note)}).querySelector('b')`), null, "the Host reason is text, never HTML");
+  assert.ok(!(await evaluate<string>(`document.querySelector(${JSON.stringify(note)}).textContent`)).includes("依赖仍不可用"), "the message the supervisor gave is not shown");
   assert.deepEqual(requests, [{ url: `/projects/${projectId}/api/plugins/${encodeURIComponent(FORM_PLUGIN_ID)}/restart`, method: "POST", token: pageProof }]);
   assert.equal(platform.runtime.get(installId).state, "crashed", "the refused restart did not restore the instance");
 
@@ -599,8 +603,9 @@ test("RAC-612 RAC-613 RAC-614 the served client ignores forged controls, shows a
     assert.equal(new URL(paused.request.url).pathname, `/projects/${projectId}/api/plugins/${encodeURIComponent(encodedId)}/restart`);
     assert.equal(paused.request.postData, "{}");
     await browser.command("Fetch.fulfillRequest", { requestId: paused.requestId, responseCode: 409,
-      responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ state: { message: "编码目标的拒绝原因" } })).toString("base64") }, browser.sessionId);
-    await waitFor(`document.querySelector(${JSON.stringify(note)}).textContent === '编码目标的拒绝原因' && !document.querySelector(${JSON.stringify(button)}).disabled`);
+      responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify({ state: { message: "编码目标的拒绝原因<b>标记</b>" } })).toString("base64") }, browser.sessionId);
+    await waitFor(`document.querySelector(${JSON.stringify(note)}).textContent === '编码目标的拒绝原因<b>标记</b>' && !document.querySelector(${JSON.stringify(button)}).disabled`);
+    assert.equal(await evaluate(`document.querySelector(${JSON.stringify(note)}).querySelector('b')`), null, "a reason the page is handed is text, never HTML");
   } finally {
     await barrier.close();
     await evaluate(`document.querySelector(${JSON.stringify(button)}).dataset.restartPlugin = ${JSON.stringify(FORM_PLUGIN_ID)}`);

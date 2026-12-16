@@ -192,7 +192,7 @@ test("matrix-07 permanent persistence across cache invalidation vs single-use ca
   const sendCap = cap.action("mail.send");
 
   // Once grant cannot be deny and requires call_id.
-  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", effect: "deny", lifespan: "once", call_id: "c1" }), { code: "actions.input_invalid" });
+  await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", effect: "deny", lifespan: "once", call_id: "c1" }), { code: "actions.input_invalid", text_key: "workbench.permissions.error.persistent-denial" });
   await assert.rejects(service.recordGrant(HUMAN_A, { scope: PROJECT_A, subjectKey, capability: sendCap, origin: "explicit_grant", lifespan: "once" } as never), { code: "actions.input_invalid" });
 
   // Once grant bound to call c1 cannot be spent by c2, succeeds once on c1, then is consumed.

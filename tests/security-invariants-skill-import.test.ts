@@ -274,7 +274,9 @@ test("SKC-10 S-skill-import CLI pack packs a folder of Skills with the same pack
     lines.length = 0;
     await writeFile(join(folder, "pack-content.json"), JSON.stringify({ ...options, scope: "elsewhere" }));
     assert.equal(await runPluginCli(["pack", folder, join(h.root, "scoped-elsewhere.json")], out), 1);
-    assert.match(JSON.parse(lines.join("")).message, /scope 只能是 "project" 或 "home"/u);
+    const badScope = JSON.parse(lines.join(""));
+    assert.deepEqual([badScope.packed, badScope.code, badScope.text_key, badScope.text_args],
+      [false, "plugin.package_invalid", "workbench.plugin-cli.error.scope", { file: "pack-content.json", field: "scope", project: "project", home: "home" }]);
     assert.equal(existsSync(join(h.root, "scoped-elsewhere.json")), false, "nothing is written");
     lines.length = 0;
     await writeFile(join(folder, "pack-content.json"), JSON.stringify(options));
@@ -291,7 +293,9 @@ test("SKC-10 S-skill-import CLI pack packs a folder of Skills with the same pack
     await symlink(join(skillsDir, "notes", "SKILL.md"), join(skillsDir, "notes", "references", "again.md"));
     lines.length = 0;
     assert.equal(await runPluginCli(["pack", folder, join(h.root, "out-2.json")], out), 1);
-    assert.match(lines.join(""), /符号链接/u);
+    const linked = JSON.parse(lines.join(""));
+    assert.deepEqual([linked.packed, linked.code, linked.text_key, linked.text_args],
+      [false, "plugin.package_invalid", "workbench.plugin-cli.error.symlink", { file: "references/again.md" }]);
     assert.equal(existsSync(join(h.root, "out-2.json")), false, "nothing is written");
   } finally { await h.done(); }
 });

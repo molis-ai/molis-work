@@ -6,7 +6,7 @@ import { renderStudioSandboxPreviewSrcdoc } from "@molis-ai/molis-work-plugin-st
 import { NO_FAVICON_LINK, escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codeClientRequest } from "./project-plugin-http.js";
 import { studioSandboxPreviewHandle } from "./plugin-studio-sandbox.js";
-import { readLocalWebBody, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, requestAbortSignal, respondLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { currentLocale, htmlLang } from "./web-locale.js";
 
 /**
@@ -42,6 +42,17 @@ function sendNotFound(response: ServerResponse, varyOrigin = false): true {
   response.end();
   return true;
 }
+
+/** The preview frame reads a StudioSandboxCall, with the localized refusal under error.text. */
+function previewRefusal(response: ServerResponse, error: unknown, previewCode?: "sandbox-not-running"): true {
+  respondLocalWebRefusal({ respond(status, { code, error: text, ...refusal }) {
+    sendLocalWebJson(response, status, { ok: false, error: { code: previewCode ?? code, text, ...refusal }, invalidated: [] });
+  } }, error);
+  return true;
+}
+
+const missingPreview = (response: ServerResponse) => previewRefusal(response, new ActionError("actions.missing",
+  "No active Studio preview for this instance", { text_key: "workbench.plugin-studio.error.sandbox-stopped" }), "sandbox-not-running");
 
 export async function handlePluginStudioSandboxPreviewHttp(
   request: IncomingMessage,
@@ -144,18 +155,12 @@ export async function handlePluginStudioSandboxPreviewHttp(
     const instanceId = url.searchParams.get("i");
     const key = url.searchParams.get("k");
     const handle = studioSandboxPreviewHandle(homeDirectory);
-    if (!handle) {
-      sendLocalWebJson(response, 404, { ok: false, error: { code: "sandbox-not-running", text: "Sandbox is not running." }, invalidated: [] });
-      return true;
-    }
+    if (!handle) return missingPreview(response);
     const abort = requestAbortSignal(request, response);
     try {
       const body = await readLocalWebBody(request);
       const capabilityId = typeof body.capability_id === "string" ? body.capability_id.trim() : "";
-      if (!capabilityId) {
-        sendLocalWebJson(response, 400, { ok: false, error: { code: "actions.input_invalid", text: "capability_id is required" }, invalidated: [] });
-        return true;
-      }
+      if (!capabilityId) throw new ActionError("actions.input_invalid", "Preview call requires a capability ID", { text_key: "common.error.invalid" });
       const result = await handle.invokePreview(
         buildUuid,
         instanceId,
@@ -164,17 +169,11 @@ export async function handlePluginStudioSandboxPreviewHttp(
         { capability_id: capabilityId, input: body.input ?? {} },
         abort.signal,
       );
-      if (!result) {
-        sendLocalWebJson(response, 404, { ok: false, error: { code: "sandbox-not-running", text: "Sandbox preview instance is no longer active." }, invalidated: [] });
-        return true;
-      }
+      if (!result) return missingPreview(response);
       sendLocalWebJson(response, 200, result);
       return true;
     } catch (error) {
-      const code = error instanceof ActionError ? error.code : "sandbox-invoke-failed";
-      const text = error instanceof Error ? error.message : String(error);
-      sendLocalWebJson(response, 400, { ok: false, error: { code, text }, invalidated: [] });
-      return true;
+      return previewRefusal(response, error);
     } finally {
       abort.dispose();
     }

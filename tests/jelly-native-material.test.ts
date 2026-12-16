@@ -33,8 +33,8 @@ test("missing native helper and unsupported host return explicit unavailable err
   const directory = home();
   try {
     const input = upload("document.pdf", "%PDF-1.4\n");
-    await assert.rejects(extractUploadedMaterial(input, { platform: "linux" }), (error: unknown) => isMaterialFailure(error) && actionHttpStatus(error) === 503);
-    await assert.rejects(extractUploadedMaterial(input, { platform: "darwin", helperPath: path.join(directory, "missing") }), (error: unknown) => isMaterialFailure(error) && error.code === "material.native_unavailable");
+    await assert.rejects(extractUploadedMaterial(input, { platform: "linux" }), (error: unknown) => isMaterialFailure(error) && error.code === "material.native_unavailable" && error.text_key === "workbench.material-native.error.macos-required" && actionHttpStatus(error) === 503);
+    await assert.rejects(extractUploadedMaterial(input, { platform: "darwin", helperPath: path.join(directory, "missing") }), (error: unknown) => isMaterialFailure(error) && error.code === "material.native_unavailable" && error.text_key === "workbench.material-native.error.helper-not-built");
     assert.deepEqual(readdirSync(directory), []);
   } finally { rmSync(directory, { recursive: true, force: true }); }
 });

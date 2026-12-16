@@ -414,13 +414,14 @@ test("availability is the model's: with no model set up it says so and complete 
         await item.platform.start([{ definition: plugin.definition, ...GRANTED }]);
         const client = plugin.model();
         // null says the Host was given no model.
-        assert.deepEqual(client.availability(), { available: false, code: "actions.connection_required", reason: "请先在「模型设置」里连接文字模型" });
-        await assert.rejects(item.invoke(plugin.ask), { code: "actions.connection_required" });
+        assert.deepEqual(client.availability(), { available: false, code: "actions.model_required", reason: "No usable text model",
+          text_key: "common.error.model-required" });
+        await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // Nothing injected, nothing configured in this Home, no environment key: the Host's own check finds no model either.
         injection.current = undefined;
         assert.equal(client.availability().available, false);
-        assert.equal((client.availability() as { code: string }).code, "actions.connection_required");
-        await assert.rejects(item.invoke(plugin.ask), { code: "actions.connection_required" });
+        assert.equal((client.availability() as { code: string }).code, "actions.model_required");
+        await assert.rejects(item.invoke(plugin.ask), { code: "actions.model_required" });
         // A model, read when the call needs it, not when the plugin started.
         injection.current = model.complete;
         assert.deepEqual(client.availability(), { available: true, vision: true }, "a model the Host was given for a test takes images as they are");
@@ -459,7 +460,8 @@ test("PG047-01 S-15 model:read reads and never sends: a plugin that holds only m
       const handler = registered.flatMap(registration => registration.handlers).find(binding => binding.capability_id === both.ask.capability_id)
         ?? assert.fail("the Runtime registered the plugin's action");
       const context: ActionExecutionContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], beforeEffect: async () => {} };
-      await assert.rejects(Promise.resolve(handler.handle(context, {})), { code: "plugin.grant_denied" });
+      await assert.rejects(Promise.resolve(handler.handle(context, {})),
+        { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.permission-required" });
       assert.equal(model.calls.length, 0, "model:read never reached the model");
     } finally { item.store.close(); }
   }));
@@ -477,7 +479,11 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
       for (const plugin of [both, invoker]) {
         const client = plugin.model();
         assert.throws(() => client.choices(), { code: "plugin.grant_denied" });
-        assert.deepEqual(client.availability(), { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" });
+        const deniedModel = client.availability();
+        assert.ok(!deniedModel.available);
+        const { reason: deniedModelReason, ...deniedModelRefusal } = deniedModel;
+        assert.ok(typeof deniedModelReason === "string" && deniedModelReason.length > 0);
+        assert.deepEqual(deniedModelRefusal, { available: false, code: "actions.plugin_permission", text_key: "common.error.forbidden" });
       }
       assert.ok(Array.isArray(fallback.model().choices()), "model:invoke alone lists the models");
       assert.deepEqual(fallback.model().availability(), { available: true, vision: true });
@@ -777,7 +783,7 @@ test("production path: a fixture the Host is given reaches the model the Host wa
     // A Host given no model says there is none.
     const noModel = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, pluginFixtures: { project: [plugin.definition] } });
     try {
-      await assert.rejects(noModel.actionClient(reference).invoke(asUser, plugin.ask, {}), { code: "actions.connection_required" });
+      await assert.rejects(noModel.actionClient(reference).invoke(asUser, plugin.ask, {}), { code: "actions.model_required" });
     } finally { await noModel.close(); }
   }));
 
@@ -950,6 +956,8 @@ test("a plugin can tell an empty text reply from a provider outage while keeping
       await assert.rejects(f.complete(model, {}), (error: PluginModelFailure) => {
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "plugin.model_failed");
+        // Each has its own sentence: an empty reply says the model returned no text, an outage that the service is unavailable.
+        assert.equal(error.text_key, empty ? "workbench.host-complete-text.error.empty-answer" : "common.error.model-unavailable");
         assert.equal(error.details?.reason, empty ? "agent.inference.empty" : "model_provider.provider_failed");
         assert.ok(error.execution);
         assert.deepEqual(error.execution, f.receipts.at(-1));

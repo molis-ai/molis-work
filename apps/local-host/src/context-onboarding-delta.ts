@@ -14,21 +14,25 @@ import type {
   SecretSendDecision,
 } from "./context-onboarding-store.js";
 
-/** Classifies model/provider failures into actionable categories while preserving the raw bounded `error` message (`ONB-41`, `C9`). */
+/** Classifies model/provider failures into actionable categories from structured facts (`ONB-41`, `C9`). */
 export function classifyContextModelFailure(error: unknown, needsModel = false): ContextModelFailureKind {
   if (needsModel) return "auth";
   const rec = error && typeof error === "object"
-    ? error as { code?: unknown; status?: unknown; statusCode?: unknown; name?: unknown; message?: unknown }
+    ? error as { code?: unknown; status?: unknown; statusCode?: unknown; name?: unknown; details?: { reason?: unknown }; recovery?: unknown; kind?: unknown }
     : null;
   const status = typeof rec?.status === "number" ? rec.status : typeof rec?.statusCode === "number" ? rec.statusCode : undefined;
   if (status === 401 || status === 403) return "auth";
   if (status === 429 || status === 402) return "rate_limit";
-  const code = typeof rec?.code === "string" ? rec.code : undefined;
+  const code = typeof rec?.details?.reason === "string" && rec.details.reason.startsWith("model_provider.") ? rec.details.reason : rec?.code;
   switch (code) {
+    case "actions.model_required":
     case "model_provider.key_rejected":
+    case "model_provider.permission_denied":
     case "model_provider.keyless_remote":
     case "invalid_api_key": return "auth";
+    case "actions.rate_limited":
     case "model_provider.rate_limited":
+    case "model_provider.quota_exhausted":
     case "rate_limit_exceeded":
     case "insufficient_quota": return "rate_limit";
     case "model_provider.response_invalid":
@@ -48,16 +52,9 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
     case "model_provider.context_overflow":
     case "context_length_exceeded": return "context_limit";
   }
-  if (rec?.name === "AbortError" || rec?.name === "TimeoutError") return "timeout";
-  if (status !== undefined || code) return "unknown";
-
-  // 兜底：模型服务商或网络层只给文字时，用原文选择失败提示。
-  const msg = error instanceof Error ? error.message : typeof rec?.message === "string" ? rec.message : "";
-  if (/\b(?:unauthorized|forbidden|invalid[_ -]?api[_ -]?key|authentication|api[_ -]?key)\b/iu.test(msg)) return "auth";
-  if (/\b(?:rate[_ -]?limit|quota|billing|insufficient[_ -]?quota|too many requests)\b/iu.test(msg)) return "rate_limit";
-  if (/\b(?:ETIMEDOUT|UND_ERR_HEADERS_TIMEOUT|timeout|timed[_ -]?out|deadline)\b/iu.test(msg)) return "timeout";
-  if (/\b(?:ECONNREFUSED|ENOTFOUND|ECONNRESET|EAI_AGAIN|ENETUNREACH|fetch failed|socket hang up|network error)\b/iu.test(msg)) return "connection";
-  if (/\b(?:context[_ -]?length|maximum context|token limit|prompt is too long)\b/iu.test(msg)) return "context_limit";
+  if (rec?.name === "AbortError" || rec?.name === "TimeoutError" || rec?.kind === "timeout") return "timeout";
+  if (rec?.kind === "rate_limited") return "rate_limit";
+  if (rec?.recovery === "adjust_materials") return "context_limit";
   return "unknown";
 }
 

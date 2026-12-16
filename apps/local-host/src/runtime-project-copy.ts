@@ -22,12 +22,12 @@ export interface RuntimeProjectCopyDirectory {
 export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyInput):Promise<RuntimeProjectCopyDirectory> {
   let active=true;
   const initial=readStorageSpace(input.home);
-  if(!initial)throw new ActionError('actions.forbidden','复制来源尚无已绑定空间');
+  if(!initial)throw new ActionError('actions.forbidden', 'Source space is not bound', { text_key: 'common.error.forbidden' });
   const check=()=>{
-    if(!active)throw new ActionError('actions.forbidden','复制内容接口已关闭');
+    if(!active)throw new ActionError('actions.forbidden', 'Project copy port closed', { text_key: 'common.error.forbidden' });
     input.context.authorize();
     const space=readStorageSpace(input.home);
-    if(!space||space.spaceId!==initial.spaceId||space.kind!==initial.kind||space.spaceId!==input.context.spaceId||input.direction==='target'&&space.kind!=='personal')throw new ActionError('actions.forbidden','复制空间已变化');
+    if(!space||space.spaceId!==initial.spaceId||space.kind!==initial.kind||space.spaceId!==input.context.spaceId||input.direction==='target'&&space.kind!=='personal')throw new ActionError('actions.forbidden', 'Project copy space changed', { text_key: 'common.error.account-changed' });
   };
   check();
   const owners:{ownerId:string;owner:ProjectCopyOwner}[]=[];
@@ -38,15 +38,15 @@ export async function openRuntimeProjectCopyDirectory(input:RuntimeProjectCopyIn
       check();
       const binding=await bindRuntimeSyncCollection(input.platform.supervisor,pluginId,collection.id,{authorize:check,record:id=>input.platform.runtime.get(id)},{activeOnly:input.direction==='source'});
       check();if(!binding?.copy)continue;
-      if(byPlugin.has(pluginId))throw new ActionError('actions.input_invalid','同一插件的复制集合尚需统一业务入口');
+      if(byPlugin.has(pluginId))throw new ActionError('actions.input_invalid', 'Plugin copy collections require one business entry', { text_key: 'common.error.invalid' });
       const expected:PluginSyncCollectionIdentity={plugin_uuid:binding.plugin_uuid,collection_id:binding.collection.id};
       const context={...input.context,authorize:check,project:input.context.project.bind(input.context),canUploadProject:input.context.canUploadProject.bind(input.context),hasArtifact:input.context.hasArtifact.bind(input.context),...(input.context.hasReference?{hasReference:input.context.hasReference.bind(input.context)}:{})};
       const authority={home:input.home,context,assertCollection(identity:PluginSyncCollectionIdentity){
-        check();if(Object.keys(expected).some(key=>Reflect.get(expected,key)!==Reflect.get(identity,key))||!binding.available())throw new ActionError('actions.forbidden','复制插件身份或安装已变化');
+        check();if(Object.keys(expected).some(key=>Reflect.get(expected,key)!==Reflect.get(identity,key))||!binding.available())throw new ActionError('actions.forbidden', 'Copy plugin identity or installation changed', { text_key: 'workbench.sync-error.registration-changed' });
       }};
       const invoke=<T>(run:()=>T):T=>{check();return withPluginSyncAuthority(authority,run);};
       const owner=invoke(()=>binding.copy!(input.direction));
-      if(owner.kinds.some(kind=>!kind.startsWith(pluginId+':')))throw new ActionError('actions.forbidden','复制插件冒用了其他内容所有者');
+      if(owner.kinds.some(kind=>!kind.startsWith(pluginId+':')))throw new ActionError('actions.forbidden', 'Copy plugin does not own the content', { text_key: 'common.error.forbidden' });
       const guarded:ProjectCopyOwner={kinds:Object.freeze([...owner.kinds]),read:reference=>invoke(()=>owner.read(reference)),snapshot:project=>invoke(()=>owner.snapshot(project)),references:asset=>invoke(()=>owner.references(asset)),fork:(asset,identity)=>invoke(()=>owner.fork(asset,identity)),apply:asset=>invoke(()=>owner.apply(asset)),
         ...(owner.prepare?{async prepare(asset:Parameters<NonNullable<ProjectCopyOwner['prepare']>>[0]){await invoke(()=>owner.prepare!(asset));check();}}:{})};
       owners.push({ownerId:pluginId,owner:guarded});byPlugin.add(pluginId);

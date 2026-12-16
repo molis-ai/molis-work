@@ -15,7 +15,7 @@ interface Subject { readonly actor: string; readonly project: string; readonly i
 type Row = Subject & AutomationPreferences;
 interface State { schema_version: typeof version; rows: readonly Row[] }
 type Control = { beforeEffect(): void | Promise<void>; assertCurrent(): void };
-const unavailable = () => new ActionError("actions.service_unavailable", "项目建议偏好暂时读不到，原记录已保留");
+const unavailable = () => new ActionError("actions.service_unavailable", "Recommendation preferences unavailable", { text_key: "workbench.automation.error.preferences-kept" });
 const equal = (a: Subject, b: Subject) => a.actor === b.actor && a.project === b.project && a.incarnation === b.incarnation;
 
 function parse(value: unknown): State {
@@ -74,7 +74,7 @@ function mutate(home: string, change: (state: State) => State, assertCurrent: ()
     if (next === current) return;
     if (document.compareAndSetChecked(raw, JSON.stringify(next) + "\n", () => { requireSynchronous(assertCurrent()); })) return;
   }
-  throw new ActionError("actions.conflict", "建议偏好正在更新，请重新查看");
+  throw new ActionError("actions.conflict", "Recommendation preferences changed", { text_key: "workbench.automation.error.preferences-changed" });
 }
 
 export async function changeAutomationPreference(home: string, subject: Subject, input: AutomationPreferenceInput, title: string, control: Control): Promise<AutomationPreferences> {

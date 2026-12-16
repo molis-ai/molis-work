@@ -29,7 +29,7 @@ export function createInboxRouteHandlers(options: InboxRouteHandlerPorts): Recor
   return {
     "inbox.list": ({ request }) => run(inboxActions.list, pageRequest(request.query)),
     "inbox.entry.status": ({ params, request }) => {
-      if (!params.entry_key) throw inboxErrors.entry_not_found("Inbox Entry 不存在");
+      if (!params.entry_key) throw inboxErrors.entry_not_found("Inbox status route has no entry key", { key: "common.error.not-found" });
       const input: InboxPluginRouteRequest["body"] = { ...request.body, entry_key: params.entry_key };
       return run(inboxActions.setStatus, input);
     },

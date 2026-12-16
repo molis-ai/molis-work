@@ -57,7 +57,7 @@ export function discoveredActionViews(registry: CapabilityRegistry<ActionCallCon
       const token = tokens?.[index];
       observe(view, () => {
         if (!token || registry.registrationToken(ref) !== token) {
-          throw new ActionError("actions.provider_changed", "原目录的能力已停用或重新加载");
+          throw new ActionError("actions.provider_changed", "Directory action was stopped or reloaded", { text_key: "workbench.kernel.error.action-reloaded" });
         }
       });
     }
@@ -85,7 +85,7 @@ export async function discoveredActionViewsAsync(
           const token = tokens?.[index];
           observe(view, () => {
             if (!token || registry.registrationToken(ref) !== token) {
-              throw new ActionError("actions.provider_changed", "原目录的能力已停用或重新加载");
+              throw new ActionError("actions.provider_changed", "Directory action was stopped or reloaded", { text_key: "workbench.kernel.error.action-reloaded" });
             }
           });
         }
@@ -136,7 +136,7 @@ export function sampleRetainedActionDirectory(discover: (observe: ObserveActionR
   };
   const select = (selected: readonly ActionView[]) => selected.map(view => {
     const guard = guards.get(view);
-    if (!guard) throw new ActionError("actions.forbidden", "只能保留本次目录可用的能力");
+    if (!guard) throw new ActionError("actions.forbidden", "Cannot retain an action outside the current directory", { text_key: "common.error.forbidden" });
     return guard;
   });
   const assertActive = () => assertCurrent(active);
@@ -175,7 +175,7 @@ export async function sampleRetainedActionDirectoryAsync(
   };
   const select = (selected: readonly ActionView[]) => selected.map(view => {
     const guard = guards.get(view);
-    if (!guard) throw new ActionError("actions.forbidden", "只能保留本次目录可用的能力");
+    if (!guard) throw new ActionError("actions.forbidden", "Cannot retain an action outside the current directory", { text_key: "common.error.forbidden" });
     return guard;
   });
   const assertActive = () => assertCurrent(active);

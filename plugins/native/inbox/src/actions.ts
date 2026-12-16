@@ -1,4 +1,4 @@
-import { modelReadsAction, DOCUMENT_GENERATION_MODE } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorFromAvailability, modelReadsAction, DOCUMENT_GENERATION_MODE } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindActionHandler, createActionDefinition, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { DOCUMENT_GENERATION_PROTOCOL, retainActionAuthority, ActionError, defineSubjectOffersAction, type ActionCallContext, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionReference, type ActionSchema, type SubjectOffersInput, type SubjectActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ATTENTION_NAME_PATTERN, type AttentionEntryRecord, type AttentionStatus } from "@molis-ai/molis-work-contracts/modules/attention-resumption";
@@ -182,10 +182,10 @@ export interface InboxActionPorts {
 
 /** Business ports are supplied once at activation; every consumer calls these registered handlers. */
 export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandlerBinding[] {
-  const unavailable = { available: false as const, code: "actions.connection_required", reason: "此能力需要已配置的个人服务" };
+  const unavailable = { available: false as const, code: "actions.connection_required", reason: "This Inbox action needs a connected personal service", text_key: "inbox.error.service-required" };
   const whenEnabled = <I, O>(definition: ActionDefinition<I, O>, handle: (input: I, caller: ActionExecutionContext) => O | Promise<O>, enabled: boolean) =>
     bindActionHandler(definition, (input, caller) => {
-      if (!enabled) throw new ActionError(unavailable.code, unavailable.reason);
+      if (!enabled) throw actionErrorFromAvailability(unavailable);
       return handle(input, caller);
     }, enabled ? undefined : { availability: () => unavailable });
   return [
@@ -204,9 +204,9 @@ export function createInboxActionHandlers(ports: InboxActionPorts): ActionHandle
       return { entries, subjects, ...(partial ? { partial: true } : {}), ...(state?.summary ? { judgment: state.summary } : {}), judgments };
     }, !!ports.stageSubjects && !!ports.readJudgment && !!ports.recommendations),
     bindActionHandler(inboxActions.offers, async (input, caller) => {
-      if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "此查询只接受 Inbox 事项", { text_key: "common.error.invalid" });
+      if (input.subject.kind !== "inbox_entry") throw new ActionError("actions.subject_mismatch", "Inbox offers require an Inbox entry", { text_key: "common.error.invalid" });
       const entry = ports.entry(input.subject.id);
-      if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox 事项已不存在", { text_key: "common.error.not-found" });
+      if (!entry) throw new ActionError("actions.subject_unavailable", "Inbox entry not found", { text_key: "inbox.error.entry-not-found" });
       if (entry.status !== "open" && entry.status !== "in_progress") return { offers: [] };
       const model = modelReadsAction(caller);
       const offers: SubjectActionOffer[] = ([["done", model ? "Mark done" : "做完了"], ["dismissed", model ? "Dismiss" : "忽略"]] as const).map(([status, title]) => ({

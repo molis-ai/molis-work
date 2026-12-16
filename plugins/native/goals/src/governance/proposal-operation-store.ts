@@ -56,7 +56,7 @@ export class GovernanceProposalOperationStore {
       const saved = this.journal.getIdempotency(input.project_id, input.actor_id, operationName, input.idempotency_key);
       if (saved) {
         if (saved.request_hash !== input.request_hash) {
-          throw requestErrors.idempotency_key_reused(`幂等键 ${input.idempotency_key} 已被不同请求使用`);
+          throw requestErrors.idempotency_key_reused("Idempotency key reused with different input", { key: "goals.error.request.idempotency-key-reused" });
         }
         const value = saved.outcome as T | null;
         if (value) return { value, replayed: true };

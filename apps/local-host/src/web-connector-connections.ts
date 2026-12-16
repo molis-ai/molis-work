@@ -1,10 +1,9 @@
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { normalizeConnectorTokenInput } from "./connectors/store.js";
-import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { settleConnectionNotices } from "./assistant/assistant-connection-notices.js";
 import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
-import { connectorManagementActions } from "./connectors/actions.js";
+import { connectorManagementActions, managementErrors } from "./connectors/actions.js";
 import { handleConnectionActionsHttp } from "./web-connection-actions.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { cancelConnectorAuthorization, connectorAuthorizationStatus } from "./connectors/oauth.js";
@@ -28,10 +27,10 @@ const ITEM_PATH = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)$/u;
 
 /** Why a key checked before saving was not saved, by the read's code (`connector-access.ts`); the page words each its own way. */
 const CANDIDATE_FAILURES: Record<string, string> = {
-  "connector.read.refused": "服务拒绝了这把密钥，没有保存",
-  "connector.read.unreachable": "暂时连不上服务，密钥没有保存",
-  "connector.read.answered": "服务没有确认这把密钥，没有保存",
-  "connector.check.rate_limited": "服务那边请求太多，密钥没有保存",
+  "connector.read.refused": "workbench.connectors.error.candidate-refused",
+  "connector.read.unreachable": "workbench.connectors.error.candidate-unreachable",
+  "connector.read.answered": "workbench.connectors.error.candidate-unconfirmed",
+  "connector.check.rate_limited": "workbench.connectors.error.candidate-rate",
 };
 
 /** A key the service accepted before it was saved: that check is the first one of the version just written (§13.2). */
@@ -53,7 +52,7 @@ function confirmAddresses(home: string, id: string, revision: string, generation
     if (config?.protocol === "mcp" && config.transport !== "stdio") {
       const owner = registry.mcpOwner(row.service_id);
       const server = mcpServerFor(owner?.method, config.endpoint);
-      if (!owner || !server) throw connectorErrors["connector.connection.invalid"]("服务未声明这个连接方式");
+      if (!owner || !server) throw connectorErrors["connector.connection.invalid"]("Connection method is no longer declared", { key: "workbench.connectors.error.method-unsupported" });
       const endpoint = mcpEndpointFor({ [row.service_id]: server }, row.service_id, server.endpointPattern ? config.endpoint : undefined);
       config.endpoint = endpoint;
       config.tokenScheme = server.tokenScheme;
@@ -86,7 +85,8 @@ export async function handleConnectorConnectionsHttp(
       }
     }
     const result = request.method === "DELETE" ? cancelConnectorAuthorization(homeDirectory, authorization[1]!) : connectorAuthorizationStatus(homeDirectory, authorization[1]!);
-    sendJson(response, result ? 200 : 404, result ?? { error: "授权记录已失效，请重新登录" });
+    if (result) sendJson(response, 200, result);
+    else sendLocalWebRefusal(response, managementErrors.authorization_unknown("Authorization record not found", { key: "workbench.connectors.error.authorization-missing" }));
     return true;
   }
   const collection = url.pathname === "/api/settings/connectors/connections";
@@ -94,7 +94,7 @@ export async function handleConnectorConnectionsHttp(
   if (!collection && !item) return false;
   // A page that goes away while its key is being checked is a cancelled call: the check stops, and nothing is written after it (AGENTS.md).
   const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "这次设置操作已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Settings request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   const assertCurrent = () => {
     controller.signal.throwIfAborted();
@@ -127,12 +127,12 @@ export async function handleConnectorConnectionsHttp(
       assertCurrent();
       const currentService = () => {
         const service = typeof body.service_id === "string" ? registry.connectionService(body.service_id) : undefined;
-        if (service?.generation !== body.generation) throw connectorErrors["connector.connection.invalid"]("服务地址已变化，请重新核对");
+        if (service?.generation !== body.generation) throw connectorErrors["connector.connection.invalid"]("Service generation changed", { key: "workbench.connectors.error.address-changed" });
         return service;
       };
       const service = currentService();
       if (!service || !connectorMethodsOf(service, registry.mcpOwner(service.declaration.service_id)).some(method => method.kind === "token" && method.support === "paste")) {
-        throw connectorErrors["connector.connection.invalid"]("此服务不提供可粘贴的 API 凭据，请使用列出的连接方式");
+        throw connectorErrors["connector.connection.invalid"]("No pasteable credentials for this service", { key: "workbench.connectors.error.paste-unsupported" });
       }
       const setupId = typeof body.setup_id === "string" ? body.setup_id : undefined, plan = { service_id: service.declaration.service_id, method: "token" as const };
       // The key is checked before anything is written (§13.6 ④d): a key the service refuses leaves no connection, and a prepared request
@@ -167,7 +167,7 @@ export async function handleConnectorConnectionsHttp(
       }
       const completion: ConnectorActivation | undefined = typeof body.token === "string" ? withConnectorConnections(homeDirectory, store => {
         const current = store.require(item[1]!);
-        if (store.addressChange(current)) throw connectorErrors["connector.connection.invalid"]("请先确认服务地址");
+        if (store.addressChange(current)) throw connectorErrors["connector.connection.invalid"]("Service address confirmation required", { key: "workbench.connectors.error.confirm-address" });
         return { kind: "token", input: normalizeConnectorTokenInput({ serviceId: current.service_id, displayName: typeof body.display_name === "string" ? body.display_name : current.display_name, token: body.token as string }),
           target: { connectionId: current.connection_id, expectedRevision: current.updated_at } };
       }, "required") : undefined;
@@ -212,14 +212,16 @@ export async function handleConnectorConnectionsHttp(
       sendJson(response, 200, controlConnectorConnection(homeDirectory, item[1]!, "disconnect"));
       return true;
     }
-    sendJson(response, 405, { error: "不支持的连接操作" });
+    sendJson(response, 405, { error: "Method not allowed" });
   } catch (error) {
     // A key the check before saving did not pass (§13.6 ④d): nothing was written, and the answer says why by the read's code, in the Host's
     // words. The service's own words stay out of it, since a service can echo back the key it was given.
     const unchecked = error instanceof ActionError && Object.hasOwn(CANDIDATE_FAILURES, error.code) ? error : undefined;
     if (unchecked) {
       const retry_at = typeof unchecked.details?.retry_at === "string" ? unchecked.details.retry_at : undefined;
-      sendJson(response, actionHttpStatus(unchecked), { error: CANDIDATE_FAILURES[unchecked.code], code: unchecked.code, saved: false, ...(retry_at ? { details: { retry_at } } : {}) });
+      const refusal = new ActionError(unchecked.code, "Candidate key check failed", { kind: unchecked.kind,
+        text_key: CANDIDATE_FAILURES[unchecked.code], details: retry_at ? { retry_at } : undefined });
+      respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, { ...body, saved: false }) }, refusal);
       return true;
     }
     respondLocalWebRefusal({ respond: (status, body) =>

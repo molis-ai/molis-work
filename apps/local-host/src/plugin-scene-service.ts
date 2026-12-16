@@ -35,26 +35,26 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
     ports.assertActive(); context.requireGrant(PLUGIN_SCENES_PERMISSION);
     const current = ports.record();
     if (!generation || current?.installation_generation !== generation || current.state !== "running") {
-      throw new ActionError("actions.forbidden", "所属安装已停止或撤权");
+      throw new ActionError("actions.forbidden", "Scene owner stopped or lost its grant", { text_key: "workbench.plugins.error.access-lost" });
     }
   };
   const declares = (sceneId: string, version: number) => {
-    if (!own.has(sceneKey(sceneId, version))) throw pluginErrors.scene_not_declared(`场景 ${sceneKey(sceneId, version)} 不是这个插件在 Manifest 里声明的`);
+    if (!own.has(sceneKey(sceneId, version))) throw pluginErrors.scene_not_declared(`Plugin did not declare scene ${sceneKey(sceneId, version)}`, { key: "common.error.forbidden" });
   };
   /** The running action of this installation whose caller the call is made for; the grant first, so a revoked grant is said as one. */
   const originOf = () => {
     holding();
     const scope = currentPluginAction();
-    if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "场景只能由本插件正在执行的动作使用");
-    if (scope.caller.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "调用所在的项目与插件实例不一致");
+    if (!scope || !inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Scene access requires an action running in this plugin instance", { text_key: "common.error.forbidden" });
+    if (scope.caller.project_id !== ports.project_id) throw new ActionError("actions.scope_mismatch", "Scene caller and plugin instance belong to different projects", { text_key: "common.error.forbidden" });
     return scope;
   };
   /** One call as the action's original caller: the grant and the caller's own last check before it and again after it. */
   const call = async <T>(change: "none" | "change" | "wait", run: (caller: ActionExecutionContext, origin: ReturnType<typeof originOf>) => Promise<T> | T): Promise<T> => {
     const scope = originOf(), original = scope.caller;
-    if (change !== "none" && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读调用不能修改场景");
-    if (change === "wait" && scope.definition.action.scheduling !== "concurrent") throw new ActionError("actions.forbidden", "运行场景要等判断结果，只能由并行动作调用");
-    const check = () => { holding(); requireSynchronous(original.assert_authority_current?.(), "最终授权检查必须同步完成"); };
+    if (change !== "none" && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only invocation cannot change a scene", { text_key: "common.error.forbidden" });
+    if (change === "wait" && scope.definition.action.scheduling !== "concurrent") throw new ActionError("actions.forbidden", "Running a scene requires a concurrent action", { text_key: "common.error.forbidden" });
+    const check = () => { holding(); requireSynchronous(original.assert_authority_current?.(), "Final scene authority check must be synchronous"); };
     check();
     // With the action's own signal (its caller's and its activation's, C-09): a stop or a revoked grant ends what the scene is waiting on.
     // The plugins the action's call came through (the one that handed it on, the ones it runs inside) stay with it, so what the scene reaches
@@ -77,14 +77,14 @@ export function pluginScenesFor(manifest: PluginManifest, context: PluginStartCo
    */
   const registeredByThis = async (caller: ActionExecutionContext, sceneId: string, version: number) => {
     if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version, provider_id: provider })).some(isOwn)) return;
-    if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version })).length) throw pluginErrors.scene_not_declared(`场景 ${sceneKey(sceneId, version)} 是别的提供方登记的`);
+    if ((await scenes.discoverScenes(caller, undefined, { scene_id: sceneId, version })).length) throw pluginErrors.scene_not_declared(`Scene ${sceneKey(sceneId, version)} is registered by another provider`, { key: "common.error.forbidden" });
   };
   return Object.freeze<PluginSceneClient>({
     discoverScenes: judgment => call("none", async caller => (await scenes.discoverScenes(caller, judgment)).filter(isOwn)),
     discoverScenesFor: judgments => call("none", async caller => {
       const refs = Array.from(judgments, judgment => {
         const ref = checkedReference(judgment);
-        if (!ref.provider_id) throw new ActionError("actions.reference_invalid", "场景判断引用必须指定提供方");
+        if (!ref.provider_id) throw new ActionError("actions.reference_invalid", "Scene judgment reference requires a provider", { text_key: "common.error.invalid" });
         return { ...ref, provider_id: ref.provider_id };
       });
       if (!refs.length) return [];

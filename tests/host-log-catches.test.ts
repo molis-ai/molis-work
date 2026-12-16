@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import http from "node:http";
 import test from "node:test";
+import { pageText } from "./fixtures/page-text.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectCatalogErrors } from "@molis-ai/molis-work-contracts/modules/projects";
 import { captureHostLog, createProjectArrivalHttp, handleBrowserHttp, installHostUiText, logPreviewFailure, projectOrNull, repeatingFailure, runWithLocale, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
@@ -94,7 +95,7 @@ test("D0070 W5-13-11 the project brief: a project the catalog does not have is s
     catalog = failingCatalog(unreadable());
     const broken = await fetch(`${site.origin}/api/projects/p-broken/brief`);
     assert.equal(broken.status, 500);
-    assert.deepEqual(await broken.json(), { error: "项目简介暂时读不到" }, "the 500 body is the fixed wording, not the internal error");
+    assert.deepEqual(await broken.json(), { error: pageText("zh")("workbench.project-arrival-http.can-t-read-project-summary-right-now"), code: "actions.execution_failed", text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now" }, "the 500 body is the fixed dictionary wording, not the internal error");
     assert.deepEqual(entries.map(entry => [entry.level, entry.area, entry.event, entry.error]), [["error", "projects", "catalog_lookup_failed", { name: "Error", code: "ERR_SQLITE_CORRUPT" }]]);
     catalog = failingCatalog(projectCatalogErrors.project_not_found("找不到"));
     assert.equal((await fetch(`${site.origin}/api/projects/p-other/brief`)).status, 404, "the service still answers");

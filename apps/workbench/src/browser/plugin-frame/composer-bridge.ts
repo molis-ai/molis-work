@@ -1,6 +1,6 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerDelivery, ComposerFileFact, ComposerMention, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One input (specs/unified-input-voice/spec.md §10.3, O2): a framed page's AI composer is not drawn in the page. The page's
@@ -55,7 +55,7 @@ export interface ComposerSnapshot {
 /** An outcome as it crosses: `unknown` names the page's check by a number the parent asks with. */
 export type BridgedOutcome =
   | { state: "sent"; receipt?: unknown }
-  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[] }
+  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[]; recovery?: ActionRecovery }
   | { state: "unknown"; check: number };
 
 export type ComposerCalls = {

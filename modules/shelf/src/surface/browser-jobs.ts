@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { PluginExecutionControl } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
 import type { ShelfItemRecord, ShelfJobOutcome, ShelfJobRecord } from "../contract.js";
-import { shelfErrors } from "../errors.js";
+import { jobFailureText, shelfErrors } from "../errors.js";
 
 export type ShelfRouteJobStatus = "running" | "succeeded" | "failed" | "cancelled";
 
@@ -25,10 +25,18 @@ interface TrackedJob {
   job?: ShelfJobRecord;
   result?: ShelfItemRecord | null;
   error_status?: number;
-  error_body?: Readonly<Record<string, unknown>>;
+  error_body?: Omit<ActionErrorBody, "error">;
 }
 
 const MAX_SETTLED_JOBS = 64;
+
+function cancelEntry(entry: TrackedJob) {
+  const failure = shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" });
+  entry.status = "cancelled";
+  entry.error_status = 409;
+  entry.error_body = { code: failure.code, text_key: failure.text_key };
+  return failure;
+}
 
 /**
  * Tracks browser-initiated Shelf jobs by their own unique `job_id` so `POST /jobs { async: true }` returns the exact
@@ -99,15 +107,13 @@ export class ShelfRouteJobRegistry {
       (error) => {
         if (entry.status !== "running") return;
         const failure = actionErrorResponse(error);
-        const code = typeof failure.body.code === "string" ? failure.body.code : "";
-        if (controller.signal.aborted || code === "shelf.cancelled") {
-          entry.status = "cancelled";
-          entry.error_status = 409;
-          entry.error_body = { code: "shelf.cancelled", error: "任务已取消" };
+        const { error: _diagnostic, ...refusal } = failure.body;
+        if (controller.signal.aborted || refusal.code === "shelf.cancelled") {
+          cancelEntry(entry);
         } else {
           entry.status = "failed";
           entry.error_status = failure.status;
-          entry.error_body = { ...failure.body };
+          entry.error_body = refusal;
         }
         markSettled();
       },
@@ -125,7 +131,7 @@ export class ShelfRouteJobRegistry {
       ...(entry.job !== undefined ? { job: entry.job } : {}),
       ...(entry.result !== undefined ? { result: entry.result } : {}),
       ...(entry.error_status !== undefined ? { error_status: entry.error_status } : {}),
-      ...(entry.error_body !== undefined ? { error_body: entry.error_body } : {}),
+      ...(entry.error_body && { error_body: { ...entry.error_body, error: jobFailureText(entry.error_body) } }),
     };
   }
 
@@ -133,10 +139,8 @@ export class ShelfRouteJobRegistry {
     const entry = this.entries.get(jobId);
     if (!entry) return undefined;
     if (entry.status === "running") {
-      entry.status = "cancelled";
-      entry.error_status = 409;
-      entry.error_body = { code: "shelf.cancelled", error: "任务已取消" };
-      entry.controller.abort(shelfErrors.cancelled("任务已取消"));
+      const failure = cancelEntry(entry);
+      entry.controller.abort(failure);
       entry.disposeRetained();
       entry.recordSettled();
       this.notify();
@@ -147,8 +151,8 @@ export class ShelfRouteJobRegistry {
   close(): void {
     for (const entry of this.entries.values()) {
       if (entry.status === "running") {
-        entry.status = "cancelled";
-        entry.controller.abort(shelfErrors.cancelled("任务已取消"));
+        const failure = cancelEntry(entry);
+        entry.controller.abort(failure);
       }
       entry.disposeRetained();
     }

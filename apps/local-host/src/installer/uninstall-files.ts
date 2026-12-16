@@ -1,3 +1,5 @@
+import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { exists, readTextOrNull } from "../file-reads.js";
 import { createHash } from "node:crypto";
 import { promises as fs, type Stats } from "node:fs";
@@ -21,20 +23,20 @@ export async function inspectOwnedHomeAssets(homeDirectory: string): Promise<{
   if (manifestText != null) {
     const manifest = parseOwnedJson(manifestText);
     if (isCurrentInstallManifest(manifest)) ownedPaths.push(manifestPath);
-    else conflicts.push(`安装清单不属于 Molis Work：${manifestPath}`);
+    else conflicts.push(readWorkbenchText("workbench.installer.error.removal-unowned", undefined, textArgs({ path: manifestPath })));
   }
   const controlToken = await readTextOrNull(controlTokenPath);
   if (controlToken != null) {
     const token = controlToken.trim();
     if (token.length >= 32 && token.length <= 512 && !/[\r\n]/.test(token)) ownedPaths.push(controlTokenPath);
-    else conflicts.push(`Web 控制令牌文件已被修改，不会删除：${controlTokenPath}`);
+    else conflicts.push(readWorkbenchText("workbench.installer.error.removal-changed", undefined, textArgs({ path: controlTokenPath })));
   }
   for (const launcher of CURRENT_LAUNCHER_NAMES.map((name) => path.join(homeDirectory, "bin", name))) {
     const text = await readTextOrNull(launcher);
     snapshotPaths.push(launcher);
     if (text == null) continue;
     if (isOwnedLauncherText(text)) ownedPaths.push(launcher);
-    else conflicts.push(`启动器已被修改，不会删除：${launcher}`);
+    else conflicts.push(readWorkbenchText("workbench.installer.error.removal-changed", undefined, textArgs({ path: launcher })));
   }
   const releasesDirectory = path.join(homeDirectory, "releases");
   const entries = await fs.readdir(releasesDirectory, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -48,7 +50,7 @@ export async function inspectOwnedHomeAssets(homeDirectory: string): Promise<{
     snapshotPaths.push(releaseManifestPath);
     const manifest = releaseManifestText == null ? null : parseOwnedJson(releaseManifestText);
     if (entry.isDirectory() && isCurrentReleaseManifest(manifest)) ownedPaths.push(releasePath);
-    else conflicts.push(`release 不属于 Molis Work 或已损坏，不会删除：${releasePath}`);
+    else conflicts.push(readWorkbenchText("workbench.installer.error.removal-unowned", undefined, textArgs({ path: releasePath })));
   }
   return { ownedPaths, snapshotPaths, conflicts };
 }

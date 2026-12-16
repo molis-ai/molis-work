@@ -15,10 +15,10 @@ function portableItem(item:StoredItem):ShelfPortableRecord{
   const source=item.artifact_source;
   return {...fields(item,[...SHELF_PORTABLE_ITEM_FIELDS,'material_coverage']),
     ...(source?{artifact_source:{project_id:source.project_id,reference:source.reference,producer_plugin_id:source.producer_plugin_id,content_hash:source.content_hash}}:{}),
-    // Execution diagnostics can contain workspaces or provider details, not portable business content.
-    failure_reason:item.failure_reason===null?null:'此任务未生成完整结果',
   } as ShelfPortableRecord;
 }
+// Only the status travels. Failure arguments and provider details stay on the originating device.
+const syncedFailure = { code: "shelf.job_failed", text_key: "shelf.panes.the-job-failed" };
 function portableJob(job:CatalogFile['jobs'][number]):ShelfPortableJob{return fields(job,[...SHELF_PORTABLE_JOB_FIELDS,'material_coverage']) as ShelfPortableJob;}
 function token(value:unknown):string{return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
 
@@ -46,14 +46,14 @@ export function shelfCatalogOwner(context:ShelfSyncOptions,assertIdle?: (catalog
         if(incoming){
           const relative=stageShelfPortableFiles(context.storage.files!,incoming,context.authorize),{artifact_source:source,...record}=incoming.record;
           const localSource=old?.artifact_source;
-          const item:StoredItem={...record,relative_path:relative,
+          const item:StoredItem={...record,relative_path:relative,failure_reason:record.status==='failed'?syncedFailure:null,
             ...(old?.retained_paths ? {retained_paths:old.retained_paths} : {}),origin_realpath:old?.origin_hash===incoming.record.origin_hash?old.origin_realpath:null,
             ...(source?{artifact_source:{...source,project_path:localSource?.project_id===source.project_id?localSource.project_path:''}}:{})};
           data.items=data.items.filter(row=>row.item_id!==id);data.items.unshift(item);
         }else data.items=data.items.filter(row=>row.item_id!==id);
       }else{
         const incoming=value?.jobs[0];data.jobs=data.jobs.filter(row=>row.job_id!==id);
-        if(incoming)data.jobs.unshift({...incoming,runtime:'',isolation:'',error:incoming.status==='failed'?'此任务未成功完成':null});
+        if(incoming)data.jobs.unshift({...incoming,runtime:'',isolation:'',error:incoming.status==='failed'?syncedFailure:null});
       }
       context.authorize();data.seeded_sample=true;
     },

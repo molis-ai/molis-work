@@ -1,6 +1,6 @@
 import { connectionInput, format, generateInput, id, text } from "./action-schema.js";
 import { bindDirectoryListHandler, callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { platformActionUnavailable, bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { bindActionHandler, ActionError, IMAGE_GENERATION_PROTOCOL, isFileCopyIntakeAction, type ImageGenerationRole, type ActionAvailability, type ActionDefinition, type ActionSchema, type ActionHandlerBinding, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginActionDirectory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
@@ -76,7 +76,7 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
     bindActionHandler(imagesActions.start,async (input,caller)=>({job:await ports.service().start(callerProject(caller),input,caller)}), {availability:(caller:ActionCallContext):ActionAvailability=> {
       if(caller.audience === "user")return {available:true};
       return ports.service().canStartOrReplay(caller.project_id) ? {available:true} :
-        platformActionUnavailable("actions.connection_required", "还没有可用的生图服务：请先在图片页添加。");
+        { available: false, code: "actions.connection_required", reason: "No image service is connected", text_key: "images.error.service-required" };
     }}),
     bindActionHandler(imagesActions.cancel,async (input,caller)=>({job:await ports.service().cancel(callerProject(caller),input.id,caller)})),
     bindActionHandler(imagesActions.delete,async (input,caller)=>{await ports.service().deleteJob(callerProject(caller),input.id,caller);return {deleted:true as const};}),
@@ -84,9 +84,9 @@ export function createImagesActionHandlers(ports:ImagesActionPorts):ActionHandle
     bindActionHandler(imagesActions.editCopy, async ({ id, prompt }, caller) => ({ job: await ports.service().editCopy(id, prompt, caller) })),
     bindActionHandler(imagesActions.saveCopy, async (input, caller) => {
       const image = ports.service().readImage(callerProject(caller), input.id, input.image_id);
-      if (!ports.directory) throw new ActionError("actions.unavailable", "当前没有可用的文件收纳插件");
+      if (!ports.directory) throw new ActionError("actions.unavailable", "No action directory for saving an image copy", { text_key: "images.error.file-intake-unavailable" });
       const target = (await ports.directory.discover()).find(view => view.availability.available && isFileCopyIntakeAction(view.action));
-      if (!target) throw new ActionError("actions.unavailable", "当前没有可用的文件收纳插件");
+      if (!target) throw new ActionError("actions.unavailable", "No available action accepts an image copy", { text_key: "images.error.file-intake-unavailable" });
       const filename = input.filename?.trim() ? input.filename.trim() : image.filename;
       const saved = await ports.directory.invoke<{ item: Record<string, unknown> }>(
         { capability_id: target.capability_id, provider_id: target.provider.provider_id },

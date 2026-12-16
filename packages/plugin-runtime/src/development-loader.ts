@@ -11,7 +11,7 @@ import { assertPluginPackagePath } from "./package-verification.js";
 
 function assertInsideProject(root: string, file: string, what: string): void {
   const relativePath = relative(root, file);
-  if (relativePath.startsWith("..") || isAbsolute(relativePath)) throw pluginErrors.package_invalid(`${what}不能逃逸项目目录`);
+  if (relativePath.startsWith("..") || isAbsolute(relativePath)) throw pluginErrors.package_invalid(`${what} escapes the project directory`, { key: "common.error.invalid" });
 }
 
 /** A local project's Manifest alone, parsed as installation parses it; no code of the project is loaded. */
@@ -24,15 +24,15 @@ export async function loadDevelopmentPlugin(directory: string): Promise<PluginDe
   const root = await realpath(directory);
   const manifest = await readDevelopmentManifest(root);
   const entry = manifest.entrypoints.find(value => value.deployment === "local");
-  if (!entry) throw pluginErrors.package_invalid("开发包没有 local entrypoint");
+  if (!entry) throw pluginErrors.package_invalid("Development package has no local entrypoint", { key: "common.error.invalid" });
   const file = entry.entrypoint.replace(/^\.\//u, "");
   assertPluginPackagePath(file);
   const entryPath = await realpath(join(root, file));
-  assertInsideProject(root, entryPath, "开发入口");
+  assertInsideProject(root, entryPath, "Development entrypoint");
   const imported = await import(pathToFileURL(entryPath).href) as { default?: PluginDefinition };
   const definition = imported.default;
   if (!definition || typeof definition.start !== "function" || !isDeepStrictEqual(definition.manifest, manifest)) {
-    throw pluginErrors.package_invalid("开发入口必须 default export 与 manifest.json 一致的 PluginDefinition");
+    throw pluginErrors.package_invalid("Development entrypoint must default-export a definition matching its manifest", { key: "common.error.invalid" });
   }
   if (!manifest.prompts?.length) return definition;
   const files = new Map<string, Uint8Array>();
@@ -62,10 +62,10 @@ export async function loadDevelopmentLocalePacks(directory: string, manifest: Pl
   for (const path of pluginLocaleFilePaths(manifest)) {
     assertPluginPackagePath(path);
     const file = await realpath(join(root, path)).catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") throw pluginErrors.package_invalid(`开发包缺少 Manifest 声明的语言文件 ${path}`);
+      if (error.code === "ENOENT") throw pluginErrors.package_invalid("Declared locale file is missing from the development package", { key: "common.error.invalid" });
       throw error;
     });
-    assertInsideProject(root, file, `语言文件 ${path} `);
+    assertInsideProject(root, file, "Locale file");
     located.set(path, file);
   }
   return pluginLocaleReader(manifest, (path) => {

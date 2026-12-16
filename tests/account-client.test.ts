@@ -54,7 +54,7 @@ test("WORK-01/UAS-11/28: trusted config rejects mismatched origins, unsafe redir
 test("WORK-01/UAS-25/31: anonymous Host is local-only and reads do not create credentials or call Auth", async () => {
   const service = client(async () => { assert.fail("anonymous request must not call upstream"); }, { currentCredential: () => null });
   assert.deepEqual(await service.readSession(control()), { state: "ANONYMOUS" });
-  await assert.rejects(service.invoke("getMe", {}, control()), { code: "account.login_required" });
+  await assert.rejects(service.invoke("getMe", {}, control()), { code: "account.login_required", text_key: "workbench.account.error.sign-in-required" });
 });
 
 test("WORK-01/UAS-01/11: current session and user are validated and only the safe AccountView leaves the owner", async () => {
@@ -134,19 +134,24 @@ test("WORK-01/UAS-26: transport rejects redirects, malformed JSON, unknown respo
     json({ ...me(), accessToken: randomBytes(32).toString("hex") }),
     new Response(" ".repeat(4 * 1024 * 1024 + 1), { headers: { "content-type": "application/json" } }),
   ];
-  for (const reply of replies) await assert.rejects(client(async () => reply).invoke("getMe", {}, control()), { code: "account.upstream_invalid" });
+  for (const reply of replies) await assert.rejects(client(async () => reply).invoke("getMe", {}, control()), { code: "account.upstream_invalid", text_key: "common.error.upstream" });
 });
 
 test("WORK-01/UAS-26: authoritative errors preserve safe reason and retry information without leaking transport details", async () => {
   const service = client(async () => Response.json({ requestId: "request-aaaaaaaa", error: { code: "RATE_LIMITED", retryAfterSeconds: 60 } }, { status: 429 }));
   await assert.rejects(service.invoke("getMe", {}, control()), (error: unknown) => {
-    assert.ok(error && typeof error === "object" && "code" in error && "details" in error);
+    assert.ok(error && typeof error === "object" && "code" in error && "details" in error && "text_key" in error);
     assert.equal(error.code, "account.rate_limited");
+    assert.equal(error.text_key, "common.error.rate-limited");
     assert.deepEqual(error.details, { authCode: "RATE_LIMITED", requestId: "request-aaaaaaaa", retryAfterSeconds: 60 });
     return true;
   });
-  await assert.rejects(client(async () => { throw new Error("private token details"); }).invoke("getMe", {}, control()), { code: "account.unavailable", message: "Account service is unavailable" });
-  await assert.rejects(client(async () => json(me()), { currentCredential: async () => { throw new Error("private token details"); } }).invoke("getMe", {}, control()), { code: "account.unavailable", details: { reason: "credential_store" } });
+  await assert.rejects(client(async () => { throw new Error("private token details"); }).invoke("getMe", {}, control()), {
+    code: "account.unavailable", text_key: "common.error.account-service-unavailable", message: "Account service is unavailable",
+  });
+  await assert.rejects(client(async () => json(me()), { currentCredential: async () => { throw new Error("private token details"); } }).invoke("getMe", {}, control()), {
+    code: "account.unavailable", text_key: "common.error.account-credential-store", details: { reason: "credential_store" },
+  });
 });
 
 test("WORK-01/UAS-26/31: changed account or cancellation during asynchronous secret/fetch work rejects late results", async () => {

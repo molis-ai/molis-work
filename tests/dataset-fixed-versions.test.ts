@@ -41,9 +41,9 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
 test("Dataset refuses a broken row, and a failed receipt leaves no partial table or stale request", async t => {
   let value = { ...content, rows: [["one cell missing"]] };
   const { db, store, copy } = fixture(t, async () => value);
-  await assert.rejects(copy(), { code: "dataset.invalid" });
+  await assert.rejects(copy(), { code: "dataset.invalid", text_key: "common.error.invalid" });
   assert.deepEqual(store.list(), []);
-  await assert.rejects(copy(undefined, undefined, content), { code: "dataset.invalid" });
+  await assert.rejects(copy(undefined, undefined, content), { code: "dataset.invalid", text_key: "dataset.error.fixed-required" });
   assert.deepEqual(store.list(), []);
   value = content;
   db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON dataset_receipts BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
@@ -55,7 +55,7 @@ test("Dataset refuses a broken row, and a failed receipt leaves no partial table
   const table = store.get(first.id);
   assert.deepEqual([table.title, table.description, table.columns.map(c => [c.name, c.type]), table.columns.map(c => table.rows[0]!.cells[c.id])],
     ["", "  原文\n  ", [["值", "text"], ["值", "number"]], ["A, B", "001"]]);
-  await assert.rejects(copy(undefined, randomUUID()), { code: "dataset.conflict" });
+  await assert.rejects(copy(undefined, randomUUID()), { code: "dataset.conflict", text_key: "common.error.conflict" });
   assert.deepEqual(store.list(), [first]);
 });
 

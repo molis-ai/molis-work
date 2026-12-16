@@ -9,15 +9,17 @@ import { bundlePluginEntry } from "./bundle-entry.js";
 import { packageFileReader, readFileOrNull } from "./project-reader.js";
 import { validatePluginLocaleFiles } from "./validate.js";
 
+const packageMiB = SKILL_LIMITS.packageBytes / (1024 * 1024);
+
 export async function readPluginPackageFile(file: string): Promise<PluginPackageBundle> {
   const stat = await lstat(file);
-  if (!stat.isFile() || stat.size > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin bundle 必须为不超过 64 MiB 的普通文件");
+  if (!stat.isFile() || stat.size > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Expected a regular plugin bundle within the size limit", { key: "workbench.plugin-cli.error.bundle-invalid", args: { limit: packageMiB } });
   return parsePluginPackage(JSON.parse(await readFile(file, "utf8")) as unknown);
 }
 
 export async function writePluginPackageFile(file: string, bundle: PluginPackageBundle): Promise<void> {
   const encoded = JSON.stringify(bundle, null, 2) + "\n";
-  if (Buffer.byteLength(encoded) > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin bundle 超过 64 MiB");
+  if (Buffer.byteLength(encoded) > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Encoded plugin bundle exceeds the size limit", { key: "workbench.plugin-cli.error.bundle-limit", args: { limit: packageMiB } });
   await writeFile(file, encoded, { flag: "wx" });
 }
 
@@ -29,7 +31,7 @@ export async function packDeclaredLocales(manifest: PluginPackageBundle["payload
     const bytes = present ? Buffer.from(present.content_base64, "base64") : await readFileOrNull(read, file);
     if (bytes === null) continue;
     try { source.set(file, new TextDecoder("utf-8", { fatal: true }).decode(bytes)); }
-    catch { throw pluginErrors.package_invalid(file + " 不是有效的 UTF-8"); }
+    catch { throw pluginErrors.package_invalid("Locale file is not UTF-8", { key: "workbench.plugin-cli.error.utf-8", args: { file } }); }
     if (!present) files.push({ path: file, content_base64: bytes.toString("base64") });
   }
   return source;
@@ -67,7 +69,7 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
     const raw = direct ?? await read(sourcePath);
     authoredSources.set(packagedPath, raw.toString("utf8"));
     const bundled = await bundlePluginEntry(directory, sourcePath, target);
-    if (bundled.byteLength > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Plugin 打包后入口超过大小限制：" + packagedPath);
+    if (bundled.byteLength > SKILL_LIMITS.packageBytes) throw pluginErrors.package_invalid("Bundled entry exceeds the package size limit", { key: "workbench.plugin-cli.error.entry-limit", args: { file: packagedPath, limit: packageMiB } });
     return { path: packagedPath, content_base64: bundled.toString("base64") };
   };
   const files: PluginPackageBundle["payload"]["files"] = [manifestFile];
@@ -83,7 +85,7 @@ export async function preparePluginProject(directory: string, mode: "pack" | "in
     if (packedPaths.has(path)) return;
     const bytes = await read(path);
     try { new TextDecoder("utf-8", { fatal: true }).decode(bytes); }
-    catch { throw pluginErrors.package_invalid(path + " 不是有效的 UTF-8"); }
+    catch { throw pluginErrors.package_invalid("Plugin text file is not UTF-8", { key: "workbench.plugin-cli.error.utf-8", args: { file: path } }); }
     packedPaths.add(path);
     files.push({ path, content_base64: bytes.toString("base64") });
   };

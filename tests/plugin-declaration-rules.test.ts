@@ -564,7 +564,7 @@ test("N26: each extended declaration is read", () => {
 test("ui.commands remains invalid even in the current format (BL-363)", () => {
   const manifest = blockFixture();
   manifest.ui.commands = [];
-  assert.match(manifestProblems(manifest), /^ui\.commands 已取消/);
+  assert.throws(() => parsePluginManifest(manifest), { code: "plugin.declaration_invalid", text_key: "common.error.invalid", message: /^ui\.commands\b.*obsolete/u });
 });
 
 // ---- (e) the shape checks that run before any declaration is read ---------------------------------------------------------
@@ -572,64 +572,70 @@ test("ui.commands remains invalid even in the current format (BL-363)", () => {
 /** A background job the fixture Manifest may declare: it names no permission, since the fixture declares none. */
 const JOB = { job_id: "follow", reason: "Follow what was accepted", permissions: [] };
 type ManifestCode = "plugin.manifest_invalid" | "plugin.entrypoint_missing" | "plugin.permission_invalid" | "plugin.declaration_invalid";
-const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestCode; message: string }> = [
-  { rule: "not an object", input: null, code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
-  { rule: "an array", input: [], code: "plugin.manifest_invalid", message: "Manifest 必须为对象" },
-  { rule: "a publisher that is not an object", input: declarationManifest({ publisher: "example" }), code: "plugin.manifest_invalid", message: "publisher 必须为对象" },
-  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份或名称不合法" },
-  { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", message: "Plugin Manifest 身份或名称不合法" },
-  { rule: "a kind: there is one kind of plugin", input: declarationManifest({ kind: "service" }), code: "plugin.manifest_invalid", message: "Unknown top-level Manifest field: \"kind\"" },
-  { rule: "no entrypoint and nothing it declares instead", input: declarationManifest({ entrypoints: [] }), code: "plugin.declaration_invalid", message: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" },
-  { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
-  { rule: "two entrypoints for one deployment", input: declarationManifest({ entrypoints: [{ deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" }] }), code: "plugin.entrypoint_missing", message: "同一部署环境只能声明一个有效 entrypoint" },
-  { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", message: "Plugin permissions 必须为数组" },
-  { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
-  { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", message: "Plugin permission 不再区分必需与可选：安装即授权，去掉 required" },
+const SHAPE_RULES: ReadonlyArray<{ rule: string; input: unknown; code: ManifestCode; problem: string | RegExp }> = [
+  { rule: "not an object", input: null, code: "plugin.manifest_invalid", problem: /^Manifest .*object/u },
+  { rule: "an array", input: [], code: "plugin.manifest_invalid", problem: /^Manifest .*object/u },
+  { rule: "a publisher that is not an object", input: declarationManifest({ publisher: "example" }), code: "plugin.manifest_invalid", problem: /^publisher .*object/u },
+  { rule: "a plugin_uuid that is not a UUID", input: declarationManifest({ plugin_uuid: "thing" }), code: "plugin.manifest_invalid", problem: /identity.*publisher.*name/u },
+  { rule: "a blank name", input: declarationManifest({ name: " " }), code: "plugin.manifest_invalid", problem: /identity.*publisher.*name/u },
+  { rule: "no entrypoint and nothing it declares instead", input: declarationManifest({ entrypoints: [] }), code: "plugin.declaration_invalid", problem: "没有代码入口的插件至少要声明一个方法（methods）或场景包（blueprint）" },
+  { rule: "an entrypoint for an unknown deployment", input: declarationManifest({ entrypoints: [{ deployment: "edge", entrypoint: "./entry.mjs" }] }), code: "plugin.entrypoint_missing", problem: /one .*entrypoint.*deployment/u },
+  { rule: "two entrypoints for one deployment", input: declarationManifest({ entrypoints: [{ deployment: "local", entrypoint: "./a.mjs" }, { deployment: "local", entrypoint: "./b.mjs" }] }), code: "plugin.entrypoint_missing", problem: /one .*entrypoint.*deployment/u },
+  { rule: "permissions that are not a list", input: declarationManifest({ permissions: {} }), code: "plugin.permission_invalid", problem: /permissions .*array/u },
+  { rule: "a permission without a reason", input: declarationManifest({ permissions: [{ permission: "artifact:read" }] }), code: "plugin.permission_invalid", problem: /permissions .*unique.*reason/u },
+  { rule: "a permission marked required (install means grant: no permission is optional)", input: declarationManifest({ permissions: [{ permission: "artifact:read", required: true, reason: "x" }] }), code: "plugin.permission_invalid", problem: /permissions .*required/u },
   // Security review 12-05 item 4: read as the platform reads it, so a space before it or another letter case is no way past.
   ...["service:terminal:run", "local:files", "sessions:read", "dir:write:d1", "space:use:all", " Service:terminal:run", "LOCAL:files", "\tsessions:read"].map(permission => (
-    { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, message: `${permission} 由平台按本人的同意记录，插件清单不能声明` })),
-  { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", message: "Plugin permission 必须唯一并说明用途" },
-  { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
-  { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", message: "surface:browser 的 origins 必须列出完整的网站来源（如 https://example.com），不带路径、查询串或片段" },
-  { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", message: "只有 surface:browser 可以列出 origins" },
-  { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", message: "capabilities 必须为对象" },
-  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", message: "capabilities.provides 必须为非空字符串数组（可为空数组）" },
-  { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", message: "artifacts.produces 必须为数组" },
-  { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
-  { rule: "an artifact type with schema_version 0", input: declarationManifest({ artifacts: { produces: [], consumes: [{ artifact_type_id: "example.input", schema_version: 0 }] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
-  { rule: "process_items that are not an object", input: declarationManifest({ process_items: "x" }), code: "plugin.manifest_invalid", message: "process_items 必须为对象" },
-  { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", message: "类型必须声明 type ID 与正整数 schema_version" },
-  { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", message: "ui 必须为对象" },
-  { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", message: "ui.contributions 必须为非空字符串数组（可为空数组）" },
-  { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", message: "background 必须为对象" },
-  { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", message: "background 不认这些字段：extra" },
-  { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", message: "background.jobs 至少要声明一项" },
-  { rule: "a job_id that is not a lowercase name", input: declarationManifest({ background: { jobs: [{ ...JOB, job_id: "Follow" }] } }), code: "plugin.declaration_invalid", message: "后台作业的 job_id 必须是小写字母开头、只含小写字母、数字和连字符的名字" },
-  { rule: "a job declared twice", input: declarationManifest({ background: { jobs: [JOB, JOB] } }), code: "plugin.declaration_invalid", message: "后台作业重复：follow" },
-  { rule: "a job with a field it does not know", input: declarationManifest({ background: { jobs: [{ ...JOB, schedule: "hourly" }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 不认这些字段：schedule" },
-  { rule: "a job without a reason", input: declarationManifest({ background: { jobs: [{ ...JOB, reason: " " }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 要写明用途（reason）" },
-  { rule: "a job whose permissions are not strings", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: [1] }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 的 permissions 必须为字符串数组" },
-  { rule: "a job naming a permission the Manifest does not declare", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: ["storage:private"] }] } }), code: "plugin.declaration_invalid", message: "后台作业 follow 使用未声明权限 storage:private" },
-  { rule: "a declaration problem is its own code", input: declarationManifest({ routes: [route({ method: "TRACE" })] }), code: "plugin.declaration_invalid", message: "路由 example.list 的方法不合法" },
+    { rule: `a platform-only capability ${permission} (X-3: only the person's stored allow gives it)`, input: declarationManifest({ permissions: [{ permission, reason: "x" }] }), code: "plugin.permission_invalid" as const, problem: new RegExp(`^Reserved capability ${permission} .*platform consent$`, "u") })),
+  { rule: "a permission twice", input: declarationManifest({ permissions: [ARTIFACT_PERMISSIONS[0], ARTIFACT_PERMISSIONS[0]] }), code: "plugin.permission_invalid", problem: /permissions .*unique.*reason/u },
+  { rule: "surface:browser without origins", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site" }] }), code: "plugin.permission_invalid", problem: /surface:browser .*origins.*paths.*queries.*fragments/u },
+  { rule: "surface:browser with an origin that has a path", input: declarationManifest({ permissions: [{ permission: "surface:browser", reason: "Show a site", origins: ["https://example.com/docs"] }] }), code: "plugin.permission_invalid", problem: /surface:browser .*origins.*paths.*queries.*fragments/u },
+  { rule: "origins on another permission", input: declarationManifest({ permissions: [{ ...ARTIFACT_PERMISSIONS[0], origins: ["https://example.com"] }] }), code: "plugin.permission_invalid", problem: /Only surface:browser .*origins/u },
+  { rule: "no capabilities object", input: declarationManifest({ capabilities: undefined }), code: "plugin.manifest_invalid", problem: /^capabilities .*object/u },
+  { rule: "capabilities.provides that is not a list of strings", input: declarationManifest({ capabilities: { provides: "x" } }), code: "plugin.manifest_invalid", problem: /^capabilities\.provides .*array.*nonempty strings/u },
+  { rule: "artifacts.produces that is not a list", input: declarationManifest({ artifacts: { produces: "x", consumes: [] } }), code: "plugin.manifest_invalid", problem: /^artifacts\.produces .*array/u },
+  { rule: "an artifact type without an id", input: declarationManifest({ artifacts: { produces: [{ schema_version: 1 }], consumes: [] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
+  { rule: "an artifact type with schema_version 0", input: declarationManifest({ artifacts: { produces: [], consumes: [{ artifact_type_id: "example.input", schema_version: 0 }] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
+  { rule: "process_items that are not an object", input: declarationManifest({ process_items: "x" }), code: "plugin.manifest_invalid", problem: /^process_items .*object/u },
+  { rule: "a process item type with schema_version 0", input: declarationManifest({ process_items: { produces: [{ artifact_type_id: "example.item", schema_version: 0 }], consumes: [] } }), code: "plugin.manifest_invalid", problem: /type ID .*positive integer schema_version/u },
+  { rule: "ui that is not an object", input: declarationManifest({ ui: "x" }), code: "plugin.manifest_invalid", problem: /^ui .*object/u },
+  { rule: "ui.contributions that is not a list of strings", input: declarationManifest({ ui: { contributions: [1] } }), code: "plugin.manifest_invalid", problem: /^ui\.contributions .*array.*nonempty strings/u },
+  { rule: "background that is not an object", input: declarationManifest({ background: [] }), code: "plugin.declaration_invalid", problem: "background 必须为对象" },
+  { rule: "background with a field it does not know", input: declarationManifest({ background: { jobs: [JOB], extra: 1 } }), code: "plugin.declaration_invalid", problem: "background 不认这些字段：extra" },
+  { rule: "background without jobs", input: declarationManifest({ background: { jobs: [] } }), code: "plugin.declaration_invalid", problem: "background.jobs 至少要声明一项" },
+  { rule: "a job_id that is not a lowercase name", input: declarationManifest({ background: { jobs: [{ ...JOB, job_id: "Follow" }] } }), code: "plugin.declaration_invalid", problem: "后台作业的 job_id 必须是小写字母开头、只含小写字母、数字和连字符的名字" },
+  { rule: "a job declared twice", input: declarationManifest({ background: { jobs: [JOB, JOB] } }), code: "plugin.declaration_invalid", problem: "后台作业重复：follow" },
+  { rule: "a job with a field it does not know", input: declarationManifest({ background: { jobs: [{ ...JOB, schedule: "hourly" }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 不认这些字段：schedule" },
+  { rule: "a job without a reason", input: declarationManifest({ background: { jobs: [{ ...JOB, reason: " " }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 要写明用途（reason）" },
+  { rule: "a job whose permissions are not strings", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: [1] }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 的 permissions 必须为字符串数组" },
+  { rule: "a job naming a permission the Manifest does not declare", input: declarationManifest({ background: { jobs: [{ ...JOB, permissions: ["storage:private"] }] } }), code: "plugin.declaration_invalid", problem: "后台作业 follow 使用未声明权限 storage:private" },
+  { rule: "a declaration problem is its own code", input: declarationManifest({ routes: [route({ method: "TRACE" })] }), code: "plugin.declaration_invalid", problem: "路由 example.list 的方法不合法" },
 ];
 
-function parseFailure(input: unknown): { code: string; message: string } | null {
-  try { parsePluginManifest(input); return null; }
-  catch (error) {
-    if ((error instanceof ActionError && ["plugin.manifest_invalid","plugin.entrypoint_missing","plugin.permission_invalid","plugin.declaration_invalid"].includes(error.code) && error.kind === "invalid")) return { code: error.code, message: error.message };
-    throw error;
-  }
-}
-
-for (const { rule, input, code, message } of SHAPE_RULES) {
+for (const { rule, input, code, problem } of SHAPE_RULES) {
   test(`Manifest shape: ${rule}`, () => {
-    assert.deepEqual(parseFailure(input), { code, message });
+    assert.throws(() => parsePluginManifest(input), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, code);
+      assert.equal(error.kind, "invalid");
+      assert.equal(error.text_key, "common.error.invalid");
+      if (typeof problem === "string") assert.deepEqual(error.details?.problems, [{ reason: problem }]);
+      else assert.match(error.message, problem);
+      return true;
+    });
   });
 }
 
+test("Manifest shape: a kind is an unknown top-level field", () => {
+  assert.throws(() => parsePluginManifest(declarationManifest({ kind: "service" })), {
+    code: "plugin.manifest_invalid", kind: "invalid", text_key: "common.plugin-manifest.unknown-top-level-field",
+    text_args: { field: JSON.stringify("kind") }, details: { reason: "unknown_field", field: "kind" },
+  });
+});
+
 test("Manifest shape: omitting optional publisher parses cleanly (Decision 70)", () => {
   const { publisher: _omitted, ...withoutPublisher } = declarationManifest();
-  assert.equal(parseFailure(withoutPublisher), null);
+  assert.doesNotThrow(() => parsePluginManifest(withoutPublisher));
 });
 
 test("Manifest shape: a current Manifest with every optional block spelled out parses and comes back as the same value", () => {

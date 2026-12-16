@@ -1,9 +1,10 @@
 import { date, text, time } from "./action-schema.js";
 import { replyFlags, TODO_DATES_REPLY_SCHEMA, type TodoDatesReply, type TodoModelCall } from "./model-replies.js";
 import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityForCaller, ActionError, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionAvailabilityForCaller, actionErrorFromAvailability, bindActionHandler, type ActionAvailability, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { anchorText, resolveTodoDate, todoDateExpression, wallClock } from "./date-reading.js";
+import { todoModelRequired } from "./error.js";
 import type { TodoQuickPart, TodoQuickRead } from "./quick-entry.js";
 
 const part = object({ field: { enum: ["due_date", "planned_date", "remind_at"] }, phrase: text, date, time: nullable(time), note: nullable(text) });
@@ -56,7 +57,7 @@ export interface TodoDatePorts {
 
 export function createTodoDateHandlers(ports: TodoDatePorts): ActionHandlerBinding[] {
   return [bindActionHandler(todoDateActions.read, async (input, caller) => {
-    if (!ports.complete) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+    if (!ports.complete) throw actionErrorFromAvailability(todoModelRequired());
     // The page's own wall clock when it sent one: that is where "tomorrow" is.
     const now = (input.now ? wallClock(input.now) : null) ?? ports.now?.() ?? new Date();
     const reply = await ports.complete(quickDatesPrompt(input.text, now), { signal: caller.signal, output: { schema: TODO_DATES_REPLY_SCHEMA, name: "todo_dates" } });

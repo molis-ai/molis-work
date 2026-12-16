@@ -3,7 +3,7 @@ import { dispatchMcpProjectTool, type McpPresentationErrorFactory } from "@molis
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { namedDatabasePath, prepareLocalProjectStorage } from "./project-storage.js";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { mcpErrorKind, mcpErrors } from "./mcp-errors.js";
 import { bindStandaloneReviewActions, catalogManagementProject, residentManagementActions } from "./management-action-client.js";
 import path from "node:path";
@@ -14,7 +14,7 @@ const managementUncertain = modelUncertainDelivery("Check the result by its call
 
 export const createPresentationError: McpPresentationErrorFactory = (code, message, details) => {
   const kind = mcpErrorKind(code);
-  return new ActionError(code, message, { ...(kind ? { kind } : {}), ...(details ? { details } : {}) });
+  return new ActionError(code, message, { text_key: ACTION_ERROR_TEXT_KEYS[kind ?? "invalid"], ...(kind ? { kind } : {}), ...(details ? { details } : {}) });
 };
 
 /** Who is calling a v1 project tool, and on what. A Runtime call runs in its bound project; a management call names its own database. */
@@ -37,20 +37,19 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
     ? runtimeConnection!.databasePath
     : namedDatabasePath(arguments_.database_path) ?? namedDatabasePath(readProductEnv("DATABASE"));
   if (!location) {
-    throw mcpErrors.path_required(
-      "The management entry needs an explicit database path: give it in the database_path argument or set the MOLIS_WORK_DATABASE environment variable. There is no default path, and none is guessed from the current directory.");
+    throw mcpErrors.path_required("Missing management database path", { key: "common.error.invalid" });
   }
   if (audience === "management" && caller.resident?.ensureResident) {
     // The production MCP forwards even validation to this Home; it never prepares or opens a local project/catalog.
     return dispatchMcpProjectTool(residentManagementActions({ home: caller.resident.home, origin: caller.resident.origin, controlToken:caller.resident.controlToken, signal: caller.resident.signal,
       ensureResident: caller.resident.ensureResident, databasePath: path.resolve(location), uncertain: managementUncertain,
-      projectId: String(arguments_.project_id), fallback: () => { throw new ActionError("actions.service_unavailable", "The production MCP does not run management operations locally"); } }),
+      projectId: String(arguments_.project_id), fallback: () => { throw new ActionError("actions.service_unavailable", "The production MCP does not run management operations locally", { text_key: "common.error.unavailable" }); } }),
       name, arguments_, { audience, createError: createPresentationError });
   }
   const storage = prepareLocalProjectStorage(location, "existing");
   const { databasePath } = storage;
   if (storage.status === "missing") {
-    throw mcpErrors.not_found(`Molis Work database does not exist: ${databasePath}`);
+    throw mcpErrors.not_found("Management database not found", { key: "workbench.mcp-access.project-gone" });
   }
   const projectId = String(
     audience === "runtime"
@@ -63,7 +62,7 @@ export async function callMcpV1Tool(caller: McpV1ToolCaller, name: string, argum
   });
   const fallback = () => bindStandaloneReviewActions(caller.localHost, reference, caller.resident?.signal);
   const owned = audience === "management" && caller.resident ? catalogManagementProject(caller.resident.home, databasePath) : undefined;
-  if (owned && owned.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "The management request does not match the project registered in the Home");
+  if (owned && owned.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "The management request does not match the project registered in the Home", { text_key: "common.error.forbidden" });
   if (owned) reference = molisWorkHostProjectReference({ databasePath: owned.database_path, projectId: owned.project_id });
   if (!owned) await caller.localHost.client(reference).withScope(() => undefined);
   const actions = audience !== "management" ? null : owned && caller.resident ? residentManagementActions({

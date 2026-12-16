@@ -3,7 +3,7 @@ import type { PluginOwnerFilesClient, PluginOwnerFilesReader, PluginOwnerFilesWr
 import type {
   ShelfItemRecord,
 } from "./contract.js";
-import { shelfErrors } from "./errors.js";
+import { jobFailureText, shelfErrors } from "./errors.js";
 
 export { CATALOG_VERSION } from "./catalog-shape.js";
 export const CATALOG_FILE = "catalog.json";
@@ -28,12 +28,12 @@ export function saveCatalog(writer: PluginOwnerFilesWriter, catalog: CatalogFile
 
 export function publicItem(item: StoredItem): ShelfItemRecord {
   const { origin_realpath: _origin, copy_hash: _hash, retained_paths: _retained, ...visible } = item;
-  return visible;
+  return { ...visible, failure_reason: item.failure_reason && jobFailureText(item.failure_reason) };
 }
 
 export function requireItem(catalog: CatalogFile, itemId: string): StoredItem {
   const item = catalog.items.find((entry) => entry.item_id === itemId);
-  if (!item) throw shelfErrors.item_not_found("这份材料不在架子上");
+  if (!item) throw shelfErrors.item_not_found("Shelf item not found", { key: "shelf.snapshot.this-material-is-no-longer" });
   return item;
 }
 

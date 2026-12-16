@@ -46,14 +46,14 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
     assertActive(); context.requireGrant(permission);
     const current = record();
     if (!generation || current?.installation_generation !== generation || current.state !== "running") {
-      throw new ActionError("actions.forbidden", "所属安装已停止或撤权");
+      throw new ActionError("actions.forbidden", "Plugin installation stopped or lost its grant", { text_key: "workbench.plugins.error.access-lost" });
     }
   };
   return {
     read(permission) {
       holding(permission);
       const scope = currentPluginInvocation();
-      if (scope && scope.caller.project_id !== projectId) throw new ActionError("actions.forbidden", "调用不属于这个项目");
+      if (scope && scope.caller.project_id !== projectId) throw new ActionError("actions.forbidden", "Plugin call belongs to another project", { text_key: "common.error.forbidden" });
       assertCapturedPluginActionCurrent(scope, context);
       return scope;
     },
@@ -61,16 +61,16 @@ export function gateFor(context: PluginStartContext, projectId: string, assertAc
       holding(permission);
       const scope = currentPluginInvocation();
       if (!scope || scope.caller.project_id !== projectId || pluginInvocationReadOnly(scope)) {
-        throw new ActionError("actions.forbidden", "写入需要当前项目中的可写插件调用");
+        throw new ActionError("actions.forbidden", "Attention write requires a writable plugin call in this project", { text_key: "common.error.forbidden" });
       }
       assertCapturedPluginActionCurrent(scope, context);
       // A scene callback writes (user decision 2026-10-26, S-88) when the scene itself declares the permission and the callback's own
       // `beforeEffect` already returned; a read-only callback was refused above, and any other scene or a scene without the permission stays refused.
       if ("scene" in scope) {
-        if (!scope.scene.permissions.includes(permission)) throw new ActionError("actions.forbidden", "写入需要场景自己声明了这项权限");
-        if (!pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "场景回调写入前要先等 beforeEffect 通过");
+        if (!scope.scene.permissions.includes(permission)) throw new ActionError("actions.forbidden", "Scene did not declare the attention permission", { text_key: "common.error.forbidden" });
+        if (!pluginSceneEffectPassed(scope)) throw new ActionError("actions.forbidden", "Scene write preceded beforeEffect", { text_key: "common.error.forbidden" });
       } else if ("definition" in scope && (scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))
-        || "job" in scope && !scope.caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "写入需要声明了这项权限的可等待并行动作");
+        || "job" in scope && !scope.caller.permissions.includes(permission)) throw new ActionError("actions.forbidden", "Attention write requires a permitted concurrent action or job", { text_key: "common.error.forbidden" });
       return scope;
     },
   };
@@ -107,7 +107,7 @@ export function pluginAttentionFor(manifest: PluginManifest, context: PluginStar
     findForSubject: subject => reading().findForSubject(subject),
     setStatus: async (entry, status, seenRevision) => {
       const scope = gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION);
-      if (!Number.isSafeInteger(seenRevision) || seenRevision < 1) throw new ActionError("actions.input_invalid", "处理所对应的修订号要是正整数");
+      if (!Number.isSafeInteger(seenRevision) || seenRevision < 1) throw new ActionError("actions.input_invalid", "Attention revision must be a positive integer", { text_key: "common.error.invalid" });
       // A call stopped, revoked or cancelled while it waited writes nothing (S-18): its `beforeEffect`, then the same checks again.
       if ("definition" in scope) { await scope.caller.beforeEffect(); gate.write(PLUGIN_ATTENTION_WRITE_PERMISSION); }
       const reader = attentionReader(main, home, projectId);

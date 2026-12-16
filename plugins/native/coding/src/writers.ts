@@ -10,7 +10,7 @@
  */
 
 import type { WriterFileTarget, WriterWorktree } from "./git-actions.js";
-import { codingLocalFailure, codingText } from "./words.js";
+import { codingErrors, codingText } from "./words.js";
 
 /** How far a slot got toward having somewhere to work. */
 export type WriterAssignment =
@@ -173,12 +173,12 @@ export function projectWriterChanges(input: ChangesProjectionInput): WriterChang
  */
 export interface CodingWriterAssignment { worktree_id: string; task: string }
 export function codingWriterAssignments(value: unknown, requireTasks = false): CodingWriterAssignment[] {
-  if (!Array.isArray(value) || value.length > 4 || requireTasks && !value.length) throw codingLocalFailure("coding.server.writers-count", "请为 1–4 个独立工作树填写分工");
+  if (!Array.isArray(value) || value.length > 4 || requireTasks && !value.length) throw codingErrors.invalid("Invalid number of writer assignments", { key: "coding.server.writers-count" });
   const rows = value.map(row => {
     if (!row || typeof row !== "object" || typeof row.worktree_id !== "string" || !/^[A-Za-z0-9][A-Za-z0-9._~-]{0,63}$/.test(row.worktree_id)
-      || typeof row.task !== "string" || requireTasks && !row.task.trim()) throw codingLocalFailure("coding.server.writers-task-shape", "分工必须包含独立工作树与任务");
+      || typeof row.task !== "string" || requireTasks && !row.task.trim()) throw codingErrors.invalid("Incomplete writer assignment", { key: "coding.server.writers-task-shape" });
     return { worktree_id: row.worktree_id, task: row.task };
   });
-  if (new Set(rows.map(row => row.worktree_id)).size !== rows.length) throw codingLocalFailure("coding.server.writers-duplicate", "同一个工作树不能重复分配");
+  if (new Set(rows.map(row => row.worktree_id)).size !== rows.length) throw codingErrors.invalid("Duplicate worktree assignment", { key: "coding.server.writers-duplicate" });
   return rows;
 }

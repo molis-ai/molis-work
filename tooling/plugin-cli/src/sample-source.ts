@@ -95,7 +95,7 @@ export default definePlugin({
     }
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
-      if (!result) throw sampleErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
+      if (!result) throw sampleErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
       return { version_uuid: result.version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {

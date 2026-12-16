@@ -1,4 +1,4 @@
-import { sessionsErrors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
+import { sessionsErrors as errors, type ExternalSessionEntry } from "@molis-ai/molis-work-contracts/services/sessions";
 import { isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import type { AdapterDiscoveryBatch, AdapterReadOutput, AdapterSourceContext, ExternalSessionSourceAdapter } from "../ports.js";
 import {
@@ -230,7 +230,7 @@ export const piAgentAdapter: ExternalSessionSourceAdapter = {
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
     if (!context.root || !isValidNativeId(nativeId)) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("Missing session root or invalid native session ID", { key: "common.error.not-found" });
     }
     const walked = await walkFilesUnderRoot(context.ports, context.root, signal, 4);
     let matchedRelative: string | null = null;
@@ -254,7 +254,7 @@ export const piAgentAdapter: ExternalSessionSourceAdapter = {
       }
     }
     if (!matchedRelative) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("External session not found", { key: "workbench.sessions.error.not-found" });
     }
 
     const root = context.root;

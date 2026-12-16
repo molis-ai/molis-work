@@ -42,7 +42,7 @@ export function decideMissedPull(_feed: FeedApplication, _projectId: string, _in
 
 export function createFeedRunsHandlers(projectId: string, ports: { feed(): FeedApplication; now?(): Date }): ActionHandlerBinding[] {
   const here = (caller: ActionExecutionContext) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "这件事不属于这个项目");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Missed pull belongs to another project", { text_key: "common.error.forbidden" });
   };
   return [
     bindActionHandler(feedRunsActions.overview, (input, caller) => { here(caller); return feedRunsOverview(ports.feed(), projectId, input); }),

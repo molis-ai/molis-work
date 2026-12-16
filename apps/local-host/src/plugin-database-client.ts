@@ -17,11 +17,15 @@ import type { ProjectTrustedDecision } from "@molis-ai/molis-work-contracts/serv
  * library in the Home is a bare `node:sqlite` connection, which compiles the first of two statements, runs it and drops the second without a word.
  */
 export function assertReadStatement(sql: string): void {
-  if (!/^\s*(SELECT|WITH)\b/iu.test(sql)) throw new Error("读取仅接受 SELECT 或 WITH 查询，不提供连接管理或跨库指令");
+  if (!/^\s*(SELECT|WITH)\b/iu.test(sql)) throw new ActionError("actions.forbidden", "Plugin reads require SELECT or WITH", {
+    text_key: "common.error.forbidden", details: { reason: "read_statement_required" },
+  });
   readSqlStatementShape(sql);
 }
 export function assertWriteStatement(sql: string): void {
-  if (!/^\s*(INSERT|UPDATE|DELETE)\b/iu.test(sql)) throw new Error("事务写入仅接受 INSERT、UPDATE 或 DELETE");
+  if (!/^\s*(INSERT|UPDATE|DELETE)\b/iu.test(sql)) throw new ActionError("actions.forbidden", "Plugin writes require INSERT, UPDATE or DELETE", {
+    text_key: "common.error.forbidden", details: { reason: "write_statement_required" },
+  });
   readSqlStatementShape(sql);
 }
 
@@ -105,7 +109,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
   const { reader, writer } = connections;
   const perform = <T>(db: Connection, sql: string, parameters: readonly PluginSqlValue[], mode: "read" | "write", run: () => T): T => connections.perform ? connections.perform(db, sql, parameters, mode, run) : run();
   const permit = (permission: string) => {
-    if (closed()) throw new ActionError("actions.plugin_unavailable", "插件数据库已关闭");
+    if (closed()) throw new ActionError("actions.plugin_unavailable", "Plugin database is closed", { text_key: "common.error.unavailable" });
     authorize("storage:private"); authorize(permission);
   };
   const permitWrite = (privateStorage = true) => { permit(declaration.write_permission); assertPluginActionCurrent(instance, privateStorage && connections.projectId ? "private-storage" : undefined); };
@@ -148,14 +152,14 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
   function writeNow<T>(write: (transaction: PluginDatabaseTransaction) => T): T {
     permitWrite();
     const decision = projectReviewForWrite(connections.projectId, instance);
-    if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "本人决定需要项目库事务");
+    if (decision && !connections.joinProjectDecision) throw new ActionError("actions.forbidden", "Personal decision requires a project transaction", { text_key: "common.error.forbidden" });
     const decisionControl = decision && projectReviewCommitControl(instance);
     let active = true;
     const check = (privateStorage = true) => {
-      if (!active) throw new ActionError("actions.forbidden", "事务已结束，不能继续访问");
+      if (!active) throw new ActionError("actions.forbidden", "Plugin transaction has ended", { text_key: "common.error.forbidden" });
       // SQLite rolls the whole transaction back by itself on some errors (SQLITE_FULL, IOERR, NOMEM); a statement after that would
       // land in autocommit, half of the plugin's write.
-      if (!connections.inTransaction()) throw new ActionError("actions.forbidden", "事务已被数据库回滚，不能继续访问");
+      if (!connections.inTransaction()) throw new ActionError("actions.forbidden", "Plugin transaction was rolled back", { text_key: "common.error.forbidden" });
       permitWrite(privateStorage);
     };
     // A transaction that touched no row is no change to tell the pages about (Schedule reconciles every few seconds).
@@ -184,7 +188,7 @@ export function pluginDatabaseClient<Connection extends PluginDatabaseConnection
       });
       binding = bindPluginTransaction(handle, client, check, hooks);
       if (decision) record = connections.joinProjectDecision!(decision, check);
-      const value = requireSynchronous(write(handle), "插件数据库事务必须同步完成，不能包含异步等待");
+      const value = requireSynchronous(write(handle), "Plugin database transactions must be synchronous");
       if (record && connections.freezeProjectOutcome) record = connections.freezeProjectOutcome(record) ?? record;
       return value;
     }, {

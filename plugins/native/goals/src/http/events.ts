@@ -1,6 +1,6 @@
-import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginRouteBinding, PluginRouteResponse } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { goalsRoute } from "./failure.js";
+import { goalsFailure, goalsRoute } from "./failure.js";
 import { randomUUID } from "node:crypto";
 import type { GoalsRouteContext, GoalsRoutePorts } from "./types.js";
 import type { EventWriteCommon, GoalDocumentHistoryQuery } from "../action-schema.js";
@@ -14,7 +14,7 @@ export function goalEventRoutes(ports: GoalsRoutePorts): PluginRouteBinding[] {
   return [
     goalsRoute("goals.history-read", ports, async (context) => {
       const result = await context.actions.invoke(goalsActions.historyItem, { goal_id: context.params.goalId!, item_id: context.params.itemId! });
-      if (!result) return { status: 404, body: { error: "历史记录不存在", code: "goals.event.not_found" } };
+      if (!result) return goalsFailure(new ActionError("goals.event.not_found", "Goal history record not found", { kind: "not_found", text_key: "goals.error.event.not-found" }));
       return { status: 200, body: result };
     }),
     goalsRoute("goals.event-read", ports, async (context) =>
@@ -86,7 +86,7 @@ const EVENT_WRITERS = {
   }),
   "event-close": (actions, common, body) => {
     const kind = goalEventClosureKinds.find(value => value === body.kind);
-    if (!kind) throw goalErrors["goals.event_closure.invalid_kind"]("收尾类型只能是 complete 或 cancel");
+    if (!kind) throw goalErrors["goals.event_closure.invalid_kind"]("Closure kind must be complete or cancel", { key: "goals.error.event-closure.invalid-kind" });
     return actions.invoke(goalsActions.close, {
       ...common,
       kind,
@@ -129,6 +129,6 @@ function optionalInt(value: unknown, name: string): number | undefined {
 
 function requiredInt(value: unknown, name: string): number {
   const number = Number(value);
-  if (!Number.isInteger(number)) throw Object.assign(new Error(`${name} 必须是整数`), { code: "goals.event_http.invalid_version" });
+  if (!Number.isInteger(number)) throw new ActionError("goals.event_http.invalid_version", `${name} must be an integer`, { text_key: "common.error.invalid" });
   return number;
 }

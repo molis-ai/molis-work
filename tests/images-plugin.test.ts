@@ -56,7 +56,9 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal(forged.status, 202, await forged.clone().text());
   const forgedJob: ImageJob = (await forged.json()).job;
   assert.equal(forgedJob.project_id, one.project_id);
-  assert.equal((await f.request(second + `/jobs/${forgedJob.id}`)).status, 404);
+  const hidden = await f.request(second + `/jobs/${forgedJob.id}`);
+  assert.equal(hidden.status, 404);
+  assert.partialDeepStrictEqual(await hidden.json(), { code: "images.not_found", text_key: "images.error.job-not-found" });
   assert.equal((await post(first + "/jobs", { prompt: "x".repeat(170_000) })).status, 413);
   const accepted = await post(first + "/jobs", { request_id: "real", connection_id: connection.id, prompt: "HTTP image" });
   assert.equal(accepted.status, 202, await accepted.clone().text());
@@ -77,6 +79,9 @@ test("W5-01-IMGPORT-02 HTTP Runtime binds project identity, reads bytes and save
   assert.equal(job.status, "succeeded"); assert.equal(job.project_id, one.project_id);
   const imagePath = `/jobs/${job.id}/images/${job.images[0]!.id}`;
   assert.equal((await f.request(second + imagePath)).status, 404);
+  const missing = await f.request(first + `/jobs/${job.id}/images/missing`);
+  assert.equal(missing.status, 404);
+  assert.partialDeepStrictEqual(await missing.json(), { code: "images.not_found", text_key: "images.error.image-not-found" });
   const image = await f.request(first + imagePath);
   assert.equal(image.status, 200); assert.match(image.headers.get("content-type") ?? "", /image\/png/);
   assert.match(image.headers.get("content-disposition") ?? "", /^inline;/);

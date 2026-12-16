@@ -126,10 +126,10 @@ export function roundGateway(
             if (stopping()) throw new Error("The original round is stopping.");
             requireSynchronous(input.assertBeforeDispatch?.(), "最终授权检查必须同步完成");
           }
+          const trustedRead = await mcp?.prepare(context.origin, context.toolName, context.input);
           const verdict = actionTools && "writes" in actionTools && actionTools.writes?.has(context.toolName)
-            ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback);
+            ? actionWorkVerdict(work, feedback) : workToolVerdict(work, context, feedback, trustedRead);
           if (verdict?.kind === "deny") return verdict;
-          await mcp?.prepare(context.origin, context.toolName, context.input);
           let reason: AgentToolActivity["failure_reason"] | null = null;
           const directory = gateway ?? (context.toolName === GATEWAY_TOOLS.change ? queryGateway : undefined);
           const problem = directory ? await gatewayProblem(directory, context.toolName, context.input, gatewayTools?.known, gatewayTools?.offered, { calls: reviews, origin: context.origin }, value => { reason = value; }) : null;

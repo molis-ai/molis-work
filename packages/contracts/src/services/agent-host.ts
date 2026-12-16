@@ -150,7 +150,11 @@ export type {
   AgentWriteCheckError,
   AgentWriteChecks,
 } from "./agent-host-reviews.js";
+export { mcpToolEffect } from "./agent-host-ports.js";
 export type {
+  AgentValidatedMcpTool,
+  AgentMcpToolFacts,
+  McpToolAnnotations,
   AgentCheckpoint,
   AgentCheckpointsCapability,
   AgentSkillOwner,

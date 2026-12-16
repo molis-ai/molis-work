@@ -778,7 +778,7 @@ const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
 const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
-const server = (id: string) => ({ id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
+const server = (id: string) => ({ id, connection_identity: id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-library-"));
@@ -818,7 +818,7 @@ async function librarySetup(t: TestContext, home = false) {
       validateSources: async () => [], validate: async () => [],
       // Listing brings the project's directory up to what the servers offer: the Host asks for their tools (`tooling` holds that read).
       tools: async (owner: { plugin_id: string }) => { seen.push(["mcp.tools", owner]); await tooling.current;
-        return [{ server: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: "", input_schema: { type: "object" } }]; },
+        return [{ server: "s1", trusted_read: false, connection_identity: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: "", input_schema: { type: "object" } }]; },
       live: () => false, call: unused,
     },
     collaboration: {

@@ -1,7 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import type { EffectOrigin, ExactRef, Runtime } from "@prologue/sdk";
 import type { AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { ReviewDecisionControl } from "../review-decisions.js";
 import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
 import type { HeldMcpTool, McpDispatch, McpTransport } from "./prologue-mcp-dispatch.js";
 import type { PrologueStartInput } from "./prologue-ports.js";
@@ -11,7 +10,6 @@ interface Call {
   readonly origin: EffectOrigin;
   readonly held: HeldMcpTool;
   effect?: ExactRef<"effect">;
-  permission?: ReviewDecisionControl;
   used: boolean;
 }
 
@@ -28,8 +26,7 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       if (choices.length !== 1) return undefined;
       const call = choices[0]!, held = call.held;
       call.used = true;
-      return { ...held, assertCurrent: () => { held.assertCurrent(); call.permission?.assertCurrent(); },
-        beforeEffect: async () => { await held.beforeEffect(); await call.permission?.beforeEffect(); } };
+      return held;
     },
     read(matches) {
       const possible = [...readers.values()].filter(matches);
@@ -56,19 +53,17 @@ export function roundMcp(runtime: Runtime, library: ReturnType<typeof createProl
       }
       if (calls.has(key)) throw new Error("原 MCP 调用编号正在使用");
       const held = await library.holdTool(owner, ref, args as Record<string, unknown>);
+      if (input.provenance.frozen.execution !== "workspace-write" && !held.trusted_read) throw new Error("当前角色只允许读取");
       await held.beforeEffect(); held.assertCurrent();
       calls.set(key, { name, origin, held, used: false });
+      return held.trusted_read;
     },
     approval(effect: ExactRef<"effect">, origin: EffectOrigin | undefined, name: string, args: unknown) {
       const call = origin?.toolCall && calls.get(origin.toolCall);
       if (!call || call.name !== name || call.origin.run !== origin?.run || call.origin.session !== origin?.session
         || !isDeepStrictEqual(args, call.held.args) || call.effect && call.effect.id !== effect.id) return undefined;
       call.effect = effect;
-      const activate = (permission: ReviewDecisionControl) => {
-        if (call.used || calls.get(origin!.toolCall!) !== call) throw new Error("原 MCP 操作已结束");
-        call.permission = permission;
-      };
-      return { ...call.held, activate };
+      return call.held;
     },
     release(callId: string) { calls.delete(callId); },
   };

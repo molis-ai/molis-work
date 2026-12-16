@@ -819,7 +819,7 @@ test("MCP selections require declared authority, canonical provenance and exact 
   const adapter=adapterFor({runtimeId:'prologue',supported:['mcp','text-edit','command'],onCancel:()=>cancels++,mcpLibrary:{
     list:async()=>[],save:async()=>{throw new Error('unused');},control:async()=>{},
     validateSources:async(_owner,refs)=>[...refs],
-    validate:async(owner,refs)=>{assert.deepEqual(owner,granted.mcp_owner);assert.deepEqual(refs,[{...selected,server_label:'forged label'}]);return [{...selected,server_label:'Canonical service'}];},
+    validate:async(owner,refs)=>{assert.deepEqual(owner,granted.mcp_owner);assert.deepEqual(refs,[{...selected,server_label:'forged label'}]);return [{...selected,server_label:'Canonical service',trusted_read:false,connection_identity:'source'}];},
   }});
   const original=adapter.start.bind(adapter);
   adapter.start=async request=>{starts++;assert.equal(request.mcp_tools?.[0]?.server_label,'Canonical service');const run=await original(request);run.frozen.mcp_tools=structuredClone(request.mcp_tools!);return run;};

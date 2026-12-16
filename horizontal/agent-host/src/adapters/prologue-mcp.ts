@@ -6,6 +6,9 @@ import { realpath } from "node:fs/promises";
 import { realpathSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
+import { mcpReadTrust, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { mcpToolEffect, type McpToolAnnotations } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { projectScope } from "../review-permissions.js";
 import type { AgentMcpSourceRef, AgentMcpLibrary, AgentMcpOperationControl, AgentMcpServerInput, AgentMcpServerView, AgentMcpToolDescriptor, AgentMcpToolRef, AgentSkillOwner } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { canonicalJsonText, createInFlightCoalescer } from "@molis-ai/molis-work-plugin-sdk";
@@ -16,6 +19,9 @@ import type { HeldMcpTool, McpTransport } from "./prologue-mcp-dispatch.js";
 import { agentErrors } from "../errors.js";
 
 export type HostMcpConnection = string | { credentialRef?: string; revision: string;
+  /** A credential change may refresh this transport, a different source must not. */
+  identity?: string;
+  assertSourceCurrent?: () => void;
   /** Trusted synchronous check of this resolution's original source; never saved in SDK configuration. */
   assertCurrent?: () => void } | null;
 type McpControl = ReviewDecisionControl & { signal?: AbortSignal };
@@ -195,6 +201,7 @@ async function listMcpConfigurations(runtime: Runtime, view: (saved: Saved, vers
 }
 
 interface McpLibraryOptions {
+  permissions: UnifiedPermissionService;
   withStorageGuard<T>(control: ReviewDecisionControl, operation: () => Promise<T>): Promise<T>;
   withDispatchGuard<T>(guard: DispatchControl, operation: () => Promise<T>): Promise<T>;
   requestGuard(transport: McpTransport): McpRequestGuard;
@@ -235,10 +242,11 @@ async function closeConnections(state: Pick<McpState, "runtime" | "transports" |
   if (firstError !== undefined) throw firstError;
 }
 
-function serverView(runtime: Runtime, saved: Saved, version: number, busy: ReadonlyMap<string, { action: string }>, errors: ReadonlyMap<string, string>): AgentMcpServerView {
+function serverView(runtime: Runtime, saved: Saved, version: number, transports: ReadonlyMap<string, McpTransport>, busy: ReadonlyMap<string, { action: string }>, errors: ReadonlyMap<string, string>): AgentMcpServerView {
   const conn = findConnection(runtime, mcpConnectionId({ server: saved.id, configuration_version: version }));
   const tools = conn?.health === "connected" ? runtime.mcp.snapshotOf(conn.ref).tools.map(tool => ({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, description: tool.description })) : [];
-  return { id: saved.id, version, label: saved.label, enabled: saved.enabled, transport: saved.transport, timeout_ms: saved.timeout_ms,
+  const connection_identity = conn && transports.get(conn.id)?.identity || projectIdentity(saved);
+  return { id: saved.id, version, connection_identity, label: saved.label, enabled: saved.enabled, transport: saved.transport, timeout_ms: saved.timeout_ms,
     ...(saved.transport === "stdio" ? { directory: saved.directory, executable: saved.executable, argv: saved.argv } : { endpoint: saved.endpoint }),
     credential: saved.credential_ref || saved.auth_connection_id ? "present" : "none",
     ...(saved.auth_connection_id ? { auth_connection_id: saved.auth_connection_id } : {}),
@@ -256,7 +264,9 @@ async function resolveHostCredential(options: McpLibraryOptions, saved: Saved, c
   exchange.assertCurrent();
   const credentialRef = ref ? await options.credentialRefFor!(ref, exchange) : undefined;
   exchange.assertCurrent();
-  return { credentialRef, revision: typeof resolved === "string" ? undefined : resolved.revision, assertCurrent };
+  return { credentialRef, revision: typeof resolved === "string" ? undefined : resolved.revision, assertCurrent,
+    identity: typeof resolved === "string" ? undefined : resolved.identity,
+    assertSourceCurrent: typeof resolved === "string" ? undefined : resolved.assertSourceCurrent };
 }
 
 /** The configuration a save stores, checked per transport; an HTTP server's new credential is handed back to discard if the save fails. */
@@ -278,9 +288,10 @@ async function savedConfiguration(owner: AgentSkillOwner, id: string, input: Age
 
 /** What connecting and checking a configuration share with the library that owns it. */
 interface McpState {
+  permissions: UnifiedPermissionService;
   runtime: Runtime;
   transports: Map<string, McpTransport>;
-  linked: Map<string, { account: string; credential?: string; revision?: string }>;
+  linked: Map<string, { account: string; refresh?: boolean; credential?: string; revision?: string; identity?: string; assertSourceCurrent?: () => void }>;
   invalidated: Set<string>;
   held(owner: AgentSkillOwner, id: string): Promise<Held>;
   assertDirectory(saved: Saved): Promise<void>;
@@ -317,7 +328,7 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
     await dispatch.beforeEffect();
     dispatch.assertCurrent();
     const root = await runtime.workspace.authorize({ path: saved.directory!.canonical_path });
-    const identity = control.identity && connectionDigest([connectionId, saved.transport, control.identity]);
+    const identity = projectIdentity(saved, control.identity);
     const transport: Extract<McpTransport, { kind: "stdio" }> = { source: id, connection: connectionId, kind: "stdio", control, identity };
     await connectTransport(state, transport, dispatch,
       () => runtime.connectMcp({ ref: conn.ref, signal: abort.signal, transport: { kind: "stdio", rootRef: root.ref,
@@ -327,22 +338,22 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
   } else {
     if (saved.credential_ref) throw agentErrors.mcp_refused("这个 MCP 的凭据没有持久保存，请重新填写认证信息或选择已有连接");
     let credentialRef: ExactRef<"credential"> | undefined;
-    let sourceCurrent: (() => void) | undefined, revision: string | undefined;
+    let sourceCurrent: (() => void) | undefined, sourceIdentity: string | undefined;
     if (saved.auth_connection_id) {
       linked.set(saved.id, { account: saved.auth_connection_id });
       const host = await state.resolveHost(saved, dispatch);
       credentialRef = host.credentialRef;
       sourceCurrent = host.assertCurrent;
-      revision = host.revision;
-      linked.set(saved.id, { account: saved.auth_connection_id, credential: JSON.stringify(credentialRef), revision: host.revision });
+      sourceIdentity = host.identity;
+      linked.set(saved.id, { account: saved.auth_connection_id, credential: JSON.stringify(credentialRef), revision: host.revision,
+        identity: host.identity, assertSourceCurrent: host.assertSourceCurrent });
     }
     if (invalidated.has(id)) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
     const assertCurrent = () => {
       requireSynchronous(sourceCurrent?.());
       if (invalidated.has(id)) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
     };
-    const identity = !saved.auth_connection_id || revision && sourceCurrent
-      ? connectionDigest([connectionId, saved.transport, saved.auth_connection_id, revision]) : undefined;
+    const identity = !saved.auth_connection_id || sourceIdentity && sourceCurrent ? projectIdentity(saved, sourceIdentity) : undefined;
     const transport: McpTransport = { source: id, connection: connectionId, kind: "http", endpoint: saved.endpoint_url!, credential: credentialRef, identity,
       control: { beforeEffect: assertCurrent, assertCurrent } };
     await connectTransport(state, transport, dispatch,
@@ -355,10 +366,17 @@ async function connectConfiguration(state: McpState, { saved }: Held, connection
   runtime.adoptMcpTools(conn.ref);
 }
 
-const connectionDigest = (identity: readonly (string | undefined)[]) => createHash("sha256").update(JSON.stringify(identity)).digest("hex");
+/** D-22. Neither an SDK configuration counter nor a token timestamp identifies the server. */
+function projectIdentity(saved: Saved, source?: string) {
+  const target = saved.transport === "stdio" ? [saved.directory?.canonical_path, saved.executable, saved.argv]
+    : [saved.endpoint_url, saved.auth_connection_id];
+  return createHash("sha256").update(JSON.stringify([saved.project_id, saved.plugin_id, saved.id, saved.transport, target, source])).digest("hex");
+}
 
 function holdMcpTransport(state: McpState, owner: AgentSkillOwner, ref: AgentMcpSourceRef): Promise<McpTransport> {
-  return state.held(owner, ref.server).then(({ saved, version }) => {
+  return state.held(owner, ref.server).then(async ({ saved, version }) => {
+    // Only a notified same-source credential change needs a mid-round reconnect.
+    if (saved.enabled && state.linked.get(saved.id)?.refresh) await state.refreshSelected(saved);
     const id = mcpConnectionId({ server: saved.id, configuration_version: version }), transport = state.transports.get(id);
     if (!saved.enabled || !transport || findConnection(state.runtime, id)?.health !== "connected") {
       throw agentErrors.mcp_refused("原 MCP 连接已断开或停用，请重新连接");
@@ -370,19 +388,31 @@ function holdMcpTransport(state: McpState, owner: AgentSkillOwner, ref: AgentMcp
 
 async function holdMcpTool(state: McpState, owner: AgentSkillOwner, ref: AgentMcpToolRef, args: Readonly<Record<string, unknown>>): Promise<HeldMcpTool> {
   const transport = await holdMcpTransport(state, owner, ref);
-  const assertCurrent = () => {
+  const liveTool = () => {
     const conn = findConnection(state.runtime, transport.connection);
-    if (state.transports.get(transport.connection) !== transport || conn?.health !== "connected"
-      || !state.runtime.mcp.snapshotOf(conn.ref).tools.some(tool => tool.name === ref.tool)) {
+    if (state.transports.get(transport.connection) !== transport || conn?.health !== "connected") return undefined;
+    return state.runtime.mcp.snapshotOf(conn.ref).tools.find(tool => tool.name === ref.tool);
+  };
+  const original = liveTool(), identity = transport.identity, scope = projectScope(owner.project_id);
+  if (!original || mcpToolVersion(original) !== ref.version
+    || identity && "connection_identity" in ref && ref.connection_identity !== identity) {
+    throw agentErrors.mcp_refused("原 MCP 工具或连接已变化，请重新选择");
+  }
+  const annotations = (original as { annotations?: McpToolAnnotations }).annotations;
+  const trust = () => identity && mcpReadTrust(state.permissions, scope, ref.server, identity);
+  const grant = trust(), trusted_read = mcpToolEffect(annotations, !!grant) === "read";
+  const assertCurrent = () => {
+    const current = liveTool();
+    if (!current || !isDeepStrictEqual(current, original) || trusted_read && grant !== trust()) {
       throw agentErrors.mcp_refused("原 MCP 工具或连接已断开，请重新连接");
     }
     transport.control.assertCurrent();
   };
   const beforeEffect = async () => { assertCurrent(); await transport.control.beforeEffect(); assertCurrent(); };
   assertCurrent();
-  const conn = findConnection(state.runtime, transport.connection)!;
-  const liveTool = state.runtime.mcp.snapshotOf(conn.ref).tools.find(tool => tool.name === ref.tool);
-  return { transport, tool: ref.tool, digest: liveTool ? mcpToolVersion(liveTool) : ref.version, args: structuredClone(args), beforeEffect, assertCurrent };
+  const facts = identity ? { scope, server: ref.server, tool: ref.tool, connection_identity: identity,
+    input_schema: structuredClone(original.inputShape as Record<string, unknown>), annotations } : undefined;
+  return { transport, tool: ref.tool, facts, trusted_read, args: structuredClone(args), beforeEffect, assertCurrent };
 }
 
 async function validateMcpSources(state: McpState, owner: AgentSkillOwner, selected: readonly AgentMcpSourceRef[]) {
@@ -410,21 +440,28 @@ async function validateMcpTools(state: McpState, owner: AgentSkillOwner, selecte
     if (!refreshed || refreshed.health !== "connected") throw agentErrors.mcp_refused("MCP 连接已断开，请重新连接");
     const tool = runtime.mcp.snapshotOf(refreshed.ref).tools.find(tool => tool.name === ref.tool);
     if (!tool) throw agentErrors.mcp_refused("MCP 工具已不存在，请重新选择");
-    resolved.push({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version, server_label: saved.label });
+    const identity = state.transports.get(connectionId)?.identity;
+    const trust = identity && mcpReadTrust(state.permissions, projectScope(owner.project_id), saved.id, identity);
+    const annotations = (tool as { annotations?: McpToolAnnotations }).annotations;
+    resolved.push({ server: saved.id, tool: tool.name, version: mcpToolVersion(tool), configuration_version: version,
+      server_label: saved.label, connection_identity: identity ?? projectIdentity(saved), trusted_read: mcpToolEffect(annotations, !!trust) === "read" });
   }
   return resolved;
 }
 
-function connectedTools(runtime: Runtime, servers: readonly AgentMcpServerView[]) {
+function connectedTools({ runtime, permissions }: McpState, owner: AgentSkillOwner, servers: readonly AgentMcpServerView[]) {
   const rows: AgentMcpToolDescriptor[] = [];
   for (const server of servers) {
     const conn = server.health === "connected" ? findConnection(runtime, mcpConnectionId({ server: server.id, configuration_version: server.version })) : undefined;
     if (!conn || !server.enabled) continue;
+    const trust = mcpReadTrust(permissions, projectScope(owner.project_id), server.id, server.connection_identity);
     for (const tool of runtime.mcp.snapshotOf(conn.ref).tools) {
       const annotations = (tool as { annotations?: AgentMcpToolDescriptor["annotations"] }).annotations;
       rows.push({
         server: server.id,
         server_label: server.label,
+        connection_identity: server.connection_identity,
+        trusted_read: mcpToolEffect(annotations, !!trust) === "read",
         configuration_version: server.version,
         tool: tool.name,
         version: mcpToolVersion(tool),
@@ -439,31 +476,42 @@ function connectedTools(runtime: Runtime, servers: readonly AgentMcpServerView[]
 
 /** Configuration belongs to the project; connection, tools and effects belong to SDK. */
 export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOptions) {
-  const linked = new Map<string, { account: string; credential?: string; revision?: string }>();
+  const linked: McpState["linked"] = new Map();
   const transports = new Map<string, McpTransport>();
   const invalidated = new Set<string>();
   const busy = new Map<string, { action: string; abort: AbortController }>();
   const errors = new Map<string, string>();
   const connection = (id: string) => findConnection(runtime, id);
   const held = (owner: AgentSkillOwner, id: string) => heldConfiguration(runtime, owner, id);
-  const view = (saved: Saved, version: number) => serverView(runtime, saved, version, busy, errors);
+  const view = (saved: Saved, version: number) => serverView(runtime, saved, version, transports, busy, errors);
   const close = (id: string, control?: ReviewDecisionControl) => closeConnections({ runtime, transports, withDispatchGuard: options.withDispatchGuard }, id, control);
   const unsubscribe = options.subscribeConnections?.(account => {
     for (const [id, link] of linked) if (link.account === account) {
+      if (link.assertSourceCurrent) {
+        try { link.assertSourceCurrent(); link.refresh = true; continue; }
+        catch { /* A disabled, removed or replaced source ends the transport. */ }
+      }
       invalidated.add(id);
       void close(id).catch(() => { errors.set(id, "账号已变更，请重新连接"); });
     }
   });
   const resolveHost = (saved: Saved, control?: McpControl) => resolveHostCredential(options, saved, control);
+  const credentialsChanged = (id: string, current: Awaited<ReturnType<typeof resolveHost>>) => {
+    const previous = linked.get(id);
+    if (!previous || previous.identity !== current.identity) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
+    // A replacement installation cannot reuse the original process even if it declares the same endpoint.
+    try { previous.assertSourceCurrent?.(); }
+    catch { throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接"); }
+    previous.refresh = false;
+    return previous.revision !== current.revision || previous.credential !== JSON.stringify(current.credentialRef);
+  };
   const refreshSelectedUnderLock = async (record: Held, connectionId: string, abort: AbortController, dispatch: McpControl) => {
     const { saved } = record;
     if (!saved.auth_connection_id) return undefined;
     try {
       if (invalidated.has(saved.id)) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
       const current = await resolveHost(saved, dispatch);
-      const previous = linked.get(saved.id);
-      if (!previous || previous.revision !== current.revision) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
-      if (previous.credential !== JSON.stringify(current.credentialRef)) {
+      if (credentialsChanged(saved.id, current)) {
         await close(saved.id, dispatch);
         await connectConfiguration(state, record, connectionId, abort, dispatch);
       }
@@ -477,9 +525,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     try {
       if (invalidated.has(saved.id)) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
       const current = await resolveHost(saved, dispatch);
-      const previous = linked.get(saved.id);
-      if (!previous || previous.revision !== current.revision) throw agentErrors.mcp_refused("MCP 账号已改变，请重新连接");
-      if (previous.credential !== JSON.stringify(current.credentialRef)) {
+      if (credentialsChanged(saved.id, current)) {
         await close(saved.id, dispatch);
         await library.control(saved, saved.id, "connect", callOptions);
       }
@@ -535,7 +581,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
     assertCurrent();
     return { assertCurrent, beforeEffect: async () => { await assertDirectory(saved); assertCurrent(); } };
   };
-  const state: McpState = { runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard,
+  const state: McpState = { permissions: options.permissions, runtime, transports, linked, invalidated, held, assertDirectory, holdDirectory, resolveHost, withDispatchGuard: options.withDispatchGuard,
     requestGuard: options.requestGuard, refreshSelected };
   type ReconnectParticipant = {
     readonly signal?: AbortSignal;
@@ -751,7 +797,7 @@ export function createPrologueMcpLibrary(runtime: Runtime, options: McpLibraryOp
       });
     },
     validateSources: (owner, selected) => validateMcpSources(state, owner, selected),
-    async tools(owner) { return connectedTools(runtime, await library.list(owner)); },
+    async tools(owner) { return connectedTools(state, owner, await library.list(owner)); },
     live(ref) {
       const conn = connection(mcpConnectionId(ref))
         ?? runtime.mcp.list().find(item => item.id.startsWith(`${ref.server}@`) && item.health === "connected");
@@ -805,6 +851,10 @@ async function callMcpTool(state: McpState, library: AgentMcpLibrary,
     assertSourceCurrent?.();
     const [checked] = await library.validate(owner, [ref], { ...callOptions, beforeDispatch, assertCurrent });
     assertSourceCurrent?.();
+    if (!checked || callOptions.connection_identity !== undefined && checked.connection_identity !== callOptions.connection_identity
+      || callOptions.trusted_read !== undefined && (checked.trusted_read !== callOptions.trusted_read || checked.version !== ref.version)) {
+      throw agentErrors.mcp_refused("原 MCP 工具或连接已变化，请重新选择");
+    }
     let dispatched = false;
     const tool = { ...await holdMcpTool(state, owner, checked!, args), onDispatch: () => {
       if (dispatched) throw createPrologueError("EFFECT_RECONCILE_REQUIRED", "The original MCP request was already dispatched.");

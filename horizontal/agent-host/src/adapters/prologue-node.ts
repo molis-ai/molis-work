@@ -261,6 +261,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
     resolve: options.resolveCredential,
   });
   const mcpLibrary = createPrologueMcpLibrary(runtime, {
+    permissions: options.permissions,
     withStorageGuard: (control, operation) => effects.guardStorage({ beforeEffect: control.beforeEffect, assert_current: control.assertCurrent }, operation),
     withDispatchGuard: (guard, operation) => withDispatchControl(dispatchGuards, guard, operation),
     requestGuard: transport => createMcpRequestGuard(transport, dispatchGuards),

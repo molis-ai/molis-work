@@ -180,7 +180,7 @@ export function actionWorkVerdict(work: PrologueWorkDelegation | undefined, feed
   return work.permission.mode === "read-only" ? { kind: "deny", why: feedback("workReadOnly") } : { kind: "ask" };
 }
 
-export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback): HookVerdict | undefined {
+export function workToolVerdict(work: PrologueWorkDelegation | undefined, { toolName, input }: HookContext, feedback: GatewayFeedback, trustedMcpRead = false): HookVerdict | undefined {
   if (!work || work.permission.mode === "original" || !toolName) return;
   work.assertCurrent();
   if (work.permission.mode === "read-only" && (toolName === "board-wait" || toolName === GATEWAY_TOOLS.suggest || toolName === MEMORY_TOOLS.propose || toolName.startsWith(SUGGEST_TOOL_PREFIX))) {
@@ -191,7 +191,7 @@ export function workToolVerdict(work: PrologueWorkDelegation | undefined, { tool
     return { kind: "deny", why: feedback("nonInteractive") };
   }
   if (toolName === "surface-act" && typeof input === "object" && input !== null && "do" in input && input.do === "wait") return;
-  const writes = toolName === "surface-act" || toolName.startsWith("mcp:") || WRITING_TOOLS.has(toolName);
+  const writes = toolName === "surface-act" || toolName.startsWith("mcp:") && !trustedMcpRead || WRITING_TOOLS.has(toolName);
   if (!writes || toolName === MEMORY_TOOLS.remember && work.permission.mode !== "read-only") return;
   return actionWorkVerdict(work, feedback);
 }

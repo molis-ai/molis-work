@@ -277,9 +277,9 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     if (!bound || !field) return;
     const input = field.closest<HTMLElement>(".mw-composer");
     if (!input) return;
-    const at = input.getBoundingClientRect(), box = frame.getBoundingClientRect();
-    const w = Math.round(at.width), l = Math.round(at.left - box.left), key = `${w},${l}`;
-    if (w > 0 && box.width > 0 && key !== col) { col = key; post({ type: "composer-column", id, width: w, left: l }); }
+    const at = input.getBoundingClientRect(), box = frame.getBoundingClientRect(), top = (input.closest(".mw-capsule") ?? input).getBoundingClientRect().top;
+    const w = Math.round(at.width), l = Math.round(at.left - box.left), over = Math.max(0, Math.round(box.bottom - top)), key = `${w},${l},${over}`;
+    if (w > 0 && box.width > 0 && key !== col) { col = key; post({ type: "composer-column", id, width: w, left: l, over }); }
   };
   const measure = new ResizeObserver(sendColumn);
   const apply = () => {
@@ -311,7 +311,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
         if (!handle) return;
         field?.addEventListener("input", typed);
         const input = field?.closest<HTMLElement>(".mw-composer");
-        if (input) { measure.observe(input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
+        if (input) { measure.observe(input.closest(".mw-capsule") ?? input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
         text = field?.value ?? ""; apply();
       },
     };

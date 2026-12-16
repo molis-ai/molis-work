@@ -3,8 +3,6 @@
  * place for the component board's frame and the product's line: which row gives up its note, and where the task float stands. Call it after each draw of a line or a dialog under `root`; it keeps itself right when sizes change.
  * It reads no data and changes no state but scroll positions, a count, and the attributes and properties the sheet reads.
  */
-/** The narrowest a float is drawn: a task card's facts and a conversation's input need this much. */
-const FLOAT_MIN = 320;
 /** A capsule that cannot hold its name whole drops its note first: the name and the state word say more. */
 function fitEvents(scope: ParentNode): void {
   const events = [...scope.querySelectorAll<HTMLElement>(".work-event")]
@@ -17,8 +15,7 @@ function fitEvents(scope: ParentNode): void {
 
 /**
  * A task's card and a sub-agent's conversation take the information column's place (specs/work-line §2「后台任务在哪看」,
- * decision 49): over the column while the conversation is open. A column narrower than the float needs lets the float grow
- * leftwards from its right edge. A dialog with no information column (Home's Assistant) keeps the
+ * decision 49): in the column, as wide as it, while the conversation is open. A dialog with no information column (Home's Assistant) keeps the
  * float beside it, top edges level, or over its right side where there is no room. The sheet places it from these properties;
  * on a phone the sheet makes it a layer that stands clear of the line (`--line-clear`) and ignores the others. It stops
  * watching once the float is gone from the page.
@@ -46,12 +43,10 @@ export function installTaskFloatLayout(float: HTMLElement): () => void {
     const under = whole && tabs?.offsetHeight ? tabs.getBoundingClientRect().bottom + 8 : 0;
     const at = whole ? under ? new DOMRect(whole.left + 12, under, whole.width - 24, Math.max(120, whole.bottom - 12 - under)) : whole : null;
     if (at) {
-      const width = Math.min(Math.max(at.width, FLOAT_MIN), within.width - 20);
-      float.style.setProperty("--col-left", `${Math.max(10, at.right - width - within.left)}px`);
-      float.style.setProperty("--col-width", `${width}px`);
+      float.style.setProperty("--col-left", `${at.left - within.left}px`);
+      float.style.setProperty("--col-width", `${at.width}px`);
       float.style.setProperty("--col-top", `${at.top - within.top}px`);
       float.style.setProperty("--col-height", `${at.height}px`);
-      float.style.setProperty("--col-bottom", `${within.bottom - at.top + 12}px`);
     }
     // With no column to stand in: closed, above the input with its right edge on the composer's (WLN-35); open, beside the dialog or over its right side.
     float.dataset.place = at ? "column" : shut ? "closed" : within.right - box.right >= (panel.width || 340) + 12 ? "beside" : "over";

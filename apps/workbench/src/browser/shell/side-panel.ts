@@ -115,7 +115,6 @@ export const createSidePane = ({
   };
 
   const load = (key: string) => {
-    if (key === "discussion") void globalThis.molisWorkDiscussion?.openInSide?.();
     const frame = frameOf(key);
     if (!frame || frame.getAttribute("src")) return;
     frame.onload = () => {
@@ -175,7 +174,9 @@ export const createSidePane = ({
     }
     for (const key of before) if (!seen.has(key)) say(key, false);
     for (const key of seen) {
-      if (!before.has(key)) load(key);
+      if (key === "discussion" && !before.has(key)) void globalThis.molisWorkDiscussion?.openInSide?.();
+      // A block drawn again in place (its plugin came back) has a new document to load; one already loaded is left alone.
+      load(key);
       if (key === asked?.key) {
         const frame = asked.target ? frameOf(key) : null;
         if (frame) whenLoaded(frame, () => frame.contentWindow?.postMessage({ type: "molis:side-target", target: asked.target }, location.origin));

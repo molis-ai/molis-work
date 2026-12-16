@@ -35,8 +35,11 @@ export function createBarTools() {
       // The tool's own glyph; one whose block is open says so as its tool in the bar would.
       const glyph = tool.querySelector("use")?.getAttribute("href")?.replace("#icon-", "") as PluginIconName | undefined;
       const open = tool.getAttribute("aria-pressed") === "true";
-      menu.insertAdjacentHTML("beforeend", renderMenuItem({ label: tool.ariaLabel || "", iconName: glyph, attrs: { role: "menuitemcheckbox", "aria-checked": String(open) } }));
-      menu.lastElementChild!.addEventListener("click", () => {
+      menu.insertAdjacentHTML("beforeend", renderMenuItem({ label: tool.ariaLabel || "", iconName: glyph }));
+      const item = menu.lastElementChild!;
+      item.role = "menuitemcheckbox";
+      item.ariaChecked = String(open);
+      item.addEventListener("click", () => {
         menu.hidePopover();
         tool.click();
       });

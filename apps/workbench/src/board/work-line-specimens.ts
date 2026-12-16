@@ -82,8 +82,9 @@ const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant
 /** The input with the circle that says how things stand (decision 101), as a read leaves it; while something waits, with what the circle opens. */
 function line(kind: "ok" | "wait" | "empty"): string {
   const e = events(), now = workState(kind === "wait" ? 3 : 0, kind === "empty" ? 0 : 2);
-  const foot = `<div class="workbench-bar" data-work-bar>${renderWorkLine({ slot: input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
-    .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph));
+  const foot = `<div class="workbench-bar" data-work-bar${kind === "wait" ? " data-open" : ""}>${renderWorkLine({ slot: input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
+    .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph))
+    .replaceAll(`"${escapeHtml(workState(0, 0).label)}"`, `"${escapeHtml(now.label)}"`);
   if (kind !== "wait") return foot;
   return foot.replace(/(data-work-pop[^>]*) hidden>/, "$1>").replace('aria-live="polite"></div>',
     `aria-live="polite">${renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel })}</div>`);

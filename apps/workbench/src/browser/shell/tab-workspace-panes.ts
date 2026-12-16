@@ -63,6 +63,12 @@ export function createPanes(
 ) {
   const isCurrent = isCurrentTabWorkspace;
 
+  // The stage says so too: while panes stand side by side and no cover is up, its strips stand in the top strip (styles/workbench-frame.ts).
+  const markSplit = () => {
+    const split = workspace.state.panes.length > 1;
+    workspace.root.toggleAttribute("data-split", split);
+    workspace.root.parentElement!.toggleAttribute("data-split", split && !workspace.state.exclusive);
+  };
   const narrow = () => matchMedia("(max-width: 760px)").matches || workspace.root.hasAttribute("data-split-narrow");
   const paneById = (id: string) => workspace.state.panes.find((pane) => pane.id === id);
   // Search and record jumps ask the workspace document. Bind the ask once, before either the
@@ -290,7 +296,7 @@ export function createPanes(
           }
         }
         workspace.ops.normalizeLayout(workspace.state);
-        workspace.root.toggleAttribute("data-split", workspace.state.panes.length > 1);
+        markSplit();
         workspace.state.panes.forEach((pane) => {
           if (workspace.panesEl.querySelector<HTMLElement>('[data-tab-pane="' + pane.id + '"]')) return;
           const section = document.createElement("section");
@@ -317,7 +323,7 @@ export function createPanes(
         if (!workspace.state.solo) workspace.sidePane?.restore();
       }
       workspace.root.toggleAttribute("data-solo", Boolean(workspace.state.solo));
-      workspace.root.toggleAttribute("data-split", workspace.state.panes.length > 1);
+      markSplit();
       const chromeTabs = workspace.state.panes.length < 2;
       if (workspace.titlebarStrip) {
         workspace.titlebarStrip.hidden = !chromeTabs;

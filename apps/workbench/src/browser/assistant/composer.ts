@@ -147,7 +147,9 @@ export function createComposer({
      turn waits on its question is the receipt chip above the input (ai-input-receipts §4.1), not a control here. */
   const controlsNow = () => {
     if (display.discussionMode) return [];
-    const work = getWork(), list: ComposerControl[] = [];
+    const work = getWork(), list: ComposerControl[] = [], nobody = Boolean(session.project) && !receiverNow();
+    // A new conversation names nobody in the input, so who it goes to is chosen here: the same 「发给」 the tag opens, Characters among them.
+    if (nobody) list.push({ kind: "button", id: "to", label: readText("workbench.assistant-composer.send-to") + " " + readText("workbench.common.assistant"), run: openSendTo });
     // With the side pane shown, its summary (「谁来做」「方式」, the Character) is where these are chosen, as before K3: one place for
     // each choice, so the composer does not repeat them (implementation-plan §3.2's 「更多」 is the narrow composer's fold, not this).
     if (island.hasAttribute("data-side-shown")) return list;
@@ -159,7 +161,7 @@ export function createComposer({
     if (offer && offer.modes.length && (work || !materials.executorSession(targeting.nextExec))) list.push({ kind: "select", id: "mode", label: readText(work ? "workbench.assistant-dock.mode-next-turn" : "workbench.assistant-island.mode-first-turn"),
       options: choices.modeRows(offer).map((mode) => ({ value: mode.id, label: mode.label })), value: work?.executor.kind === "plugin" ? work.executor.mode || offer.default_mode : targeting.nextMode || offer.default_mode,
       change: (value) => void choices.applyMode(value) });
-    if (choices.allowsCharacter()) list.push({ kind: "button", id: "character", label: choices.roleButtonLabel(),
+    if (!nobody && choices.allowsCharacter()) list.push({ kind: "button", id: "character", label: choices.roleButtonLabel(),
       title: readText("workbench.assistant-dock.which-character-carries"), run: choices.openRolePicker });
     return list;
   };

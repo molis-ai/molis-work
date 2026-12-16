@@ -11,7 +11,7 @@ interface Options {
 }
 
 /** The gap between two sheets, and what the information needs to stand beside the conversation. */
-const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 200;
+const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
 
 /**
  * The conversation stands on the input, as wide as it, and what is known about it beside it where there is room: never over the

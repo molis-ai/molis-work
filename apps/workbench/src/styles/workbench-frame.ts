@@ -80,7 +80,7 @@ ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::b
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
    in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
-${STAGE}:has(.tab-workspace[data-split]){z-index:31;pointer-events:none}
+${STAGE}[data-split]{z-index:31;pointer-events:none}
 ${STAGE} .tab-workspace[data-split]:not([data-exclusive]) .tab-workspace-panes{margin-top:calc(var(--desktop-titlebar-height)*-1)}
 ${STAGE} .tab-workspace[data-split] :is(.tab-pane-body,.tab-sash,.tab-strip>*,.tab-scroll>*){pointer-events:auto}
 ${STAGE} .tab-workspace[data-split] :is(.tab-strip,.tab-scroll,.tab-group,.tab-group-pages){pointer-events:none}
@@ -238,6 +238,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel{width:calc(100vw - 22px)}
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
+@media (max-width:600px),(pointer:coarse){${BAR} [data-assistant-island]{--capsule-key:44px}}
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn{min-width:44px}

@@ -623,7 +623,11 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
 
   const MENU = SEND_TO;
   const rows = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent)`;
-  const open = async () => { await browser.click("[data-assistant-composer] [data-composer-receiver]"); await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
+  const open = async () => {
+    // A new conversation names nobody in the input: 更多 holds the way to the same menu.
+    if (await evaluate("Boolean(document.querySelector('[data-assistant-composer] [data-composer-receiver]'))")) await browser.click("[data-assistant-composer] [data-composer-receiver]");
+    else { await browser.click("[data-assistant-composer] [data-composer-more]"); await browser.click("[data-assistant-composer] [data-composer-control=to]"); }
+    await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
   // At now the Assistant is ticked; BLIND-25 lists project discussion alongside the line's events.

@@ -77,11 +77,12 @@ function standIn(root: HTMLElement, field: HTMLTextAreaElement | null, say: { te
   return { mirror, release };
 }
 
-/** The bar's input width and left edge: a page lines its conversation up with it through these variables (§10.4, UIV-19). */
-function applyBarColumn(width: number, left?: number): void {
+/** The bar's input width, left edge and how far it covers the page's foot: a page lines its conversation up with it through these variables (§10.4, UIV-19). */
+function applyBarColumn(width: number, left?: number, over?: number): void {
   const style = document.documentElement.style;
   if (Number.isFinite(width) && width > 0) style.setProperty("--mw-bar-column", Math.round(width) + "px");
   if (Number.isFinite(left)) style.setProperty("--mw-bar-left", Math.round(left!) + "px");
+  if (Number.isFinite(over)) style.setProperty("--mw-bar-over", Math.round(over!) + "px");
 }
 
 interface PickerOpenRequest {
@@ -260,7 +261,7 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
       if (message.type === "composer-ready") { readiness.answer(message); return; }
       if (message.type === "composer-text") { mirror(message.text); return; }
       if (message.type === "composer-materials") { materials = message.materials; files = message.files ?? []; ai.onMaterials?.(); changed(); return; }
-      if (message.type === "composer-column") { applyBarColumn(message.width, message.left); return; }
+      if (message.type === "composer-column") { applyBarColumn(message.width, message.left, message.over); return; }
       if (message.type === "composer-abort") { calls.get(message.call)?.abort(); calls.delete(message.call); return; }
       if (message.type === "composer-act") {
         if (message.act === "command") ai.commands?.find(item => item.slash === message.key)?.run();

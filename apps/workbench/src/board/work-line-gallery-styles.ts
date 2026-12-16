@@ -275,7 +275,7 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   & [data-wl-restore] { justify-self: center; }
   & .workbench-bar[data-work-bar] { position: relative; }
   & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns: minmax(0,1fr) minmax(0,680px) minmax(0,1fr); }
-  & .workbench-bar[data-work-bar]:has([data-work-pop]:not([hidden])) { padding-top: 190px; }
+  & .workbench-bar[data-work-bar][data-open] { padding-top: 190px; }
 
   /* Within the preview a conversation is an inline spread, never a fixed overlay. */
   & .mw-wls__stage { margin: 2px 6px 16px; position: relative; min-width: 0; }

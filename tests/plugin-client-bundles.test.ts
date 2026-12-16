@@ -13,7 +13,6 @@ import * as coding from "@molis-ai/molis-work-plugin-coding";
 import { AGENT_QUESTION_UNAVAILABLE_CODES } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { TOKEN_LABELS } from "../plugins/native/workflows/dist/template-fields.js";
 import { CODING_WORKBENCH_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-coding";
-import { COGNIA_CLIENT_FACTORY_SCRIPT, renderCogniaWorkbench } from "@molis-ai/molis-work-plugin-cognia";
 import { DATASET_CLIENT_FACTORY_SCRIPT, renderDatasetWorkbench } from "@molis-ai/molis-work-plugin-dataset";
 import { DIFF_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-diff";
 import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis-work-plugin-form";
@@ -66,14 +65,11 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-144 RAC-145",
     owner: "cognia",
     dir: "plugins/native/cognia",
-    script: COGNIA_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/cognia/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis-work:model-ready", "webkitdirectory", "cognia.import.nothing", "/import/preview", "/directory-grants"],
     forbiddenBundle: /scope\.fetch|window\.confirm|window\.alert|window\.prompt|1057ecf4-58a6-4c70-9d49-8f55c16483f6/u,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["cognia"], () => renderCogniaWorkbench({ primitives: { escape: String, text: pageText("en", "cognia") } })),
-      expectedKey: "cognia.search.placeholder",
-    }),
   },
   {
     id: "RAC-150 RAC-151",

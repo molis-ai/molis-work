@@ -106,7 +106,12 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
     await writeFile(new URL(name, directory), Buffer.from(screenshot.data, "base64"));
   };
   await capture("held-review-event-card.png");
+  const showInformation = async () => {
+    const toggle = "[data-assistant-side-toggle]";
+    if (await evaluate(`document.querySelector('${toggle}').ariaExpanded === 'false'`)) await click(toggle);
+  };
   await setViewport(1024, 800);
+  await showInformation();
   await waitFor(`innerWidth === 1024 && document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "1024px: the event card fits the page");
   await capture("held-review-event-card-1024.png");
@@ -121,6 +126,7 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   const expand = "[data-work-bar] .work-expand[aria-controls=assistant-panel]";
   await waitFor(`document.readyState === 'complete' && document.documentElement.lang === 'en' && document.querySelector(${JSON.stringify(approval)})?.textContent.trim() === 'Approve' && document.querySelector(${JSON.stringify(expand)})`, 20_000);
   if (await evaluate(`document.querySelector(${JSON.stringify(expand)}).getAttribute('aria-expanded') === 'false'`)) await click(expand);
+  await showInformation();
   await waitFor(`document.querySelector(${JSON.stringify(approval)})?.getClientRects().length`, 15_000);
   const fullChange = kept[0] + ' [data-review-detail="full-change"]';
   await click(fullChange + " > summary");
@@ -143,12 +149,12 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] }, sessionId);
   await waitFor("document.documentElement.dataset.resolvedTheme === 'dark'");
   await setViewport(680, 844);
+  await showInformation();
   await waitFor(`innerWidth === 680 && document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "680px: the event card fits the page");
   await setViewport(390, 844, true);
   await waitFor("innerWidth === 390 && document.querySelector('[data-assistant-panel][data-layout=drawer]')");
-  const information = "[data-assistant-side-toggle]";
-  if (await evaluate(`document.querySelector(${JSON.stringify(information)}).getAttribute('aria-expanded') === 'false'`)) await click(information);
+  await showInformation();
   await waitFor(`document.querySelector(${JSON.stringify(rejection)})?.getClientRects().length`);
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true, "390px: the event card fits the page");
   await capture("held-review-event-card-390-dark.png");
@@ -158,8 +164,17 @@ test("WLHR-02 WLHR-03: the real event card shows each Agent proposal and records
   assert.deepEqual(queue.receipt(ids[1])?.source, { kind: "person", actor_id: LOCAL_PERSON_ACTOR_ID });
   assert.deepEqual(delivered, [[ids[0], "approve"], [ids[1], "reject"]]);
 });
-/** A press by script: a row of a list is pressed whether or not the conversation is open (the lists are drawn either way). */
-async function openEvent(browser: NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>, row: string) {
+type EventBrowser = NonNullable<Awaited<ReturnType<typeof openGoalBrowser>>>;
+
+async function foldConversation(browser: EventBrowser) {
+  if (await browser.evaluate("document.querySelector('button[data-dialog-open]').ariaExpanded === 'true'")) {
+    await browser.click("button[data-dialog-open]");
+    await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden");
+  }
+}
+
+async function openEvent(browser: EventBrowser, row: string) {
+  await foldConversation(browser);
   const target = row.replace("[data-work-lists]", "[data-work-overview]");
   await browser.click("[data-work-state]");
   if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
@@ -216,7 +231,10 @@ test("MLN-06 WLN-20: returning to an item's event restores its conversation, dra
   // A desktop window: the demo project has five more plugins' rows since batch 108, and the default window no longer holds the item list.
   await browser.setViewport(1440, 960);
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + projectId + "/" }, browser.sessionId));
-  const selectItem = (id: string, name: string) => selectMatter(browser, id, name);
+  const selectItem = async (id: string, name: string) => {
+    await foldConversation(browser);
+    await selectMatter(browser, id, name);
+  };
   await selectItem(first, "合同事项");
   const row = `[data-work-lists] [data-work-event*="todo-planned:${task.id}"]`;
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(row)}))`);
@@ -435,7 +453,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   await evaluate(key("key: 'Escape'"));
   await waitFor("document.querySelector('[data-assistant-panel]').hidden");
 
-  // On a desktop the account bar opens notices. Start from another focus target so simply
+  // The personal menu opens notices. Start from another focus target so simply
   // hiding the popup without restoring keyboard focus cannot satisfy either assertion.
   for (const [name, trigger, popup] of [
     ["composer add menu", "[data-assistant-composer] [data-composer-add]", "[data-assistant-composer] .mw-composer__start [data-compose-menu]"],
@@ -450,7 +468,7 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
     await waitFor(`${panel}.hidden`);
     assert.equal(await evaluate(name === "notices" ? "document.activeElement.matches('[data-bar-you]')" : `document.activeElement === ${button}`), true, "Escape returns focus to the button for " + name);
   }
-  await browser.click("[data-dialog-open]");
+  await browser.click("button[data-dialog-open]");
   await browser.click(`[data-info-tab="${list}"]`);
   await waitFor(`!document.querySelector('[data-assistant-panel]').hidden && ${LIST_TAB}.getAttribute('aria-selected') === 'true'`);
   await evaluate(`${EVENT}.focus()`);
@@ -489,14 +507,14 @@ test("WLN-18: at 390 the event's conversation is a layer above the one input and
     await evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))");
     await writeFile(new URL("event-tab-390.png", shot), Buffer.from((await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId)).data, "base64"));
   }
-  const box = await evaluate<{ panel: number; foot: number; input: number; width: boolean; small: number }>(`(() => { const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+  const box = await evaluate<{ panel: number; foot: number; input: number; width: boolean; small: string[] }>(`(() => { const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
     return { panel: Math.round(rect('[data-assistant-panel]').bottom), foot: Math.round(rect('[data-work-line-slot]').top), input: Math.round(rect('[data-assistant-composer] .mw-composer__input').top),
       width: document.documentElement.scrollWidth <= window.innerWidth,
-      small: [...document.querySelectorAll('[data-work-state], [data-dialog-open], [data-assistant-head] .dock-window-action, [data-info-tab]')].filter(node => { const at = node.getBoundingClientRect(); return at.width > 0 && (at.height < 44 || at.width < 44); }).length }; })()`);
+      small: [...document.querySelectorAll('[data-work-state], button[data-dialog-open], [data-assistant-head] .dock-window-action, [data-info-tab]')].filter(node => { const at = node.getBoundingClientRect(); return at.width > 0 && (at.height < 44 || at.width < 44); }).map(node => [node.outerHTML.slice(0,100), node.offsetWidth, node.offsetHeight].join(" ")) }; })()`);
   assert.equal(box.width, true, "no sideways scroll");
-  // Under 960px the foot is the input alone, 办完 · 在办 · 接下来 inside its top right (WLN-18 as §16 rewrote it; the track is gone).
+  // The conversation must leave the input and its work state within reach.
   assert.ok(box.panel <= box.foot + 1 && box.panel <= box.input + 1, `the dialog ends above the input's block and the input (${JSON.stringify(box)})`);
-  assert.equal(box.small, 0, "every target in the foot, the conversation's line and the column's tabs is at least 44px");
+  assert.deepEqual(box.small, [], "every target in the foot, the conversation's line and the column's tabs is at least 44px");
 });
 
 // WLN-32: under the reply that handed a task to the background the conversation says where the task went, with 「改」. The
@@ -606,7 +624,7 @@ test("WLN-03 WLN-40: 「发给」 lists the Assistant, the Characters and the li
 
   const MENU = SEND_TO;
   const rows = `[...${MENU}.querySelectorAll('[role=menuitemradio]')].map(item => item.getAttribute('aria-checked') + ':' + item.querySelector('[data-slot=menu-item-label] > span').textContent)`;
-  const open = async () => { await evaluate(`${TAG}.click()`); await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
+  const open = async () => { await browser.click("[data-assistant-composer] [data-composer-receiver]"); await waitFor(`${MENU}.matches(':popover-open') && ${MENU}.textContent.includes('严格的编辑')`, 15_000); };
   const pick = (label: string) => evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.textContent.includes(${JSON.stringify(label)})).click()`);
 
   // At now the Assistant is ticked; BLIND-25 lists project discussion alongside the line's events.

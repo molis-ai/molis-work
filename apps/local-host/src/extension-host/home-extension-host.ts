@@ -5,6 +5,7 @@
  */
 import { resolve } from "node:path";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { resolveHomeDirectory } from "@molis-ai/molis-work-storage";
 import { catalogWorkspaceRoots } from "../catalog-workspace-roots.js";
 import { ExtensionHost } from "./extension-host.js";
 import { BUILTIN_PLUGINS_DIRECTORY, EXTENSION_HOST_DIRECTORY, extensionHostCodeRoots, extensionHostLaunch, type LocalAccessPolicy } from "./launch.js";
@@ -50,7 +51,8 @@ async function retireNetwork(home: string, pool: HomeHosts): Promise<void> {
 }
 
 export function homeExtensionHost(homeDirectory: string, localAccess?: LocalAccessPolicy): Promise<ExtensionHost> {
-  const home = resolve(homeDirectory);
+  // One Home, one pool, however its path is spelled: a link to it (macOS `/var` → `/private/var`) must not start a second set of processes.
+  const home = resolveHomeDirectory(homeDirectory);
   const tier = accessTierKey(localAccess);
   const pool: HomeHosts = hosts.get(home) ?? { tiers: new Map() };
   if (pool.closing) return Promise.reject(stopped());
@@ -113,13 +115,13 @@ export function standaloneExtensionHost(scopeKey: string): Promise<ExtensionHost
 
 /** Sweep only this Home's existing tiers, without starting a process for a dormant plugin. */
 export async function sweepHomeExtensionHosts(homeDirectory: string, cutoff: number): Promise<void> {
-  const pool = hosts.get(resolve(homeDirectory));
+  const pool = hosts.get(resolveHomeDirectory(homeDirectory));
   if (pool && !pool.closing) await Promise.all([...pool.tiers.values()].map(async host => (await host).sweepIdle(cutoff)));
 }
 
 /** End the Home's ExtensionHost processes (confined and any approved `local_access` tiers): all plugin workers end with them. */
 export async function closeHomeExtensionHost(homeDirectory: string): Promise<void> {
-  const home = resolve(homeDirectory), pool = hosts.get(home);
+  const home = resolveHomeDirectory(homeDirectory), pool = hosts.get(home);
   if (!pool) return;
   return pool.closing ??= (async () => {
     // A pending issue cannot start a worker after stop(). Keep the forwarder listening until every tier has exited.

@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import * as record from "./record-commands.js";
 import * as grid from "./table-commands.js";
 import type { Dataset, DatasetPage, Failure } from "./types.js";
@@ -62,7 +61,12 @@ async function onClick(page: DatasetPage, event: Event): Promise<void> {
     const details = failure.code === "dataset.invalid" ? failure.body?.details : undefined;
     const truncated = details?.truncated === true;
     const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-    page.showNote(truncated ? uiText.text("common.model.answer-truncated") : messageOf(error) || uiText.text("dataset.error.request"), true, reply);
+    if (truncated) page.showNote(uiText.text("common.model.answer-truncated"), true, reply);
+    // Whether the write was done is not known: reading the table again shows it.
+    else page.showFailure(error, undefined, { check_result: () => {
+      const open = s.selected?.id;
+      void page.loadList().then(() => open ? record.openTable(page, open) : undefined).catch((next: unknown) => page.showFailure(next));
+    } }, reply);
   } finally {
     page.setBusy(false);
   }

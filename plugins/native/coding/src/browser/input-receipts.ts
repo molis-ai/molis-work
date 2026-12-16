@@ -46,6 +46,8 @@ export interface InputReceipts {
   act(id: string, run: string): ReceiptActions;
   /** Normal owner reads may prove a lost response succeeded, including an input waiting for the next Run. */
   observe(id: string, keys: readonly (string | undefined)[]): void;
+  /** Whether words sent to this session are still waiting for proof that they arrived. */
+  lost(id: string): boolean;
   /** The bubble a supplement shows while on its way; null when none is. */
   bubble(id: string, run: BubbleRun): HTMLElement | null;
 }
@@ -127,7 +129,9 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
     } catch (error) {
       if (unsure(error) || previouslyLost) {
         sent.lost = true;
-        throw new Error(uiText.text(previouslyLost && !unsure(error) ? "coding.sent.unconfirmed-retry" : "coding.sent.unconfirmed"));
+        // Whether the words arrived is not known: the next step is checking, and sending them again goes under the same key.
+        throw Object.assign(new Error(uiText.text(previouslyLost && !unsure(error) ? "coding.sent.unconfirmed-retry" : "coding.sent.unconfirmed")),
+          { recovery: "check_result" as const });
       }
       if (item === sent) item = null;
       throw error;
@@ -145,6 +149,7 @@ export function inputReceipts({ api, refresh, q, find, landed, receipts }: Input
   return {
     start,
     observe,
+    lost: id => item?.id === id && item.lost === true,
     from(node, first) {
       const one = node?.origins?.[0];
       return one ? receipts.link(q("[data-coding-turns]"), one.input_id, first, "origin") : null;

@@ -7,7 +7,7 @@ import { cursorKey, finishPage, pageSize } from "./pagination.js";
 import { sortKey, viewCounts, viewPage, type ListView, type ViewItem } from "./views.js";
 import { todoErrors } from "./error.js";
 import { writeTodoOverview, removeTodoOverview } from "./overview.js";
-import { changeFromRow, conflict, fromRow, itemRows, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
+import { changeFromRow, fromRow, itemRows, toRow, type ChangeRow, type ItemRow } from "./store-support.js";
 import type { TodoAccess, TodoSql } from "./store-types.js";
 
 type ViewRow = Pick<ItemRow, keyof Omit<ViewItem, "waiting"> | "waiting_json">;
@@ -81,7 +81,7 @@ export abstract class TodoStoreBase {
 
   get(id: string, _access: TodoAccess): TodoItem {
     const row = this.db.get("SELECT * FROM todo_items WHERE id = ?", [id]) as ItemRow | undefined;
-    if (!row) throw todoErrors.not_found("找不到这件待办，可能已被删除");
+    if (!row) throw todoErrors.not_found("To-do not found", { key: "todo.error.not-found" });
     return fromRow(row);
   }
 
@@ -156,7 +156,7 @@ export abstract class TodoStoreBase {
     const result = this.db.run(`UPDATE todo_items SET id = ?, title = ?, notes = ?, status = ?, due_date = ?, due_time = ?,
       planned_date = ?, remind_at = ?, important = ?, waiting_json = ?, sources_json = ?, links_json = ?, edited_fields_json = ?, archived_at = ?,
       completed_at = ?, created_at = ?, updated_at = ?, revision = ?, reminder_acknowledged_at = ?, other_title = ?, notes_marks_json = ? WHERE id = ? AND revision = ?`, [...values, current.id, current.revision]);
-    if (result.changes !== 1) throw conflict();
+    if (result.changes !== 1) throw todoErrors.conflict("To-do revision changed before update", { key: "todo.error.changed" });
     writeTodoOverview(this.db, next);
     this.itemChanged(current, next);
   }

@@ -72,7 +72,7 @@ export class TodoOrganizer {
 
   private visibleRow(id: string, _access: TodoAccess): BatchRow {
     const row = this.db.get("SELECT * FROM todo_batches WHERE batch_id = ?", [id]) as BatchRow | undefined;
-    if (!row) throw todoErrors.not_found("找不到这份整理结果");
+    if (!row) throw todoErrors.not_found("To-do batch not found", { key: "todo.error.batch-not-found" });
     return row;
   }
 
@@ -200,7 +200,7 @@ export class TodoOrganizer {
    */
   exportBatch(id: string): PlacementExport {
     const row = this.db.get("SELECT * FROM todo_batches WHERE batch_id = ?", [id]) as BatchRow | undefined;
-    if (!row) throw todoErrors.not_found("找不到这份整理结果");
+    if (!row) throw todoErrors.not_found("To-do batch not found", { key: "todo.error.batch-not-found" });
     return { subject: { kind: TODO_BATCH_SUBJECT_KIND, id }, revision: String(row.revision), record: batchRecord(row) };
   }
 
@@ -222,7 +222,7 @@ export class TodoOrganizer {
     const here = this.db.get("SELECT * FROM todo_batches WHERE batch_id = ?", [id]) as BatchRow | undefined;
     if (here) {
       if (sameCarriedRecord(batchRecord(here), batchRecord({ ...row, batch_id: id }))) return this.get(id, { actor: "other", actorId: "" });
-      throw todoErrors.conflict("目标位置已经有这份整理结果，而且内容不同；没有覆盖它");
+      throw todoErrors.conflict("Destination has a different version of the batch", { key: "todo.error.batch-destination-conflict" });
     }
     this.db.run(`INSERT INTO todo_batches (batch_id, origin, method, title, body_json, status, created_at, updated_at, revision, request_id)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, [id, row.origin, row.method, row.title, row.body_json, row.status, row.created_at, row.updated_at, row.revision, row.request_id ?? null]);
@@ -234,7 +234,7 @@ export class TodoOrganizer {
   removeCarriedBatch(id: string, revision: string): boolean {
     const row = this.db.get("SELECT revision FROM todo_batches WHERE batch_id = ?", [id]) as { revision: number } | undefined;
     if (!row) return false;
-    if (String(row.revision) !== revision) throw todoErrors.conflict("这份整理结果刚被处理过，请重新打开后再移动");
+    if (String(row.revision) !== revision) throw todoErrors.conflict("To-do batch changed during move", { key: "todo.error.batch-move-changed" });
     const removed = Number(this.db.run("DELETE FROM todo_batches WHERE batch_id = ? AND revision = ?", [id, row.revision]).changes) === 1;
     if (removed) this.store.batchChanged(id);
     return removed;
@@ -253,8 +253,9 @@ export class TodoOrganizer {
       for (const decision of decisions) {
         const index = body.candidates.findIndex(candidate => candidate.candidate_id === decision.candidate_id);
         const candidate = body.candidates[index];
-        if (!candidate) throw todoErrors.not_found("整理结果里没有这一项");
-        if (candidate.decision) throw todoErrors.conflict(`「${candidate.title}」已经处理过了`);
+        if (!candidate) throw todoErrors.not_found("Candidate not found in batch", { key: "todo.error.candidate-not-found" });
+        if (candidate.decision) throw todoErrors.conflict("Candidate already has a decision",
+          { key: "todo.error.candidate-decided", args: { title: candidate.title } });
         const sources = candidate.evidence.map(entry => this.sourceFor(body.materials[entry.material - 1]!, entry.excerpt, candidate, row.origin as TodoBatch["origin"]));
         const keys = [...new Set(candidate.evidence.map(entry => body.materials[entry.material - 1]!.source_key))];
         let itemId: string | null = null;
@@ -276,7 +277,8 @@ export class TodoOrganizer {
           itemId = created.item.id;
           outcome = "added";
         } else {
-          if (!candidate.existing) throw todoErrors.invalid(`「${candidate.title}」没有对应的已有待办`);
+          if (!candidate.existing) throw todoErrors.invalid("Candidate has no matching to-do",
+            { key: "todo.error.candidate-unmatched", args: { title: candidate.title } });
           const target = this.store.get(candidate.existing.item_id, access);
           itemId = target.id;
           // Protection is read from the todo as it is at this moment, not as it was when the batch was made; what is written
@@ -318,7 +320,7 @@ export class TodoOrganizer {
       }
       const status = body.candidates.every(candidate => candidate.decision) ? "done" : "open";
       const updated = this.db.run("UPDATE todo_batches SET body_json = ?, status = ?, updated_at = ?, revision = revision + 1 WHERE batch_id = ? AND revision = ?", [JSON.stringify(body), status, at, batchId, row.revision]);
-      if (updated.changes !== 1) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
+      if (updated.changes !== 1) throw todoErrors.conflict("To-do batch changed before applying decisions", { key: "todo.error.batch-changed" });
     });
     this.store.batchChanged(batchId);
     return { batch: this.get(batchId, access), change_batch_id: changeBatch, results };
@@ -333,7 +335,7 @@ export class TodoOrganizer {
       body.candidates = candidates;
       const changed = this.db.run(`UPDATE todo_batches SET body_json = ?, status = 'done', updated_at = ?,
         revision = revision + 1 WHERE batch_id = ? AND revision = ?`, [JSON.stringify(body), this.store.clock().toISOString(), batchId, row.revision]);
-      if (changed.changes !== 1) throw todoErrors.conflict("这份整理结果已在别处处理过，请重新打开");
+      if (changed.changes !== 1) throw todoErrors.conflict("To-do batch changed before closing", { key: "todo.error.batch-changed" });
       this.store.batchChanged(batchId);
       return this.get(batchId, access);
     });
@@ -399,7 +401,7 @@ function batchRecord(row: BatchRow): PlacementRecord {
 /** The row a carried batch makes here, checked as Todo checks its own (see `putBatch`). */
 function carriedBatch(record: PlacementRecord): BatchRow {
   const keys = Object.keys(record).sort(), expected = [...BATCH_COLUMNS].sort();
-  const invalid = () => todoErrors.invalid("带来的整理结果不完整，没有放进来");
+  const invalid = () => todoErrors.invalid("Invalid to-do batch placement record", { key: "common.error.invalid" });
   if (keys.length !== expected.length || keys.some((key, index) => key !== expected[index])) throw invalid();
   const row = { batch_id: "carried", ...record } as BatchRow;
   if (!["assistant", "onboarding", "manual"].includes(row.origin) || typeof row.method !== "string" || row.method.length > 200 || typeof row.title !== "string"
@@ -408,7 +410,7 @@ function carriedBatch(record: PlacementRecord): BatchRow {
   let body: BatchBody;
   try { body = JSON.parse(row.body_json) as BatchBody; } catch { throw invalid(); }
   if (!body || !Array.isArray(body.materials) || !Array.isArray(body.candidates) || !Array.isArray(body.notes) || body.candidates.length > 2000) throw invalid();
-  if (body.candidates.some(candidate => candidate?.decision?.item_id)) throw todoErrors.conflict("这份整理结果里已经有加进待办的，留在原处");
+  if (body.candidates.some(candidate => candidate?.decision?.item_id)) throw todoErrors.conflict("Cannot transfer a batch with adopted candidates", { key: "todo.error.batch-already-used" });
   const candidates = body.candidates.map(candidate => candidate.existing ? { ...candidate, existing: null, selected: preselected(candidate) } : candidate);
   return { ...row, body_json: JSON.stringify({ ...body, candidates }) };
 }

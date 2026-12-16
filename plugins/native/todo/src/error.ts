@@ -12,3 +12,7 @@ export const todoErrors = defineErrorCodes("todo", {
   /** The model answered, but not with a result Todo can use. */
   model_invalid: "invalid",
 });
+
+export const todoModelRequired = () => ({
+  available: false, code: "actions.model_required", reason: "Todo needs a configured text model", text_key: "common.error.model-required",
+} as const);

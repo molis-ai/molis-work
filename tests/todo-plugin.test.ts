@@ -225,6 +225,13 @@ test("HTTP routes map to the same actions; fixed paths are not read as ids; each
     "where a todo is comes from the page's path; the request's project_id is dropped");
   assert.deepEqual(((await call("personal", "GET", "/items?view=all")).body as { items: { title: string }[] }).items.map(item => item.title), ["个人的事"]);
   assert.equal((await call("project", "GET", `/items/${mine.item.id}`)).status, 404, "the personal todo is not in the project");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const response = await request(`/projects/${here.project_id}${base}/items/${ours.item.id}/archive`,
+      { method: "POST", body: { archived: true }, headers: { "accept-language": locale } });
+    const refusal = await response.json() as { code: string; text_key: string; error: string };
+    assert.deepEqual([response.status, refusal.code, refusal.text_key], [400, "todo.invalid", "todo.error.archive-active"]);
+    assert.equal(refusal.error, pageText(locale, "todo")("todo.error.archive-active", { title: "项目的事" }));
+  }
 
   const second = (await call("project", "POST", "/items", { title: "项目的另一件事" })).body as { item: { id: string } };
   const batch = await call("project", "POST", "/batch", { ids: [ours.item.id, second.item.id], change: { status: "done" } });

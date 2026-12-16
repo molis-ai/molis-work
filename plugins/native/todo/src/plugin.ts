@@ -3,6 +3,7 @@ import { bindPluginActionRoute } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createTodoActionHandlers, todoActions } from "./actions.js";
+import { todoModelRequired } from "./error.js";
 import { todoManifest } from "./manifest.js";
 import { todoOrganizeActions } from "./organize-actions.js";
 import { todoDateActions } from "./date-actions.js";
@@ -23,17 +24,17 @@ export function createTodoPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, methods: todoSkills, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database;
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供待办库");
+    if (!database) throw new ActionError("actions.unredeemed", "Todo needs its plugin database", { text_key: "common.error.unavailable" });
     const stores: TodoStores = {
       read: run => run(new TodoStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "待办的读取不写入"); } })),
+        run: () => { throw new ActionError("actions.execution_failed", "Cannot write through a read-only Todo store", { text_key: "common.error.internal" }); } })),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new TodoStore(transaction))),
     };
     const model = context.services?.model;
     return { views: [todoUiContribution], routes: todoRoutes(context),
       onDue: entry => stores.read(store => todoDue(entry.entry_key, entry.due_at, id => store.find(id))),
       actions: createTodoActionHandlers({ ...stores, fixedVersions: context.services.fixedVersions, ui: context.services?.ui,
-        modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
+        modelAvailability: (): ActionAvailability => model?.availability() ?? todoModelRequired(),
         ...(model ? { complete: (prompt, options) => model.complete(prompt, options) } : {}) }) };
   } };
 }

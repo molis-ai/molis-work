@@ -178,13 +178,15 @@ test("fields land on the todo as it is now; the person's edits are recorded and 
   const byMe = await f.me.invoke(actions.update, { id: created.item.id, read_revision: 1, due_date: "2026-10-05", important: true });
   assert.deepEqual([...byMe.item.edited_fields].sort(), ["due_date", "important"]);
   assert.equal(byMe.item.notes, "预算等小李确认");
-  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, read_revision: byMe.item.revision, important: false }), { code: "todo.forbidden" });
+  await assert.rejects(f.agent.invoke(actions.update, { id: created.item.id, read_revision: byMe.item.revision, important: false }),
+    { code: "todo.forbidden", text_key: "todo.error.importance-user-only" });
   const unchanged = await f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-10-05" });
   assert.equal(unchanged.change_id, null);
   assert.equal(unchanged.item.revision, 3);
   // A day that does not exist and a reminder without its time zone fail the declared formats before Todo sees them.
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: "2026-02-30" }), { code: "actions.input_invalid" });
-  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: null, due_time: "10:00" }), { code: "todo.invalid" });
+  await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, due_date: null, due_time: "10:00" }),
+    { code: "todo.invalid", text_key: "todo.error.due-date-required" });
   await assert.rejects(f.me.invoke(actions.update, { id: created.item.id, remind_at: "2026-10-01T09:00:00" }), { code: "actions.input_invalid" });
   const history = await f.me.invoke(actions.get, { id: created.item.id });
   assert.deepEqual(history.history.items.map(change => [change.kind, change.actor]), [["update", "user"], ["update", "assistant"], ["create", "assistant"]]);
@@ -274,7 +276,8 @@ test("batches apply all or nothing and undo together; an undo never discards a l
 
   const completed = await f.me.invoke(actions.batch, { ids: [a.id, b.id], change: { status: "done" } });
   await f.me.invoke(actions.update, { id: a.id, notes: "完成后又补了说明" });
-  await assert.rejects(f.me.invoke(actions.revert, { batch_id: completed.batch_id! }), { code: "todo.conflict" });
+  await assert.rejects(f.me.invoke(actions.revert, { batch_id: completed.batch_id! }),
+    { code: "todo.conflict", text_key: "todo.error.undo-later-edits", text_args: { title: a.title } });
   assert.equal((await f.me.invoke(actions.get, { id: b.id })).item.status, "done", "a refused batch undo changes nothing");
 
   const status = await f.me.invoke(actions.status, { id: c.id, status: "done" });
@@ -418,7 +421,7 @@ test("search entries and the object reader read this partition's todos", async t
   // Archived reads as gone from use (the readers' shared convention), though Todo still lists it under 已归档.
   await f.me.invoke(actions.status, { id: mine.id, status: "done" });
   await f.me.invoke(actions.archive, { id: mine.id, archived: true });
-  await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found" });
+  await assert.rejects(f.agent.invoke(todoSearchActions.subject, { subject_id: mine.id }), { code: "todo.not_found", text_key: "todo.error.archived" });
 });
 
 /** What a model would answer for one quick-entry line: the date words it found and what they mean. */
@@ -515,7 +518,8 @@ test("todo.dates.read asks the registered instruction with the page's wall clock
   assert.equal(store.list({ actor: "user", actorId: "web-user" }).length, 0);
   const raw = '  Here are the dates.\n{"dates":[]}\nThat is all.  ';
   assert.deepEqual(await service(true, raw).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { parts: [], raw_reply: raw, json_invalid: true });
-  await assert.rejects(service(false).invoke(todoDateActions.read, { text: "tomorrow send the deck" }), { code: "actions.connection_required" });
+  await assert.rejects(service(false).invoke(todoDateActions.read, { text: "tomorrow send the deck" }),
+    { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
 });
 
 test("reminders: due once, late when missed, still delivered days later (B2 T1), gone once acknowledged or done", async t => {
@@ -597,7 +601,8 @@ test("placement rejects damaged nested values without claiming the target or the
     { edited_fields_json: "[null]" }, { waiting_json: "[]" },
     { changes_json: JSON.stringify([{ ...changes[0], before: { sources: [null] } }]) },
   ]) {
-    await assert.rejects(f.me.invoke(actions.placementPut, { ...move, record: { ...record, ...invalid } }), { code: "todo.invalid" });
+    await assert.rejects(f.me.invoke(actions.placementPut, { ...move, record: { ...record, ...invalid } }),
+      { code: "todo.invalid", text_key: "common.error.invalid" });
   }
   assert.deepEqual(f.store.database().all("SELECT row_id FROM molis_overview_rows"), []);
   assert.deepEqual(f.store.database().all("SELECT item_id FROM todo_changes"), []);
@@ -703,6 +708,8 @@ test("RAC-1655: a todo keeps full titles and waiting content past the former 200
   const longTitle = wide(250), longerTitle = wide(260), longWhat = wide(240);
   const { item } = await f.me.invoke(actions.create, { title: longTitle });
   assert.equal(item.title, longTitle, "create keeps a title longer than 200 characters");
+  await assert.rejects(f.me.invoke(actions.archive, { id: item.id, archived: true }),
+    { code: "todo.invalid", text_key: "todo.error.archive-active", text_args: { title: longTitle } });
   const longNotes = `第一行\n\n  缩进的第二行\t带制表符\n${wide(30_000)}`;
   const noted = (await f.me.invoke(actions.update, { id: item.id, notes: longNotes })).item;
   assert.equal(noted.notes, longNotes, "update keeps notes far past the former 10000 cap, line breaks and inner spaces as typed");

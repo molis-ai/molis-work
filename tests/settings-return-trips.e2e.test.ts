@@ -1,3 +1,4 @@
+import { moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Return trips through the settings, in the browser (specs/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
 // DRT-23, DRT-25, and S-return-trip-source ④). The
@@ -203,9 +204,8 @@ test("DRT-25 a page in the side cell: its go still waiting gets the result; it h
   if (!at) return;
   const { browser, standIn, side, go, went, arrived } = at;
   const openShelf = async () => {
-    // Scheme C: the side opens from its switch and picks a view from the side-ear list (handled by click()).
-    await browser.click(`[data-side-tabs] [role=tab][data-side-tab="${SHELF_TAB}"]`);
-    await browser.waitFor(`document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-tabs] [role=tab][aria-selected=true]')?.dataset.sideTab === ${JSON.stringify(SHELF_TAB)}`, 10_000);
+    await pressSideTool(browser, SHELF_TAB);
+    await browser.waitFor(`document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-block="${SHELF_TAB}"] [data-side-fold]')?.ariaExpanded === 'true'`, 10_000);
     await side.waitFor("window.pageHost?.returns", 20_000);
   };
   await openShelf();
@@ -331,9 +331,7 @@ test("DRT-23 and DRT-03 the person closes the settings themselves: read once, th
 
 async function moveSchedule(t: TestContext, browser: Browser) {
   const own = await browser.evaluate<string>("document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]').dataset.tabId");
-  await browser.evaluate(`document.querySelector('[data-titlebar-tabs] .tab-item[aria-current]').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 20 }))`);
-  await browser.waitFor("document.querySelector('[data-tab-menu-action=to-side]')?.checkVisibility()", 10_000);
-  await browser.click("[data-tab-menu-action=to-side]");
+  await moveTabToSide(browser, own);
   const selector = `#side-panel [data-side-pane-tab="${own}"] > [data-pane-tab="${own}"] > iframe[data-plugin-frame="${SURFACE}"]`;
   const moved = await pluginFrameBrowser(t, browser, SURFACE, undefined, selector);
   await moved.waitFor("window.pageHost?.returns && pageHost.scope.visible");
@@ -362,8 +360,7 @@ test("DRT-25 a moved tab keeps its own return across reload, with another copy i
   const at = await open(t, "split");
   if (!at) return;
   const { browser, pane, go, arrived, trips } = at;
-  await browser.click("[data-layout-open]");
-  await browser.click("[data-layout-action=to-side]");
+  await moveTabToSide(browser);
   const moved = await pluginFrameBrowser(t, browser, SURFACE, undefined, `#side-panel [data-side-pane-tab] iframe[data-plugin-frame="${SURFACE}"]`);
   await moved.waitFor("window.pageHost?.returns && pageHost.scope.visible");
   const place = await moved.evaluate("pageHost.placeKey");
@@ -416,7 +413,7 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
     window.postMessage(sentinel, location.origin);
   })`);
   assert.equal(await settingsShown(), false, "window messages cannot open settings");
-  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), false);
+  assert.equal(await browser.evaluate("document.querySelector('[data-side-panel]').hidden"), false, "the forged solo request cannot hide the column");
   assert.equal(await moved.evaluate("pageHost.placeKey"), own);
   assert.equal(await trips(), "");
   await go(moved, { kind: "setup", authorization_id: "a-1" }, CARRY);

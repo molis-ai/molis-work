@@ -71,7 +71,7 @@ test('WUA-32 WUA-35 logout clears account browser caches while preserving unrela
     assert.equal(streams.size,1,'the embedded carrier saves through its parent instead of opening an account stream');
     const clickLogout = async () => {
       if (await page.evaluate<boolean>("document.querySelector('#mw-account-menu').hidden")) {
-        await page.click('.bar-account [data-account-link]');
+        await page.click('[data-bar-you]');
       }
       await page.wait("!document.querySelector('#mw-account-menu').hidden && !document.querySelector('[data-personal-action=logout]').disabled");
       await page.click('[data-personal-action=logout]');

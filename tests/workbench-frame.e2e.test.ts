@@ -171,7 +171,9 @@ test("the input is one row while the words fit, and the last line of a page is r
   assert.match(await b.evaluate<string>("document.querySelector('[data-work-state]').ariaLabel"), /正在核对/u);
   await b.click("[data-work-state]");
   await b.waitFor("document.querySelector('[data-work-pop] [data-work-line-checking]')?.checkVisibility()");
+  assert.equal(await b.evaluate("document.querySelector('[data-work-pop]').contains(document.activeElement)"), true);
   await b.key("Escape");
+  assert.equal(await b.evaluate("document.querySelector('[data-work-pop]').hidden && document.activeElement === document.querySelector('[data-work-state]')"), true);
 
   // The page stops above the bar: only a narrow strip of the sheet fades, and it holds no line of text.
   await b.plugin(PAGES);
@@ -189,6 +191,7 @@ test("the circles' panels open one at a time, by key too, and give the focus bac
     const panel = await b.box(`[data-bar-panel="${id}"]`), circle = await b.box(`[data-bar-menu="${id}"]`);
     assert.ok(panel.bottom <= circle.top && panel.top >= 0, "it rises from its circle, inside the window");
     assert.equal(await b.evaluate("document.querySelectorAll('[data-bar-panel]:not([hidden])').length"), 1);
+    assert.equal(await b.evaluate(`document.querySelector('[data-bar-panel="${id}"]').contains(document.activeElement)`), true);
   }
   await b.key("Escape");
   await b.waitFor("!document.querySelector('[data-bar-panel]:not([hidden])')");

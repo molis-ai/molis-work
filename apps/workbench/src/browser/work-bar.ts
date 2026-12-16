@@ -387,7 +387,7 @@ function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> 
     pop.hidden = false;
     state.setAttribute("aria-expanded", "true");
     paint();
-    pop.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    (pop.querySelector<HTMLElement>("button") ?? pop).focus({ preventScroll: true });
   };
   state.addEventListener("click", () => { if (pop.hidden) open(); else close(); });
   pop.addEventListener("click", event => {

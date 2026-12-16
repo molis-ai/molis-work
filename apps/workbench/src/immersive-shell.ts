@@ -233,7 +233,7 @@ export interface BottomBarNavigation {
  */
 export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
-  const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-haspopup": "dialog", "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
+  const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
   const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins");
   const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [
     { icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } },
@@ -241,7 +241,7 @@ export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: 
     { icon: "grid", label: plugins, attrs: opens("plugins") },
   ] });
   const panel = (id: string, label: string, body: string, attrs = "") =>
-    `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="dialog" aria-label="${label}"${attrs} hidden>${body}</div>`;
+    `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
   const find = uiText("workbench.plugin-panel.find");
   const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, " data-project-panel")}${
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>

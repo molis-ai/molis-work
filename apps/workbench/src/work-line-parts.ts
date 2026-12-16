@@ -155,9 +155,9 @@ export const EARLIER_AFTER = 8;
 export function renderWorkLine(line: { readonly slot: string; readonly before?: string; readonly after?: string }): string {
   const open = uiText.text("workbench.work-line.open-conversation"), idle = uiText.text("workbench.work-line.state-idle");
   return `<div class="work-line" data-work-line role="region" aria-label="${uiText("workbench.work-line.foot")}"><div class="work-line-row">${line.before ?? ""}`
-    + `<div class="work-line-slot" data-work-line-slot><div class="work-pop" id="work-pop" data-work-pop role="dialog" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
+    + `<div class="work-line-slot" data-work-line-slot><div class="work-pop" id="work-pop" data-work-pop role="region" tabindex="-1" aria-label="${uiText("workbench.work-line.lists")}" hidden>`
     + `<div class="work-stack" data-work-stack role="region" aria-label="${uiText("workbench.work-line.stack")}" aria-live="polite"></div><div class="work-pop-lists" data-work-overview></div></div>${line.slot}`
-    + `<button type="button" class="mw-capsule__state" data-work-state data-state="idle" aria-haspopup="dialog" aria-expanded="false" aria-controls="work-pop" aria-label="${escapeHtml(idle)}" title="${escapeHtml(idle)}">${icon("clock")}</button>`
+    + `<button type="button" class="mw-capsule__state" data-work-state data-state="idle" aria-expanded="false" aria-controls="work-pop" aria-label="${escapeHtml(idle)}" title="${escapeHtml(idle)}">${icon("clock")}</button>`
     + `<div class="work-keys" data-work-keys><button type="button" class="work-expand" data-dialog-open aria-expanded="false" aria-controls="assistant-panel" aria-label="${escapeHtml(open)}" title="${escapeHtml(open)}">${icon("chevron-up")}<i class="work-expand-dot" data-work-expand-dot hidden></i></button></div></div>`
     + `${line.after ?? ""}</div></div>`;
 }

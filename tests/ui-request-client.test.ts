@@ -1,4 +1,5 @@
 import { pageText } from "./fixtures/page-text.js";
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -316,7 +317,7 @@ class FakeNode {
   readonly classList = { add: (name: string) => { this.classes.add(name); }, remove: (name: string) => { this.classes.delete(name); } };
   get textContent(): string { return this.own + this.children.map(child => child.textContent).join(""); }
   set textContent(value: string | null) { this.own = value ?? ""; for (const child of this.children) child.parent = null; this.children = []; }
-  append(node: FakeNode) { node.parent = this; this.children.push(node); }
+  append(node: FakeNode | string) { const child = typeof node === "string" ? Object.assign(new FakeNode(), { own: node }) : node; child.parent = this; this.children.push(child); }
   remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); this.parent = null; }
   setAttribute(name: string, value: string) { this.attributes.set(name, value); }
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
@@ -377,16 +378,19 @@ test("104-2 show() offers the one next step the failure names: the platform's se
   const box = new FakeNode();
   const failing = (recovery: string | null, callId: string | null = null) => Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId, body: null, recovery });
   view.show(box, failing("open_model_settings", CALL_ID));
-  assert.deepEqual(box.children.map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href")]),
-    [["open_model_settings", "/settings/models"], [null, null]], "the settings link, then the diagnostic ID");
+  assert.deepEqual(box.children.filter(child => child.attributes.size > 0).map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href"), child.getAttribute("data-molis-call-id")]),
+    [["open_model_settings", ACTION_RECOVERY_SETTINGS.open_model_settings, null], [null, null, CALL_ID]], "the settings link, then the diagnostic ID");
   assert.equal(box.children[0]!.textContent, fill("common.recovery.open-model-settings"));
+  assert.equal(box.textContent, `没能完成 ${fill("common.recovery.open-model-settings")} 诊断编号 ${CALL_ID.slice(0, 8)}`, "a word space parts each part from the next");
   view.show(box, failing("reconnect"));
-  assert.equal(box.children[0]!.getAttribute("href"), "/settings/connectors");
+  assert.equal(box.children[0]!.getAttribute("href"), ACTION_RECOVERY_SETTINGS.reconnect);
+  assert.equal(box.children[0]!.getAttribute("type"), null, "a link, not a button");
   // A page's own step appears only when the failure names it and the page gives it, and a click runs exactly that.
   const ran: string[] = [];
   const steps = { retry: () => ran.push("retry"), retry_save: () => ran.push("retry_save"), check_result: () => ran.push("check_result") };
   view.show(box, failing("retry_save"), undefined, steps);
   assert.equal(box.children[0]!.getAttribute("data-molis-failure-step"), "retry_save");
+  assert.equal(box.children[0]!.getAttribute("type"), "button");
   document.click({ target: box.children[0] });
   assert.deepEqual(ran, ["retry_save"]);
   view.show(box, failing("check_result"), undefined, { retry: () => ran.push("retry") });
@@ -482,6 +486,24 @@ test("toast(): an error toast with a diagnostic ID stays about eight seconds and
   assert.ok(!toast.classes.has("is-visible"));
   assert.equal(toast.style.pointerEvents, "", "gone, it no longer takes the pointer");
   assert.equal(toast.children.length, 0, "and its button can no longer be tabbed to");
+});
+
+test("104-2 toast(): a toast with a step and an ID is held like one with an ID, and hiding it takes both away", () => {
+  const { ports, clock } = viewPorts();
+  const view = createUiFailureView(ports);
+  const toast = new FakeNode();
+  view.toast(toast, Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId: CALL_ID, body: null, recovery: "open_model_settings" }), "兜底", { ms: 2200 });
+  assert.deepEqual(toast.children.filter(child => child.attributes.size > 0).map(child => child.getAttribute("data-molis-failure-step") ?? child.getAttribute("data-molis-call-id")),
+    ["open_model_settings", CALL_ID]);
+  assert.equal(toast.style.pointerEvents, "auto");
+  clock.tick(8100);
+  assert.ok(!toast.classes.has("is-visible"));
+  assert.equal(toast.children.filter(child => child.attributes.size > 0).length, 0, "nothing hidden stays reachable by keyboard or read aloud");
+  view.toast(toast, Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId: null, body: null, recovery: "reconnect" }), "兜底", { ms: 2200 });
+  clock.tick(2300);
+  assert.ok(toast.classes.has("is-visible"), "a step alone holds the toast as an ID does");
+  clock.tick(6000);
+  assert.equal(toast.children.length, 0);
 });
 
 test("toast(): an error without an ID keeps the page's own time and is never held", () => {

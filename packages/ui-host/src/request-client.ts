@@ -216,7 +216,7 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * stays the only one; with no button nothing follows the message. After it comes the one next step the failure names
  * (`recovery`), when there is one to offer: a link to the model settings or the service connections, which the platform owns,
  * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. A toast with a
- * step stays like one with an ID. (No comments inside: the body ships as page script.)
+ * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -245,13 +245,14 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     control.textContent = words;
     return control;
   };
-  const place = (target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement | null => {
+  const place = (target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement[] => {
     const message = text(error, fallback);
     const id = idOf(error);
     const step = message === "" ? null : stepControl(stepOf(error), steps);
     target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
     if (step) target.append(step);
-    if (id === "") return step;
+    if (id === "") return step ? [step] : [];
+    if (step) target.append(" ");
     const button = ports.createElement("button");
     button.setAttribute("type", "button");
     button.setAttribute("class", "mw-btn mw-btn--link mw-btn--sm");
@@ -259,21 +260,21 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     button.setAttribute("aria-label", ports.readText("common.request-client.copy-diagnostic-id-id", { id: id.slice(0, 8) }));
     button.textContent = label(id);
     target.append(button);
-    return button;
+    return step ? [step, button] : [button];
   };
 
-  interface ToastState { timer: unknown; button: UiViewElement | null; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
+  interface ToastState { timer: unknown; controls: UiViewElement[]; ms: number; pausable: boolean; pointed: boolean; focused: boolean; live: boolean; arm(): void }
   const toasts = new WeakMap<UiToastTarget, ToastState>();
   const watch = (target: UiToastTarget): ToastState => {
     const hide = () => {
       state.timer = null; state.live = false;
       target.classList.remove("is-visible");
       target.style.pointerEvents = "";
-      state.button?.remove();
-      state.button = null;
+      for (const control of state.controls) control.remove();
+      state.controls = [];
     };
     const state: ToastState = {
-      timer: null, button: null, ms: 0, pausable: false, pointed: false, focused: false, live: false,
+      timer: null, controls: [], ms: 0, pausable: false, pointed: false, focused: false, live: false,
       arm() {
         if (state.timer !== null) ports.clearTimeout(state.timer);
         state.timer = state.live && !(state.pausable && (state.pointed || state.focused)) ? ports.setTimeout(hide, state.ms) : null;
@@ -290,8 +291,8 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void => {
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
-    state.button = place(target, error, fallback, options?.steps);
-    state.pausable = state.button !== null;
+    state.controls = place(target, error, fallback, options?.steps);
+    state.pausable = state.controls.length > 0;
     if (!state.pausable) state.pointed = false;
     state.live = true;
     state.ms = state.pausable ? 8000 : (options?.ms ?? 2600);

@@ -1,5 +1,5 @@
 import type { ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { composerDeliveries, pickComposerDelivery } from "../composer-rules.js";
 import type { ComposerDrafts } from "./composer-drafts.js";
@@ -81,7 +81,7 @@ export function composerSender(c: Composer, drafts: ComposerDrafts, retained: Co
       try { outcome = await options.submit({ text, materials, ...(delivery ? { delivery } : {}), controls: values(), request_id: c.requestId }, signal, acknowledge); }
       catch (error) {
         const recovery = (error as { recovery?: unknown } | null)?.recovery;
-        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(typeof recovery === "string" ? { recovery: recovery as ActionRecovery } : {}) };
+        outcome = { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) };
       }
       if (!acknowledged) { if (outcome.state === "sent") acknowledged = true; settle(outcome, submitted); }
     },

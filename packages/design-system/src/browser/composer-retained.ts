@@ -2,7 +2,7 @@ import type { ComposerDraftAdapter } from "@molis-ai/molis-work-plugin-sdk/page-
 import { composerDraftKey } from "../composer-rules.js";
 import type { Composer, Item } from "./composer-state.js";
 
-type Kept = Pick<Composer, "delivery" | "items" | "phase" | "failure" | "check" | "requestId"> & { revision: number; submitted?: { text: string; items: readonly Item[]; revision: number }; current?: Composer };
+type Kept = Pick<Composer, "delivery" | "items" | "phase" | "failure" | "recovery" | "check" | "requestId"> & { revision: number; submitted?: { text: string; items: readonly Item[]; revision: number }; current?: Composer };
 const roots = new WeakMap<HTMLElement, Map<string | ComposerDraftAdapter | symbol, Kept>>();
 /**
  * Same-document selections belong to their draft. No File or owner reference is copied into persistent storage. A mount that keeps
@@ -20,7 +20,7 @@ export function retainComposer(c: Composer) {
   const state = kept;
   state.current = c;
   const retain = <Key extends keyof Kept>(name: Key) => Object.defineProperty(c, name, { get: () => state[name], set: (value: Kept[Key]) => { state[name] = value; } });
-  for (const name of ["delivery", "items", "phase", "failure", "check", "requestId"] as const) retain(name);
+  for (const name of ["delivery", "items", "phase", "failure", "recovery", "check", "requestId"] as const) retain(name);
   return {
     current: () => state.current,
     submitted: () => state.submitted ?? { text: "", items: [], revision: 0 },

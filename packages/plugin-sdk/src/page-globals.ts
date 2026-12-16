@@ -1,6 +1,5 @@
 /// <reference lib="dom" />
-import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { AgentSteerMode, AgentSteerReceipt } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { MwComposerAiLabels, MwComposerLabels } from "./ui/composer.js";

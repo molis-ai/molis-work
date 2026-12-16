@@ -218,13 +218,26 @@ test("104-2 a failed send offers the step its failure names and keeps the draft 
   // Whether it was done is not known: nothing that sends again.
   await fail({ state: "failed", message: "not confirmed", recovery: "check_result" });
   assert.equal(await c.page.evaluate(action), null);
+  // Shown again (a tab switch, a refresh of its shape), the same failure offers the same: still nothing that sends again.
+  await c.page.evaluate(`(() => { const root = document.getElementById("composer-probe"); globalThis.composerHandle.destroy(); root.replaceChildren();
+    globalThis.composerHandle = window.molisComposer(root, { kind: "plain", labels: ${JSON.stringify(COMPOSER_PLAIN_LABELS)}, entry: "steps", draft: { conversation: "one" },
+      attachments: { upload: async file => ({ state: "attached", title: file.name, ref: file.name }) },
+      submit: () => { globalThis.sends++; return new Promise((resolve, reject) => { globalThis.finishSend = resolve; globalThis.failSend = reject; }); } }); })()`);
+  await c.page.wait("document.querySelector('#composer-probe .mw-composer[data-state=failed]')");
+  assert.equal(await c.page.evaluate(action), null);
+  // A thrown failure keeps the step it names too.
+  await c.page.evaluate(`(() => { const root = document.getElementById("composer-probe"); const field = root.querySelector("textarea"); field.value = "写好的草稿"; field.dispatchEvent(new Event("input", { bubbles: true })); root.querySelector("[data-composer-send]").click(); })()`);
+  await c.page.wait("typeof globalThis.failSend === 'function'");
+  await c.page.evaluate(`(() => { const fail = globalThis.failSend; globalThis.failSend = undefined; globalThis.finishSend = undefined; fail(Object.assign(new Error("not connected"), { recovery: "reconnect" })); })()`);
+  await c.page.wait("document.querySelector('#composer-probe [data-composer-status-action=settings]')");
+  assert.deepEqual(await c.page.evaluate(action), ["settings", "/settings/connectors"]);
   // A definite failure with no named step: sending again is the person's own send.
   await fail({ state: "failed", message: "refused" });
   assert.deepEqual(await c.page.evaluate(action), ["retry", null]);
   // Every failure kept what was typed and attached.
   assert.equal(await c.page.evaluate("document.querySelector('#composer-probe textarea').value"), "写好的草稿");
   assert.equal(await c.page.evaluate("document.querySelectorAll('#composer-probe .mw-upload').length"), 1);
-  assert.equal(await c.page.evaluate("globalThis.sends"), 3, "one request per press, none on its own");
+  assert.equal(await c.page.evaluate("globalThis.sends"), 4, "one request per press, none on its own");
 });
 
 test("UIC-08: an AI composer with no stop callback has no inert stop button", { timeout: 120_000 }, async (t) => {
@@ -868,6 +881,17 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   assert.equal(await child.evaluate("seen.sent[0].text"), "你好，探针");
   await browser.waitFor(`${RECEIVER_BOX}.value === ''`);
   await child.waitFor("document.querySelector('#probe .mw-composer__input').value === ''");
+  // 104-2: the step a page's failure names crosses the frame: a failure that names the model settings offers them in the bar, not a
+  // send again, and what was typed stays.
+  await child.evaluate(`globalThis.probeReply = async () => { throw Object.assign(new Error("没有可用的模型"), { recovery: "open_model_settings" }); }`);
+  await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = '再发一次'; box.dispatchEvent(new InputEvent('input', { bubbles: true, data: '次', inputType: 'insertText' })); })()`);
+  await browser.evaluate(`${RECEIVER_BAR}.querySelector('[data-composer-send]').click()`);
+  await browser.waitFor(`${RECEIVER_BAR}.querySelector('[data-composer-status-action]')`);
+  assert.deepEqual(await browser.evaluate(`(() => { const a = ${RECEIVER_BAR}.querySelector('[data-composer-status-action]'); return [a.getAttribute('data-composer-status-action'), a.getAttribute('href'), ${RECEIVER_BOX}.value]; })()`),
+    ["settings", "/settings/models", "再发一次"]);
+  await child.evaluate("globalThis.probeReply = undefined");
+  await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = ''; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
+  await child.waitFor("document.querySelector('#probe .mw-composer__input').value === ''");
 
   const MENU = "document.querySelector('[data-assistant-send-to]')";
   const pick = (label: string) => browser.evaluate(`[...${MENU}.querySelectorAll('[role=menuitemradio]')].find(item => item.querySelector('[data-slot=menu-item-label] > span').textContent === ${JSON.stringify(label)}).click()`);
@@ -906,7 +930,7 @@ test("UIV-18 UIV-21 UIV-22 UIV-23 S-composer-source-call item 5: a framed page's
   await new Promise(resolve => setTimeout(resolve, 400));
   assert.deepEqual(await browser.evaluate(`[${RECEIVER_BOX}.value, document.activeElement === ${RECEIVER_BOX}, ${RECEIVER_BAR}.dataset.receiver ?? null]`), ["只给助理的字", false, null], "the hidden page cannot write, focus or send");
   assert.equal(await child.evaluate("document.querySelector('#probe .mw-composer__input').value"), "偷偷写进去", "the Assistant's words never reach the page");
-  assert.equal(await child.evaluate("seen.sent.length"), 1, "no send of the page's own");
+  assert.equal(await child.evaluate("seen.sent.length"), 2, "no send of the page's own");
   await browser.evaluate(`(() => { const box = ${RECEIVER_BOX}; box.value = ${JSON.stringify("")}; box.dispatchEvent(new Event('input', { bubbles: true })); })()`);
   assert.equal(assistantWords, "", "the Assistant's box started empty here");
 });

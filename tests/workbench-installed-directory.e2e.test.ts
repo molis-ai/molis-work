@@ -53,13 +53,21 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       files[PLUGIN_PACKAGE_FILES.client] = `export default host => {
         const [note] = host.view.initial.data;
         if (host.mount.target_slot_id === "workbench.directory") {
-          const nav = document.createElement('nav');
+          const nav = document.createElement('button');
           nav.dataset.noteIndex = note.id;
           nav.textContent = note.text;
+          nav.onclick = () => host.openView({ surface: "workbench", id: note.id, intent: "open" });
           host.root.append(nav);
           return;
         }
         host.root.dataset.firstNote = note.id;
+        host.root.addEventListener("molis-work:select-item", event => {
+          if (event.detail.view !== note.id || event.detail.intent !== "open") return;
+          event.preventDefault();
+          const row = host.root.querySelector("[data-note-key]");
+          row.click();
+          row.focus();
+        });
         const reload = document.createElement("button");
         reload.dataset.reloadNotes = "";
         reload.onclick = async () => {
@@ -109,6 +117,23 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await child.waitFor("document.querySelector('[data-first-note=landing]')");
     await child.click("[data-reload-notes]");
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
+
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
+    await panel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+    await panel.click("[data-note-index]");
+    await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore'");
+    await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
+    await child.waitFor("innerWidth <= 390 && document.querySelector('[data-note-key]') && !document.body.hidden");
+    const drawerOpen = "document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')";
+    for (let turn = 0; turn < 2; turn++) {
+      await page.click("[data-directory-show]");
+      await page.wait(drawerOpen);
+      await panel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+      await panel.click("[data-note-index]");
+      await page.wait("!" + drawerOpen);
+      await child.waitFor("document.querySelector('[data-opened=shore]') && document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore' && !document.body.hidden");
+    }
 
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
     await page.wait("!(" + tileExists + ")");

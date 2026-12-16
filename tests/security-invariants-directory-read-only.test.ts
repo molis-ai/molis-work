@@ -173,7 +173,7 @@ async function openAgentHost(t: TestContext) {
   const runtime: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    async createSession(input) { sessions.push(input.directory); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
+    async createSession(input) { sessions.push((input as Record<string, unknown>).directory); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
     async readSession(session) { return { session, owner: owner!, title: "Fixture", runs: [], latest_run: null }; },
     async start(request) { starts.push(structuredClone(request)); throw new Error("the fixture records the round and runs nothing"); },
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
@@ -187,12 +187,11 @@ async function openAgentHost(t: TestContext) {
   return { ...f, actions: plugin.actions("project"), sessions, starts, at, installId: context.install_id };
 }
 
-test("S-directory-read-only SSC-15 an Agent session does not open in a folder that is read-only: the Runtime is not asked", { timeout: 60_000 }, async t => {
+test("S-directory-read-only SSC-15 an Agent session takes no folder: one named at creation never reaches the Runtime", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在只读目录里", directory: h.at(h.input) }]), READ_ONLY);
-  assert.deepEqual(h.sessions, [], "no session was opened");
-  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
-  assert.deepEqual(h.sessions, [h.at(h.output)]);
+  // Where a round works is accepted only when the round starts (next test); a session has no folder to get around that check with.
+  for (const folder of [h.input, h.output]) await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "带目录", directory: h.at(folder) } as never]);
+  assert.deepEqual(h.sessions, [undefined, undefined], "the Runtime opened each session without any folder");
 });
 
 test("S-directory-read-only SSC-15 an Agent round does not run in a folder that is read-only; one in a read-write folder freezes where it works", { timeout: 60_000 }, async t => {

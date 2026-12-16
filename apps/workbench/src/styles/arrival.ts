@@ -383,6 +383,10 @@ export const ARRIVAL_STYLES = String.raw`
   }
   .ob-model-form { display: grid; gap: 14px; margin-top: 16px; }
   .ob-model-form .mw-input { width: 100%; }
-  /* Keep the brand glyph and give phone-width controls the wordmark’s room. */
-  @media(max-width:420px){.arrival-brand .mw-wordmark{display:none}}
+  /* Keep the brand glyph and fit the six targets in one row even on a 320px phone. */
+  @media (max-width: 420px) {
+    .arrival-titlebar { gap: 2px; padding-inline: 8px; }
+    .arrival-brand .mw-wordmark { display: none; }
+    .arrival-tools .mw-btn { width: 44px; height: 44px; padding-inline: 0; }
+  }
 `;

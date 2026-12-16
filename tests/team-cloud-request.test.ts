@@ -184,14 +184,15 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
         cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
         cost: { source: 'unknown', amount: undefined, currency: undefined },
       } as const;
+      const run_ref = { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 } as const;
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
-        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [usage],
-        attempts: [{ callId: `fake-call-${calls}`, sequence: 1, kind: 'first', target: 'primary', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
+        run_ref, reportedModels: [], usage: [usage],
+        attempts: [{ run_ref, callId: `fake-call-${calls}`, sequence: 1, kind: 'first', target: 'primary', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
       if (providerFailure) {
         const attempts = (['first','retry','retry'] as const).map((kind, i) => ({ ...receipt.attempts[0],
           callId: `failure-${calls}-${i}`, sequence: i+1, kind, outcome: 'failed' as const,
           failure: { code: 'MODEL_HTTP_ERROR' as const, status: 503, retryable: true, dispatched: true, unanswered: true } }));
-        const failed = { ...receipt, state: 'failed' as const, attempts };
+        const failed = { ...receipt, state: 'failed' as const, attempts, usage: attempts.map(attempt => attempt.usage) };
         input.onProgress?.({ type: 'text-delta', text: 'unconfirmed' });
         input.onReceipt?.(failed);
         if (providerFailure === 'revoke') access = 'denied';
@@ -255,6 +256,8 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
   assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");
   pagesDeltas.length = 0;
   assert.ok(retained?.recheckRecipient);
+  assert.ok(retained.execution);
+  assert.deepEqual(retained.execution.attempts?.map(attempt => attempt.run_ref), [retained.execution.run_ref]);
   const retrySignal = new AbortController().signal;
   const beforeCheck = calls, beforeAccess = accessChecks;
   await retained.recheckRecipient(retrySignal);
@@ -312,7 +315,7 @@ test('T5 BYOK uses the initiating account’s configured key and records usage o
   for (const membership of ['retain','revoke'] as const) {
     access = 'ok';
     providerFailure = membership;
-    const deltas = [...pagesDeltas];
+    const deltas: string[] = [...pagesDeltas];
     await assert.rejects(pagesRequest(), { code: membership === 'retain' ? 'plugin.model_failed' : 'actions.forbidden' });
     assert.deepEqual(pagesDeltas, deltas);
     observation.layer.flush();

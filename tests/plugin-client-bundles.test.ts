@@ -21,7 +21,6 @@ import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
-import { PPT_CLIENT_FACTORY_SCRIPT, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderWorkflowsWorkbench, WORKFLOWS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-workflows";
@@ -191,15 +190,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-152 RAC-153",
     owner: "ppt",
     dir: "plugins/native/ppt",
-    script: PPT_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/ppt/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis-work:model-ready", "ppt.save.saved", "ppt.conflict"],
     forbiddenBundle: /molisWorkControlHeaders|a1be8c16-c50b-45ea-9235-3bc9a4df9e89/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["ppt"], () => renderPptWorkbench({ primitives: { escape: String, text: pageText("en", "ppt") } })),
-      expectedKey: "ppt.action.new",
-    }),
   },
   {
     id: "RAC-162 RAC-163",

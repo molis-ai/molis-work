@@ -18,7 +18,7 @@ JSON 导出由动作服务读取已保存的演示稿，返回文件名、MIME �
 
 `store.ts` 的 `fixedDeckContent` 只保留演示稿标题、说明、三种配色和按顺序排列的每页标题、要点及讲者备注。冲突时保留的两页都会发布，去掉原稿、幻灯片的编号和合并标记。预览、比较和另存按 UUID 从 `fixedVersions.readJson` 读取。预览给出 Markdown 大纲。另存时 `copyDeck` 重新分配幻灯片编号，新稿和请求回执一次提交。重试同一请求返回原有副本，保留后续编辑。撤回发布后，项目不能再打开或另存这一版，已存副本仍可编辑。
 
-页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/ppt-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂），`src/client.ts` 只读这份包；请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
+浏览器按需在隔离框加载 `dist/client.mjs`，生成列表、编辑区、色板和大纲弹窗。构建时 esbuild 从 `src/browser/factory.ts` 打包，`tsconfig.browser.json` 检查类型。请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
 
 界面文字用 `ppt.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)和[英文](locales/en.json)词包，服务端和浏览器共用。
 

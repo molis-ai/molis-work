@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { formTestPorts } from "./fixtures/form-actions.js";
 import { datasetTestPorts } from "./fixtures/dataset-actions.js";
@@ -95,27 +94,12 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");
 });
 
-test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label 里", () => {
-  const owner = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
-  const html = owner + pluginDocuments(owner).join("\n");
+test("工作台提供三个创作插件入口与共用样式", () => {
+  const html = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("form")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
-  assert.match(html, /data-ppt="workbench"/);
-  assert.match(html, /data-ppt-swatch/);
-  assert.doesNotMatch(html, /type="color"/);
   assert.match(html, /data-project-id="project-creative-tools"/);
-  assert.match(html, /data-ppt-confirm/);
-  assert.match(html, /class="mw-textarea"/);
-  assert.match(html, /class="mw-select"/);
-  assert.match(html, /placeholder="可选"/);
-  assert.match(html, /讲者备注/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory"/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-ppt-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-ppt-new/);
-  assert.match(html, /class="ppt-meta"/);
-  assert.match(html, /role="tab"/);
-  assert.match(html, /data-ppt-editor-status/);
   assert.match(renderMolisWorkWorkbenchWithPluginStylesheets(), /--tab-tone: var\(--ink-soft\)/);
   // A form pane arrives with the product's one rise on the state clock; the plugin writes no keyframes of its own.
   assert.match(renderMolisWorkWorkbenchStylesheet(), /@keyframes craft-rise \{/);

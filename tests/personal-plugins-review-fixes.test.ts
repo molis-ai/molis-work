@@ -38,7 +38,7 @@ import {
   pagesManifest,
   PAGES_SUBJECT_KIND,
 } from "@molis-ai/molis-work-plugin-pages";
-import { pptManifest, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
+import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uninstall.js";
@@ -291,17 +291,6 @@ test("再次打开库不改已有内置规则的 instructions", async () => {
       again.close();
     }
   });
-});
-
-test("PPT 用色板，没有系统 color input", () => {
-  const html = renderPptWorkbench({
-    primitives: {
-      escape: (value) => String(value ?? ""),
-      text: (value) => value,
-    },
-  });
-  assert.match(html, /data-ppt-swatch/);
-  assert.doesNotMatch(html, /type="color"/);
 });
 
 test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候选文字，不带占位标记", async t => {

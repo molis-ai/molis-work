@@ -62,7 +62,9 @@ export function roundDiagnostics(work: StoredWork, round: StoredRound, view: Age
       ...(material.method ? { method: { ...material.method } } : {}) })),
     usage: view?.usage ? assistantTokenUsage(view.usage) : null,
     failures: (view?.activity ?? []).filter(item => item.state === "failed" || item.state === "unknown")
-      .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: cutHead(item.summary, 400), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
+      .map(item => ({ tool: item.name, target: cutHead(item.target, 200), state: item.state as "failed" | "unknown", summary: item.name !== "subagent" ? cutHead(item.summary, 400)
+        : readWorkbenchText(item.state === "unknown" ? "workbench.assistant-process.child.unknown"
+          : item.error_code === "CANCELLED" ? "workbench.assistant-process.child.cancelled" : "workbench.assistant-process.child.failed"), ...(item.output ? { detail: cutHead(item.output, 600) } : {}) })),
   };
 }
 
@@ -183,7 +185,7 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
   // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
-  "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise", approval: "approval",
+  subagent: "child", "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise", approval: "approval",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
 /** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */

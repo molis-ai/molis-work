@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { pluginErrors, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { PluginConnectionServiceDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
-import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { ConnectorAddressFacts } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { pluginTextOwner, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
-import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { connectorWords, serviceDeclaration, type RegisteredConnectionService } from "../integration-declarations.js";
 import { platformChanged } from "../platform-changes.js";
-import { inConnectorTransaction, invalidateConnectorRequests, readConnectorsStore, withConnectorProtocols, withConnectorsStore, type ConnectorsDatabase } from "./store.js";
+import { clearConnectorAuthorizationPresentation } from "./authorization-presentation.js";
+import { inConnectorTransaction, invalidateConnectorRequests, readConnectorsStore, withConnectorsStore, type ConnectorsDatabase } from "./store.js";
 
 type Service = PluginConnectionServiceDeclaration;
 type ServiceRow = {
@@ -76,16 +75,6 @@ function serviceWords(manifest: PluginManifest, service: Service, reader: Plugin
     packs[locale] = { ...pack, messages: Object.fromEntries(Object.entries(pack.messages).filter(([key]) => keys.has(key))) };
   }
   return JSON.stringify({ name: manifest.name, name_text: manifest.name_text, owner: pluginTextOwner(manifest), default: reader?.default, packs });
-}
-
-function clearAuthorizationPresentation(home: string, id: string): void {
-  if (!isUuid(id)) return;
-  const key = `connector-authorization:${id}:presentation`;
-  const raw = runWithMolisWorkHome(home, () => createFileSecretStore().get(key));
-  if (raw === null) return;
-  const protocol = (JSON.parse(raw) as { protocol?: { state: string } }).protocol;
-  if (protocol?.state) withConnectorProtocols(home, store => store.discard(protocol.state));
-  runWithMolisWorkHome(home, () => createFileSecretStore().delete(key));
 }
 
 function registered(row: ServiceRow): HomeConnectionService {
@@ -169,7 +158,7 @@ export class HomeServices {
     for (const id of invalidated) invalidateConnectorRequests(this.home, id);
     for (const id of cancelled) {
       invalidateConnectorRequests(this.home, id);
-      clearAuthorizationPresentation(this.home, id);
+      clearConnectorAuthorizationPresentation(this.home, id);
     }
     if (cancelled.length > 0) platformChanged(this.home, "connections");
   }

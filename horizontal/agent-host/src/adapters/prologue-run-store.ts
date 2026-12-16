@@ -3,7 +3,7 @@ import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/ag
 import { restoredSessionRecords } from "./prologue-restored-session.js";
 import type { PrologueMemoryUsage } from "./prologue-memory-usage.js";
 import { agentErrors } from "../errors.js";
-import type { AgentRunRef, AgentRunView, AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { freezeAgentRunView, type AgentCommandOutputRef, type AgentRunRef, type AgentRunView, type AgentSessionView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfiguration, PrologueRunPort, PrologueRunTiming, PrologueRuntimePort } from "./prologue-ports.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
@@ -352,7 +352,7 @@ export class PrologueRunStore {
       : "stopped";
     // Display timing can finish later; execution facts and work authority follow the SDK ledger.
     const executionEnded = ledgerEnded;
-    record.view = deepFreeze(withRunFacts(record.state, Boolean(executionEnded), {
+    record.view = freezeAgentRunView(withRunFacts(record.state, Boolean(executionEnded), {
       ...record.view,
       phase: phase === "starting" ? "running" : phase,
       turns: [...record.state.turns, ...(record.state.streaming === "" ? [] : [{
@@ -363,19 +363,10 @@ export class PrologueRunStore {
         sequence: record.state.streaming_sequence,
       }])],
       activity: [...record.state.activity],
-      command_outputs: record.state.command_calls.map(call_id => ({ call_id, run_id: runId })),
+      command_outputs: projectCommandOutputs(record.view.command_outputs, record.state.command_calls, runId),
       usage: record.state.usage,
       // read() resolves frozen questions through the original Pending owner.
-      awaiting_input: record.state.awaiting_input.map((question) => ({
-        pending_id: question.pending_id,
-        pending_revision: question.pending_revision,
-        sequence: question.sequence,
-        kind: question.kind,
-        prompt: question.why,
-        options: [],
-        allows_free_text: question.kind === "text",
-        ...(this.#runtime.readPendingQuestion ? { answerable: false, unavailable_code: "loading" as const } : {}),
-      })),
+      awaiting_input: projectAwaitingInput(record.view.awaiting_input, record.state.awaiting_input, Boolean(this.#runtime.readPendingQuestion)),
       stop_reason: stopReason, stop_category: stopCategory, ...(record.state.ended_without_acting ? { ended_without_acting: true as const } : {}), stop_reason_code: phase === "stopped" ? (stoppedReason ? "host" : "person") : undefined,
       ...(stampTerminal && executionEnded && record.view.ended_at === null
         ? { ended_at: record.observedEndAt ?? this.now().toISOString() }
@@ -431,6 +422,54 @@ export class PrologueRunStore {
   }
 }
 
+const EMPTY_COMMAND_OUTPUTS: AgentCommandOutputRef[] = [];
+Object.freeze(EMPTY_COMMAND_OUTPUTS);
+const EMPTY_AWAITING_INPUT: AgentRunView["awaiting_input"] = Object.freeze([]);
+
+function projectCommandOutputs(
+  previous: AgentCommandOutputRef[] | undefined,
+  calls: readonly string[],
+  runId: string,
+): AgentCommandOutputRef[] {
+  if (calls.length === 0) return EMPTY_COMMAND_OUTPUTS;
+  if (previous && previous.length === calls.length
+    && previous.every((entry, index) => entry.call_id === calls[index] && entry.run_id === runId)) {
+    return previous;
+  }
+  return calls.map(call_id => ({ call_id, run_id: runId }));
+}
+
+function projectAwaitingInput(
+  previous: AgentRunView["awaiting_input"],
+  questions: PrologueStreamState["awaiting_input"],
+  loading: boolean,
+): AgentRunView["awaiting_input"] {
+  if (questions.length === 0) return EMPTY_AWAITING_INPUT;
+  if (previous.length === questions.length && previous.every((entry, index) => {
+    const question = questions[index]!;
+    return entry.pending_id === question.pending_id
+      && entry.pending_revision === question.pending_revision
+      && entry.sequence === question.sequence
+      && entry.kind === question.kind
+      && entry.prompt === question.why
+      && entry.allows_free_text === (question.kind === "text")
+      && (loading ? entry.answerable === false && entry.unavailable_code === "loading"
+        : entry.answerable === undefined && entry.unavailable_code === undefined);
+  })) {
+    return previous;
+  }
+  return questions.map((question) => ({
+    pending_id: question.pending_id,
+    pending_revision: question.pending_revision,
+    sequence: question.sequence,
+    kind: question.kind,
+    prompt: question.why,
+    options: [],
+    allows_free_text: question.kind === "text",
+    ...(loading ? { answerable: false, unavailable_code: "loading" as const } : {}),
+  }));
+}
+
 /** Cancel any pending coalesced delta notification timer for `record`. */
 export function clearNotifyTimer(record: RunRecord): void {
   if (record.notifyTimer !== undefined) {
@@ -442,17 +481,6 @@ export function clearNotifyTimer(record: RunRecord): void {
 /** Every listener reads the same published view: it is frozen, so none can change what another sees. */
 function notify(record: RunRecord): void {
   for (const listener of [...record.listeners]) listener(record.view);
-}
-
-/**
- * A published view and everything in it is read-only. Its entries are shared with the run's state, which replaces an entry rather
- * than change it (`replaceActivity`), so each entry is frozen once and a frozen part is not walked again.
- */
-function deepFreeze<T>(value: T): T {
-  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
-  Object.freeze(value);
-  for (const child of Object.values(value)) deepFreeze(child);
-  return value;
 }
 
 /** The open catch-all branch in `PrologueEvent` means narrowing needs a real guard. */

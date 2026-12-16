@@ -16,7 +16,8 @@ import { MolisWorkLocalHost, withConnectorConnections, DEMO_PROJECT_ID, LocalPro
 import { ARTIFACT_PRODUCER, ArtifactsModule, artifactsActions, artifactAnalysisContext, artifactOriginalPath, stageArtifactOriginal, artifactVersionPath, DOCUMENT_ARTIFACT_TYPE, importArtifactDocument, type ArtifactDocumentImportPorts, type ArtifactImportResult, type ImportedArtifactDocument } from "@molis-ai/molis-work-module-artifacts";
 import type { RegisterArtifactVersionInput } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
-import { documentImportConnections, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
+import { documentImportConnections, documentImportOffers, importLocalArtifactDocument } from "../apps/local-host/dist/artifact-document-import.js";
+import { pageText } from "./fixtures/page-text.js";
 import { blankPng, epub, odt, pptx, rtf, wordDocument, xlsx } from "./fixtures/office-files.js";
 import { GoalProjectApplication, boardSnapshot, seedBoard } from "./fixtures/goal-application.js";
 import { partitionLibraryFile } from "./fixtures/plugin-home-stores.js";
@@ -1086,11 +1087,23 @@ test("BL-1003 document import availability requires an actual callable reader an
   );
 
   const withBrokenThirdParty = await a.client.invoke(a.caller, artifactsActions.importSources, {});
+  const withBrokenEn = await a.client.invoke({ ...a.caller, locale: "en" }, artifactsActions.importSources, {});
+  const withBrokenJa = await a.client.invoke({ ...a.caller, locale: "ja" }, artifactsActions.importSources, {});
+  const enText = pageText("en");
+  const jaText = pageText("ja");
   for (const [source, connId] of [["missing-reader", missingConn], ["empty-docs", emptyDocsConn]] as const) {
     assert.equal(withBrokenThirdParty.sources[source], false, `${source} must be unavailable without a callable reader`);
     const offer = withBrokenThirdParty.offered.find(row => row.source === source);
     assert.equal(offer?.problem?.code, "artifacts.document.driver_unavailable");
+    assert.equal(offer?.problem?.text_key, "common.error.unavailable");
     assert.ok(offer?.problem?.reason && offer.problem.reason.length > 0);
+    const offerEn = withBrokenEn.offered.find(row => row.source === source);
+    assert.equal(offerEn?.problem?.text_key, "common.error.unavailable");
+    assert.equal(offerEn?.problem?.reason, enText("common.error.unavailable"));
+    assert.doesNotMatch(offerEn?.problem?.reason ?? "", /[\u4e00-\u9fff]/u);
+    const offerJa = withBrokenJa.offered.find(row => row.source === source);
+    assert.equal(offerJa?.problem?.text_key, "common.error.unavailable");
+    assert.equal(offerJa?.problem?.reason, jaText("common.error.unavailable"));
     assert.equal(withBrokenThirdParty.connections.some(row => row.connection_id === connId), false, `${source} connections must not be offered when reader is missing`);
 
     await assert.rejects(
@@ -1170,6 +1183,19 @@ test("BL-1003 document import availability requires an actual callable reader an
   const acmeGrantRevoked = await a.client.invoke(a.caller, artifactsActions.importSources, {});
   assert.equal(acmeGrantRevoked.sources["acme-docs"], false);
   assert.equal(acmeGrantRevoked.offered.find(row => row.source === "acme-docs")?.problem?.code, "plugin.grant_denied");
+  assert.equal(acmeGrantRevoked.offered.find(row => row.source === "acme-docs")?.problem?.text_key, "common.error.forbidden");
+  const acmeGrantRevokedEn = await a.client.invoke({ ...a.caller, locale: "en" }, artifactsActions.importSources, {});
+  assert.deepEqual(acmeGrantRevokedEn.offered.find(row => row.source === "acme-docs")?.problem, {
+    code: "plugin.grant_denied",
+    text_key: "common.error.forbidden",
+    reason: enText("common.error.forbidden"),
+  });
+  const directOffersJa = await documentImportOffers(homeA, a.project.project_id, "ja");
+  assert.deepEqual(directOffersJa.find(row => row.source === "acme-docs")?.problem, {
+    code: "plugin.grant_denied",
+    text_key: "common.error.forbidden",
+    reason: jaText("common.error.forbidden"),
+  });
   assert.equal(acmeGrantRevoked.connections.some(row => row.connection_id === acmeConnA), false);
   await assert.rejects(
     a.client.invoke(a.caller, artifactsActions.importExternal, { source: "acme-docs", url: "https://acme.example.test/spec-2", connection_id: acmeConnA }),

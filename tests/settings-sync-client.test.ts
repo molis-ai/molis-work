@@ -79,6 +79,39 @@ test('D-13 unchecking a project reports its effective access under the all-proje
   }
 });
 
+test('undoing a cross-space revocation preserves a later change to another project', async () => {
+  const root = new Element();
+  const projects = [
+    { project_id: 'alpha', display_name: 'Alpha', enabled: true },
+    { project_id: 'beta', display_name: 'Beta', enabled: false },
+  ];
+  const receipts: { undo?: () => void }[] = [];
+  const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+  assert.ok(crossSpace);
+  runInNewContext(settingsModule(crossSpace) + '.mount(root)', {
+    root, document: { createElement: () => new Element() }, CustomEvent, t: { text: pageText('en') },
+    window: Object.assign(new EventTarget(), { molisToast(_text: string, options: { undo?: () => void }) { receipts.push(options); } }),
+    async molisWorkRequest(_path: string, { body }: { body?: { project_id: string; project_enabled: boolean } }) {
+      if (body) projects.find(p => p.project_id === body.project_id)!.enabled = body.project_enabled;
+      return { enabled: true, all_projects: false, projects: structuredClone(projects) };
+    },
+  });
+  await settle();
+  const change = async (index: number, checked: boolean) => {
+    const box = root.querySelector('[data-cross-space-projects]').children[index]!.children[0]!;
+    box.checked = checked;
+    box.listeners.get('change')!();
+    await settle();
+  };
+  await change(0, false);
+  await change(1, true);
+  assert.deepEqual(projects.map(p => p.enabled), [false, true]);
+  assert.equal(receipts.length, 1, 'enabling Beta leaves the Alpha undo visible');
+  receipts[0]!.undo!();
+  await settle();
+  assert.deepEqual(projects.map(p => p.enabled), [true, true]);
+});
+
 test('T6 a count-only shell sync event keeps the inputs and history without polling; changing project discards a late conflict page', async () => {
   const root = new Element();
   const selection = { plugin_uuid:'notes', collection_id:'items'};

@@ -88,11 +88,11 @@ export function mount(root: HTMLElement) {
                 : "workbench.cross-space.revoked-space",
               { name: project.display_name },
             );
-            const revoked = state;
             window.molisToast?.(message, project.enabled ? {
               undoLabel: globalThis.t.text("workbench.cross-space.restore"),
               undo: () => {
-                if (state === revoked && root.isConnected) void save({ project_id: project.project_id, project_enabled: true });
+                if (root.isConnected && state.enabled && state.projects.some(p => p.project_id === project.project_id && !p.enabled))
+                  void save({ project_id: project.project_id, project_enabled: true });
               },
             } : {});
           });

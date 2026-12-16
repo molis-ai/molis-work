@@ -78,6 +78,7 @@ ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--bar-h) - var(--foot-fade)),transparent calc(100% - var(--bar-h) + 8px));mask-clip:no-clip}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
+${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
    in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
 ${STAGE}[data-split]{z-index:31;pointer-events:none}

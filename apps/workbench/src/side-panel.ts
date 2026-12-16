@@ -146,6 +146,7 @@ html body.immersive-workbench .mw-side-column[hidden]{display:none}
 .mw-side-column .mw-side-block[data-folded]{min-height:46px}
 .mw-side-column .mw-side-block[hidden]{display:none}
 .mw-side-block__body{position:relative;container:side-panel/inline-size}
+[data-side-pane-tab]>[data-work-surface]{position:absolute;inset:0}
 .mw-side-block__body>iframe{border:0;display:block;flex:1;width:100%;min-height:0}
 .mw-bar-tool{position:relative}
 .side-busy-mark{position:absolute;right:1px;top:1px;width:12px;height:12px}

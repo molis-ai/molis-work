@@ -8,7 +8,6 @@ export function accountActions(
   options: { danger?: boolean; run?: () => void | Promise<void> } = {},
 ) {
   const row = ui.node("footer", "", "mw-form__footer");
-  row.style.flexWrap = "wrap";
   ui.button("common.control.cancel", cancel, row);
   const action = ui.button(label, options.run ?? (() => {}), row);
   action.type = options.run ? "button" : "submit";

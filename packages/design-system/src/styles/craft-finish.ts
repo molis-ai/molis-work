@@ -743,7 +743,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   ${PAGES} :is(.mw-menu, .plugin-market-project-popover) { border: 0; border-radius: var(--r-card); box-shadow: var(--lift-3); }
   /* Dark reads as three layers: whatever floats (menus, popovers, dialogs, the Assistant panel) sits a step above the
      work surface on --popover, edged by the light ring in its lift rather than by a darker shadow. */
-  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, [data-plugin-picker-popover], ${CENTRED_DIALOG}, dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
+  html[data-resolved-theme="dark"] ${PAGES} :is(.mw-menu, .mw-popover, .plugin-market-project-popover, ${CENTRED_DIALOG}, dialog.mw-sheet, .assistant-panel) { background-color: var(--popover); }
   ${PAGES} .mw-menu :is([role="menuitem"], [role="option"], button) { transition: background-color 130ms var(--ease-quint), color 130ms var(--ease-quint); }
 
   /* The Workbench's toast element is the one toast (.mw-toast, primitives) kept on the page: shown by is-visible, it rises in
@@ -830,7 +830,7 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   /* Writing gets the whole height of a short window: while a record form is open the bar steps aside, and it
      returns when the form closes. Phones held sideways or with the keyboard up are short windows too. */
   @media (max-height: 560px) {
-    ${SHELL} .immersive-workspace:has(.is-editing-record) { --dock-h: 0px; --dock-min: 0px; }
+    ${SHELL} .immersive-workspace:has(.is-editing-record) { --dock-h: 0px; }
     ${SHELL} .immersive-workspace:has(.is-editing-record) > .workbench-bar { display: none; }
   }
 

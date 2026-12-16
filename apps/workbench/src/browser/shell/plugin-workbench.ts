@@ -16,8 +16,7 @@ interface MarketUpdate {
   plugin_id: string;
 }
 
-/** Workbench composes bundled project entries and exact Artifact contributions. The switcher holding the market's update count
- * lights its dot from `data-market-updates`: a style rule that looked inside it restyled the whole switcher on every change. */
+/** Workbench composes bundled project entries and exact Artifact contributions. */
 export const createPluginWorkbench = (host: MarketHost) => {
   const { route, translate: readText, projectId, setSurface, setMobileView, openTabItem, openPlugin } = host;
   const market = document.querySelector<HTMLElement>('[data-work-surface="market"]')!;
@@ -30,7 +29,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
   const projectCheck = market.querySelector<HTMLTemplateElement>("[data-market-project-check]")!;
   const status = market.querySelector<HTMLElement>("[data-market-status]")!;
   const retry = market.querySelector<HTMLButtonElement>("[data-market-retry]")!;
-  // The market entry is the button at the head of the switcher, in the bar's Dock menu; its count lights the switcher's dot too.
+  // The market's way in stands in the plugins' panel and carries the count.
   const marketLink = document.querySelector<HTMLElement>('[data-global-menu] [data-plugin-id="market"]');
   const updateCount = marketLink?.querySelector<HTMLElement>("[data-market-update-count]");
   let projects: MarketProject[] | null = null,
@@ -57,7 +56,6 @@ export const createPluginWorkbench = (host: MarketHost) => {
     if (updateCount) {
       updateCount.hidden = count === 0;
       updateCount.textContent = count ? String(count) : "";
-      updateCount.closest<HTMLElement>(".plugin-picker")?.toggleAttribute("data-market-updates", count > 0);
     }
     if (marketLink)
       marketLink.setAttribute(

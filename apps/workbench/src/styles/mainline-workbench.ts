@@ -158,7 +158,6 @@ dialog.mw-dialog.ml-hold-dialog::backdrop{background:var(--scrim)}
   .ml-item-acts{opacity:1}
 }
 @media (max-width:760px){
-  html body .workbench-header[data-dock][data-dock][data-dock][data-corner-open]{z-index:80}
   .ml-item-page{padding:20px 16px 48px}
 }
 @media (max-width:540px){

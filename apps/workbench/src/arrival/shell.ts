@@ -95,7 +95,7 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
 
   /** The bar: three blocks on the desk. The center is a whole element (the Assistant's island, or a status). */
   function bar(options: { kind: string; start?: string; center?: string; end?: string }): string {
-    return `<div class="workbench-bar arrival-bar" data-dock data-bar="${escapeHtml(options.kind)}" aria-label="${uiText("workbench.shell.bottom-bar")}"><div class="bar-start">${options.start ?? ""}</div>${options.center ?? '<div class="bar-center"></div>'}<div class="bar-end">${options.end ?? ""}</div></div>`;
+    return `<div class="workbench-bar arrival-bar" data-bar="${escapeHtml(options.kind)}" aria-label="${uiText("workbench.shell.bottom-bar")}"><div class="bar-start">${options.start ?? ""}</div>${options.center ?? '<div class="bar-center"></div>'}<div class="bar-end">${options.end ?? ""}</div></div>`;
   }
 
   function document(options: ArrivalDocumentOptions): string {

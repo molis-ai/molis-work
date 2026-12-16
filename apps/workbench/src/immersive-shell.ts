@@ -247,7 +247,7 @@ export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: 
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
       renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}` : "";
-  return `<div class="workbench-bar" data-work-bar${nav ? " data-dock" : ""} aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
+  return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
     renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? []) })}${panels}</div>`;
 }
 

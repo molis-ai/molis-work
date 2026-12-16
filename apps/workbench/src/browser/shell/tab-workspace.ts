@@ -798,7 +798,7 @@ export function createTabWorkspace(host: TabHost) {
     settings: '[data-directory-open="settings"]',
     capabilities: "[data-capabilities-open]",
     "project-settings": '[data-directory-open="project-settings"]',
-    market: ':is([data-dock], [data-global-menu]) [data-plugin-id="market"]',
+    market: '[data-global-menu] [data-plugin-id="market"]',
   };
   const CAPABILITY_COVER_SECTIONS = new Set(KIT_SETTINGS_SECTIONS);
   const activeCoverOpener = () =>
@@ -811,7 +811,7 @@ export function createTabWorkspace(host: TabHost) {
       strip.shareTabStrip((node.matches("[data-tab-scroll]") ? node : node.querySelector<HTMLElement>("[data-tab-scroll]"))!);
     }
   });
-  // Watch the bar's own box before paint, never the strip whose width sharing writes (--tabs-hug), which would feed back into this observer.
+  // Watch the bar's own box before paint, never the strip whose width is shared out, which would feed back into this observer.
   const titlebarWatched = new WeakSet<HTMLElement>();
   const shareTitlebar = (bar: HTMLElement) => {
     const scroll = bar.querySelector<HTMLElement>(":scope > [data-titlebar-tabs] [data-tab-scroll]");

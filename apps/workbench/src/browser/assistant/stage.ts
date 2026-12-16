@@ -42,6 +42,5 @@ export function setText(node: Element, text: string) { if (node.textContent !== 
 export function measureDock(bar: HTMLElement, titlebar?: Element | null) {
   const height = bar.offsetHeight;
   if (height) document.body.style.setProperty("--dock-h", height + "px"); else document.body.style.removeProperty("--dock-h");
-  bar.toggleAttribute("data-dock-hidden", !height);
   if (titlebar) document.body.style.setProperty("--workbench-titlebar-bottom", Math.ceil(titlebar.getBoundingClientRect().bottom) + "px");
 }

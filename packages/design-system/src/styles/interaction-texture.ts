@@ -8,7 +8,7 @@ import { HIDDEN_SCROLLBAR_STYLES } from "./scrollbars.js";
 /** Menus, popovers and compact dialogs that share one raised-surface recipe. */
 // `.tree-filter.tree-filter` matches what `.tree-filter` does; it keeps the list's weight at two classes, as it was while Feed's two-class filter row
 // selector was in it, so the rules that use it still win where they did (BL-b44-feed-home-dir-and-styles).
-const RAISED_SURFACE = ":is(.navigator-project-menu-popover, .tree-filter.tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
+const RAISED_SURFACE = ":is(.tree-filter.tree-filter, .global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";
 
 /** Modals that dim the app behind them. */
 const SCRIMMED = ":is(.global-search-dialog, .runtime-plan-dialog, dialog.mw-dialog--alert)";

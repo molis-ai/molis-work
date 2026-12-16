@@ -64,7 +64,6 @@ export interface Shell {
   readonly projectPositions: ReturnType<typeof globalThis.molisWorkHomeView.createPositionViews> | null;
   readonly treeResizer: HTMLElement;
   readonly storageKey: string;
-  readonly projectMenus: HTMLDetailsElement[];
 }
 
 export const objectTabs = (doc: Document) => [
@@ -88,7 +87,6 @@ export function mountShell(ui: ShellUi) {
   const treeResizer = q("[data-tree-resizer]");
   const desktopDirectoryPanels = [...document.querySelectorAll<HTMLElement>("[data-directory-panel]")];
   const desktopWorkSurfaces = [...document.querySelectorAll<HTMLElement>("[data-work-surface]")];
-  const projectMenus = [...document.querySelectorAll<HTMLDetailsElement>("[data-project-menu]")];
   const toast = q("[data-toast]");
   const routePrefix = document.body.dataset.routePrefix || "";
   const route = (pathname: string) => routePrefix + pathname;
@@ -174,7 +172,6 @@ export function mountShell(ui: ShellUi) {
     readText,
     treeResizer,
     storageKey,
-    projectMenus,
     activeDesktopSurface: document.body.dataset.desktopSurface || "home",
     desktopSurfaceScroll: {},
     navigatorView: "list",

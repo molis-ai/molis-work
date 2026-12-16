@@ -36,7 +36,7 @@ export function installTaskFloatLayout(float: HTMLElement): () => void {
   const stop = () => { watch.disconnect(); changed.disconnect(); window.removeEventListener("resize", place); installed.delete(float); };
   const place = (): void => {
     if (!float.isConnected || !dialog.isConnected) { stop(); return; }
-    const found = (frame ?? document).querySelector<HTMLElement>(".work-line[data-work-line], .arrival-bar[data-dock]");
+    const found = (frame ?? document).querySelector<HTMLElement>(".work-line[data-work-line], .arrival-bar");
     if (found !== line) { if (line) watch.unobserve(line); line = found; if (line) watch.observe(line); }
     const within = frame?.getBoundingClientRect() ?? new DOMRect(0, 0, document.documentElement.clientWidth, document.documentElement.clientHeight);
     const shut = dialog.hidden, box = (shut ? dialog.parentElement ?? dialog : dialog).getBoundingClientRect(), panel = float.getBoundingClientRect();

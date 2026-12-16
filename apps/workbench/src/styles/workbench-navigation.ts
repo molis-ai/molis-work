@@ -73,10 +73,6 @@ ${STRIP_BUTTON}{height:44px;min-width:44px}
 .mw-menu.tab-menu{width:calc(100vw - 32px)}
 .tab-all-button>span:not(.tab-all-count){display:none}
 }
-@media (max-width:600px){
-/* Picker save feedback sits above the phone bar's layer while the picker is open. */
-.toast.is-error[data-plugin-picker-open]{z-index:46}
-}
 @media (prefers-reduced-motion:reduce){
 ${PINNED_GROWN} .tab-item-name{animation:none}
 ${STRIP_BUTTON},.tab-menu-row>.tab-menu-beside,.tab-menu-where,.tab-menu-note{transition:none}

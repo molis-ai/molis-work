@@ -159,9 +159,7 @@ export const createGlobalSearch = (host: SearchHost) => {
     const q = query.toLowerCase();
     const groups = [];
     const items = [
-      ...document.querySelectorAll<HTMLElement>(
-        "[data-plugin-strip] [data-plugin-id], [data-assistant-island] [data-plugin-id], [data-dock] [data-plugin-id]",
-      ),
+      ...document.querySelectorAll<HTMLElement>("[data-plugin-strip] [data-plugin-id]"),
     ]
       .filter((el) => !["home", "market", "settings"].includes(el.dataset.workSurfaceOpen!))
       .map((el) => ({
@@ -176,7 +174,7 @@ export const createGlobalSearch = (host: SearchHost) => {
     if (tools.length) groups.push({ label: globalThis.t.text("workbench.global-search.plugin"), items: tools });
     const actions = [
       ["home", globalThis.t.text("workbench.global-search.project-home"), "项目主页 home", "[data-tab-home] .tab-item-trigger"],
-      ["settings", globalThis.t.text("workbench.global-search.settings"), "设置 settings", '[data-plugin-id="settings"]'],
+      ["settings", globalThis.t.text("workbench.global-search.settings"), "设置 settings", '[data-directory-open="settings"]'],
       ["market", globalThis.t.text("workbench.global-search.plugin-market"), "插件市场 market", '[data-plugin-id="market"]'],
     ]
       .filter(

@@ -7,7 +7,6 @@ export function bindEvents(
     | "treeResizer"
     | "workspace"
     | "documents"
-    | "projectMenus"
     | "desktopWorkSurfaces"
     | "navigation"
     | "desktopDirectoryPanels"
@@ -93,10 +92,6 @@ export function bindEvents(
   document.addEventListener("click", async (event) => {
     const target = (event.target as HTMLElement)?.nodeType === 1 ? event.target : null;
     if (!target) return;
-    const activeProjectMenu = (target as HTMLElement).closest<HTMLDetailsElement>("[data-project-menu]");
-    page.projectMenus.forEach((menu) => {
-      if (menu.open && menu !== activeProjectMenu) menu.open = false;
-    });
     const surfaceLink = (target as HTMLElement).closest<HTMLElement>("[data-work-surface-link]");
     if (surfaceLink) {
       page.documents.saveUiState();

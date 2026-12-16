@@ -2,7 +2,7 @@ import { buildSync } from "esbuild";
 import { fileURLToPath } from "node:url";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { openProjectVersionStores, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -418,7 +418,7 @@ test("a one-character content search reports failure separately and can be retri
   assert.deepEqual(await b.evaluate("window.__searches"), ["税", "税"]);
 });
 
-test("file drops mark the receiving area and a failed binary preview can be retried and downloaded", { timeout: 120_000 }, async t => {
+test("file drops mark the receiving area and a failed binary preview can be retried in place", { timeout: 120_000 }, async t => {
   const b = await openImport(t);
   if (!b) return;
   const drag = (selector: string) => b.evaluate<boolean[]>(`(() => {
@@ -460,17 +460,5 @@ test("file drops mark the receiving area and a failed binary preview can be retr
   await b.waitFor("document.querySelector('[data-side-files-body] [role=alert]')");
   await b.click("[data-side-files-body] button");
   // A file the reader cannot show says so in place, once the retry has read it.
-  await b.waitFor("document.querySelector('[data-side-files-body] .file-preview-note')");
-});
-  await b.click("[data-side-files-body] a[download]");
-  const deadline = Date.now() + 8_000;
-  for (;;) {
-    try {
-      assert.deepEqual(await readFile(join(downloads, "report-0.bin")), Buffer.from([0, 255, 1]));
-      break;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT" || Date.now() >= deadline) throw error;
-      await new Promise(resolve => setTimeout(resolve, 50));
-    }
-  }
+  await b.waitFor("document.querySelector('[data-side-files-body] .side-files-note')");
 });

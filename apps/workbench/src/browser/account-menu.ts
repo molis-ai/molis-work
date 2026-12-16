@@ -1,5 +1,6 @@
 import { icon, type PluginIconName } from '@molis-ai/molis-work-plugin-sdk/ui';
 import type { AccountIdentity } from '../account-identity.js';
+import { toastFailure } from './failure-toast.js';
 
 const uiText = globalThis.t;
 
@@ -9,27 +10,13 @@ export function requiredElement(root: ParentNode, selector: string): HTMLElement
   return element;
 }
 function createAccountToast(): (text: string, failure?: unknown) => void {
-  const toast = document.createElement('div');
-  toast.className = 'mw-toast mw-account-toast'; toast.hidden = true;
-  toast.setAttribute('role', 'status'); toast.setAttribute('aria-live', 'polite');
-  document.body.append(toast);
-  let toastTimer: ReturnType<typeof setTimeout> | undefined, pendingToast = '';
-  let pendingFailure: unknown;
+  let pendingToast = '', pendingFailure: unknown;
   const showToast = () => {
     if (!pendingToast || document.hidden) return;
-    clearTimeout(toastTimer);
-    if (pendingFailure !== undefined) {
-      toast.hidden = false;
-      molisWorkRequest.toast(toast, pendingFailure, pendingToast);
-      pendingToast = '';
-      pendingFailure = undefined;
-      return;
-    }
-    toast.classList.remove('is-error');
-    toast.textContent = pendingToast;
+    if (pendingFailure !== undefined) toastFailure(pendingFailure, pendingToast);
+    else window.molisToast?.(pendingToast);
+    pendingFailure = undefined;
     pendingToast = '';
-    toast.hidden = false;
-    toastTimer = setTimeout(() => { toast.hidden = true; toast.textContent = ''; }, 3000);
   };
   document.addEventListener('visibilitychange', showToast);
   addEventListener('focus', showToast);
@@ -49,7 +36,6 @@ function createAccountMenu() {
   const style = document.createElement('style');
   style.textContent = '.mw-account-popover{position:fixed;z-index:10000;width:264px;max-width:calc(100vw - 20px);box-sizing:border-box;padding:6px;border:0;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);font:13px/1.5 var(--font)}.mw-account-popover[hidden],.mw-account-popover [hidden]{display:none!important}.mw-account-popover :is(.mw-menu__item,.mw-account-sync){display:flex;align-items:center;gap:10px;width:100%;min-height:38px;box-sizing:border-box;padding:6px 10px;border:0;border-radius:10px;background:none;color:inherit;font-size:13.5px;font-weight:500;text-align:left;text-decoration:none;cursor:pointer}.mw-account-popover .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}.mw-account-popover .mw-account-sync{gap:6px;font-size:12px;font-weight:400;color:var(--muted)}.mw-account-popover .mw-account-sync:is([data-sync-phase=conflict],[data-sync-phase=failed]){color:var(--red)}.mw-account-popover :is(.mw-menu__item,.mw-account-sync):is(:hover,:focus-visible){background:var(--nav-hover)}.mw-account-popover :is(.mw-menu__item,.mw-account-sync):focus-visible{outline:var(--focus-stroke);outline-offset:-2px}@media (pointer:coarse),(max-width:760px){.mw-account-popover :is(.mw-menu__item,.mw-account-sync),.mw-account-popover .mw-account-renew .mw-btn{min-height:44px}}.mw-account-popover button:disabled{opacity:.5;cursor:wait}.mw-account-popover hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}.mw-account-summary{padding:8px 10px 10px}.mw-account-summary strong,.mw-account-summary small{display:block;overflow-wrap:anywhere}.mw-account-summary small{color:var(--muted);font-size:12px}.mw-account-note{margin:0;color:var(--muted);font-size:12px;overflow-wrap:anywhere}.mw-account-renew[data-expired]{display:grid;gap:10px;padding:0 10px 10px}.mw-account-renew .mw-btn{width:100%;justify-content:center}.mw-account-popover[data-expired] .mw-account-sync{display:none}.mw-account-feedback{margin:6px 10px;font-size:12px;overflow-wrap:anywhere}.mw-account-feedback:empty{display:none}.mw-account-feedback[role=alert]{color:var(--red)}';
   document.head.append(style);
-  style.textContent += '.mw-account-toast.is-error:not(.is-visible){display:none}.mw-account-toast{position:fixed;z-index:10001;inset-inline:0;bottom:28px;margin-inline:auto;pointer-events:none}';
   const announce = createAccountToast();
   const menu = document.createElement('div');
   menu.className = 'mw-account-popover'; menu.hidden = true; menu.id = 'mw-account-menu';
@@ -75,7 +61,7 @@ function createAccountMenu() {
   document.body.append(menu);
   const notice = document.createElement('div');
   notice.className = 'mw-account-popover'; notice.dataset.accountTransitionNotice = ''; notice.hidden = true;
-  notice.style.cssText = 'inset-inline:0;bottom:28px;margin-inline:auto'; notice.setAttribute('role', 'status');
+  notice.style.cssText = 'inset-inline:0;bottom:calc(var(--helm-h, 0px) + 12px);margin-inline:auto'; notice.setAttribute('role', 'status');
   notice.innerHTML = '<p class="mw-account-feedback" data-account-transition-message></p><button type="button" class="mw-menu__item" data-personal-action="cancel"></button>';
   requiredElement(notice, '[data-account-transition-message]').textContent = uiText.text("workbench.account-menu.switching-accounts-please-wait");
   requiredElement(notice, 'button').textContent = uiText.text("common.control.cancel"); document.body.append(notice);

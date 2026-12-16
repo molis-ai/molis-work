@@ -18,9 +18,9 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
   form.replaceChildren(node('h3', view.name), node('p', tenantRoleLabel(view.myRole)));
   button('workbench.account.back-spaces', () => perform(load));
   const manager = view.myRole !== 'MEMBER', owner = view.myRole === 'OWNER', active = members.filter(m => m.status === 'ACTIVE');
-  const cancel = () => button('common.control.cancel', () => perform(() => renderTenantMembers(panel, view, userId)));
+  const cancel = () => renderTenantMembers(panel, view, userId);
   if (manager) button('workbench.account.edit-tenant', () => { begin('workbench.account.edit-tenant'); const name = field('workbench.account.tenant-name', 'tenantName', 'text', 'organization'); name.value = view.name;
-    submit('workbench.account.save-tenant', () => change(path, { name: name.value.trim(), expectedVersion: view.version }, 'workbench.account.tenant-saved', true)); cancel(); });
+    submit('workbench.account.save-tenant', () => change(path, { name: name.value.trim(), expectedVersion: view.version }, 'workbench.account.tenant-saved', true), cancel); });
   form.append(node('h4', uiText.text("workbench.account-tenant-members.member")));
   for (const member of active) {
     const row = node('div', '', 'account-method'); row.append(node('strong', member.userId === userId ? uiText.text("workbench.account-tenant-members.me") : member.userId), node('p', tenantRoleLabel(member.role)));
@@ -34,13 +34,13 @@ export async function renderTenantMembers(panel: TenantPanel, tenant: TenantView
     button('workbench.account.invite-member', () => { begin('workbench.account.invite-member'); const kind = select('workbench.account.invite-by', 'inviteKind', [['EMAIL', uiText.text("workbench.account-tenant-members.email")], ['PHONE', uiText.text("workbench.account-tenant-members.phone")], ['USER', uiText.text("workbench.account-tenant-members.molis-account-id")]]);
       const target = field('workbench.account.invite-target', 'inviteTarget', 'email', 'off');
       kind.onchange = () => { target.value = ''; target.type = kind.value === 'EMAIL' ? 'email' : 'text'; if (kind.value === 'PHONE') target.pattern = '\\+861[3-9][0-9]{9}'; else target.removeAttribute('pattern'); };
-      submit('workbench.account.send-invitation', () => change(path + '/invitations', { target: { kind: kind.value, value: target.value.trim() } }, 'workbench.account.invitation-sent')); cancel(); });
+      submit('workbench.account.send-invitation', () => change(path + '/invitations', { target: { kind: kind.value, value: target.value.trim() } }, 'workbench.account.invitation-sent'), cancel); });
     for (const invitation of invitations.filter(i => i.status === 'PENDING')) { const row = node('div', '', 'account-method'); row.append(node('p', invitation.targetSummary), node('p', uiText.text("workbench.account.invite-pending-expiry", { end: dateArg(invitation.expiresAt, "datetime-with-seconds") })));
       button('workbench.account.revoke-invitation', () => perform(() => change(path + '/invitations/' + encodeURIComponent(invitation.invitationId) + '/revoke', { expectedVersion: invitation.version }, 'workbench.account.invitation-revoked')), row); form.append(row); }
   }
   if (owner) button('workbench.account.transfer-ownership', () => { begin('workbench.account.transfer-ownership'); const target = select('workbench.account.new-owner', 'nextOwner', [['', uiText.text("workbench.account-tenant-members.select-existing-member")], ...active.filter(m => m.role !== 'OWNER').map(m => [m.membershipId, m.userId] as [string, string])]);
     form.append(node('p', uiText.text("workbench.account-tenant-members.after-transfer")));
-    submit('workbench.account.start-transfer', async () => { if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.start-ownership-transfer"), tone: 'danger' })) await change(path + '/ownership-transfers', { targetMembershipId: target.value, expectedVersion: view.version }, 'workbench.account.transfer-started'); }); cancel();
+    submit('workbench.account.start-transfer', async () => { if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.start-ownership-transfer"), tone: 'danger' })) await change(path + '/ownership-transfers', { targetMembershipId: target.value, expectedVersion: view.version }, 'workbench.account.transfer-started'); }, cancel);
   });
   else { const me = active.find(m => m.userId === userId); if (me) button('workbench.account.leave-tenant', async () => { if (await pageConfirm({ title: uiText.text("workbench.account-tenant-members.leave-confirm"), tone: 'danger' })) return perform(() => change(path + '/leave', { expectedVersion: me.version }, 'workbench.account.left-tenant')); }); }
 }

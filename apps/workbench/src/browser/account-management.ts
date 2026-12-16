@@ -1,3 +1,4 @@
+import { accountActions } from "./account-actions.js";
 import type { AccountView, LoginMethodsView, UserView } from "@molis-ai/molis-work-contracts/services/account";
 import { verifyAccountMethod } from "./account-verification.js";
 
@@ -34,7 +35,8 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     const name=field('workbench.account.display-name','name','text','name'); name.value=user.displayName;
     const avatar=field('workbench.account.avatar','avatar','file','off'); avatar.accept='image/png'; avatar.required=false;
     if(user.avatarUrl) button('workbench.account.remove-avatar',()=>perform(async()=>{await request('/profile',{avatarDataUrl:null,expectedVersion:user.version},{'Idempotency-Key':crypto.randomUUID()},'PATCH');await refresh();if(current()){profile();message.textContent=uiText.text("workbench.account-management.profile-saved");}}));
-    const submit=button('workbench.account.save-profile',()=>{});submit.type='submit';submit.className='mw-btn mw-btn--primary';
+    button('workbench.account.login-security',()=>perform(methods));
+    accountActions(ui, 'workbench.account.save-profile', returnToAccount, { back: 'workbench.account.back-account' });
     form.onsubmit=e=>{e.preventDefault();void perform(async()=>{
       let data: string|null|undefined; const file=avatar.files?.[0];
       if(file) {
@@ -45,7 +47,6 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
       await request('/profile',{displayName:name.value.trim(),expectedVersion:user.version,...(data!==undefined?{avatarDataUrl:data}:{})},{'Idempotency-Key':crypto.randomUUID()},'PATCH');
       await refresh();if(current()){profile();message.textContent=uiText.text("workbench.account-management.profile-saved");}
     });};
-    button('workbench.account.login-security',()=>perform(methods));button('workbench.account.back-account',returnToAccount);
   }
   async function methods() {
     discard(); const methods=await request<LoginMethodsView>('/login-methods');if(!current())return;reset("workbench.account-management.sign-methods-security");
@@ -56,14 +57,15 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
   }
   function choose(action: Mutation, methods: LoginMethodsView) {
     discard();reset("workbench.account-management.verify-current-account");
-    const select=node('select','','mw-input');select.setAttribute('aria-label',uiText.text("workbench.account-management.verification-method"));
+    const select=node('select','','mw-select');select.setAttribute('aria-label',uiText.text("workbench.account-management.verification-method"));
     for(const method of new Set(methods.loginMethods.filter(m=>m.usableForLogin).map(m=>verification(m.type,true)))){const option=node('option', method==='EMAIL_PASSWORD' ? uiText.text("workbench.account-management.email-password") : method==='PHONE_OTP' ? uiText.text("workbench.account-management.phone-code") : method==='EMAIL_CODE' ? uiText.text("workbench.account-management.email") : methodName(method));option.value=method;select.append(option);}form.append(select);
-    const start=button('workbench.account.start-verification',()=>perform(async()=>{
+    const start=accountActions(ui, 'workbench.account.start-verification', () => perform(reopenMethods), { run: () => perform(async()=>{
       const operation={bind:'BIND_METHOD',unlink:'UNLINK_METHOD',password:'CHANGE_PASSWORD'}[action.kind];
       const target=action.kind==='bind'?{method:action.type}:action.kind==='password'?{kind:'PASSWORD'}:{bindingId:action.bindingId};
       const tx=await request('/reauthentications',{method:select.value,operation,target});if(!await keep(tx))return;
       disposeVerification=verifyAccountMethod(ui,tx,select.value,()=>void verified(tx.handle,action,methods),()=>void perform(reopenMethods));
-    }));start.disabled=!select.options.length; button('common.control.cancel',()=>perform(reopenMethods));
+    }) });
+    start.disabled=!select.options.length;
   }
   // A new verification binds to the exact reauthentication handle and original method revision.
   async function verified(reauth: string, action: Mutation, methods: LoginMethodsView) {
@@ -79,13 +81,13 @@ export function openAccountManagement(ui: AccountUi, user: UserView, back: () =>
     reset(action.kind==='password'?"workbench.account-management.set-change-password":"workbench.account-management.confirm-sign-method-update");const key=crypto.randomUUID();
     if(action.kind==='password'){const password=field('workbench.account.new-password','password','password','new-password');password.minLength=12;const again=field('workbench.account.confirm-password','confirm','password','new-password');again.minLength=12;form.append(node('p',uiText.text("workbench.account-management.keeps-login-signs-out-all-other-products-devices"),'mw-muted'));}
     else form.append(node('p',action.kind==='unlink'?uiText.text("workbench.account-management.confirm-unbind-named", { name: action.label ?? "" }):uiText.text("workbench.account-management.verification-complete-confirm-sign-method-update")));
-    const submit=button('workbench.account.confirm-save',()=>{});submit.type='submit';submit.className='mw-btn mw-btn--primary';
+    accountActions(ui, action.kind === 'unlink' ? 'workbench.account.remove-method' : 'workbench.account.confirm-save', () => perform(reopenMethods), { danger: action.kind === 'unlink' });
     form.onsubmit=e=>{e.preventDefault();const values=new FormData(form);void perform(async()=>{
       if(action.kind==='password'&&values.get('password')!==values.get('confirm')){message.textContent=uiText.text("workbench.account-management.passwords-do-not-match");return;}
       const path=action.kind==='password'?'/password/change':action.kind==='bind'?'/login-methods/bind':'/login-methods/'+encodeURIComponent(action.bindingId!)+'/'+action.kind;
       await request(path,{reauthHandle,expectedVersion:methods.version,...(identityHandle?{identityHandle}:{}),...(action.kind==='password'?{newPassword:String(values.get('password'))}:{})},{'Idempotency-Key':key});
       if(current()){form.reset();await reopenMethods();message.textContent=uiText.text("workbench.account-management.account-settings-saved");}
-    });};button('common.control.cancel',()=>perform(reopenMethods));
+    });};
   }
   const reopenMethods = methods;
   profile();return dispose;

@@ -94,6 +94,9 @@ for (const laterEdit of [false, true]) test(laterEdit
   };
   await openRenewal();
   const input = row + " [data-memory-renew-expiry]";
+  await page.evaluate(`document.querySelector('${input}').focus()`);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  assert.ok(await page.evaluate(`document.activeElement !== document.querySelector('${input}') && document.querySelector('${input}').checkVisibility()`), "Escape leaves the enhanced date field without losing the edit");
   assert.equal(await page.evaluate(`document.querySelector('${input}').value`), "", "no default expiry decision");
   await enterDeadline(page, input, new Date(start).getFullYear() + 1);
   const expiry = await page.evaluate<string>(`new Date(document.querySelector('${input}').value).toISOString()`);

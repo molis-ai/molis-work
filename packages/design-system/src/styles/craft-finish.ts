@@ -847,6 +847,8 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   /* A surface rises a few pixels the first time it appears (is-arriving, once); shown again it only cross-fades. */
   ${WORKBENCH} .tab-pane-body > [data-work-surface]:not([hidden]), ${WORKBENCH} .tab-workspace-exclusive > :not([hidden]) { animation: craft-fade-in var(--dur-hover) var(--ease-quint) both; }
   ${WORKBENCH} .tab-pane-body > [data-work-surface].is-arriving:not([hidden]), ${WORKBENCH} .tab-workspace-exclusive > .is-arriving:not([hidden]) { animation: craft-rise var(--dur-arrive) var(--ease-quint) both; }
+  /* The ring behind a restored frame stays visible until the browser composites its content. */
+  ${WORKBENCH} .tab-pane-body > [data-work-surface]:has(> [data-ui-client-ring]) { --craft-fade-from: .4; }
 
   /* Opening a project: the sheet and the bar settle in. Once per page. */
   ${SHELL}.is-craft-opening .immersive-plugin-stage { animation: craft-sheet-open 640ms var(--ease-quint) both 130ms; }

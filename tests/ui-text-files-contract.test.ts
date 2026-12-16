@@ -76,7 +76,7 @@ test("FSS-46 (types): only the kinds of file that ship are registry kinds, and t
   assert.deepEqual(UI_ROLE_VARIES_BY, ["theme", "none", "terminal"]);
   assert.deepEqual(UI_FONT_ROLE_NAMES, ["body", "control", "title", "display", "reading", "note", "code"]);
   assert.deepEqual(TEXT_NUMBER_STYLES, ["decimal", "percent", "compact"]);
-  assert.deepEqual(TEXT_DATE_STYLES, ["date", "time", "datetime", "time-with-seconds", "datetime-with-seconds", "relative", "weekday", "weekday-narrow", "month-day", "weekday-month-day", "year-month"]);
+  assert.deepEqual(TEXT_DATE_STYLES, ["date", "time", "datetime", "datetime-numeric", "time-with-seconds", "datetime-with-seconds", "relative", "weekday", "weekday-narrow", "month-day", "month-day-time", "weekday-month-day", "year-month"]);
 });
 
 const assertRef = ({ id, revision }: UiDefinitionRef) => {

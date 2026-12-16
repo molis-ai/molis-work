@@ -1,3 +1,4 @@
+import type { JsonValue } from "./json.js";
 import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
 import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
@@ -15,6 +16,7 @@ export * from "./ui-selection.js";
 export * from "./ui-files.js";
 export * from "./ui-text.js";
 export * from "./ui-state-rings.js";
+export * from "./ui-interaction.js";
 export * from "./ui-views.js";
 export * from "./ui-slots.js";
 export * from "./ui-help.js";
@@ -99,10 +101,25 @@ export function sanitizePluginFrameStyleFeatures(value: unknown): readonly Plugi
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
-/** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
-/** The current contribution only; the Host chooses its address and rechecks its installation. */
-/** Refreshing the shell always uses its current address; plugins cannot select a host URL. */
+/** Only this view's declared query result and inputs. No Host rendering functions or enclosing page. */
+export interface UiPageData<Data = JsonValue> {
+  readonly data?: Data;
+  readonly request?: Readonly<Record<string, string>>;
+  readonly object?: { readonly id: string; readonly surface: string };
+}
+
+/** The frame selects a declared read of its own page, never a Host URL. */
+export interface UiPageQuery {
+  readonly object?: UiPageData["object"];
+  readonly input?: UiPageData["request"];
+  readonly signal?: AbortSignal;
+}
+
 export interface UiPageView<Element = unknown> {
+  /** Initial data delivered to the authorized frame before its client mounts. */
+  readonly initial: UiPageData;
+  /** Re-read this stage or a declared object with its current page grant. */
+  readData(query?: UiPageQuery): Promise<UiPageData>;
   /** Open this same authorized contribution in the existing task float. Input only locates content; it grants no access.
    * Closing restores the opening control's focus. Give that control a stable DOM id if rendering may replace it. */
   openTask(input: Readonly<Record<string, string>>): Promise<void>;
@@ -113,7 +130,7 @@ export interface UiPageView<Element = unknown> {
     close(): void;
   };
   /** An object's HTML uses this same owner and one declared main surface; the Host chooses its address. */
-  readDocument(query?: { object?: { id: string; surface: string }; input?: Readonly<Record<string, string>>; signal?: AbortSignal }): Promise<string>;
+  readDocument(query?: UiPageQuery): Promise<string>;
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
   /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
@@ -122,6 +139,7 @@ export interface UiPageView<Element = unknown> {
   surfaceSlot(element: Element, options: { slot_id: string; subjects: readonly ActionSubject[] }): { ready: Promise<void>; dispose(): void };
 }
 
+/** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
 export interface UiPageActions {
   invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
   /** Metadata under this page's actual caller, grants and provider; no action is executed. */
@@ -326,6 +344,8 @@ export interface UiStageDataDeclaration {
    * key. Omitted means the stage reads nothing from the request.
    */
   readonly input?: readonly string[];
+  /** Additional parameters for readData, never forwarded from a URL opened by a person. */
+  readonly read_input?: readonly string[];
 }
 
 /**
@@ -414,19 +434,10 @@ export interface StagePagePrimitives {
 }
 
 /** The model every plugin's stage is drawn with, whoever draws it: the page's place and plugins, and the answer of its `stage_data` action. */
-export interface StagePageModel<Data = unknown> {
+export interface StagePageModel<Data = unknown> extends UiPageData<Data> {
   readonly route_prefix: string;
   /** The plugins the page shows. */
   readonly shown_plugins: readonly string[];
-  /** The `stage_data` action's answer; absent when the view declares none, or when the plugin is not there to answer. */
-  readonly data?: Data;
-  /**
-   * The request parameters the view's `stage_data.input` names that the request carried, as strings; never any other part of the request
-   * (T-116). Absent when the stage names none, or the page was not opened by one of the plugin's `page_routes`.
-   */
-  readonly request?: Readonly<Record<string, string>>;
-  /** One explicit main surface of the same actual owner; never a raw URL or arbitrary query. */
-  readonly object?: { readonly id: string; readonly surface: string };
   readonly primitives: StagePagePrimitives;
   readonly drawing?: StagePageDrawing;
   readonly context?: StagePageContext;
@@ -518,19 +529,24 @@ export interface UiMountResult {
   readonly html: string;
 }
 
-export interface UiContribution<TModel = unknown> {
+/** A plugin page returns its descriptor. Its browser client draws into host.root. */
+export interface UiPageContribution<TModel = unknown> {
   readonly descriptor: UiContributionDeclaration;
+  render?(request: UiRenderRequest<TModel>): string;
+}
+
+export interface UiContribution<TModel = unknown> extends UiPageContribution<TModel> {
   render(request: UiRenderRequest<TModel>): string;
 }
 
 /** A contribution in the platform's registry: the plugin's, with the owner the platform filled in. */
 export interface OwnedUiContribution<TModel = unknown> {
   readonly descriptor: UiContributionDescriptor;
-  render(request: UiRenderRequest<TModel>): string;
+  render?(request: UiRenderRequest<TModel>): string;
 }
 
 /** The registration the platform makes for `pluginId`, the plugin its trusted Manifest names. Callers refuse a declaration that names an owner (`declaresOwner`) first. */
-export function ownedContribution<TModel>(contribution: UiContribution<TModel>, pluginId: string): OwnedUiContribution<TModel> {
+export function ownedContribution<TModel>(contribution: UiPageContribution<TModel>, pluginId: string): OwnedUiContribution<TModel> {
   return { descriptor: { ...contribution.descriptor, plugin_id: pluginId }, render: contribution.render };
 }
 
@@ -658,6 +674,9 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   /** Public navigation parameters of the enclosing workbench; they grant no action or record access. */
   readonly search?: string;
   readonly view: UiPageView<Element>;
+  readonly messages: UiPageMessages;
+  /** True for a page in the workbench side panel. Placement confers no access. */
+  readonly side: boolean;
   openView(selection: UiViewSelection): void;
   /** Views declaring refresh register their handler at mount and release the subscription with the view. */
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;

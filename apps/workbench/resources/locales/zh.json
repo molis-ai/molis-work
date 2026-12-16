@@ -9876,7 +9876,7 @@
     "workbench.provider.acceptance": "要求、证据与认可",
     "workbench.provider.characters": "角色",
     "workbench.provider.action-usages": "能力使用情况",
-    "workbench.provider.artifacts": "成果",
+    "common.provider.artifacts": "成果",
     "workbench.provider.artifacts-plugin-sdk": "{plugin} · 成果",
     "workbench.provider.automation-adoption": "项目自动化建议",
     "workbench.provider.sessions": "外部会话",

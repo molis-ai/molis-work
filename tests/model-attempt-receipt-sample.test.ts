@@ -11,6 +11,7 @@ import { PAGES_ACTION_PERMISSIONS, PAGES_PLUGIN_ID, pagesActions } from "@molis-
 import { readRecords } from "@molis-ai/molis-work-service-observation";
 import { openHomeSqliteDatabase } from "@molis-ai/molis-work-storage";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { cachedAnswer } from "./fixtures/cached-model-answer.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { observed } from "./fixtures/observation-block.js";
 import { openTestHome } from "./fixtures/test-home.js";
@@ -38,15 +39,15 @@ async function modelServer(t: TestContext, replies: Reply[]) {
   return { requests: () => served, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
 }
 
-test("104-1 receipts sample: one Pages generation, three requests (A, A again, then backup B), one document, every request on record", { timeout: 60_000 }, async t => {
+for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as const) test(`104-1 receipts sample: one Pages generation, three requests (A, A again, then backup B), one document, every request on record (${backupFormat})`, { timeout: 60_000 }, async t => {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   // Past the longest wait any call here may take (a timer's 2^31-1 ms), so waiting for A would pass the deadline.
-  const a = await modelServer(t, [refuse(503, 0), refuse(429, 2_200_000)]), b = await modelServer(t, [answer("# 生效文稿\n\n整理好的正文。")]);
+  const a = await modelServer(t, [refuse(503, 0), refuse(429, 2_200_000)]), b = await modelServer(t, [(backupFormat === "anthropic-messages" ? cachedAnswer : answer)("# 生效文稿\n\n整理好的正文。")]);
   for (const [provider_id, display_name, server, model_id] of [["a-primary", "A primary", a, "a-model"], ["b-backup", "B backup", b, "b-model"]] as const) {
     await seedConfiguredModels(env.home, [{ provider_id, model_id, display_name }], server.endpoint, env.withCatalog);
   }
   await env.withCatalog({ homeDirectory: env.home }, catalog => {
-    for (const id of ["a-primary", "b-backup"]) catalog.models.upsert({ ...catalog.models.get(id)!, api_format: "openai-chat-completions" });
+    for (const id of ["a-primary", "b-backup"]) catalog.models.upsert({ ...catalog.models.get(id)!, api_format: id === "a-primary" ? "openai-chat-completions" : backupFormat });
   });
   const db = openHomeSqliteDatabase(env.home, "home");
   try {
@@ -77,6 +78,11 @@ test("104-1 receipts sample: one Pages generation, three requests (A, A again, t
     [...Array(2).fill(["estimated", "unknown", null, "unknown"]), ["reported", "reported", 3, "unknown"]]);
   assert.deepEqual(usage.map(record => record.detail.failure_code ?? null), ["MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", null]);
   assert.equal(usage[2]!.detail.reported_model, "b-model");
+  assert.deepEqual(usage.map(row => row.detail.prompt_includes_cache), [true, true, backupFormat === "openai-chat-completions"]);
+  if (backupFormat === "anthropic-messages") {
+    const detail = usage[2]!.detail;
+    assert.deepEqual([detail.input_tokens, detail.cache_read_tokens, detail.cache_write_tokens], [30, 8, 2]);
+  }
   const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value
     .filter(record => record.subjects.some(subject => subject.kind === "action" && subject.id === pagesActions.generate.capability_id));
   assert.equal(calls.length, 1, "one business operation");

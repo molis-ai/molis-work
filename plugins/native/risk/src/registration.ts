@@ -1,5 +1,4 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { RISK_CLIENT_FACTORY_SCRIPT } from "./client.js";
 import { riskManifest } from "./manifest.js";
 import { createRiskPlugin } from "./plugin.js";
 import { riskUiContribution } from "./ui.js";
@@ -18,5 +17,5 @@ export const registration: PluginRegistration = {
 /** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
 export const workbench: PluginWorkbenchRegistration = {
   order: 27,
-  contributions: [riskUiContribution], clientFactory: RISK_CLIENT_FACTORY_SCRIPT,
+  contributions: [riskUiContribution], clientFactory: new URL("./client.mjs", import.meta.url),
 };

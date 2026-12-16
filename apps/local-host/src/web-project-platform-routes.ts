@@ -89,7 +89,7 @@ export const sideViewRoute: WebRoute<ProjectRequestContext> = { id: "side-view",
       const { owner, mount } = bound;
       owner.assertCurrent();
       if (owner.packaged) return { mount, projection: installedStagePath(routePrefix, view.plugin_id, owner.installation, view.view_id) };
-      const html = owner.view.render({ contribution_id: mount.contribution_id, surface: mount.surface, model });
+      const html = owner.view.render?.({ contribution_id: mount.contribution_id, surface: mount.surface, model });
       owner.assertCurrent();
       return { mount, producer: owner.producer, html };
     } });

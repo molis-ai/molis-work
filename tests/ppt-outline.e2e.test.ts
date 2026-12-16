@@ -63,6 +63,14 @@ test("PPT sends the chosen text or document to the configured model and opens it
     await waitFor(`document.querySelector('${row}')`);
     if (await evaluate("document.querySelector('[data-ppt-stage-workspace]').hidden")) await click(row);
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-ppt-stage-workspace]').hidden`);
+    const words = pageTextForPacks(locale, [shippedPagePack("ppt", locale)]);
+    assert.equal(await evaluate("document.querySelector('.tree-create[data-ppt-new]').textContent.trim()"), words("ppt.action.new"));
+    assert.equal(await evaluate("document.querySelector('.ppt-meta [data-ppt-description]').placeholder"), words("ppt.field.optional"));
+    assert.equal(await evaluate("document.querySelector('[data-ppt-artifact-bar]').textContent.trim()"), words("ppt.fixed.save"));
+    assert.ok(await evaluate("document.querySelector('textarea.mw-textarea[data-ppt-slide-notes]').closest('label').textContent.includes(" + JSON.stringify(words("ppt.slide.notes")) + ")"));
+    assert.ok(await evaluate("document.querySelector('[data-ppt-editor-status]') && !!document.querySelector('dialog[data-ppt-confirm]')"));
+    assert.equal(await evaluate("!!document.querySelector('input[type=color]')"), false);
+    assert.ok(await evaluate("document.querySelectorAll('[role=radiogroup] button[data-ppt-swatch][role=radio][aria-label]').length > 1"));
     await click("[data-ppt-outline-open]");
     if (usePage) {
       await click('[data-ppt-outline-source="page"]');
@@ -80,7 +88,6 @@ test("PPT sends the chosen text or document to the configured model and opens it
     assert.deepEqual((await web.get<{ presentation: PptRecord }>(sheets + "/" + presentation.id)).presentation, before);
     assert.ok(await evaluate("document.querySelector('[data-ppt-outline-dialog]').open"));
     if (!usePage) assert.equal(await evaluate("document.querySelector('[data-ppt-outline-text]').value"), pasted);
-    const words = pageTextForPacks(locale, [shippedPagePack("ppt", locale)]);
     for (const theme of ["light", "dark"]) {
       await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
       await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));

@@ -252,10 +252,10 @@ export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePa
   return registerPluginText(reader, { activation, t: !declaresOnly(definition.manifest) });
 }
 
-const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiContribution, PluginInstance>();
+const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiPageContribution, PluginInstance>();
 
 /** A platform page drawing one of these views uses the very same activation as render. */
-export function pluginViewText(view: import("@molis-ai/molis-work-contracts/platform/ui").UiContribution) {
+export function pluginViewText(view: import("@molis-ai/molis-work-contracts/platform/ui").UiPageContribution) {
   const activation = producingView.get(view);
   return activation && pluginActivationOpen(activation) ? pluginTextReader(activation) : null;
 }
@@ -264,9 +264,10 @@ export function pluginViewText(view: import("@molis-ai/molis-work-contracts/plat
 export function pluginTextViews(contribution: PluginContribution, activation: PluginInstance): PluginContribution {
   if (!contribution.views?.length) return contribution;
   return { ...contribution, views: contribution.views.map(view => {
-    const bound = { ...view, render(request: Parameters<typeof view.render>[0]) {
+    const render = view.render;
+    const bound = !render ? { descriptor: view.descriptor } : { ...view, render(request: Parameters<typeof render>[0]) {
       if (!pluginActivationOpen(activation)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-      return runWithPluginText(activation, () => view.render(request));
+      return runWithPluginText(activation, () => render.call(view, request));
     } };
     producingView.set(bound, activation);
     return bound;

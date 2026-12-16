@@ -67,6 +67,7 @@ export interface FramePack { id: string; plugin_id: string; view_id?: string; bu
   projection?: string;
   authorization?: { page_id: string; storage_scope: string; team_drafts?: true; realtime?: true; refresh?: PageRefreshScope } }
 export interface FrameConfig {
+  initial?: UiPageView["initial"];
   static?: boolean;
   teamDrafts?: boolean;
   realtime?: boolean;
@@ -244,7 +245,7 @@ export type FrameDown =
   | ConnectionNeedDown | PackageInstallDown | ReturnDown | ComposerDown | SurfaceSlotDown
   | { type: "focus" } | FrameAnswer | ContextDown | { type: "state"; visible: boolean; theme: Record<string, string> }
   | { type: "environment"; snapshot: AppearanceProjection["snapshot"]; skin_href: string | null }
-  | { type: "document"; id: number; html?: string; error?: string }
+  | { type: "document"; id: number; html?: string; page?: UiPageView["initial"]; error?: string }
   | { type: "copied"; id: number; error?: string }
   | { type: "draft-result"; id: number; value?: string | null; swapped?: boolean; error?: string }
   | { type: "draft-flush"; id: number }

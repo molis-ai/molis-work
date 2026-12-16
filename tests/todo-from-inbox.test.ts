@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { renderInboxWorkbench, type InboxUiEntry } from "@molis-ai/molis-work-plugin-inbox";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { TODO_ACTION_PERMISSIONS, createTodoActionHandlers, todoActions, todoManifest, ownTodoStores, type TodoCreateInput } from "@molis-ai/molis-work-plugin-todo";
 import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 import { pageText, withPageText } from "./fixtures/page-text.js";
@@ -30,14 +29,6 @@ test("RAC-135 an Inbox entry offers 转为待办 whether or not it is handled, n
     assert.match(button, /data-context-title="回复&quot;供应商&quot;报价"/u, "标题转义后放进属性");
     assert.doesNotMatch(html, /data-make-todo/u, "页面不再写待办的来源格式");
   }
-});
-
-test("RAC-135 灵光 offers 转为待办 from its editor; its client script parses", () => {
-  const html = withPageText("zh", ["lingguang"], () => renderLingguangWorkbench({ primitives: { escape, text: pageText("zh", "lingguang") } }));
-  assert.match(html, /<button[^>]*data-lingguang-todo data-context-intake="todo">转为待办<\/button>/u);
-  assert.doesNotMatch(html, /data-make-todo/u);
-  assert.doesNotThrow(() => new Function(`return (${LINGGUANG_CLIENT_FACTORY_SCRIPT});`));
-  assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /makeTodo/u);
 });
 
 test("a todo made from an Inbox entry or a 灵光 keeps it as its source; converting the same one again finds that todo; a third-party source can supply its own label", async t => {

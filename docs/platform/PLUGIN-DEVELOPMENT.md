@@ -160,7 +160,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 把已经打开的对象移到右栏再移回，沿用原来的主视图和标签。需要单独打开、收起的工具才声明右栏视图。两条路径见[右栏视图](../system/CALL-CHAINS.md#右栏视图)和[对象移位与嵌入](../system/CALL-CHAINS.md#对象移位与嵌入)。
 
-在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。它在底栏右边有一个工具，点开是右边一列里的一块，能和别的块同时开着；工作台负责排序、折叠和宽度。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
+在 `ui.views` 中声明 `slot: "side"`，把视图对应的表面挂到 `workbench.side`。它在底栏右边有一个工具，点开是右边一列里的一块，能和别的块同时开着；工作台负责排序、折叠和宽度。插件可用 `host.side` 区分右栏和主区，在同一入口选择布局。普通工具切换正文时保留自己的选择。只有需要跟随本插件主区对象的视图才加 `context_binding: "focused-object"`。字段、贡献与表面的对应关系见[右栏声明](../../skills/molis-plugin-dev/elements.md#side-views)。
 
 用 [`host.scope` 和 `host.onRefresh`](../../skills/molis-plugin-dev/ui.md#side-view-lifecycle) 管理显示期间的读取，按 `host.placeKey` 区分位置上的偏好和草稿。处理过的行直接加 `data-dimmed` 即可。照[便笺样例](../../examples/plugin-sample/README.md#试用两个右栏视图)外装后，检查切换对象、刷新恢复、停用、重新启用和卸载。[宿主生命周期](UI-PLATFORM.md#原生客户端生命周期)说明了隐藏与销毁的区别。
 
@@ -395,11 +395,15 @@ The person’s project page can collect a full `source_context` from each visibl
 
 ### 舞台的数据
 
-舞台业务事实只由声明的动作结果 `StagePageModel.data` 提供；`context` 只含平台位置与展示上下文，不再提供 `client_data` 转发其他插件事实。需要其他 owner 的内容时，由实际消费者通过公开读取合同取得，不能要求整页壳先读一遍再代传。
+舞台的业务数据来自插件自己声明的查询。需要其他插件的内容时，由实际消费者通过公开的读取合同取得。
 
 插件用同一份 `…_PLUGIN_ID` 常量填写 `manifest.plugin_uuid`、指向自己的 `open.surface`、搜索和文件来源、工作事件与同步位置。打开另一个插件时，从声明或目标对象取其 UUID。插件样式用自己的类或数据属性选择元素。
 
-打开舞台的那个 view（`stage` view，没有就是第一个 `navigator` view）可用 `stage_data: { action }` 声明本 Manifest 自己的只读、面向 `user`、只有一个版本的查询，规则与 `settings_data` 相同。宿主按页面上的这个人、只带这个动作自己的权限调用，结果交给舞台的 `StagePageModel.data`；整页与原地重画（`GET /api/stage/<plugin_uuid>`）走同一条路。插件不在或被拒时没有 `data`，其他失败照常报错。当前只对内置目录兑现（T-133）。
+打开舞台的视图（`stage` 或首个 `navigator`）可在 `stage_data.action` 指定本 Manifest 唯一、面向 `user` 的只读查询。工作台在框打开时以当前用户的身份发起查询，按动作声明核对权限。主区和目录从 `host.view.initial.data` 取得结果。未声明查询时没有 `data`，拒绝或失败会报错。右栏按各自的入口读取所需内容。
+
+列表与工作区可以用公开的 `@molis-ai/molis-work-plugin-sdk/ui` 中的 `mountPluginStage(host.root, { label, dataset, body })` 在现有根节点上初始化。模板由插件在框内生成，数据用 `textContent` 写入，插入模板前用 `escapeHtml` 转义。需要同步右栏时，通过 `host.messages` 向同一插件的另一视图传递展示消息。
+
+用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
 
 ## 状态与状态机
 
@@ -798,7 +802,6 @@ const manifest = {
 const page = {
   descriptor: { contribution_id: pageId, kind: "primary-page", label: "Probe", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }] },
-  render: () => '<section class="probe-notes">Probe</section>',
 };
 export default definePlugin({
   manifest,
@@ -808,11 +811,13 @@ export default definePlugin({
 
 `client.mjs`
 
+在 `start()` 的 `views` 里返回视图描述。页面入口是 `client.mjs` 的默认导出。工作台等到视图可见、核对安装实例与授权后，才在隔离框里用 `host` 调它。直接在 `host.root` 上画，保留这个节点供焦点、导航和刷新使用。用 `host.mount` 区分主区和侧栏，用 `host.scope` 管理监听器和清理。声明了首屏查询时，`host.view.initial.data` 是该视图自己的结果，`request` 只含声明的输入。把外来文字赋给 `textContent`，不要把它当成标记。
+
 ```js
 import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export default function showNotes(host) {
-  host.root.textContent = t("probe.name");
+  host.root.textContent = t.text("probe.name");
 }
 ```
 

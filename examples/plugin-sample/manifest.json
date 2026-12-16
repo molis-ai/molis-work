@@ -90,6 +90,7 @@
     "views": [
       {
         "view_id": "workbench", "slot": "navigator", "icon": "note",
+        "stage_data": { "action": "com.example.notes.notes.list", "read_input": ["cursor"] },
         "title": "Local Plugin Sample", "title_text": { "key": "notes.main.title" }
       },
       {

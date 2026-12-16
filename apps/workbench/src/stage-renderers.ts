@@ -56,7 +56,7 @@ export function createWorkbenchStageRenderers(ports: {
     request: Readonly<Record<string, string>> = {}): string {
     if (view.plugin_stage_views) {
       const source = view.plugin_stage_views[`project:${pluginId}`];
-      return source?.render({ contribution_id: source.descriptor.contribution_id, surface,
+      return source?.render?.({ contribution_id: source.descriptor.contribution_id, surface,
         model: { ...sharedStageModel(pluginId, view), data, request } }) ?? "";
     }
     const entry = WORKBENCH_SURFACE_CATALOG.find(item => item.manifest.plugin_uuid === pluginId);

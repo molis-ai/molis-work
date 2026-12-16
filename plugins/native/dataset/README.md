@@ -26,7 +26,7 @@
 
 开发合同见 [Plugin 开发](../../../docs/platform/PLUGIN-DEVELOPMENT.md#对外-mcp)。对应验证为 `tests/dataset-actions.test.ts` 和 `tests/dataset-mcp.test.ts`。这项迁移不代表全系统工作流、客户端授权或其他插件已完成迁移。
 
-页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/dataset-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂），`src/client.ts` 只读这份包；请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
+数据表列表、编辑器、CSV 导入和版本历史都由浏览器在隔离框内绘制。构建时 esbuild 把 `src/browser/factory.ts` 打包为 `dist/client.mjs`，由 `tsconfig.browser.json` 检查类型。请求经共同的 `molisWorkRequest`，路径来自 `host.pluginRoute`，浏览器代码里不写插件 id。
 
 界面文字用 `dataset.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。
 

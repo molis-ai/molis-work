@@ -1,8 +1,7 @@
-import { cx, escapeHtml, icon, renderAttrs, renderButton, t, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { cx, escapeHtml, icon, renderAttrs, renderButton, t, uiTextOrFallback, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 export { renderMenu, renderMenuItem, renderPopover, renderPreviewCard, renderSheet } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-import { uiTextOrFallback } from "../ui-text-safe.js";
 
 function defaultCloseLabel(): string {
   return uiTextOrFallback("Close", () => t.text("common.control.close"));

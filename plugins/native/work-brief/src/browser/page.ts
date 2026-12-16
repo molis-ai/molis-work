@@ -27,13 +27,17 @@ function initialState(): BriefPageState {
     old: null, thenNow: "then", pop: "", editing: "", picks: {}, delta: null, busy: "" };
 }
 
-/** The page the parts share, on the root the server drew; null when this view is not on the page. */
+/** Keep the host's frame root and build the reading area before the first saved brief arrives. */
 export function briefPage(host: WorkBriefHost, render: (page: BriefPage) => void): BriefPage | null {
-  const root = host.root || document.querySelector<HTMLElement>('[data-work-brief="workbench"]');
-  const body = root?.querySelector<HTMLElement>("[data-work-brief-body]");
-  if (!root || !body) return null;
+  const { root } = host;
   const scope = host.mountPluginClient(root);
   if (!scope) return null;
+  root.dataset.workBrief = "workbench";
+  root.dataset.workBriefStageShell = "";
+  root.dataset.expanded = "false";
+  root.dataset.workSurfaceLabel = uiText.text("work-brief.view.brief");
+  root.innerHTML = `<div class="wb mw-layout-primitives" data-work-brief-body aria-live="polite"><p class="wb-muted" aria-busy="true">${uiText("work-brief.page.loading")}</p></div>`;
+  const body = root.querySelector<HTMLElement>("[data-work-brief-body]")!;
   const style = document.createElement("style");
   style.textContent = WORK_BRIEF_CSS;
   root.appendChild(style);

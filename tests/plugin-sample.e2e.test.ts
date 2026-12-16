@@ -16,7 +16,7 @@ import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
 import { projectInstallation, sandboxTimeout } from "./fixtures/installed-package-host.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
-import { createPackageProject, openTestHome } from "./fixtures/test-home.js";
+import { createPackageProject, openTestHome, testProjectReference } from "./fixtures/test-home.js";
 import { PluginHostExecutor, standalonePartitionPluginScope, installHostUiText, runWithLocale, runWithPluginText } from "@molis-ai/molis-work-app-local-host";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { createTextReader, escapeHtml, formatMessage, installTextForTest, listArg, pluginTextOwner, t as hostT, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -45,13 +45,13 @@ test("91B-0a the sample ignores late replies after returning to the same note", 
   const reads = ["A", "B", "A"].map(() => Promise.withResolvers<unknown>());
   const signal = new AbortController().signal;
   const page = {
-    ownerDocument: { createElement: () => ({}) }, textContent: "",
+    ownerDocument: { createElement: () => ({}) }, style: {}, textContent: "",
     replaceChildren(title: { textContent: string }) { this.textContent = title.textContent; },
   };
   let context!: (message: unknown) => void;
   const asked: string[] = [];
   mount({
-    pluginId: pack.owner, root: { querySelector: () => page }, mount: { surface: "detail" },
+    pluginId: pack.owner, root: page, mount: { surface: "detail" },
     scope: { alive: true, own() {}, assertCurrent() {}, whenVisible: (start: (signal: AbortSignal) => void) => start(signal) },
     messages: { listen(listener: typeof context) { context = listener; }, send() {} }, onRefresh() {},
     invokeAction(_reference: unknown, input: { subject_id: string }) {
@@ -71,6 +71,64 @@ test("91B-0a the sample ignores late replies after returning to the same note", 
     read.resolve({ subject: { kind: "sample_note", id: asked[index] }, title });
     await read.promise;
     assert.equal(page.textContent, "Current A");
+  }
+});
+
+test("129-2 the installed sample keeps all notes across the first cursor, creation and a sidebar read", sandboxTimeout, async t => {
+  const h = await openTestHome(t);
+  const project = await createPackageProject(h, "Paged notes");
+  const sample = fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url));
+  const bundle = await packPluginProject(sample, join(h.home, "sample.bundle.json"));
+  const pluginId = bundle.payload.manifest.plugin_uuid;
+  await project.install(bundle);
+  const reference = await testProjectReference(h.host, h.home)(project.project_id);
+  const caller = await h.host.localPersonContext(reference);
+  const client = h.host.actionClient(reference);
+  const created: string[] = [];
+  for (let i = 0; i < 51; i++) {
+    const result = await runWithLocale("zh", () => client.invoke(caller,
+      { capability_id: "com.example.notes.notes.create" }, {})) as { note: { id: string } };
+    created.push(result.note.id);
+  }
+  const browser = await ChromeHarness.start(h.home, { executable: requiredHeadlessTestBrowser() });
+  assert.ok(browser);
+  try {
+    const page = await browser.page();
+    await page.viewport(1680, 960);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    await page.command("Page.navigate", { url: h.origin + "/projects/" + project.project_id + "/?openPlugin=" + pluginId });
+    const stage = await pluginFrameBrowser(t, driver, pluginId);
+    const ids = "[...document.querySelectorAll('li input')].map(input => input.value)";
+    const reachLast = async (view: typeof stage) => {
+      await view.clientReady();
+      const reached = await view.evaluate<{ focused: boolean; top: number; bottom: number; height: number; scrollTop: number; overflow: string }>(`(() => {
+        const page = document.querySelector('[data-ui-client-root]');
+        const last = document.querySelector('li:last-child input');
+        last.focus();
+        const bounds = last.getBoundingClientRect();
+        return { focused: document.activeElement === last, top: bounds.top, bottom: bounds.bottom, height: innerHeight,
+          scrollTop: page.scrollTop, overflow: getComputedStyle(page).overflowY };
+      })()`, undefined, "person");
+      assert.ok(reached.focused && reached.top >= 0 && reached.bottom <= reached.height && reached.scrollTop > 0
+        && ["scroll", "auto"].includes(reached.overflow), JSON.stringify(reached));
+    };
+    await stage.waitFor("document.querySelectorAll('li input').length === 51");
+    assert.deepEqual((await stage.evaluate<string[]>(ids)).sort(), created.sort());
+    await stage.click("[data-create]");
+    await stage.waitFor("document.querySelectorAll('li input').length === 52");
+    const refreshed = await stage.evaluate<string[]>(ids);
+    assert.equal(new Set(refreshed).size, 52);
+    assert.ok(created.every(id => refreshed.includes(id)));
+    await reachLast(stage);
+    await stage.evaluate("document.querySelector('[data-open]').focus()");
+    await stage.click("[data-open]");
+    const tool = await pluginFrameBrowser(t, driver, pluginId, '[data-side-body="plugin:' + pluginId + '/checklist"] iframe');
+    await tool.waitFor("document.querySelectorAll('li input').length === 52");
+    assert.deepEqual(await tool.evaluate(ids), refreshed);
+    await reachLast(tool);
+  } finally {
+    await browser.close();
   }
 });
 

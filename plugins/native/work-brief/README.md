@@ -23,7 +23,8 @@
 | [src/next.ts](src/next.ts) | 下一步：按 SDK 的操作卡规则执行一次、放一放、交给助理 |
 | [src/presentation.ts](src/presentation.ts) | 呈现声明与首页概况（开头几句话经 `lede` 交给首页） |
 | [src/store.ts](src/store.ts)、[src/database.ts](src/database.ts) | 分区库 `work-brief` 的表与读写 |
-| [src/browser/](src/browser/) | 页面：`client.ts` 接动作，`brief.ts` 画简报与个人简报，`parts.ts` 是小零件 |
+| [src/ui.ts](src/ui.ts) | 声明工作台主视图和依据、待处理、变化、下一步这四处对象引用 |
+| [src/browser/](src/browser/) | `factory.ts` 导出页面入口，`page.ts` 在隔离框的 `host.root` 上创建阅读区，`client.ts` 接动作，`brief.ts` 画各版本正文 |
 
 ## 开发要求
 
@@ -41,10 +42,12 @@
   - 没有 Goals 的项目里完整可用；不认任何插件自己的状态词，来源轮到谁只从本简报的内容和上一版的比较推出。
   - 写落在简报此刻的现行版上，调用方不带读到的版本号；等模型或读来源期间本人改过的句子在写入的同一事务里比对，不一致的草稿存成提案，不覆盖本人的写法（各版都留在版本列表里）。失败都是 `ActionError`，码是 `work_brief.<原因>`。
   - 界面文字走语言文件（`locales/`），文字里不许有 `<`、`>`、`&`、`"`、`'`。
-- 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`；改页面（`src/browser/`、`src/styles.ts`、`src/ui.ts`、`locales/`）加跑 `tests/ui-text-locale-files.test.ts`。
+- 改动后必跑：`node scripts/run-tests.mjs tests/work-brief-plugin.test.ts`。改页面时加跑 `tests/ui-text-locale-files.test.ts` 和 `tests/work-brief.e2e.test.ts`，后者使用 `MOLIS_WORK_TEST_CHROME` 指定的独立测试浏览器。
 - 相关手册：[skills/molis-plugin-dev/SKILL.md](../../../skills/molis-plugin-dev/SKILL.md)；通用要求见 [docs/system/DEVELOPMENT-REQUIREMENTS.md](../../../docs/system/DEVELOPMENT-REQUIREMENTS.md)。
 
 ## 刷新与列表
+
+构建时把浏览器代码和样式打进 `dist/client.mjs`。工作台打开简报时按需加载这个模块。页面在自己的 `srcdoc` 框中先显示加载提示，再用 `host.invokeAction` 读取正文。其他插件的对象由 `host.view.surfaceSlot` 交给工作台展示。简报换版或关闭时释放这些挂载位。
 
 打开简报和切回可见时，页面读取已保存的版本，并按当前权限核对引用。宿主的 `onRefresh` 也走这条读路径。有对象范围的通知只影响相应简报，正在编辑的句子等编辑结束再更新。页面上的「刷新简报」会另外调用 `work-brief.briefs.refresh` 重读来源，有变化才保存新版。
 

@@ -1,5 +1,5 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createDatasetPlugin, datasetManifest, DATASET_CLIENT_FACTORY_SCRIPT, DATASET_STYLES, datasetUiContribution } from "./index.js";
+import { createDatasetPlugin, datasetManifest, DATASET_STYLES, datasetUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -17,5 +17,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 11,
   contributions: [datasetUiContribution],
   stylesheet: DATASET_STYLES,
-  clientFactory: DATASET_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

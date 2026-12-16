@@ -741,16 +741,6 @@ export function createOpenings(
       workspace.state.focusedPaneId = pane.id;
       workspace.ops.openPlugin(workspace.state, plugin);
     }
-    // When a directory surface previews into the main pane (intent === "select"), hiding the base iframe while it still
-    // holds host activeElement blurs the whole page and drops keyboard focus inside the directory frame. Hand host focus
-    // to the originating directory iframe first so hiding the base frame never blurs the active directory control.
-    if (selection.intent === "select") {
-      const originFrame = origin.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
-      const active = document.activeElement;
-      if (originFrame && active && active !== originFrame && !origin.contains(active) && active.closest<HTMLElement>("[data-tab-pane]")) {
-        originFrame.focus({ preventScroll: true });
-      }
-    }
     return selectPluginView(pane, plugin, selection);
   };
   return {

@@ -8,8 +8,9 @@ import { join } from "node:path";
 import test from "node:test";
 import type { PluginDefinition, PluginExecutor, PluginLifecycleState } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { bindPluginActionRoute, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
-import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck } from "@molis-ai/molis-work-app-local-host";
-import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform } from "../apps/local-host/dist/project-plugins.js";
+import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard, handleProjectPluginHttp, openProjectVersionStores, hostDependencyCheck, runWithLocale, renderProjectRuntimeStages } from "@molis-ai/molis-work-app-local-host";
+import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, releaseProjectPlugins, runningPluginPlatform, runningProjectPluginState } from "../apps/local-host/dist/project-plugins.js";
+import { readRuntimeStageData } from "../apps/local-host/dist/project-plugin-stages.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
 import { addProjectPlugin, LocalHostHttpClient } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { withMolisWorkProjectCatalog as withCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -25,7 +26,6 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { lingguangActions } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
 import type { HostTextRequestOptions } from "@molis-ai/molis-work-app-local-host";
 
@@ -375,18 +375,31 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     assert.equal(response.status, 200);
     const html = await response.text();
     assert.equal([...html.matchAll(new RegExp(String.raw`data-work-surface="${FORM_PLUGIN_ID}"`, "gu"))].length, 1, "Form has one stage");
-    const stage = pluginDocuments(html).find(document => new RegExp(String.raw`data-work-surface="${FORM_PLUGIN_ID}"`, "u").test(document))
-      ?? html.match(new RegExp(String.raw`<section\b[^>]*data-work-surface="${FORM_PLUGIN_ID}"[^>]*data-project-plugin-unavailable[^>]*>[\s\S]*?<\/section>`, "u"))?.[0];
+    const stage = html.match(new RegExp(String.raw`<section\b[^>]*data-work-surface="${FORM_PLUGIN_ID}"[^>]*>[\s\S]*?<\/section>`, "u"))?.[0];
     assert.ok(stage, "the actual project Form stage is present");
     return stage;
   };
-  assert.match(await page(), /data-form-new/u);
+  const assertMounted = (stage: string) => {
+    assert.ok(stage.includes(`data-plugin-owner="${FORM_PLUGIN_ID}"`));
+    const source = /<script type="application\/json" data-plugin-initial>(.*?)<\/script>/su.exec(stage);
+    assert.ok(source, "the running instance provides its page to the browser");
+    assert.equal(JSON.parse(source[1]!).module, true);
+    assert.doesNotMatch(stage, formUnavailable);
+  };
+  assertMounted(await page());
   const platform = await host.withProject(one.reference, runtime => runningPluginPlatform(runtime.store, one.project_id, FORM_PLUGIN_ID));
   assert.ok(platform);
   const pagePath = `/projects/${one.project_id}/api/host/plugin-pages`;
   const opened = await request(pagePath, { method: "POST", body: { plugin_id: FORM_PLUGIN_ID } });
   assert.equal(opened.status, 200);
   const { page_id } = await opened.json();
+  const shown = [FORM_PLUGIN_ID];
+  const prepared = await host.withProject(one.reference, async ({ store }) => {
+    const state = await runningProjectPluginState(store, one.project_id);
+    assert.ok(state);
+    return readRuntimeStageData(state, shown, () => assert.fail("a dormant Form stage cannot read data"));
+  });
+  assert.ok(prepared.views[`project:${FORM_PLUGIN_ID}`]);
   await platform.runtime.stop(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!);
   assert.equal((await request(pagePath, { method: "POST", body: { plugin_id: FORM_PLUGIN_ID } })).status, 403,
     "a stopped instance cannot grant a page just to display its placeholder");
@@ -400,13 +413,23 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
     const unavailable = await page(locale);
     assert.match(unavailable, formUnavailable);
     for (const text of [title, reason, hint]) assert.ok(unavailable.includes(text), `${locale}: ${text}`);
-    assert.doesNotMatch(unavailable, /data-form-new/u, "a stopped instance's stage is not drawn from the build catalog");
+    assert.doesNotMatch(unavailable, /data-plugin-initial/u, "a stopped instance's stage is not drawn from the build catalog");
   }
   assert.equal((await platform.supervisor.restart(FORM_PLUGIN_ID)).status, "running");
   assert.equal((await (await request(`/projects/${one.project_id}/api/plugins/${FORM_PLUGIN_ID}/forms`)).json()).items.length, 0);
-  const back = await page();
-  assert.match(back, /data-form-new/u);
-  assert.doesNotMatch(back, formUnavailable);
+  assertMounted(await page());
+  // The project switched instances between selecting the contribution and composing the shell.
+  await host.withProject(one.reference, async ({ store }) => {
+    const state = await runningProjectPluginState(store, one.project_id);
+    assert.ok(state);
+    for (const [locale, reason] of [["zh", "插件页面读取失败"], ["en", "The plugin page could not be loaded"]] as const) {
+      const { html, unavailable } = runWithLocale(locale, () => renderProjectRuntimeStages(state, store, {
+        shown, drawn: [], views: prepared.views, model: () => ({}),
+      }));
+      assert.deepEqual(html, []);
+      assert.deepEqual(unavailable.map(stage => [stage.surface, stage.reason]), [[FORM_PLUGIN_ID, reason]]);
+    }
+  });
 
   const original = platform.supervisor.contribution.bind(platform.supervisor);
   const form = original(FORM_PLUGIN_ID);
@@ -415,8 +438,8 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
   for (const [contribution, zh, en] of [
     [null, "插件正在运行，但未提供页面", "The plugin is running but has not provided a page"],
     [{ ...form, views: [] }, "插件页面未注册", "The plugin page is not registered"],
-    [{ ...form, views: form.views?.map(view => ({ ...view, render() { throw new Error("page render failed"); } })) },
-      "插件页面读取失败", "The plugin page could not be loaded"],
+    [{ ...form, views: form.views?.map(view => ({ ...view, descriptor: { ...view.descriptor, surfaces: [] } })) },
+      "插件页面未注册", "The plugin page is not registered"],
   ] as const) {
     const fault = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? contribution : original(id));
     try {
@@ -425,11 +448,11 @@ test("S-47 RAC-79 W5-06-STAGE-01 a project Runtime plugin's stage is its running
         const unavailable = await page(locale);
         assert.match(unavailable, formUnavailable);
         assert.ok(unavailable.includes(reason), `${locale}: ${reason}`);
-        assert.doesNotMatch(unavailable, /插件没有在运行|The plugin is not running|data-form-new/u);
+        assert.doesNotMatch(unavailable, /插件没有在运行|The plugin is not running|data-plugin-initial/u);
       }
     } finally { fault.mock.restore(); }
   }
-  assert.match(await page(), /data-form-new/u, "the same live instance draws again after its contribution becomes available");
+  assertMounted(await page());
 });
 
 
@@ -626,20 +649,16 @@ test("S-47 RAC-79 W5-06-STAGE-01 the real Form frame stays usable after a stoppe
   const reference = molisWorkHostProjectReference({ databasePath, projectId });
   const platform = await localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, projectId, FORM_PLUGIN_ID));
   assert.ok(platform);
-  const original = platform.supervisor.contribution.bind(platform.supervisor), form = original(FORM_PLUGIN_ID);
-  assert.ok(form);
-  const forged = { ...form, views: form.views?.map(view => ({ ...view, render(request: Parameters<typeof view.render>[0]) {
-    return view.render(request).replace('data-form="workbench"', 'data-form="workbench" data-project-plugin-unavailable="workbench" data-home-plugin-unavailable="workbench"');
-  } })) };
-  const spoof = t.mock.method(platform.supervisor, "contribution", (id: string) => id === FORM_PLUGIN_ID ? forged : original(id));
-  try {
-    await reloadPage(); await frame.waitFor(loaded);
-    assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-project-plugin-unavailable][data-home-plugin-unavailable]'))"), true);
-    assert.equal(await browser.evaluate("document.querySelectorAll('[data-project-plugin-unavailable], [data-home-plugin-unavailable]').length"), 0,
-      "plugin HTML cannot promote itself into the Host's static placeholder path");
-    assert.equal(await frame.evaluate("(()=>{try{parent.document.body;return 'readable'}catch(error){return error.name}})()"), "SecurityError",
-      "a forged unavailable marker does not escape the actual opaque frame");
-  } finally { spoof.mock.restore(); }
+  await frame.evaluate(`(() => {
+    const root = document.querySelector('[data-form="workbench"]');
+    root.dataset.projectPluginUnavailable = "workbench";
+    root.dataset.homePluginUnavailable = "workbench";
+  })()`);
+  assert.equal(await frame.evaluate("Boolean(document.querySelector('[data-project-plugin-unavailable][data-home-plugin-unavailable]'))"), true);
+  assert.equal(await browser.evaluate("document.querySelectorAll('[data-project-plugin-unavailable], [data-home-plugin-unavailable]').length"), 0,
+    "a plugin cannot promote itself into the Host's static placeholder path");
+  assert.equal(await frame.evaluate("(()=>{try{parent.document.body;return 'readable'}catch(error){return error.name}})()"), "SecurityError",
+    "a forged unavailable marker does not escape the actual opaque frame");
   await platform.runtime.stop(platform.supervisor.state(FORM_PLUGIN_ID)!.install_id!);
   await reloadPage();
   await browser.waitFor("(()=>{const alert=document.querySelector('[data-project-plugin-unavailable] [role=alert]');return alert?.checkVisibility() && alert.textContent.includes('插件没有在运行')})()");

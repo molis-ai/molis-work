@@ -262,7 +262,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     const plugins = await ensureProjectPlugins(pluginPorts, projectOpen ? "open" : "refresh");
     const stagePlugins = scope === "page" ? shown.filter(id => id === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
-      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner);
+      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner, view.route_prefix);
     const pinned_plugins = serverOptions.homeDirectory
       ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
       : undefined;
@@ -270,7 +270,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors(view, prepared.errors);
-    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner,
+    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
     return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_overlays: partitionStages.overlays,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);

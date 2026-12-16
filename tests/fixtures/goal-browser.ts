@@ -218,7 +218,7 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   }
   server = createSingleHomeTestWebServer({ ...(catalogMode ? {} : { databasePath, projectId: DEMO_PROJECT_ID }), homeDirectory: directory, ...(localHost ? { localHost } : {}),
     controlToken: CONTROL_TOKEN, ...serverOptions });
-  const setFrameInitScript = observePluginFrames(server);
+  const { setFrameInitScript, observePageClient } = observePluginFrames(server);
   server.on("connection", connection => {
     connections.add(connection);
     connection.once("close", () => connections.delete(connection));
@@ -473,6 +473,6 @@ export async function openGoalBrowser(t: TestContext, catalogMode: boolean | "em
   }
   /** The person's side of the Host's local HTTP interface, for settings the page does not need to show (grants, projects). */
   const web = new LocalHostHttpClient({ origin, controlToken: CONTROL_TOKEN });
-  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, on: onEvent,
+  return { store, localHost, server, databasePath, origin, controlToken: CONTROL_TOKEN, web, before, sessionId, command, setViewport, setFrameInitScript, observePageClient, on: onEvent,
     openPage: context ? context.page.bind(context) : browser.page.bind(browser), evaluate, waitFor, click, surfaceReady, goals, openGoalFrame, openGoalWork, reloadPage, navigate, showGoalStageList, projectId, homeDirectory: directory };
 }

@@ -3,17 +3,18 @@ import { publishingProject } from "./fixtures/published-object.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { actionResultSubject, bindActionClient, type ActionCallContext, type ActionReference, type SearchEntriesPage } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, JELLY_CLIENT_FACTORY_SCRIPT, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
+import { JELLY_PLUGIN_ID, JELLY_ACTION_PERMISSIONS, JELLY_ACTIONS, createJellyActionHandlers, jellyActions as a, jellyContentActions, jellyManifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
 import { inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { MolisWorkLocalHost, molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { openJellyStore, openPartitionLibraryDatabase } from "./fixtures/plugin-home-stores.js";
 import { simulatedPrincipal } from "./fixtures/principals.js";
-import { pageTextScript } from "./fixtures/page-text.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
 
 const zone = "Asia/Shanghai";
 function fixture(t: { after(fn: () => Promise<void>): void }) {
@@ -601,6 +602,8 @@ test("B112-01 editing a recurring series from an exception only propagates field
     }
   };
   const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
     invokeAction: async (ref: { capability_id: string }, input: unknown) => {
       pending++;
       try {
@@ -621,7 +624,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
   class FakeInput extends FakeElement {}
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    document: { documentElement: { lang: "zh" }, activeElement: null },
     window: win,
     HTMLElement: FakeElement,
     HTMLInputElement: FakeInput,
@@ -636,7 +639,7 @@ test("B112-01 editing a recurring series from an exception only propagates field
     console,
   });
   vm.runInContext(pageTextScript("zh", "jelly"), ctx);
-  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
   await waitIdle();
 
   const dispatch = (type: string, event: Record<string, unknown>) => {
@@ -749,6 +752,8 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
     dispatchEvent() { return true; },
   };
   const host = {
+    root,
+    scope: { signal: new AbortController().signal, own() {} },
     invokeAction: async (ref: { capability_id: string }, input: unknown) => {
       pending++;
       try {
@@ -776,13 +781,14 @@ test("Wave 2C Jelly quickAdd ignores IME composition Enter and preserves typed t
   }
   class FakeTextarea extends FakeElement {}
   const ctx = vm.createContext({
-    document: { documentElement: { lang: "zh" }, activeElement: null, querySelector: (selector: string) => selector === '[data-jelly="workbench"]' ? root : null },
+    document: { documentElement: { lang: "en" }, activeElement: null },
     window: new EventTarget(),
     HTMLElement: FakeElement, HTMLInputElement: FakeInput, HTMLTextAreaElement: FakeTextarea,
     CustomEvent, Event, AbortController, Intl, Date, setTimeout, clearTimeout, console,
   });
-  vm.runInContext(pageTextScript("zh", "jelly"), ctx);
-  (vm.runInContext(`(${JELLY_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  vm.runInContext(pageTextScript("en", "jelly"), ctx);
+  (vm.runInContext(pageClientScript("jelly"), ctx) as (h: typeof host) => void)(host);
+  assert.ok(view.innerHTML.includes(pageText("en", "jelly")("jelly.load.opening")));
   await waitIdle();
 
   const quickInput = new FakeInput();

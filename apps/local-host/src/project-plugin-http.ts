@@ -18,7 +18,7 @@ import { handlePluginEventHttp, isPluginEventManagementPath } from "./plugin-eve
 import { clientPageContext, pluginRouteControl } from "./plugin-route-control.js";
 import { dispatchRuntimePluginRoute } from "./plugin-route-operations.js";
 import { ensureProjectPlugins, projectPluginPlatform, projectPluginPlatforms, type ProjectPluginPorts } from "./project-plugins.js";
-import { captureRuntimeStageOwner, runtimeSideView } from "./project-plugin-stages.js";
+import { captureRuntimeStageOwner, projectHomeStageLocation, runtimeSideView } from "./project-plugin-stages.js";
 import { announceProjectOpened } from "./workspace-settings-events.js";
 import { LOCAL_PAGE_CSP, refuseLocalWebRequest, requestAbortSignal, requestHost, sendLocalWebRefusal, sendLocalWebJson } from "./web-http.js";
 import { htmlLang } from "./web-locale.js";
@@ -29,7 +29,7 @@ import { ensureProjectInstalledPlugins } from "./project-plugin-ports.js";
 import type { InstalledRelease } from "./installed-release.js";
 import { installedRepairStage } from "./installed-stage-section.js";
 import { assertStageInstallation, FRAME_PARAM, FRAME_VALUE, installedStageIdentity, installedStageReleaseMatches, requestedStageInstallation } from "./installed-stage-identity.js";
-import { pluginFrameDeclarations } from "@molis-ai/molis-work-app-workbench";
+import { pluginFrameDeclarations, stageDataAction } from "@molis-ai/molis-work-app-workbench";
 import { INSTALLED_PLUGIN_PAGE_CLASS, installedStageSection, renderInstalledPluginBody, renderPluginDocumentShell,
   type PluginDirectoryEntry, type UnavailablePluginStage } from "./workbench-renderer.js";
 
@@ -325,13 +325,17 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
       prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
-        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface } : undefined) });
+        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface }  : undefined) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;
     }
+    const main = projectHomeStageLocation(owner.entry.manifest, owner.view);
+    const mount = side?.mount ?? (main && { contribution_id: owner.view.descriptor.contribution_id, surface: main.surface, target_slot_id: "workbench.main" });
     return sendHtml(renderPluginDocumentShell({ ui: release.packaged.manifest.ui, plugin_id: pluginId, side_view_id: viewId ?? undefined, lang: htmlLang(),
-      title: installedPluginWords(release).name, html: renderInstalledPluginBody(pluginId), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
+      title: installedPluginWords(release).name, ...(owner.view.render ? { html: renderInstalledPluginBody(pluginId) } : {
+        mount, query: !side && Boolean(stageDataAction(owner.entry.manifest)), producer: owner.producer,
+      }), project_id: options.projectId, route_prefix: prefix, control_token: controlToken,
       accountRegistration: options.accountRegistration, ...document }));
   } catch (error) {
     sendLocalWebRefusal(response, error);

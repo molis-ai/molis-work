@@ -1,6 +1,17 @@
 import { escapeHtml as escape } from "@molis-ai/molis-work-plugin-sdk/ui";
+import type { FramePageSource } from "../../plugin-frame.js";
 import type { FramePack } from "./types.js";
 import { appearanceRef, type AppearanceProjection } from "../appearance-view.js";
+
+interface FramePage extends FramePageSource {
+  readonly module?: boolean;
+  readonly styles: readonly string[];
+}
+
+export function framePage(root: HTMLElement): FramePage | undefined {
+  const source = root.querySelector(":scope > script[data-plugin-initial]");
+  return source ? JSON.parse(source.textContent) : undefined;
+}
 
 export function frameDocumentMarkup(root: HTMLElement): string | null {
   const html: unknown = JSON.parse(root.querySelector(":scope > script[data-plugin-document]")?.textContent ?? "null");
@@ -117,14 +128,17 @@ export function framePolicy(origin: string, pack: Pick<FramePack, "bundle" | "as
     + "/assets/; img-src data: blob: " + origin + "/assets/; connect-src 'none'; frame-src blob:; object-src 'none'; base-uri 'none'; form-action 'none'";
 }
 
-export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection, module?: string): string {
+export function frameDocument(root: HTMLElement, pack: FramePack, challenge: string, appearance?: AppearanceProjection, module?: string, page?: FramePage): string {
   const origin = location.origin;
   const script = origin + "/assets/molis-work-plugin-frame.js", policy = framePolicy(origin, pack, module);
-  const content = frameDocumentMarkup(root);
+  const content = page ? undefined : frameDocumentMarkup(root);
   if (content === null) throw new Error("Missing plugin document");
   const helpJson = root.querySelector(":scope > script[data-plugin-help]")?.textContent?.trim();
   const helpTag = helpJson ? `<script type="application/json" data-mw-help-declaration>${helpJson.replaceAll("<", "\\u003c")}</script>` : "";
-  const { headLinks, bodyContent } = extractHeadStyleLinks(content, origin);
+  const { headLinks, bodyContent } = content !== undefined ? extractHeadStyleLinks(content, origin) : {
+    headLinks: page!.styles.map(name => `<link rel="stylesheet" href="${origin}/assets/molis-work-plugins/${encodeURIComponent(name)}.css">`).join(""),
+    bodyContent: `<section data-ui-client-root data-work-surface="${escape(pack.id)}" class="desktop-work-surface plugin-stage-shell"></section>`,
+  };
   const dataset = document.documentElement.dataset;
   const device = [["theme", dataset.theme], ["resolved-theme", dataset.resolvedTheme], ["density", dataset.density],
     ["terminal-theme", dataset.terminalTheme], ["resolved-terminal-theme", dataset.resolvedTerminalTheme]];

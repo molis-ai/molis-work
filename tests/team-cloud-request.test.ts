@@ -65,7 +65,7 @@ function afterAccessCheck({lease}: ReturnType<typeof authorityFixture>['authorit
   };
 }
 
-test('T5 BYOK uses only the initiating account’s configured key and records only a current successful result', { timeout: 20_000 }, async t => {
+test('T5 BYOK uses the initiating account’s configured key and records usage only for a current member', { timeout: 20_000 }, async t => {
   useCloud(t);
   const installation = await realpath(await mkdtemp(join(tmpdir(), 'team-ai-test-')));
   const backend = process.env.MOLIS_WORK_SECRET_BACKEND;
@@ -136,6 +136,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   let overflow: { key: string; attempts: Array<{ uses: number; inline: boolean; data: boolean; pointer: boolean }>; loseSeat: boolean } | undefined;
   const original = "Keep these instructions on every retry. ".repeat(100).trim();
   let calls = 0;
+  let providerFailure: 'retain' | 'revoke' | undefined;
   const waiting = Promise.withResolvers<AbortSignal>();
   const pagesWaiting = Promise.withResolvers<AbortSignal>();
   const unexpectedInference = async () => { throw new Error('unexpected inference path'); };
@@ -183,9 +184,20 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
         cacheRead: { source: 'unknown', tokens: undefined }, cacheWrite: { source: 'unknown', tokens: undefined },
         cost: { source: 'unknown', amount: undefined, currency: undefined },
       } as const;
+      const run_ref = { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 } as const;
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
-        run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [usage],
-        attempts: [{ callId: `fake-call-${calls}`, sequence: 1, kind: 'first', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
+        run_ref, reportedModels: [], usage: [usage],
+        attempts: [{ run_ref, callId: `fake-call-${calls}`, sequence: 1, kind: 'first', target: 'primary', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
+      if (providerFailure) {
+        const attempts = (['first','retry','retry'] as const).map((kind, i) => ({ ...receipt.attempts[0],
+          callId: `failure-${calls}-${i}`, sequence: i+1, kind, outcome: 'failed' as const,
+          failure: { code: 'MODEL_HTTP_ERROR' as const, status: 503, retryable: true, dispatched: true, unanswered: true } }));
+        const failed = { ...receipt, state: 'failed' as const, attempts, usage: attempts.map(attempt => attempt.usage) };
+        input.onProgress?.({ type: 'text-delta', text: 'unconfirmed' });
+        input.onReceipt?.(failed);
+        if (providerFailure === 'revoke') access = 'denied';
+        throw new PrologueInferenceError('MODEL_HTTP_ERROR', 'Provider unavailable', 503, failed);
+      }
       input.onReceipt?.(receipt);
       return receipt;
     },
@@ -244,6 +256,8 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
   assert.deepEqual(pagesDeltas, ["fixture ", "answer"], "a current recipient receives the provider's original sequence");
   pagesDeltas.length = 0;
   assert.ok(retained?.recheckRecipient);
+  assert.ok(retained.execution);
+  assert.deepEqual(retained.execution.attempts?.map(attempt => attempt.run_ref), [retained.execution.run_ref]);
   const retrySignal = new AbortController().signal;
   const beforeCheck = calls, beforeAccess = accessChecks;
   await retained.recheckRecipient(retrySignal);
@@ -298,6 +312,20 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
     });
   }
   overflow = undefined;
+  for (const membership of ['retain','revoke'] as const) {
+    access = 'ok';
+    providerFailure = membership;
+    const deltas: string[] = [...pagesDeltas];
+    await assert.rejects(pagesRequest(), { code: membership === 'retain' ? 'plugin.model_failed' : 'actions.forbidden' });
+    assert.deepEqual(pagesDeltas, deltas);
+    observation.layer.flush();
+    const rows = observed(observation.layer, db => readRecords(db, { fact: 'agent.usage', project_id: 'fixture-project' }))!.value;
+    const failed = rows.filter(row => row.work.run_id === `fake-provider-run-${calls}`);
+    assert.deepEqual(failed.map(row => row.detail.call_id).sort(), membership === 'retain' ? [0,1,2].map(i => `failure-${calls}-${i}`) : []);
+    assert.ok(failed.every(row => row.outcome === 'failed'));
+  }
+  access = 'ok';
+  providerFailure = undefined;
   register.reset('system:team-ai/team-ai.reply', allowedEditor('alice'));
   for (const source of ['page', 'connection'] as const) await t.test(`BYOK closes ${source} at final receipt`, async () => {
     const closing = new AbortController();

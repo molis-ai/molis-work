@@ -1,5 +1,5 @@
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
-import type { UiContribution } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution } from "@molis-ai/molis-work-contracts/platform/ui";
 import { ActionError, attentionEntries, bindActionHandler, bindArtifactPreview, bindFileEntriesHandler, bindPluginActionRoute, bindSearchEntriesHandler } from "@molis-ai/molis-work-plugin-sdk";
 import { PROBE_KEEP_JOB, PROBE_PLUGIN_ID, PROBE_SUBJECT_KIND, probeActions, type ProbeNote } from "./actions.js";
 import { CREATED, NOTE_TYPE, PAGE, attention, probeManifest } from "./manifest.js";
@@ -7,11 +7,10 @@ import { probeMethods, probePromptBodies } from "./methods.js";
 import { readNotes, serviceCalls } from "./service.js";
 import { notebookSettings } from "./settings.js";
 
-export const page: UiContribution = {
+export const page: UiPageContribution = {
   descriptor: { contribution_id: PAGE, kind: "primary-page", label: "Probe", slots: [],
     surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "aside", target_slot_id: "workbench.side", format: "declarative-html" }] },
-  render: () => '<section class="probe-notes">Probe notebook</section>',
 };
 
 export function createProbePlugin(): PluginDefinition {

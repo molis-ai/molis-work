@@ -49,7 +49,11 @@ const source = `export default {
           ({ draft, retry } = retained);
           await retry.recheck();
         } else {
-          result = await model.complete({ prompt_id: "summary", data: note.text }, { output: { schema }, retain_for_retry: true });
+          const report = execution => execution && caller.on_progress?.({ stage: "receipt", progress: 0.8,
+            text_delta: JSON.stringify(execution?.attempts?.map(({callId, outcome, kind, sequence, run_ref}) => ({callId, outcome, kind, sequence, run: run_ref?.id})) ?? []) });
+          try { result = await model.complete({ prompt_id: "summary", data: note.text }, { output: { schema }, retain_for_retry: true }); }
+          catch (error) { report(error.execution); throw error; }
+          report(result.execution);
           const { text, value, json_invalid, truncated } = result;
           draft = { revision: note.revision, text, ...(value !== undefined && { value }),
             ...(json_invalid && { json_invalid }), ...(truncated && { truncated }) };
@@ -161,6 +165,42 @@ async function changeBeforeSave(f: Awaited<ReturnType<typeof installed>>, change
 }
 
 for (const origin of ["Studio", "external"] as const) {
+  test(`104-1a ${origin}: the installed worker gets one receipt per send on success and failure`, sandboxTimeout, async t => {
+    const f = await installed(t, origin, n => n === 1 ? submitted("summary") : new Response(null, { status: 503 }));
+    const receipts: {callId:string; outcome:string; kind:string; sequence:number}[][] = [];
+    const ask = () => f.ask({ on_progress(event) {
+      if (event.stage === "receipt") receipts.push(JSON.parse(event.text_delta!));
+    } });
+    await ask();
+    await assert.rejects(ask(), { code: "plugin.model_failed" });
+    assert.deepEqual(receipts.map(attempts => attempts.map(a => [a.outcome, a.kind, a.sequence])), [
+      [["completed","first",1]], [["failed","first",1],["failed","retry",2],["failed","retry",3]],
+    ]);
+    assert.equal(receipts.flat().length, f.requests.length);
+    assert.equal(new Set(receipts.flat().map(item => item.callId)).size, f.requests.length);
+    assert.ok(receipts.flat().every(item => item.callId));
+  });
+
+  for (const succeeds of [true, false]) test(`104-1a ${origin}: a context retry keeps both Runs on ${succeeds ? "success" : "failure"}`, sandboxTimeout, async t => {
+    const f = await installed(t, origin, n => n === 1
+      ? Response.json({ error: { message: "The request exceeds the maximum context length." } }, { status: 400 })
+      : succeeds ? cogniaModelResponse(JSON.stringify({ summary: "summary" })) : new Response(null, { status: 400 }));
+    await f.update("Long original note. ".repeat(500) + "DATA_END");
+    const attempts: { callId: string; outcome: string; run: string }[] = [];
+    const pending = f.ask({ on_progress(event) {
+      if (event.stage === "receipt") attempts.push(...JSON.parse(event.text_delta!));
+    } });
+    if (succeeds) await pending;
+    else await assert.rejects(pending, { code: "plugin.model_failed" });
+    assert.equal(f.requests.length, 2);
+    assert.ok(wireText(f.requests[0]!).endsWith("DATA_END"));
+    assert.ok(!wireText(f.requests[1]!).includes("DATA_END"));
+    assert.deepEqual(attempts.map(a => a.outcome), ["failed", succeeds ? "completed" : "failed"]);
+    assert.ok(attempts.every(a => a.callId && a.run));
+    assert.equal(new Set(attempts.map(a => a.callId)).size, 2);
+    assert.equal(new Set(attempts.map(a => a.run)).size, 2);
+  });
+
   test(`104-1b T4 ${origin}: the registered instruction uses the original note and an edit after the answer survives the save`, sandboxTimeout, async t => {
     const summary = "待定：校对人", edited = "已由阿琳接手。";
     const f = await installed(t, origin, () => submitted(summary));

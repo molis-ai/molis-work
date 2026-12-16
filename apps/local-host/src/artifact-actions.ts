@@ -95,7 +95,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
   const home = options.homeDirectory ?? resolveConfiguredHome();
   const sources = () => artifactProducerSources(runtime.project_id, options.homeDirectory);
   // The platform's own provider (PG-077): no plugin id, so no plugin's enablement gates it; the id is the one it was called by as a plugin.
-  const provider: ActionProviderRegistration["provider"] = { provider_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, title_text: { owner: "workbench", key: "workbench.provider.artifacts" }, kind: "system", project_id: runtime.project_id };
+  const provider: ActionProviderRegistration["provider"] = { provider_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, title_text: { owner: "workbench", key: "common.provider.artifacts" }, kind: "system", project_id: runtime.project_id };
   return {
     provider,
     definitions: ARTIFACT_ACTIONS,

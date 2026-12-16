@@ -2,6 +2,7 @@ import type { CodingChangeSet, TextDiffRow } from "@molis-ai/molis-work-contract
 import { alignSplitRows, compareTexts, textDiffRow } from "./text-diff.js";
 import { hunkRows, parseUnifiedDiff } from "./unified-diff.js";
 
+export { compareTexts } from "./text-diff.js";
 export { countChangedLines, hunkRows, parseUnifiedDiff, unifiedErrors, unifiedPatch, type UnifiedHunk, type UnifiedPatchFile } from "./unified-diff.js";
 
 /**

@@ -1,5 +1,5 @@
 import { setHtmlIfChanged } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { escapeHtml as escapeText, localDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as escapeText, localDate, mountPluginStage } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Page, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { JELLY_CATEGORY_SUBJECT_KIND, JELLY_ITEM_SUBJECT_KIND, JELLY_NOTE_SUBJECT_KIND } from "../refresh.js";
 import { call, isConflict, messageOf, readPages } from "./api.js";
@@ -120,11 +120,13 @@ function changedFields(entry: JellyOccurrence, fields: Record<string, unknown>):
  * workbench's toast, and a row changed or deleted elsewhere asks for that row alone.
  */
 export function mountJelly(host: JellyHost): void {
-  const root = document.querySelector<HTMLElement>('[data-jelly="workbench"]');
-  const view = root?.querySelector<HTMLElement>("[data-jelly-page]");
-  if (!root || !view || root.dataset.jellyInitialized === "true") return;
-  root.dataset.jellyInitialized = "true";
-  const stop = new AbortController();
+  const { root, scope } = host;
+  root.dataset.stageCustomLayout = "";
+  mountPluginStage(root, {
+    dataset: "jelly", label: "Jelly",
+    body: `<div class="jelly-page" data-jelly-page aria-live="polite"></div>`,
+  });
+  const view = root.querySelector<HTMLElement>("[data-jelly-page]")!;
   const today = localDate();
   const state: JellyState = {
     tab: "calendar",
@@ -174,36 +176,36 @@ export function mountJelly(host: JellyHost): void {
   const fail = (error: unknown) => host.showToast(messageOf(error), true);
 
   function paint(preserveInputs = false): void {
-    const scroll = view!.querySelector(".jelly-nlist")?.scrollTop;
-    const pendingInputs = preserveInputs ? [...view!.querySelectorAll<HTMLInputElement>("[data-jelly-quick], [data-jelly-category-new] input, [data-jelly-category-name]:focus")]
+    const scroll = view.querySelector(".jelly-nlist")?.scrollTop;
+    const pendingInputs = preserveInputs ? [...view.querySelectorAll<HTMLInputElement>("[data-jelly-quick], [data-jelly-category-new] input, [data-jelly-category-name]:focus")]
       .map(input => [focusKey(input), input.value] as const) : [];
     const focused =
-      document.activeElement instanceof HTMLElement && view!.contains(document.activeElement)
+      document.activeElement instanceof HTMLElement && view.contains(document.activeElement)
         ? focusKey(document.activeElement)
         : null;
     const selection =
       document.activeElement instanceof HTMLTextAreaElement || document.activeElement instanceof HTMLInputElement
         ? [document.activeElement.selectionStart, document.activeElement.selectionEnd]
         : null;
-    const nextView = view!.ownerDocument.createElement("template");
+    const nextView = view.ownerDocument.createElement("template");
     nextView.innerHTML = `${renderHeader(state)}${state.notice ? `<p class="jelly-notice" role="status" data-jelly-notice>${"gone" in state.notice ? uiText("jelly.sync.gone") : escapeText(state.notice.text)}</p>` : ""}${state.tab === "notes" ? renderNotes(state) : renderCalendar(state, noteDays)}${state.draft ? renderPanel(state, state.draft) : ""}${state.categoriesOpen ? renderCategories(state) : ""}`;
-    if (view!.innerHTML !== nextView.innerHTML) {
-      const previous = view!.firstElementChild, header = nextView.content.firstElementChild;
+    if (view.innerHTML !== nextView.innerHTML) {
+      const previous = view.firstElementChild, header = nextView.content.firstElementChild;
       if (previous && header && previous.isEqualNode(header)) {
         header.remove();
         while (previous.nextSibling) previous.nextSibling.remove();
-        view!.append(nextView.content);
-      } else view!.replaceChildren(nextView.content);
+        view.append(nextView.content);
+      } else view.replaceChildren(nextView.content);
     }
     for (const [selector, value] of pendingInputs) {
-      const input = selector && view!.querySelector<HTMLInputElement>(selector);
+      const input = selector && view.querySelector<HTMLInputElement>(selector);
       if (input) input.value = value;
     }
-    const list = view!.querySelector(".jelly-nlist");
+    const list = view.querySelector(".jelly-nlist");
     if (list && scroll !== undefined) list.scrollTop = scroll;
     shareContext();
     if (focused) {
-      const again = view!.querySelector<HTMLElement>(focused);
+      const again = view.querySelector<HTMLElement>(focused);
       again?.focus();
       if (
         selection &&
@@ -252,7 +254,7 @@ export function mountJelly(host: JellyHost): void {
       state.error = messageOf(error);
     }
   }
-  async function loadDayNote(signal = stop.signal): Promise<void> {
+  async function loadDayNote(signal = scope.signal): Promise<void> {
     const day = state.selected, editor = state.dayNote, original = editor.note, seq = ++dayNoteSeq;
     const current = () => !signal.aborted && seq === dayNoteSeq && state.tab === "calendar" && state.selected === day &&
       state.dayNote === editor && original === editor.note && !(editor.day === day && (editor.dirty || editor.saving || editor.conflict));
@@ -264,7 +266,7 @@ export function mountJelly(host: JellyHost): void {
     const note = first ? (await call<{ note: JellyNote }>(host, "jelly.note.get", { id: first.id })).note : null;
     if (current()) state.dayNote = { ...blankNote(day), note, body: note?.body ?? "" };
   }
-  async function loadNotes(append = false, signal = stop.signal, keepDepth = false): Promise<void> {
+  async function loadNotes(append = false, signal = scope.signal, keepDepth = false): Promise<void> {
     const query = state.noteQuery, cursor = append ? state.notesCursor : null;
     if (append && (query !== loadedNotesQuery || cursor === null)) return;
     const seq = ++notesSeq;
@@ -297,7 +299,7 @@ export function mountJelly(host: JellyHost): void {
     }
   }
   async function refresh(event?: RefreshEvent): Promise<void> {
-    const signal = event?.signal ?? stop.signal, target = event?.target, tab = state.tab;
+    const signal = event?.signal ?? scope.signal, target = event?.target, tab = state.tab;
     const topics = target?.topics ?? ["self"];
     if (signal.aborted || !topics.some(topic => topic === "self" || topic === "view:jelly")) return;
     const subjects = target?.subjects;
@@ -329,7 +331,7 @@ export function mountJelly(host: JellyHost): void {
     paintStatus();
   }
   function paintStatus(): void {
-    for (const box of view!.querySelectorAll<HTMLElement>("[data-jelly-note-status]")) {
+    for (const box of view.querySelectorAll<HTMLElement>("[data-jelly-note-status]")) {
       const editor = box.closest("[data-jelly-day-note]") ? state.dayNote : state.note;
       box.textContent = editor.saving
         ? uiText.text("jelly.note.saving")
@@ -340,12 +342,12 @@ export function mountJelly(host: JellyHost): void {
             : "";
       box.dataset.mwState = editor.saving ? "saving" : editor.dirty ? "unsaved" : "saved";
     }
-    for (const box of view!.querySelectorAll<HTMLElement>("[data-jelly-note-marks]"))
+    for (const box of view.querySelectorAll<HTMLElement>("[data-jelly-note-marks]"))
       setHtmlIfChanged(box, noteMarks(box.closest("[data-jelly-day-note]") ? state.dayNote : state.note));
   }
   /** Put a merged text into the open editor in place, keeping the caret where it was as far as the text allows. */
   function paintNoteText(editor: NoteEditor): void {
-    for (const area of view!.querySelectorAll<HTMLTextAreaElement>("[data-jelly-note-body]")) {
+    for (const area of view.querySelectorAll<HTMLTextAreaElement>("[data-jelly-note-body]")) {
       if ((area.closest("[data-jelly-day-note]") ? state.dayNote : state.note) !== editor) continue;
       const { selectionStart, selectionEnd } = area;
       area.value = editor.body;
@@ -364,7 +366,7 @@ export function mountJelly(host: JellyHost): void {
       await pending;
     }
   }
-  async function refreshNoteDays(signal = stop.signal): Promise<void> {
+  async function refreshNoteDays(signal = scope.signal): Promise<void> {
     if (state.tab !== "calendar" || state.mode !== "month") return;
     const range = period(state), seq = ++noteDaysSeq;
     const current = () => !signal.aborted && seq === noteDaysSeq && state.tab === "calendar" && state.mode === "month";
@@ -427,7 +429,7 @@ export function mountJelly(host: JellyHost): void {
         ? [summaryOf(note), ...state.notes.filter(row => row.id !== note.id)]
         : state.notes.filter(row => row.id !== note.id);
       if (state.tab === "notes") {
-        const list = view!.querySelector(".jelly-nlist");
+        const list = view.querySelector(".jelly-nlist");
         const present = Boolean(list?.querySelector(`[data-jelly-note="${CSS.escape(note.id)}"]`));
         if (list && present !== matchesQuery) paint();
       }
@@ -443,7 +445,7 @@ export function mountJelly(host: JellyHost): void {
   }
   async function openNote(id: string): Promise<boolean> {
     const request = ++openSeq, previous = state.note, tab = state.tab;
-    const current = () => !stop.signal.aborted && request === openSeq && previous === state.note && state.tab === tab;
+    const current = () => !scope.signal.aborted && request === openSeq && previous === state.note && state.tab === tab;
     await saveNote(previous);
     if (!current() || previous.conflict || previous.dirty || previous.saving) return false;
     const before = previous.body;
@@ -746,17 +748,15 @@ export function mountJelly(host: JellyHost): void {
       }
     });
   });
-  const unsubscribe = host.onRefresh(refresh);
-  window.addEventListener(
-    "pagehide",
-    () => {
-      unsubscribe();
-      stop.abort();
-      void saveNote(state.dayNote).catch(() => undefined);
-      void saveNote(state.note).catch(() => undefined);
-    },
-    { once: true },
-  );
+  scope.own(host.onRefresh(refresh));
+  scope.own(() => {
+    clearTimeout(state.dayNote.timer);
+    clearTimeout(state.note.timer);
+  });
+  window.addEventListener("pagehide", () => {
+    void saveNote(state.dayNote).catch(() => undefined);
+    void saveNote(state.note).catch(() => undefined);
+  }, { once: true });
   window.addEventListener(
     "beforeunload",
     (event) => {
@@ -765,7 +765,7 @@ export function mountJelly(host: JellyHost): void {
         event.returnValue = "";
       }
     },
-    { signal: stop.signal },
+    { signal: scope.signal },
   );
 
   paint();

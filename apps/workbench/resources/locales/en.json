@@ -10685,7 +10685,7 @@
     "workbench.provider.acceptance": "Requirements, evidence and approval",
     "workbench.provider.characters": "Roles",
     "workbench.provider.action-usages": "Capability usage",
-    "workbench.provider.artifacts": "Artifacts",
+    "common.provider.artifacts": "Artifacts",
     "workbench.provider.artifacts-plugin-sdk": "{plugin} · Artifacts",
     "workbench.provider.automation-adoption": "Project automation suggestions",
     "workbench.provider.sessions": "External sessions",

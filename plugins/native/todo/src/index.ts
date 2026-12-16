@@ -1,7 +1,5 @@
-export { TODO_UI_CONTRIBUTION_ID, todoUiContribution, todoUiDescriptor, renderTodoWorkbench } from "./ui.js";
-export type { TodoUiModel, TodoUiPrimitives, TodoUiSurface } from "./ui.js";
+export { TODO_UI_CONTRIBUTION_ID, todoUiContribution } from "./ui.js";
 export { TODO_STYLES } from "./styles.js";
-export { TODO_CLIENT_FACTORY_SCRIPT } from "./client.js";
 export { createTodoPlugin } from "./plugin.js";
 export { TODO_PLUGIN_ID, todoManifest } from "./manifest.js";
 export { ownTodoStores, TodoStore, TODO_DATABASE } from "./store.js";

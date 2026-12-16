@@ -1,4 +1,4 @@
-import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
+import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
 import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
@@ -169,6 +169,8 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   return {
     "notes.list": (caller, input) => pageByKey(read().notes.map(({ id, title }) => ({ id, title })),
       input, 50, note => note.id, pageCaller(caller), ["sample-notes"]),
+    // What the workbench's one directory lists while this plugin's page is in front: names only, in the plugin's own order.
+    "directory.list": (_caller, input) => directoryList([{ rows: read().notes.map(({ id, title }) => ({ id, title })) }], input.limit),
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
       return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);

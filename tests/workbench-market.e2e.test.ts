@@ -12,6 +12,8 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
   const open = (path: string) => navigate(() => command("Page.navigate", { url: origin + path }, sessionId));
   // The design system rests under automation. Run the same transition people see for an install.
   await command("Page.addScriptToEvaluateOnNewDocument", { source: "Object.defineProperty(navigator, 'webdriver', { get: () => false })" }, sessionId);
+  // Measure the settled grid without the arrival stagger, then allow motion for the add action.
+  await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   const plugin = builtinPluginUuid("todo");
   const card = '[data-market-plugin="' + plugin + '"]';
   for (const lang of ["zh", "en", "ja"]) {
@@ -29,14 +31,14 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
         await setViewport(width, 840);
         const layout = await evaluate<{ width: number; columns: number; spread: number; overflow: number; revealed: number; scrolled: boolean }>(`(() => {
           const body = document.querySelector(".plugin-market-body"), grid = body.querySelector(".plugin-market-list");
-          const cards = [...grid.children].filter(n => n.checkVisibility()), boxes = cards.map(n => n.getBoundingClientRect());
+          const cards = [...grid.children].filter(n => n.checkVisibility());
           body.scrollTop = 100;
           const scrolled = body.scrollTop > 0 && document.scrollingElement.scrollTop === 0;
           body.scrollTop = 0;
           return {
             width: grid.clientWidth,
-            columns: boxes.filter(b => b.y === boxes[0].y).length,
-            spread: Math.max(...boxes.map(b => b.height)) - Math.min(...boxes.map(b => b.height)),
+            columns: cards.filter(card => card.offsetTop === cards[0].offsetTop).length,
+            spread: Math.max(...cards.map(card => card.offsetHeight)) - Math.min(...cards.map(card => card.offsetHeight)),
             overflow: Math.max(...[body, grid, ...cards].map(n => n.scrollWidth - n.clientWidth)),
             revealed: [...grid.querySelectorAll("[hidden]")].filter(n => n.checkVisibility()).length,
             scrolled,

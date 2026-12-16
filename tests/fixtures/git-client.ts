@@ -418,7 +418,8 @@ export function mountGitClientHarness(
     HTMLElement: MiniElement,
     Element: MiniElement,
     MutationObserver: FakeMutationObserver,
-    molisWorkRequest,
+    // The shared failure view says the page's own fallback here; what it says for each code is the request client's own test.
+    molisWorkRequest: Object.assign(molisWorkRequest, { show: (node: MiniElement, _failure: unknown, fallback = "") => { node.textContent = fallback; } }),
     crypto: { randomUUID, subtle: globalThis.crypto.subtle },
     URL, URLSearchParams, AbortController, AbortSignal, DOMException, TextEncoder,
     Uint8Array, Promise, Map, Set, JSON, Error, Object, Array, String, Number, Boolean, Math, Date,

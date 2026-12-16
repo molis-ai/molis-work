@@ -252,7 +252,7 @@ test("CUI-02: only SDK publication advances a page past a control or tool bounda
   const grant = page(), { output, frames } = response();
   t.after(async () => { grant.life.abort(); await adapter.close(); });
   const directory = { canonical_path: "/tmp/stream-notify", realpath_verified: true };
-  const created = await adapter.createSession({ ...owner, directory, title: "Stream" });
+  const created = await adapter.createSession({ ...owner, title: "Stream" });
   await adapter.start({ ...owner, session: created, directory, task: "Check", role_id: "reader",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
   const following = followPluginRun(grant.page, adapter, created, run, output);
@@ -308,7 +308,7 @@ test("CUI-02: only SDK publication advances a page past a control or tool bounda
 
 test("CUI-02: a fresh view replaces the lost suffix and ends only for a sealed round, even without display timing", async () => {
   for (const terminal of [true, false]) {
-    const frozen: AgentRunView["frozen"] = { workspace: "none", role_id: "reader", execution: "read-only", model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
+    const frozen: AgentRunView["frozen"] = { role_id: "reader", execution: "read-only", model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
     const saved = { ref: run, frozen, task: "Check", started_at: "2026-12-10T00:00:00Z", terminal, events: [
       { type: "text-delta", text: "保存的前缀" }, { type: "tool-call", call: { id: "c", name: "read" } },
       { type: "tool-generation", index: 0, name: "read", bytes: 4, phase: "receiving" },

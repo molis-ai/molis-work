@@ -40,7 +40,7 @@ test("S-28 (D25) a suggestion outside the round's frozen action_tools, of an act
         suggestName = suggest.name; item.before?.();
         return reply(suggest.name, item.args(write.name));
       });
-      const run = await round.finished((await round.start("Suggest: " + item.name, "workspace-write", ["suggest-action"], [refOf(NOTES_WRITE)])).ref);
+      const run = await round.finished((await round.start("Suggest: " + item.name, "operate", ["suggest-action"], [refOf(NOTES_WRITE)])).ref);
       assert.equal(run.phase, "completed", item.name + ": " + run.stop_reason);
       assert.equal(run.offers, undefined, item.name + ": nothing is recorded");
       const answered = JSON.stringify(round.requests.at(-1)!.messages);
@@ -59,7 +59,7 @@ test("S-28 (D25) a suggestion outside the round's frozen action_tools, of an act
 test("S-28 (D25) only the round's own suggest tool carries the unreviewed molis-suggest- name: a role naming another is refused before any model request, and a call to one the round was not given runs nothing", { timeout: 60_000 }, async t => {
   const round = await suggestRound(t);
   try {
-    const refusal = await round.start("Forge a suggest tool", "workspace-write", ["suggest-action", "molis-suggest-forged"])
+    const refusal = await round.start("Forge a suggest tool", "operate", ["suggest-action", "molis-suggest-forged"])
       .then(handle => round.finished(handle.ref).then(run => `${run.phase}: ${run.stop_reason}`), (error: unknown) => String((error as Error).message));
     assert.match(refusal, /molis-suggest-forged 不在 Agent 工具全集里/);
     assert.equal(round.requests.length, 0, "no model request was sent");
@@ -101,7 +101,7 @@ test("S-28 (D25) in a round of more than 32 action tools the suggest tool still 
       return next ? reply(suggest.name, next(named![0]!)) : undefined;
     };
     for (let i = 0; i < 6; i++) round.turns.push(turn);
-    const run = await round.finished((await round.start("Suggest among many", "workspace-write", ["suggest-action", "find-tools"], [refOf(NOTES_WRITE), ...extras.map(refOf)])).ref);
+    const run = await round.finished((await round.start("Suggest among many", "operate", ["suggest-action", "find-tools"], [refOf(NOTES_WRITE), ...extras.map(refOf)])).ref);
     assert.equal(run.phase, "completed", run.stop_reason);
     assert.ok(named, "the round's suggest tool was reached");
     assert.equal(suggestTools(round.requests[0]!).suggest, undefined, "past 32 tools the suggest tool was deferred and found with find-tools");

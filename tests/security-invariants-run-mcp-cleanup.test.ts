@@ -56,9 +56,9 @@ for (const remoteSession of [true, false]) test(`ASC-51/APR-11: stopping a nativ
     endpoint: `http://127.0.0.1:${address.port}/mcp`, auth: { kind: "none" } });
   await library.control(owner, saved.id, "connect");
   const tools = (await library.list(owner))[0]!.tools; assert.equal(tools.length, 1);
-  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Cancel native MCP" });
+  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Cancel native MCP" });
   const run = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools,
-    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [] } });
+    role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [] } });
   const review = await until(async () => queue.list(owner.project_id, "pending")[0], "original MCP review did not appear");
   await queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: owner.actor_id });
   await until(async () => businessId, "approved native MCP call never reached the server");
@@ -114,7 +114,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
   const saved = await adapter.mcpLibrary!.save(owner, { expected_version: 0, label: "Original pipe", enabled: true, transport: "stdio", timeout_ms: 5000,
     directory, executable: "node", argv: ["notes.mjs"] });
   await adapter.mcpLibrary!.control(owner, saved.id, "connect");
-  const session = await adapter.createSession({ ...owner, directory, title: "Review external notes" });
+  const session = await adapter.createSession({ ...owner, title: "Review external notes" });
   const subject = { kind: "work" as const, project_id: owner.project_id, actor_id: owner.actor_id, work: { owner_id: owner.plugin_id, id: session.session_id },
     executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, installation_generation: "original", role_id: "worker" } };
   const notes = async () => (await readFile(file, "utf8").catch(error => { if (error.code === "ENOENT") return ""; throw error; }))
@@ -123,7 +123,7 @@ test("APR-07/08/11: a real MCP pipe reuses an exact work authorization after res
     send = true;
     const tools = (await adapter.mcpLibrary!.list(owner))[0]!.tools;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Record one note.", mcp_tools: tools, budget: { max_turns: 2 },
-      role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [] } },
+      role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [] } },
       { delegation: { subject, session_owner_id: owner.project_id } });
   };
   const pending = (runId: string) => until(async () => queue.list(owner.project_id, "pending").find(row => row.run?.run_id === runId

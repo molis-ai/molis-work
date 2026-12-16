@@ -197,7 +197,7 @@ test("S-directory-read-only SSC-15 an Agent session does not open in a folder th
 
 test("S-directory-read-only SSC-15 an Agent round does not run in a folder that is read-only; one in a read-write folder freezes where it works", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里" }]);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([...h.starts], [], "the Runtime was not asked");
   // The same start in a read-write folder reaches the Runtime, with the folders it was read under frozen into the round (says where, not whether).
@@ -215,7 +215,7 @@ test("S-directory-read-only SSC-15 CODING-WORKTREE-01 CODING-WORKTREE-03 an Agen
   const worktrees = testWorktreePort(h.output.canonical_path, { install_key: h.installId }), made = await worktrees.create(writerId("worktree-use"));
   t.after(() => worktrees.vcs.close());
   const tree = { canonical_path: made.directory, realpath_verified: true as const };
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里", directory: h.at(h.output) }]);
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在可读写目录里" }]);
   // The round runs in the worktree: the Runtime is given it, and the round's record says it ran there, by the worktree's id.
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: tree }]), /runs nothing/u);
   assert.deepEqual(h.starts.map(request => [request.directory?.canonical_path, request.role?.directories?.execution]),

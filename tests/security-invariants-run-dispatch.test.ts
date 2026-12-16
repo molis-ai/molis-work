@@ -73,9 +73,9 @@ async function fixture(t: TestContext, tool: "run-command" | "start-command", ex
     resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" }, directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Original dispatch" });
+  const session = await adapter.createSession({ ...owner, title: "Original dispatch" });
   const started = await adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified command once.", budget: { max_turns: 2 },
-    role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: [tool] } }, execution);
+    role: { role_id: "worker", execution: "operate", prompts: [], host_tools: [tool] } }, execution);
   const review = await until(async () => queue.list(owner.project_id, "pending")[0], "command did not reach original SDK approval");
   assert.equal(review.kind, "command");
   return { root, queue, adapter, started, review,
@@ -149,14 +149,14 @@ test("APR-07/08/11: the original command is reused across rounds and restart; ch
   };
   let { adapter, queue } = await make();
   t.after(async () => { barrier.resolve(); await adapter.close(); permissionDb.close(); await rm(root, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, directory, title: "Original Coding session" });
+  const session = await adapter.createSession({ ...owner, title: "Original Coding session" });
   const subject = { kind: "work" as const, actor_id: owner.actor_id, project_id: owner.project_id,
     work: { owner_id: owner.plugin_id, id: session.session_id },
     executor: { plugin_id: owner.plugin_id, install_id: owner.install_id, role_id: "worker", installation_generation: "original" } };
   const start = async (beforeDispatch?: () => Promise<void>) => {
     send = true;
     return adapter.start({ ...owner, session, directory, role_id: "worker", task: "Run the specified local fixture.", budget: { max_turns: 2 },
-      role: { role_id: "worker", execution: "workspace-write", prompts: [], host_tools: ["run-command"],
+      role: { role_id: "worker", execution: "operate", prompts: [], host_tools: ["run-command"],
         directories: { default: output, read_write: [output], read: [], directories_revision: "original", execution: { kind: "folder", workspace_id: output } } } }, {
       delegation: { subject, session_owner_id: owner.project_id }, beforeDispatch,
     });
@@ -391,9 +391,9 @@ test("APR-11: an async final Run fence is refused before a model request", { tim
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "fixture", actor_id: "person" };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Bad final fence" });
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Say done", role: {
-    role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Bad final fence" });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Say done", role: {
+    role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }, { assertBeforeDispatch: async () => {} });
   const failed = await until(async () => { const view = await adapter.read(handle.ref); return view.phase === "failed" ? view : undefined; }, "asynchronous authority was not refused");
   assert.match(failed.stop_reason ?? "", /EFFECT_NOT_AUTHORIZED/);
   assert.equal(requests, 0);
@@ -459,14 +459,14 @@ test("P1-15 ai-05 C-09: plugin disable and caller revocation stop the live SDK r
 
   const directory = { canonical_path: root, realpath_verified: true };
   const role = { role_id: "worker", execution: "read-only" as const, prompts: [], host_tools: ["board-read", "board-report"] };
-  const parentSession = await adapter.createSession({ ...owner, directory, title: "Parent work" });
+  const parentSession = await adapter.createSession({ ...owner, title: "Parent work" });
   const { taskboard_id } = await adapter.collaboration!.boards!.open({ session_id: parentSession.session_id, title: "Parent work" });
   // Start a parent round so the root step is "running" and can hand out child steps with an armed wait.
   const parentHandle = await adapter.start({ ...owner, session: parentSession, directory, role_id: "worker", task: "PARENT_HOLD", role });
   await parentEntered.promise;
 
   // (a) Plugin disable via revocationSignal stops the live child run immediately; step is NOT succeeded and parent does NOT continue.
-  const childA = await adapter.createSession({ ...owner, directory, title: "Child A" });
+  const childA = await adapter.createSession({ ...owner, title: "Child A" });
   await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-a", session_id: childA.session_id, title: "Step A", wait_reason: "Wait for A" });
   mode = "hold-disable"; childEntered = deferred(); childActive = true;
   const disableController = new AbortController();
@@ -484,10 +484,10 @@ test("P1-15 ai-05 C-09: plugin disable and caller revocation stop the live SDK r
   assert.equal(parentContinuations, 0, "parent work must not continue after disabled child");
 
   // (b) Plugin permission revocation via UnifiedPermissionService stops the live child run immediately (and never reports succeeded).
-  const childB = await adapter.createSession({ ...owner, directory, title: "Child B" });
+  const childB = await adapter.createSession({ ...owner, title: "Child B" });
   await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-b", session_id: childB.session_id, title: "Step B", wait_reason: "Wait for B" });
   // (c) Hand out step-c before revoking the plugin's permission, so we can also test the race where a child emits completed right after caller authority flips false.
-  const childC = await adapter.createSession({ ...owner, directory, title: "Child C" });
+  const childC = await adapter.createSession({ ...owner, title: "Child C" });
   await adapter.collaboration!.boards!.add({ taskboard_id, node_id: "step-c", session_id: childC.session_id, title: "Step C", wait_reason: "Wait for C" });
   mode = "hold-perm-revoke"; childEntered = deferred(); childActive = true;
   const handleB = await adapter.start({ ...owner, session: childB, directory, role_id: "worker", task: "Run step B", role }, {
@@ -570,8 +570,8 @@ test("P1-15 ai-05 C-09: unified tool-before hook blocks local SDK tools session-
   });
 
   const directory = { canonical_path: root, realpath_verified: true };
-  const senderSession = await adapter.createSession({ ...owner, directory, title: "Sender" });
-  const peerSession = await adapter.createSession({ ...owner, directory, title: "Peer" });
+  const senderSession = await adapter.createSession({ ...owner, title: "Sender" });
+  const peerSession = await adapter.createSession({ ...owner, title: "Peer" });
   peerSessionId = peerSession.session_id;
   const opened = await adapter.collaboration!.boards!.open({ session_id: senderSession.session_id, title: "Work" });
   targetBoard = opened.taskboard_id;
@@ -638,16 +638,14 @@ test("P1-17 C-09: assistant run subscribes to UPS subjectKey 'assistant' and abo
     await rm(root, { recursive: true, force: true });
   });
 
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: "Assistant C-09" });
+  const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "Assistant C-09" });
   const handle = await adapter.start({
     ...owner,
     session,
-    workspace: "business",
     role_id: "assistant",
     task: "Wait for revocation",
     role: {
       role_id: "assistant",
-      workspace: "business",
       execution: "read-only",
       prompts: [],
       host_tools: [],

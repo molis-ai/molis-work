@@ -33,8 +33,8 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
     agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
-      ? { workspace: "required", execution: "text-edit", host_tools: ["write"] } : interaction === "input"
-      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }] },
+      ? { execution: "text-edit", host_tools: ["write"] } : interaction === "input"
+      ? { execution: "operate", host_tools: ["ask-user"] } : { execution: "read-only", host_tools: [] }) }] },
     databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
     prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {

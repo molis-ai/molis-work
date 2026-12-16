@@ -32,7 +32,9 @@ function withPermissions<R>(t: { after(fn: () => unknown): void }, local: LocalH
   t.after(() => permissions.close());
   return { permissions, inspectActions: local.inspectActions.bind(local), inspectPreparedActionMetadata: local.inspectPreparedActionMetadata.bind(local),
     inspectPreparedOneActionMetadata: local.inspectPreparedOneActionMetadata.bind(local), actionClient: local.actionClient.bind(local),
-    homeActionClient: local.homeActionClient.bind(local), prepareActionReview: local.prepareActionReview.bind(local) };
+    homeActionClient: local.homeActionClient.bind(local), prepareActionReview: local.prepareActionReview.bind(local),
+    // The fixture's actions are a plugin's: no MCP tool is held for a review.
+    holdMcpTool: async () => undefined };
 }
 
 test("APR-08: fixed SDK action reviews follow the action's current allow and ignore unrelated grants", { timeout: 30_000 }, async t => {

@@ -818,7 +818,7 @@ async function librarySetup(t: TestContext, home = false) {
       validateSources: async () => [], validate: async () => [],
       // Listing brings the project's directory up to what the servers offer: the Host asks for their tools (`tooling` holds that read).
       tools: async (owner: { plugin_id: string }) => { seen.push(["mcp.tools", owner]); await tooling.current;
-        return [{ server: "s1", trusted_read: false, connection_identity: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: "", input_schema: { type: "object" } }]; },
+        return [{ server: "s1", trusted_read: false, connection_identity: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: toolVersion.current === 1 ? "" : "Looks up a record, revised", input_schema: { type: "object" } }]; },
       live: () => false, call: unused,
     },
     collaboration: {
@@ -949,7 +949,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   // A save stopped after it started, before it writes, keeps nothing; a list stopped while it reads republishes nothing.
   await stoppedMidway(gate, signal => actions.invoke(agent.saveMcp, [LIBRARY, http], { signal, beforeEffect: async () => {} }));
   assert.deepEqual(named("mcp.save"), [methodOwner(consumer)], "the stopped save did not reach the library");
-  // From here every tool has a new version, so a list that went through would register it again.
+  // From here every tool says something new (a registration follows what a tool offers, not its version label), so a list that went through would register it again.
   toolVersion.current = 2;
   const synced = named("mcp.tools").length, registrations = mcpRegistrations.length;
   await stoppedMidway(listing, signal => actions.invoke(agent.listMcp, [LIBRARY], { signal, beforeEffect: async () => {} }));

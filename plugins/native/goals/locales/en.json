@@ -193,12 +193,24 @@
     "goals.error.proposal-new-goals-only": "A structural proposal can only add goals. Open an existing goal to edit its outcome or requirements.",
     "goals.error.proposal-goal-title-required": "Enter a goal name for item {number} in the proposal.",
     "goals.error.proposal-requirement-empty": "Enter requirement {requirement} for item {item} in the proposal.",
-    "goals.error.proposal-narrative-required": "For these {count} changes, explain why now, the problem, the main steps, the expected result and what’s out of scope.",
+    "goals.error.proposal-narrative-required": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "For this {count} change, explain why now, the problem, the main steps, the expected result and what’s out of scope.",
+        "other": "For these {count} changes, explain why now, the problem, the main steps, the expected result and what’s out of scope."
+      }
+    },
     "goals.error.proposal-main-path-required": "Describe the main steps after the change.",
     "goals.error.proposal-why-now-required": "Explain why this change is needed now.",
     "goals.error.proposal-problem-required": "Describe the problem with the current goal or process.",
     "goals.error.proposal-effect-required": "Describe the expected result of adopting this proposal.",
-    "goals.error.proposal-item-explanation-required": "Of the {count} changes, item {number} needs more detail. Describe the problem, expected result, exclusions and dependencies.",
+    "goals.error.proposal-item-explanation-required": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Of the {count} change, item {number} needs more detail. Describe the problem, expected result, exclusions and dependencies.",
+        "other": "Of the {count} changes, item {number} needs more detail. Describe the problem, expected result, exclusions and dependencies."
+      }
+    },
     "goals.error.proposal-item-problem-required": "Describe the problem item {number} addresses.",
     "goals.error.proposal-item-effect-required": "Describe what item {number} is expected to change.",
     "goals.error.proposal-item-kind": "Item {number} must add a goal or add or remove a goal relationship.",

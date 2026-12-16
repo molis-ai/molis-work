@@ -195,7 +195,8 @@
   "POST /api/agent/reviews/decide": {
     "status": 400,
     "type": "application/json",
-    "error": "请求缺少 review_id 或 decision"
+    "code": "actions.input_invalid",
+    "text_key": "workbench.agent-review.decision-required"
   },
   "GET /api/projects": {
     "status": 400,
@@ -221,7 +222,7 @@
     "status": 503,
     "type": "application/json",
     "code": "composer.source_unavailable",
-    "error": "这个来源现在用不了：已停用、卸载或不再授权"
+    "text_key": "workbench.composer.error.source-unavailable"
   },
   "POST /api/composer/drafts/sweep": {
     "status": 200,
@@ -323,7 +324,8 @@
   "POST <project>/api/project-settings/directories": {
     "status": 400,
     "type": "application/json",
-    "error": "目录改动无效"
+    "code": "actions.input_invalid",
+    "text_key": "common.error.invalid"
   },
   "GET <project>/api/project-settings/workspaces": {
     "status": 404,
@@ -364,7 +366,8 @@
   "GET <project>/api/side/files/raw": {
     "status": 404,
     "type": "application/json",
-    "error": "这个文件来源已经不在了（插件可能已停用）"
+    "code": "actions.subject_unavailable",
+    "text_key": "workbench.side-files.error.source-missing"
   },
   "GET <project>/api/plugins/runtime/updates": {
     "status": 200,
@@ -458,7 +461,8 @@
   "POST <project>/api/agent/reviews/decide": {
     "status": 400,
     "type": "application/json",
-    "error": "请求缺少 review_id 或 decision"
+    "code": "actions.input_invalid",
+    "text_key": "workbench.agent-review.decision-required"
   },
   "GET <project>/api/board": {
     "status": 200,
@@ -531,7 +535,7 @@
     "status": 503,
     "type": "application/json",
     "code": "composer.source_unavailable",
-    "error": "这个来源现在用不了：已停用、卸载或不再授权"
+    "text_key": "workbench.composer.error.source-unavailable"
   },
   "POST <project>/api/skills/list": {
     "status": 200,
@@ -624,7 +628,7 @@
     "status": 404,
     "type": "application/json",
     "code": "dataset.not_found",
-    "error": "找不到这张表"
+    "text_key": "dataset.error.not-found"
   },
   "GET <project>/api/images": {
     "status": 404,
@@ -698,7 +702,7 @@
     "status": 404,
     "type": "application/json",
     "code": "todo.not_found",
-    "error": "找不到这件待办，可能已被删除"
+    "text_key": "todo.error.not-found"
   },
   "GET <project>/api/plugins/1057ecf4-58a6-4c70-9d49-8f55c16483f6/library": {
     "status": 200,
@@ -886,7 +890,7 @@
     "status": 403,
     "type": "application/json",
     "code": "actions.plugin_disabled",
-    "error": "此项目未启用该插件"
+    "text_key": "common.error.plugin-disabled"
   },
   "GET <project>/api/panels": {
     "status": 404,
@@ -940,7 +944,7 @@
     "status": 409,
     "type": "application/json",
     "code": "artifacts.workspace_unconfirmed",
-    "error": "项目没有可确认的工作区"
+    "text_key": "workbench.artifacts.error.workspace-missing"
   },
   "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals": {
     "status": 404,
@@ -952,7 +956,7 @@
     "status": 400,
     "type": "application/json",
     "code": "actions.input_invalid",
-    "error": "title 不能为空"
+    "text_key": "goals.error.goal.title-required"
   },
   "GET <project>/api/artifacts/versions": {
     "status": 200,

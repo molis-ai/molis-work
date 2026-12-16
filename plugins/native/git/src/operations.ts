@@ -6,7 +6,7 @@ import type { PluginFileChangesReviewDocument, PluginReviewField } from "@molis-
 import { conflictBlocks, hasConflictBlock } from "./conflict-blocks.js";
 import { parsePorcelainStatus } from "./porcelain.js";
 import { headCommit, statusWithoutHelpers } from "./repository.js";
-import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { gitSays, gitText } from "./review-text.js";
 import { gitChanged, gitErrors, gitRefusal, type GitReadText } from "./errors.js";
@@ -22,10 +22,13 @@ import { folder, optionalGit, runFailure, runGit, type GitReadContext } from "./
  * filters run as they would at a terminal, but only in the operation the person approved: reading runs none (the platform's presets).
  */
 
-/** Keep the review protocol's reconciliation signal and owned text. The cause stays private. */
-export function uncertainGitResult(message: string, text: ActionErrorText, cause: unknown): Error {
-  return Object.assign(new Error(message, { cause }), { code: "EFFECT_RECONCILE_REQUIRED", recovery: "check_result",
-    text: gitText(text.key, text.args), text_key: text.key, ...(text.args ? { text_args: text.args } : {}) });
+/**
+ * The review protocol's reconciliation signal with Git's words, as a refusal: in process it is the same `ActionError` the extension host
+ * rebuilds it into, so every reader keeps Git's key and arguments. The outcome is unknown, never retried; the cause stays private.
+ */
+export function uncertainGitResult(message: string, text: ActionErrorText, cause: unknown): ActionError {
+  return new ActionError("EFFECT_RECONCILE_REQUIRED", message, { kind: "internal", recovery: "check_result", text_key: text.key,
+    ...(text.args ? { text_args: text.args } : {}), cause });
 }
 
 /**

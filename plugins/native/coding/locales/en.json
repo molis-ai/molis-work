@@ -628,7 +628,13 @@
     "coding.error.material-limit": "Choose up to {max} items for this turn.",
     "coding.error.material-service": "Project materials can’t be read right now. Try again later or remove them.",
     "coding.error.material-unreadable": "Can’t read “{title}” ({reason}). Remove it or select it again.",
-    "coding.error.materials-unreadable": "Can’t read {count} items, including “{title}” ({reason}). Remove those items or select them again.",
+    "coding.error.materials-unreadable": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "Can’t read {count} item: “{title}” ({reason}). Remove it or select it again.",
+        "other": "Can’t read {count} items, including “{title}” ({reason}). Remove those items or select them again."
+      }
+    },
     "coding.error.mcp-unsupported": "“{name}” doesn’t support MCP services. Choose a tool that does in project settings.",
     "coding.error.memory-source-gone": "The session this memory came from is archived or no longer belongs to this project.",
     "coding.error.messages-unsupported": "“{name}” doesn’t support sending messages between sessions.",

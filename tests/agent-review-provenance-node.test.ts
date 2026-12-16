@@ -103,7 +103,8 @@ test("APR-08/12: a created worktree whose original authority ends before provena
   await queue.refresh("project");
   assert.ok(queue.receipt(review.review_id)?.effect_uncertain); assert.equal(queue.receipt(review.review_id)?.effect_error, null);
   // After a restart the platform's generic words for an uncertain plugin operation (batch 109-2: the adapter knows no kind by name).
-  assert.match(queue.receipt(review.review_id)!.effect_uncertain!, /结果尚未确定.*核对/);
+  // The failure's details could not be saved once the authority ended, so nothing of Git's is left to read.
+  assert.equal(queue.receipt(review.review_id)!.effect_uncertain, tryUiText("workbench.assistant-card-view.status-unknown"));
   assert.equal((await queue.decisions(review.review_id)).approve.available, false); assert.equal(executions, 1);
   assert.equal(await readFile(join(directory, "note"), "utf8"), "original");
 });

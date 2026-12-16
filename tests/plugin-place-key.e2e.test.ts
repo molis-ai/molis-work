@@ -1,4 +1,4 @@
-import { moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
+import { copyTabBeside, moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { addProjectPlugin, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
@@ -66,8 +66,7 @@ test("91B-0b a delayed record stays with the chosen copy, even if focus changes 
       cancelable: true, detail: { surface: "${plugin}", request: { id, reason: "link" }, reply: shown => replies.push([id, shown]) }
     }));
   })()`);
-  await browser.click("[data-layout-open]");
-  await browser.click("[data-layout-split=right]");
+  await copyTabBeside(browser);
   await browser.waitFor("window.releaseCopy");
   const key = (index: number) => browser.evaluate<string>(`document.querySelector('[data-tab-pane]:nth-of-type(${index}) ${surface}').dataset.paneTab`);
   const first = await key(1), copy = await key(2);
@@ -193,10 +192,6 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
     await frame.waitFor("window.pageHost");
     return frame.evaluate<string>("pageHost.placeKey");
   };
-  const layout = async (selector: string) => {
-    await browser.click("[data-layout-open]");
-    await browser.click(selector);
-  };
   await browser.navigate(() => browser.command("Page.navigate", {
     url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${plugin}`,
   }, browser.sessionId));
@@ -208,7 +203,7 @@ test("91B-0a a plugin sees its own tab through reuse, split, reload and a move t
   assert.notEqual(original, head);
   await left.waitFor(`window.firstHost === pageHost && pageHost.placeKey === ${JSON.stringify(original)}`);
 
-  await layout("[data-layout-split=right]");
+  await copyTabBeside(browser);
   const copy = await place(right);
   assert.equal(copy, await browser.evaluate("document.querySelector('[data-tab-pane]:nth-of-type(2) [data-item-id=CORE][aria-current]').dataset.tabId"));
   assert.notEqual(copy, original);

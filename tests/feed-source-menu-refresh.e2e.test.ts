@@ -1,3 +1,4 @@
+import { copyTabBeside } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
@@ -266,8 +267,7 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
   await b.click(`[data-titlebar-tabs] [data-tab-id="${original}"] .tab-item-trigger`);
   await expectList(left, 'oranges', orange!, 'all');
 
-  await b.click('[data-layout-open]');
-  await b.click('[data-layout-split=right]');
+  await copyTabBeside(b);
   await right.clientReady();
   await right.click('[data-feed-quick=unread]');
   await right.waitFor("t403Reads.pending === 0 && document.querySelector('[data-feed-quick=unread]').getAttribute('aria-pressed') === 'true'");

@@ -1,4 +1,4 @@
-import { moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
+import { copyTabBeside, moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -127,8 +127,7 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
     await stage.click("[data-open]");
     await tool.waitFor("document.querySelector('[data-pending]:checked') && document.querySelector('li[hidden][data-dimmed]')");
     assert.equal(await tool.evaluate(`localStorage.getItem("pending:side:${plugin_id}/checklist")`), "1");
-    await page.click("[data-layout-open]");
-    await page.click("[data-layout-split=right]");
+    await copyTabBeside(page);
     const right = await pluginFrameBrowser(t, driver, plugin_id, undefined,
       `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin_id}"]`);
     await right.waitFor("document.querySelectorAll('li input').length === 2");

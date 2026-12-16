@@ -10,15 +10,24 @@ export async function pressSideTool(page: { click(selector: string): Promise<unk
   const menu = ".side-tools-menu:popover-open";
   const index = await page.evaluate<number>(`[...document.querySelector('${menu}').children].findIndex(item => item.textContent.trim() === ${JSON.stringify(name)})`);
   if (index < 0) throw new Error(`Missing tool in overflow menu: ${name}`);
-  await page.click(`${menu} > [role=menuitemcheckbox]:nth-child(${index + 1})`);
+  await page.click(`${menu} > button:nth-child(${index + 1})`);
 }
 
-/** Moving a document is an action of that tab, also when two panes show the same plugin. */
-export async function moveTabToSide(page: { click(selector: string): Promise<unknown>; evaluate(expression: string): Promise<unknown> }, id?: string) {
-  const tab = id ? `[data-tab-id="${id}"]` : "[data-titlebar-tabs]:not([hidden]) [data-tab-id][aria-current], [data-tab-pane].is-focused [data-tab-id][aria-current]";
-  await page.evaluate(`document.querySelector(${JSON.stringify(tab)}).dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, clientX: 200, clientY: 20 }))`);
-  await page.click("[data-tab-menu-action=to-side]");
+type TabPage = { click(selector: string): Promise<unknown>; evaluate(expression: string): Promise<unknown> };
+
+/** The layout button can move another tab or create an empty pane. Use the tab's own menu for a particular copy. */
+async function tabAction(page: TabPage, action: "beside" | "to-side", id?: string) {
+  const selector = id ? `[data-tab-id="${id}"]` : "[data-titlebar-tabs] [data-tab-id][aria-current], [data-tab-pane].is-focused [data-tab-id][aria-current]";
+  await page.evaluate(`(() => {
+    const tab = [...document.querySelectorAll(${JSON.stringify(selector)})].find(node => node.checkVisibility());
+    if (!tab) throw new Error("No visible tab for ${action}");
+    tab.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 200, clientY: 20 }));
+  })()`);
+  await page.click(`[data-tab-menu-action="${action}"]`);
 }
+
+export const moveTabToSide = (page: TabPage, id?: string) => tabAction(page, "to-side", id);
+export const copyTabBeside = (page: TabPage) => tabAction(page, "beside");
 
 /** Search is available from the workspace keyboard shortcut. */
 export const openGlobalSearch = "document.dispatchEvent(new KeyboardEvent('keydown', {key:'k', code:'KeyK', metaKey:true, bubbles:true, cancelable:true}))";
@@ -28,10 +37,13 @@ type Workbench = Pick<NonNullable<Awaited<ReturnType<typeof import("./goal-brows
 export async function selectMatter(browser: Workbench, id: string, name: string) {
   await browser.click("[data-bar-menu=projects]");
   const row = `[data-project-matters] [data-ml-pick="${id}"]`;
-  await browser.waitFor(`document.querySelector('[data-mainline-search]')?.checkVisibility() || document.querySelector('${row}')?.checkVisibility()`);
+  await browser.waitFor(`document.querySelector('[data-mainline-search]')?.checkVisibility() || !!document.querySelector('${row}')`);
   if (await browser.evaluate("document.querySelector('[data-mainline-search]')?.checkVisibility()")) {
     await browser.evaluate(`{ const input = document.querySelector('[data-mainline-search]');
       input.value = ${JSON.stringify(name)}; input.dispatchEvent(new Event('input', { bubbles: true })); }`);
+  } else if (!await browser.evaluate(`document.querySelector('${row}').checkVisibility()`)) {
+    const group = `[data-ml-group-section]:has([data-ml-pick="${id}"]) [data-ml-group-toggle][aria-expanded=false]`;
+    await browser.click(group);
   }
   await browser.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   await browser.click(row);

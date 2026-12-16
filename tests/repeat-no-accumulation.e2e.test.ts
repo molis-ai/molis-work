@@ -24,7 +24,8 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     await evaluate("document.querySelector('[data-layout-split=right]').click()");
     await waitFor("document.querySelectorAll('.tab-pane').length >= 2", 10_000);
     await pause(250);
-    await evaluate("[...document.querySelectorAll('.tab-pane-close')].filter((button) => button.getClientRects().length).pop().click()");
+    await browser.click("[data-layout-open]");
+    await browser.click("[data-layout-action=merge]");
     await waitFor("document.querySelectorAll('.tab-pane').length < 2", 10_000);
     await pause(150);
   };
@@ -86,6 +87,6 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
     // gave 48 more, so 60 give about 70. Plain objects are not checked: caches the engine keeps for a while move their count by a hundred either way.
     assert.ok(after.arrays - before.arrays < 40, `${name} ×${times}: arrays ${before.arrays} → ${after.arrays}`);
   }
-  // A new work has its menu, its lists and maximise; the bell shows only while something waits, which the seeded Home may not have.
-  assert.ok(toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);
+  // Notices can be opened from the personal menu even when none are waiting.
+  assert.ok(toggled.has("[data-bar-notices]") && toggled.has("[data-assistant-more]") && toggled.has('[data-info-tab="now"]') && toggled.has("[data-assistant-expand]"), `toggled: ${[...toggled].join(", ")}`);
 });

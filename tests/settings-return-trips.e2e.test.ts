@@ -1,4 +1,4 @@
-import { moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
+import { copyTabBeside, moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Return trips through the settings, in the browser (specs/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
 // DRT-23, DRT-25, and S-return-trip-source ④). The
@@ -58,8 +58,7 @@ async function open(t: TestContext, layout: "single" | "split") {
   await browser.surfaceReady(SURFACE);
   await main.waitFor("window.pageHost?.returns", 15_000);
   if (layout === "split") {
-    await browser.click("[data-layout-open]"); // 07-S2: the window's one layout button at the titlebar's end
-    await browser.click("[data-layout-split=right]");
+    await copyTabBeside(browser);
     await browser.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2 && document.querySelectorAll('iframe.tab-content-frame').length === 0", 10_000);
     await pane.waitFor("window.pageHost?.returns", 20_000);
     await other.waitFor("window.pageHost?.returns", 20_000);
@@ -204,8 +203,9 @@ test("DRT-25 a page in the side cell: its go still waiting gets the result; it h
   if (!at) return;
   const { browser, standIn, side, go, went, arrived } = at;
   const openShelf = async () => {
-    await pressSideTool(browser, SHELF_TAB);
-    await browser.waitFor(`document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-block="${SHELF_TAB}"] [data-side-fold]')?.ariaExpanded === 'true'`, 10_000);
+    const expanded = `document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-block="${SHELF_TAB}"] [data-side-fold]')?.ariaExpanded === 'true'`;
+    if (!(await browser.evaluate(expanded))) await pressSideTool(browser, SHELF_TAB);
+    await browser.waitFor(expanded, 10_000);
     await side.waitFor("window.pageHost?.returns", 20_000);
   };
   await openShelf();
@@ -386,6 +386,10 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
   const { own, moved } = await moveSchedule(t, browser);
   const asked = (paneId: string) => ({ type: "workbench-open-settings", paneId, href: "/settings/models", need: { kind: "setup", authorization_id: "a-1" },
     from: { kind: "page", mount: "m-1", scope: "forged-scope", plugin: SURFACE, surface: SURFACE, place: { pane: "forged-pane", surface: SURFACE } } });
+  const visiblePanes = () => browser.evaluate<string[]>(`[...document.querySelectorAll("[data-tab-pane]")]
+    .filter(pane => pane.checkVisibility()).map(pane => pane.dataset.tabPane)`);
+  const before = await visiblePanes();
+  assert.ok(before.length > 0);
   // No window can act as an object port, even one with the old marker inside the panel.
   // Flush actual window messages behind a FIFO sentinel before removing the forged frames.
   await browser.evaluate(`new Promise(resolve => {
@@ -413,7 +417,9 @@ test("S-return-trip-source ④ a pane naming another pane is put on its own, and
     window.postMessage(sentinel, location.origin);
   })`);
   assert.equal(await settingsShown(), false, "window messages cannot open settings");
-  assert.equal(await browser.evaluate("document.querySelector('[data-side-panel]').hidden"), false, "the forged solo request cannot hide the column");
+  assert.equal(await browser.evaluate("document.body.hasAttribute('data-side-solo')"), false);
+  assert.deepEqual(await visiblePanes(), before, "a forged solo request cannot hide any main pane");
+  assert.equal(await browser.evaluate("document.querySelector('[data-side-panel]').checkVisibility()"), true);
   assert.equal(await moved.evaluate("pageHost.placeKey"), own);
   assert.equal(await trips(), "");
   await go(moved, { kind: "setup", authorization_id: "a-1" }, CARRY);

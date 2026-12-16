@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { createServer } from "node:https";
+import { syncBuiltinESMExports } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import timers from "node:timers/promises";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { activateConnectorConnection, connectorPluginSlotActions, createPluginConnectionsPort, pluginSlotScope, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
@@ -426,12 +428,19 @@ test("ASC-53 a short break is ridden out for a read only: at most two resends, o
   // A write is sent once: whether it took effect is for the caller to check, not for the Host to guess by sending it again.
   assert.equal((await port.request(target, dispatch("https://api.github.com/busy", { method: "POST", body: "{}" }))).status, 503);
   assert.equal(seen.filter(entry => entry.path === "/busy" && entry.method === "POST").length, 1);
-  // A call that ends while it waits to resend sends nothing more.
+  // The server seeing the request says nothing about whether the client has received the 503.
+  // End the call only once the real first resend timer has subscribed to its signal.
   const ending = new AbortController(), before = sent("/busy");
-  const stopped = port.request(target, dispatch("https://api.github.com/busy", { signal: ending.signal }));
-  while (sent("/busy") === before) await new Promise(resolve => setTimeout(resolve, 20));
-  ending.abort(new Error("call ended"));
-  // The request settles only once its resend loop has left (its wait is what refused), so nothing is left to send later.
-  await assert.rejects(stopped, { code: "ABORT_ERR" });
+  const pause = timers.setTimeout, reason = new Error("call ended");
+  const timer = t.mock.method(timers, "setTimeout", (...args: Parameters<typeof pause>) => {
+    const waiting = pause(...args);
+    if (args[0] === 500 && sent("/busy") === before + 1) ending.abort(reason);
+    return waiting;
+  });
+  syncBuiltinESMExports();
+  try {
+    const stopped = port.request(target, dispatch("https://api.github.com/busy", { signal: ending.signal }));
+    await assert.rejects(stopped, { code: "ABORT_ERR", cause: reason });
+  } finally { timer.mock.restore(); syncBuiltinESMExports(); }
   assert.equal(sent("/busy"), before + 1, "nothing was resent after the call ended");
 });

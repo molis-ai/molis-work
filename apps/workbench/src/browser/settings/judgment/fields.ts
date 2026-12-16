@@ -118,9 +118,8 @@ export function createFields(context: Context) {
     });
     return mapped;
   };
-  const actionVersion = (ref: NonNullable<Option["action_ref"]> & { version?: number }) => ref.version;
   const actionRef = (ref: Option["action_ref"]) =>
-    ref ? JSON.stringify({ capability_id: ref.capability_id, version: actionVersion(ref), provider_id: ref.provider_id }) : "";
+    ref ? JSON.stringify({ capability_id: ref.capability_id, provider_id: ref.provider_id }) : "";
   const readDefinition = (): JudgmentRuleDefinition => {
     const kind = prim(editor.sel);
     if (kind === "noul") {
@@ -242,7 +241,6 @@ export function createFields(context: Context) {
     actionMap,
     sceneRef,
     actionRef,
-    actionVersion,
     readDefinition,
     scoreLabel,
     addScoreRow,

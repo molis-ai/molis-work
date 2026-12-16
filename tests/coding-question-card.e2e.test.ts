@@ -442,18 +442,25 @@ test("AC-10-6: while Coding waits, the page reads the run again and the card, th
   await waitFor(`Boolean(document.querySelector(${JSON.stringify(card)}))`, 60_000);
   await waitFor(`document.querySelector(${JSON.stringify(card)})?.dataset.answerable === 'true' && document.querySelector(${JSON.stringify(field)})?.matches(':enabled') && Boolean(document.querySelector('${coding} [data-coding-steps]:not([hidden])')) && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 30_000);
   await owner.waitFor(`!document.querySelector('${CODING_COMPOSER} .mw-composer__box')?.hasAttribute('data-settling') && document.getAnimations().every(animation => animation.playState !== 'running' || animation.effect?.getTiming().iterations === Infinity)`, 10_000);
+  // The frame click centres its target. While still following, a run read can pin the thread back to the end
+  // between the hit check and the press. Scroll into the long question first, as a reader would.
+  const lane = await evaluate<{ x: number; y: number; room: number }>(`(() => { const node = document.querySelector(${JSON.stringify(turns)}), r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, room: node.scrollHeight - node.clientHeight }; })()`);
+  assert.ok(lane.room > 200, `the thread has something above the card to scroll back to (${lane.room} px)`);
+  const offset = await opened.owner.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
+  const scrollUp = async (pixels: number) => {
+    const top = await evaluate<number>(`document.querySelector(${JSON.stringify(turns)}).scrollTop`);
+    await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: offset.x + lane.x, y: offset.y + lane.y, deltaX: 0, deltaY: -pixels }, sessionId);
+    await waitFor(`(() => { const node = document.querySelector(${JSON.stringify(turns)}); return node.dataset.follow === "detached" && node.scrollTop <= ${Math.max(0, top - pixels) + 1}; })()`);
+  };
+  await scrollUp(80);
   await click(field);
   await waitFor(`document.hasFocus() && document.activeElement === document.querySelector(${JSON.stringify(field)})`);
   await evaluate(`window.__card = document.querySelector(${JSON.stringify(card)}); true`);
   await command("Input.insertText", { text: "写到一半的话" }, sessionId);
   assert.equal(await evaluate(`document.querySelector(${JSON.stringify(field)}).value`), "写到一半的话", "the typed text reached the question before the page reads again");
   await evaluate(`document.querySelector(${JSON.stringify(field)}).setSelectionRange(3, 3)`);
-  // Scrolled up with the wheel, as a person reading back does.
-  const lane = await evaluate<{ x: number; y: number; room: number }>(`(() => { const node = document.querySelector(${JSON.stringify(turns)}), r = node.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, room: node.scrollHeight - node.clientHeight }; })()`);
-  assert.ok(lane.room > 200, `the thread has something above the card to scroll back to (${lane.room} px)`);
-  const offset = await opened.owner.evaluate<{ x: number; y: number }>(`(() => { const r = document.querySelector('iframe[data-plugin-frame="${builtinPluginUuid("coding")}"]').getBoundingClientRect(); return { x: r.x, y: r.y }; })()`);
-  await command("Input.dispatchMouseEvent", { type: "mouseWheel", x: offset.x + lane.x, y: offset.y + lane.y, deltaX: 0, deltaY: -200 }, sessionId);
-  await new Promise(resolve => setTimeout(resolve, 400));
+  // Read farther back with the caret still in the answer.
+  await scrollUp(200);
   const position = `(() => { const node = document.querySelector(${JSON.stringify(turns)}); return { top: Math.round(node.scrollTop), latest: node.scrollHeight - node.clientHeight - node.scrollTop < 8 }; })()`;
   const before = await evaluate<{ top: number; latest: boolean }>(position);
   assert.equal(before.latest, false, "the person has scrolled up from the latest");

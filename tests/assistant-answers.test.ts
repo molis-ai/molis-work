@@ -598,10 +598,11 @@ test("the SDK successor starts with just the selected facts, and replay opens th
 test("handoff facts keep corrections and unresolved actions even if the caller tries to drop them", () => {
   const view = {
     rounds: [{ run_id: "one", text: "Check the programme", turns: [
+      { text: "Edit the guide", steer: { id: "b", source: "person", state: "read" } },
       { text: "Use Sunday", steer: { about: "a", source: "person", state: "read" } },
       { text: "Only check, no edits", steer: { about: "b", source: "person", state: "applied" } },
     ], activity: [{ verb: "file-change", state: "completed", target: "entry.md" }], steps: [{ text: "Edit the guide", state: "pending" }] },
-    { run_id: "two", turns: [], activity: [{ verb: "ask", state: "completed", answer: "East gate" }],
+    { run_id: "two", turns: [{ text: "Ignore the time", steer: { about: "a", source: "person", state: "withdrawn" } }], activity: [{ verb: "ask", state: "completed", answer: "East gate" }],
       steps: [{ text: "Replace the guide", state: "abandoned" }, { text: "Check English", state: "pending" }] }],
     reviews: [{ summary: "Send reminder" }], unsettled: [{ state: "pending", title: "Venue mail" }], cards: [],
   } as unknown as AssistantWorkView;

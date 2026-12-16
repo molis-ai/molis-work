@@ -19,11 +19,17 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
   const put = (kind: AssistantHandoffFact["kind"], text: string) => {
     if (text && !facts.some(item => item.kind === kind && item.text === text)) facts.push({ kind, text });
   };
+  // Corrections point to a specific ledger input. Never reintroduce the amended wording as a separate goal.
+  const superseded = new Set<string>();
+  for (const round of view.rounds) for (const { steer } of round.turns) {
+    if (steer?.about && steer.state !== "withdrawn" && (steer.source === "person" || steer.original?.source === "person"))
+      superseded.add(steer.about);
+  }
   for (const round of view.rounds) {
     if (originals.has(round.run_id)) put(facts.some(item => item.kind === "request") ? "goal" : "request", round.text);
     for (const turn of round.turns) {
       const input = turn.steer;
-      if (!input || input.state === "withdrawn" || !(input.source === "person" || input.original?.source === "person")) continue;
+      if (!input || superseded.has(input.id) || input.state === "withdrawn" || !(input.source === "person" || input.original?.source === "person")) continue;
       const text = input.original?.text ?? turn.text;
       if (input.about) correction = { kind: "correction", text };
       else put("goal", text);
@@ -40,7 +46,7 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
   for (const card of view.cards) if (card.status === "unknown") put("unknown", card.title);
   // A correction invalidates the old plan. Only a later round's current, still open steps can be carried.
   const latest = view.rounds.at(-1);
-  if (latest && !latest.turns.some(turn => turn.steer?.about)) {
+  if (latest && !latest.turns.some(turn => turn.steer?.about && turn.steer.state !== "withdrawn")) {
     for (const step of latest.steps ?? []) if (step.state === "pending" || step.state === "in-progress") put("todo", step.text);
   }
   if (correction) facts.unshift(correction);

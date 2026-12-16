@@ -1,34 +1,33 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createWorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
-import { renderMolisWorkNavigationSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
+import { renderMolisWorkLineSpecimen, renderMolisWorkPrimitiveCatalog } from "@molis-ai/molis-work-app-workbench/board";
 import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 
-// 事项线的部件在组件板上的标本：/__ui/catalog/navigation?sheet=work-line。第 32 批定样（docs/design/work-line-32，方案 E）起的头，
+// 事项线的部件在组件板上的标本：/__ui/catalog/work-line。第 32 批定样（docs/design/work-line-32，方案 E）起的头，
 // 第 36A 批按底栏第十三版（specs/screen-polish 第九节、docs/design/screen-polish/helm.html 第 34 屏）换成两栏的对话：对话栏
 // 一行小标题、信息栏的四个标签、三张清单、任务的卡、卡叠。标本经产品要调的同一组函数（apps/workbench/src/work-line-parts.ts）画，
 // 所以这里验的是部件自己的合同：读屏名字、状态区分、一行不折、两种语言。界面在浏览器里的样子由走查和 e2e 看，不在这里断言。
 
 installHostUiText();
 
-const frame = (locale: "zh" | "en") => runWithLocale(locale, () => renderMolisWorkNavigationSpecimen(t, locale === "zh" ? "zh-CN" : "en", "work-line"));
+const frame = (locale: "zh" | "en") => runWithLocale(locale, () => renderMolisWorkLineSpecimen(locale === "zh" ? "zh-CN" : "en"));
 const main = (html: string) => html.slice(html.indexOf("<main"), html.indexOf("</main>"));
 const tags = (html: string, pattern: RegExp) => [...html.matchAll(pattern)].map(match => match[0]);
 const attr = (tag: string, name: string) => new RegExp(` ${name}="([^"]*)"`, "u").exec(tag)?.[1];
 const IDS = ["wl-event", "wl-stack", "wl-lists", "wl-task-panel", "wl-reply", "wl-event-card", "wl-event-page", "wl-hand", "wl-line", "wl-dialog"] as const;
 /** One specimen's markup: from its marker to the next specimen's. */
-const part = (html: string, id: (typeof IDS)[number]) => { const next = IDS[IDS.indexOf(id) + 1]; return html.slice(html.indexOf(`data-nav-specimen="${id}"`), next ? html.indexOf(`data-nav-specimen="${next}"`) : undefined); };
+const part = (html: string, id: (typeof IDS)[number]) => { const next = IDS[IDS.indexOf(id) + 1]; return html.slice(html.indexOf(`data-wl-specimen="${id}"`), next ? html.indexOf(`data-wl-specimen="${next}"`) : undefined); };
 const bare = (html: string) => html.replace(/<svg[\s\S]*?<\/svg>/gu, "");
 
-test("the board has a 事项线 section whose frame is the navigation frame with the work-line sheet", () => {
+test("the board has a 事项线 section whose frame is a workbench page with the product's sheet", () => {
   const board = runWithLocale("zh", () => renderMolisWorkPrimitiveCatalog());
   assert.match(board, /<section class="mw-catalog__section" id="work-line"/u);
   assert.match(board, /<a href="#work-line"/u, "the index links to the section");
-  assert.match(board, /data-nav-frame src="\/__ui\/catalog\/navigation\?lang=zh&amp;sheet=work-line"/u);
+  assert.match(board, /src="\/__ui\/catalog\/work-line\?lang=zh"/u);
   const html = frame("zh");
   assert.match(html, /<link rel="stylesheet" href="\/assets\/molis-work-workbench\.css">/u, "drawn by the sheet the product loads");
-  assert.deepEqual([...html.matchAll(/data-nav-specimen="(wl-[a-z-]+)"/gu)].map(match => match[1]), [...IDS]);
+  assert.deepEqual([...html.matchAll(/data-wl-specimen="(wl-[a-z-]+)"/gu)].map(match => match[1]), [...IDS]);
 });
 
 test("WLN-17: an event's accessible name says who registered it, what kind it is, its name and where it stands", () => {
@@ -54,7 +53,7 @@ test("WLN-17: an event's accessible name says who registered it, what kind it is
   assert.doesNotMatch(html, /data-state="running" data-attn/u);
 });
 
-test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for what wants a look, and one quiet line when nothing waits", () => {
+test("POLISH-43 (the parts): the card stack's card answers one question in place, says how many are behind it, and has a card for what wants a look", () => {
   for (const locale of ["zh", "en"] as const) {
     const stack = part(main(frame(locale)), "wl-stack");
     assert.deepEqual([...stack.matchAll(/data-work-stack-card="([a-z]+)"/gu)].map(match => match[1]), ["quote", "talk", "look"], locale);
@@ -67,7 +66,6 @@ test("POLISH-43 (the parts): the card stack's card answers one question in place
     // …and the objects that want a look (the bell's objects, user 2026-11-17 第 19 条) are one card whose 打开 lists them.
     assert.match(look, /^[^>]* data-look [^>]*>[\s\S]*data-work-stack-look aria-haspopup="true"/u);
     assert.match(bare(look), locale === "zh" ? /有 3 样东西要你看/u : /3 things for you to look at/u);
-    assert.match(stack, /<p class="work-stack-empty">/u);
   }
 });
 
@@ -217,7 +215,7 @@ test("every button in the specimens has a name, in both languages, and no key is
     assert.doesNotMatch(html, /class="(?:task|reply|event-card)[-"]/u, "every class of these parts starts with work-");
   }
   const en = main(frame("en"));
-  assert.match(en, /aria-label="In progress · 2"/u);
+  assert.match(en, /data-work-state data-state="run"[^>]*aria-label="2 under way"/u);
   assert.match(en, /New event “Fix/u);
   assert.match(en, /A new conversation/u);
   assert.doesNotMatch(en.replace(/林夏|Lin Xia/gu, ""), /[一-鿿]/u, "the English frame has no Chinese left");

@@ -71,10 +71,10 @@ function tasks() {
   };
 }
 
-/** The product's composer with its "send to" tag: the part of the bar the line stands around. */
-function composer(to: { readonly name: string; readonly character?: boolean }): string {
-  return `<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-island.say"),
-    receiver: { label: to.name, icon: to.character ? "user" : "sparkles", open: true } })}</div>`;
+/** The product's one input (styles/capsule-composer.ts), with what stands over its words and who it goes to when that is not the Assistant's new conversation. */
+function input(options: { readonly over?: string; readonly to?: string } = {}): string {
+  return `<div class="bar-center mw-capsule" data-assistant-island>${options.over ?? ""}<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true),
+    placeholder: uiText.text("workbench.assistant-island.say"), ...(options.to ? { receiver: { label: options.to, icon: "sparkles", open: true } } : {}) })}</div></div>`;
 }
 
 const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant") });
@@ -82,7 +82,7 @@ const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant
 /** The input with the circle that says how things stand (decision 101), as a read leaves it; while something waits, with what the circle opens. */
 function line(kind: "ok" | "wait" | "empty"): string {
   const e = events(), now = workState(kind === "wait" ? 3 : 0, kind === "empty" ? 0 : 2);
-  const foot = renderWorkLine({ slot: composer(assistant()) }).replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
+  const foot = `<div class="workbench-bar" data-work-bar>${renderWorkLine({ slot: input() })}</div>`.replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
     .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph));
   if (kind !== "wait") return foot;
   return foot.replace(/(data-work-pop[^>]*) hidden>/, "$1>").replace('aria-live="polite"></div>',
@@ -279,7 +279,7 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
   ], 2);
   const page = specimen("wl-event-page", text("workbench.catalog-board.line.page"), uiText.text("workbench.work-line-specimens.event-page-note"), `<div class="work-event-page-slot">${eventPage(proposal)}</div>`);
   const hand = specimen("wl-hand", text("workbench.catalog-board.line.hand"), uiText.text("workbench.work-line-specimens.hand-note"),
-    `<div class="mw-wls__hand">${handStrip()}${composer(assistant())}</div><button type="button" data-wl-restore hidden>${escapeHtml(text("workbench.catalog-board.line.restore"))}</button>`);
+    `<div class="mw-wls__hand">${input({ over: handStrip(), to: assistant().name })}</div><button type="button" data-wl-restore hidden>${escapeHtml(text("workbench.catalog-board.line.restore"))}</button>`);
   const whole = specimen("wl-line", text("workbench.catalog-board.line.bar"), text("workbench.catalog-board.line.bar-note"), [
     [uiText.text("workbench.work-line-specimens.ok"), line("ok")], [text("workbench.catalog-board.line.inbox"), line("wait")], [text("workbench.catalog-board.line.quiet"), line("empty")],
   ], 1);

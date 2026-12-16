@@ -21,7 +21,7 @@ const MOVE = "var(--dur-move) var(--ease-quint)";
 const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
 const PRESSABLE = ".work-event";
 const BUTTON_GROUNDS = ":is(.work-reply-placed,.work-reply-waiting,.work-reply-actions,.work-task-row,.work-task-facts,.work-card-actions)";
-const ANIMATED = ":is(.work-event[data-fresh],.work-task-panel,.work-reply-placed,.work-reply-waiting[data-waiting=\"open\"],.work-count[data-arrived],.work-expand>svg)";
+const ANIMATED = ":is(.work-event[data-fresh],.work-task-panel,.work-reply-placed,.work-reply-waiting[data-waiting=\"open\"],.work-expand>svg)";
 
 const SHEET = `
 /* Where the input, the circles and the tools stand is the frame's (workbench-frame.ts); the input itself is the design system's

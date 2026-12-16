@@ -163,6 +163,16 @@ test("the input is one row while the words fit, and the last line of a page is r
   assert.ok(tall.height > rest.height + 20 && Math.abs(tall.bottom - rest.bottom) < 1, "longer words take rows above it; its foot stays");
   assert.equal(await b.evaluate(`document.activeElement === document.querySelector(${JSON.stringify(input)})`), true);
 
+  // Reading the line again is said by the circle, not by something put between the words and the keys.
+  const keys = await b.box("[data-work-keys]");
+  await b.evaluate("document.dispatchEvent(new CustomEvent('molis-work:attention-unreachable', { detail: {} }))");
+  await b.waitFor("document.querySelector('[data-work-line]').hasAttribute('data-checking')");
+  assert.equal((await b.box("[data-work-keys]")).width, keys.width);
+  assert.match(await b.evaluate<string>("document.querySelector('[data-work-state]').ariaLabel"), /正在核对/u);
+  await b.click("[data-work-state]");
+  await b.waitFor("document.querySelector('[data-work-pop] [data-work-line-checking]')?.checkVisibility()");
+  await b.key("Escape");
+
   // The page stops above the bar: only a narrow strip of the sheet fades, and it holds no line of text.
   await b.plugin(PAGES);
   const page = await b.box(`[data-tab-panes] [data-work-surface="${PAGES}"]`), bar = await b.box("[data-bar-you]");

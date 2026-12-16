@@ -57,7 +57,9 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${IN} .mw-composer__more { display: block; grid-area: 7 / 5; margin: 0; }
   ${IN} .mw-composer__controls { position: absolute; z-index: 60; right: 0; bottom: calc(100% + 8px); display: none; flex-wrap: wrap; gap: 4px; max-width: 100%; margin: 0; padding: 6px; border-radius: 12px; background: var(--popover); box-shadow: var(--lift-3); animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); }
   ${IN} .mw-composer__more:has(> [aria-expanded="true"]) + .mw-composer__controls { display: flex; }
-  ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; anchor-name: --composer-add; }
+  ${IN} .mw-composer__start > .mw-compose__anchor { grid-area: 7 / 7; }
+  /* What is placed beside ＋ (the workbench's key that opens the conversation) finds it by this name. */
+  @supports (anchor-name: --x) { ${IN} .mw-composer__start > .mw-compose__anchor { anchor-name: --composer-add; } }
   ${IN} .mw-composer__end { grid-area: 7 / 8; gap: 1px; }
   ${IN} .mw-composer__foot .mw-btn--icon-only { width: 32px; min-width: 32px; height: var(--capsule-h); min-height: var(--capsule-h); border-radius: 10px; color: var(--muted); }
   ${IN} .mw-composer__foot .mw-btn--icon-only:hover:not(:disabled) { color: var(--ink); }

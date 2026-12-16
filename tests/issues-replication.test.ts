@@ -107,5 +107,5 @@ test("F-plugins-rest-w2-01: Issue sync counts Unicode code points and rejects wh
   assert.equal(received.title, title);
   assert.equal(received.description, description);
   assert.throws(() => f.replicas[1]!.receive({ ...event, key: JSON.stringify(["issue", "   "]), operationId: "blank-key", revision: 2 }),
-    { code: "issues.sync_invalid", kind: "invalid", text_key: "common.error.invalid", details: { reason: "issues.error.sync_invalid", sync_waiting: false } });
+    { code: "issues.sync_invalid", kind: "invalid", text_key: "issues.error.sync-invalid", details: { reason: "issues.error.sync_invalid", sync_waiting: false } });
 });

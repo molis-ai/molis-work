@@ -18,6 +18,7 @@ import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module
 import { PluginRuntime } from "@molis-ai/molis-work-plugin-runtime";
 import { MolisWorkPtyHost, buildPtyEnvironment } from "@molis-ai/molis-work-service-runtime-host";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { deferred, holdServicesAsGranted, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
@@ -281,7 +282,8 @@ test("RAC-2550 S-103 a project plugin starts its terminal in a folder of the pro
   await own.wait(message => message.type === "data" && String(message.data).includes("LAUNCHED_INPUT"));
   for (const [page, why] of [[await pageSocket(t, f, b.id, project), "another plugin's page in the project"], [await pageSocket(t, f, a.id, other), "the same plugin's page in another project"]] as const) {
     page.send({ type: "spawn", panelId, attachOnly: true });
-    assert.match(String((await page.wait(message => message.type === "error")).message), /不属于/, why);
+    // The terminal channel shows only the dictionary words of the refusal ("Terminal belongs to another plugin page": common.error.forbidden).
+    assert.equal((await page.wait(message => message.type === "error")).message, readWorkbenchText("common.error.forbidden"), why);
     await page.close();
   }
   own.send({ type: "kill", panelId });
@@ -924,8 +926,8 @@ test("BTR-01 BTR-02 BTR-03 a terminal record whose arguments are damaged is refu
   const f = await open(t, [probe]), project = await f.project("终端记录损坏");
   const { folder, workspace_id } = await linkWorkspace(t, f, project);
   await grantInProject(f, project, probe);
-  // The program writes the folder it ran in to its marker and the argument after it to `<marker>.args`: a reopen runs the stored arguments.
-  const marker = f.marker(), stored = ["-c", "pwd -P > \"$0\"; printf '%s' \"$1\" > \"$0.args\"; exec /bin/cat", marker, "second argument"];
+  // The program writes the argument after it to `<marker>.args`, then the folder it ran in to its marker (the marker is the last write, so seeing it means both exist): a reopen runs the stored arguments.
+  const marker = f.marker(), stored = ["-c", "printf '%s' \"$1\" > \"$0.args\"; pwd -P > \"$0\"; exec /bin/cat", marker, "second argument"];
   const input = { key: "stored-record", title: "探针", program: { command: "sh", args: stored }, directory: { root: "workspace", workspace_id } };
   const list = () => run(f, probe, "project", "query", own => own.terminal!.list({}), { project });
   const reopen = () => run(f, probe, "project", "run", own => opened(own, input), { project });

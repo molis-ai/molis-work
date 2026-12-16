@@ -205,7 +205,7 @@ test("RAC-848 S-88 a read-only scene callback cannot write, and nothing of its a
   const open = env.probes.sceneopen!;
   await env.seedEntry(open, "after-prepare");
   assert.equal(await runScene(env, open, "write", "after-prepare"), "ran");
-  assert.ok(refusedFor(open.state.prepared, /只读/), `prepare ran read-only and was refused: ${String((open.state.prepared as Error)?.message)}`);
+  assert.ok(refusedFor(open.state.prepared, /A read-only scene cannot write business records/), `prepare ran read-only and was refused: ${String((open.state.prepared as Error)?.message)}`);
   assert.equal(env.edge(open, "from-prepare"), undefined);
   assert.equal(env.noted(open, "from-prepare"), false);
 });

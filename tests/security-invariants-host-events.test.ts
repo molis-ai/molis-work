@@ -559,7 +559,7 @@ test("X6-12 S-54 every settled workspace operation is announced, whatever its ou
   await queue.respond({ review_id: rejected, version: "proposal-1", decision: "reject", actor_id: "owner" });
   queue.cancel(cancelled, "已撤回");
   assert.equal(queue.receipt(pending)?.status, "pending");
-  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { message: /没有消费过批准的操作不能记录执行结果/ });
+  for (const reviewId of [rejected, cancelled, pending]) assert.throws(() => queue.settle(reviewId, { ok: true }), { code: "agent.review_not_approved", text_key: "common.error.invalid", message: /Cannot settle an operation before consuming approval/ });
   await settled();
   assert.equal(watching.heard().length, 3);
   // The asker stopped after asking: the operation ran all the same, so the others still hear of it, and the asker does not.

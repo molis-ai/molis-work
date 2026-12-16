@@ -4240,6 +4240,7 @@
     "workbench.browser-ui.document-version-saved-import-later-changes-source-not": "取り込み時に保存されたドキュメントバージョンです。元の文書への以降の編集は自動同期されません。",
     "common.artifact.download-original-file": "元のファイルをダウンロード",
     "common.artifact.download-text": "本文をダウンロード",
+    "workbench.browser-ui.download-started": "ダウンロードを開始しました",
     "workbench.browser-ui.downloads-local-copy-only-nothing-published-shared": "ローカルコピーのみをダウンロードします。公開や共有は行われません。",
     "workbench.browser-ui.exact-version-reference": "正確なバージョン参照",
     "workbench.browser-ui.export-version": "このバージョンをエクスポート",

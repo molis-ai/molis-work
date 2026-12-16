@@ -4438,6 +4438,7 @@
     "workbench.browser-ui.document-version-saved-import-later-changes-source-not": "This is the document version saved at import. Later changes to the source are not synced automatically.",
     "common.artifact.download-original-file": "Download original file",
     "common.artifact.download-text": "Download text",
+    "workbench.browser-ui.download-started": "Download started",
     "workbench.browser-ui.downloads-local-copy-only-nothing-published-shared": "Downloads a local copy only. Nothing is published or shared.",
     "workbench.browser-ui.exact-version-reference": "Exact version reference",
     "workbench.browser-ui.export-version": "Export this version",

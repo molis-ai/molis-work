@@ -40,3 +40,18 @@ test("the workbench asks only the plugins in front, draws folders as sections an
   assert.equal(((await read([pages], 1)).groups[0] as { more: number }).more, 1);
   assert.deepEqual((await read([])).groups, [], "nothing in front, nothing asked");
 });
+
+test("the platform's own pages answer under the ids the shell names them by", { timeout: 120_000 }, async t => {
+  const home = await serveHomeRuntime(t), project = await home.project("Platform pages");
+  const at = `/projects/${project.project_id}`, post = async <T>(path: string, body: unknown): Promise<T> => {
+    const reply = await home.request(at + path, { method: "POST", body });
+    assert.ok(reply.ok, `${path} ${reply.status} ${await reply.clone().text()}`);
+    return await reply.json() as T;
+  };
+  const { version_uuid } = await post<{ version_uuid: string }>("/api/artifacts/import", { source: "file", filename: "Brief.md", content: "kept" });
+  const { groups } = await post<{ groups: Array<{ plugin: string; sections: Array<{ rows: Array<{ id: string; title: string }> }>; more: number }> }>(
+    "/api/directory/list", { plugins: ["artifacts", "sessions"] });
+  // A row opens the version the way a search hit does; Sessions with no source connected lists nothing and says so by an empty group.
+  assert.deepEqual(groups.map(group => [group.plugin, group.more, group.sections.flatMap(section => section.rows)]),
+    [["artifacts", 0, [{ id: `/artifacts/versions/${version_uuid}`, title: "Brief" }]], ["sessions", 0, []]]);
+});

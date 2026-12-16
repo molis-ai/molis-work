@@ -4260,6 +4260,7 @@
     "workbench.browser-ui.document-version-saved-import-later-changes-source-not": "这是导入时保存的文档版本；原文后续修改不会自动同步。",
     "common.artifact.download-original-file": "下载原文件",
     "common.artifact.download-text": "下载正文",
+    "workbench.browser-ui.download-started": "已开始下载",
     "workbench.browser-ui.downloads-local-copy-only-nothing-published-shared": "仅下载本地副本，不会发布或共享。",
     "workbench.browser-ui.exact-version-reference": "精确版本引用",
     "workbench.browser-ui.export-version": "导出这个版本",

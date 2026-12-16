@@ -901,7 +901,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       if (message.type === "page-message") receiveMessage(message.message);
       else if (message.type === "download" && message.bytes instanceof ArrayBuffer && typeof message.filename === "string" && typeof message.mime === "string") {
         if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;
-        downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename, scope);
+        downloadPageBlob(new Blob([message.bytes], { type: message.mime }), message.filename);
       }
       else if (message.type === "print" && typeof message.html === "string") {
         if (!scope.visible || frame.hidden || !interactionGate.consume(message.credential)) return;

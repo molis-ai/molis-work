@@ -60,7 +60,6 @@ export const ARTIFACT_WORKBENCH_STYLES = `${FILE_PREVIEW_STYLES}
   .artifact-facts dd { margin:0; }
   .artifact-actions { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:32px 0; }
   .artifact-actions span { color:var(--muted); }
-  .artifact-document-image { max-width:100%; height:auto; }
   .artifact-reference-label { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-block:8px; }
   .artifact-business-preview { max-width:80ch; min-width:0; overflow-wrap:anywhere; }
   .artifact-business-preview pre { overflow:auto; max-width:100%; }

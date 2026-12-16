@@ -1,6 +1,6 @@
 /**
  * A file's content as read-only HTML (specs/artifact-positioning A4): Markdown, CSV as a table, plain text, and raster
- * images. Everything else is named, not shown. It escapes every value and never emits a script, a frame or a link that
+ * images, which open larger (`[data-mw-picture]`). Everything else is named, not shown. It escapes every value and never emits a script, a frame or a link that
  * is not http(s); the 成果库 renders owner previews with it.
  */
 export interface FilePreviewContent {
@@ -18,7 +18,7 @@ export function renderFilePreviewHtml(file: FilePreviewContent, primitives: { es
   const type = file.media_type.split(";")[0]!.trim().toLowerCase();
   const truncated = file.truncated ? `<p class="file-preview-truncated">${words("workbench.file-preview.only-beginning-shown")}</p>` : "";
   if (file.encoding === "base64") {
-    if (/^image\/(?:png|jpeg|gif|webp|avif)$/u.test(type)) return `<img class="file-preview-image" alt="${esc(file.title)}" src="data:${type};base64,${file.data.replace(/[^A-Za-z0-9+/=]/gu, "")}">`;
+    if (/^image\/(?:png|jpeg|gif|webp|avif)$/u.test(type)) return `<button type="button" class="file-preview-picture" data-mw-picture><img class="file-preview-image" alt="${esc(file.title)}" src="data:${type};base64,${file.data.replace(/[^A-Za-z0-9+/=]/gu, "")}"></button>`;
     return `<p class="file-preview-note">${words("workbench.file-preview.kind-file-can-t-be-previewed-here-download", { type })}</p>`;
   }
   if (/markdown/u.test(type)) return truncated + markdown(file.data, esc);
@@ -103,7 +103,9 @@ export const FILE_PREVIEW_STYLES = `
   .file-preview-table { max-width:100%; overflow:auto; }
   .file-preview-table table { border-collapse:collapse; font-size:13px; }
   .file-preview-table th, .file-preview-table td { border:1px solid var(--line); padding:4px 8px; text-align:left; vertical-align:top; }
-  .file-preview-image { max-width:100%; height:auto; border-radius:8px; }
+  .file-preview-picture { all:unset; display:block; inline-size:fit-content; max-inline-size:100%; border-radius:8px; cursor:zoom-in; }
+  .file-preview-picture:focus-visible { outline:var(--focus-stroke); outline-offset:2px; }
+  .file-preview-image { display:block; max-width:100%; height:auto; border-radius:8px; }
   .file-preview-note, .file-preview-truncated { color:var(--muted); }
 `;
 

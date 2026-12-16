@@ -20,13 +20,19 @@ export async function downloadFrameFile(url: URL, pageId: string, scope: FrameSc
   const response = await molisWorkRequest<Response>(url.href, { headers: { "x-molis-plugin-page": pageId }, as: "response", scope, signal: scope.signal });
   if (!response.ok) throw new Error(molisWorkRequest.text(await response.json()));
   const blob = await response.blob(); scope.assertCurrent();
-  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(response.headers.get("content-disposition") ?? "")?.[1];
-  downloadPageBlob(blob, encoded ? decodeURIComponent(encoded) : "download", scope);
+  downloadPageBlob(blob, responseFileName(response));
 }
 
-export function downloadPageBlob(blob: Blob, filename: string, scope: FrameScope): void {
+/** The name a download response gives its file (`filename*` before `filename`). */
+export function responseFileName(response: Response): string {
+  const disposition = response.headers.get("content-disposition") ?? "", encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  return encoded ? decodeURIComponent(encoded) : /filename="([^"]+)"/i.exec(disposition)?.[1] ?? "download";
+}
+
+/** Saves a blob as a file; its address lives a moment past the click that starts the save. */
+export function downloadPageBlob(blob: Blob, filename: string): void {
   const address = URL.createObjectURL(blob), link = document.createElement("a");
   link.download = savedFileName(filename);
   link.href = address; link.hidden = true; document.body.append(link); link.click(); link.remove();
-  scope.own(() => URL.revokeObjectURL(address));
+  setTimeout(() => URL.revokeObjectURL(address), 1000);
 }

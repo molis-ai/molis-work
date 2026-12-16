@@ -9,7 +9,7 @@ import type { createInfo } from "./info.js";
 import type { createMaterials } from "./materials.js";
 import type { createRender } from "./render.js";
 import type { createThreadReply } from "./thread-reply.js";
-import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject } from "./types.js";
+import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject, Round } from "./types.js";
 import type { createWorks } from "./works.js";
 
 // Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
@@ -91,6 +91,15 @@ export function createPageMessages({
       }
       if (message.purpose === "delegate" && message.object) tray.delegatedMaterials.add(material);
     });
+    materials.paintMats();
+  };
+  /** A round taken up again: the materials it named by an object go back on the tray (a pasted one is not kept by the round). */
+  const bringRound = (round: Round) => {
+    for (const item of round.materials) {
+      const object = item.object;
+      if (!object || tray.files.some(file => file.object?.kind === object.kind && file.object?.id === object.id && file.object?.version === object.version)) continue;
+      tray.files.push({ ...item, explicit: true });
+    }
     materials.paintMats();
   };
   const showOffer = (message: PageMessage, unconfirmed: boolean) => display.stepRow?.offer(message, unconfirmed);
@@ -204,5 +213,5 @@ export function createPageMessages({
     }
   });
 
-  return { tidyMessage, bring, delegate };
+  return { tidyMessage, bring, bringRound, delegate };
 }

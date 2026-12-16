@@ -380,7 +380,8 @@ test("91B-0a plugin frames, the workbench and the catalog each get one pair of d
     const targets = controls[1].split(/[(),\s]+/u);
     for (const tag of ["button", "a", "input", "select"]) assert.ok(targets.includes(tag), `${name} keeps ${tag} readable`);
     for (const [, , declarations] of rules) assert.doesNotMatch(declarations, /opacity|pointer-events/u, name);
-    assert.ok(!body.includes("[data-window-active="), name);
+    // Decision 63 ①: the workbench steps back when its window is not in front (91B-1); a plugin frame takes it as the resting-state feature.
+    assert.equal(body.includes("[data-window-active="), name === "workbench", name);
   }
   assert.ok(!RESTING_STATE_STYLES.includes("[data-dimmed]"));
 });

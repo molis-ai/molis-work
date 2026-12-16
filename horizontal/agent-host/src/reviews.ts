@@ -2,7 +2,7 @@ import { agentErrors } from "./errors.js";
 import { isDeepStrictEqual } from "node:util";
 import { textArgs, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { compareCodeUnits, reviewTextChange } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, LOCAL_PERSON_ACTOR_ID, platformErrorKind, requireSynchronous, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   capability, permissionScopeKey, subjectKeyOf,
   type PermissionCaller, type PermissionCheckRequest, type PermissionScope, type PermissionSubject, type UnifiedPermissionService,
@@ -185,7 +185,7 @@ interface ReviewNotice {
   readonly text_key: string;
   readonly text_args?: ActionError["text_args"];
   /** A confirmed non-execution can include the original refusal, also read in the current language. */
-  readonly reason?: Pick<ActionError, "code" | "text_key" | "text_args">;
+  readonly reason?: Pick<ActionError, "code" | "kind" | "text_key" | "text_args">;
 }
 const noticeFields = ["note", "decision_save_error", "delivery_error", "remember_error", "effect_error", "effect_uncertain"] as const;
 type StoredReceipt = { [K in keyof AgentReviewReceipt]: K extends typeof noticeFields[number] ? AgentReviewReceipt[K] | ReviewNotice : AgentReviewReceipt[K] };
@@ -198,7 +198,9 @@ function receiptView(receipt: StoredReceipt): AgentReviewReceipt {
     const notice = view[field];
     if (notice && typeof notice !== "string") {
       const reason = notice.reason;
-      const args = reason?.text_key ? { reason: tryUiText(reason.text_key, reason.text_args) ?? reason.code } : notice.text_args;
+      // A plugin's own key is read only with that plugin's words, which this process does not hold: then the shared sentence for its kind.
+      const args = reason ? { reason: (reason.text_key ? tryUiText(reason.text_key, reason.text_args) : undefined)
+        ?? tryUiText(ACTION_ERROR_TEXT_KEYS[reason.kind ?? platformErrorKind(reason.code) ?? "internal"]) ?? reason.code } : notice.text_args;
       view[field] = tryUiText(notice.text_key, args) ?? notice.code;
     }
   }

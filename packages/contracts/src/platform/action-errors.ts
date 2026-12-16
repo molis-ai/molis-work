@@ -77,14 +77,15 @@ export class ActionError extends Error {
   declare readonly text_args?: TextArgs;
   declare readonly recovery?: ActionRecovery;
 
+  // The words are required by type; a caller the compiler did not see (a plugin's JavaScript) still gets an error, read by its kind.
   constructor(readonly code: string, message: string, options: ActionErrorOptions) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause });
+    super(message, options?.cause === undefined ? undefined : { cause: options.cause });
     this.name = "ActionError";
-    if (options.kind) this.kind = options.kind;
-    if (options.details) this.details = options.details;
-    if (options.text_key) this.text_key = options.text_key;
-    if (options.text_args) this.text_args = options.text_args;
-    const recovery = options.recovery ?? platformErrorRecovery(code);
+    if (options?.kind) this.kind = options.kind;
+    if (options?.details) this.details = options.details;
+    if (options?.text_key) this.text_key = options.text_key;
+    if (options?.text_args) this.text_args = options.text_args;
+    const recovery = options?.recovery ?? platformErrorRecovery(code);
     if (recovery) this.recovery = recovery;
   }
 
@@ -216,7 +217,7 @@ export function defineErrorCodes<const Reasons extends Readonly<Record<string, A
     text: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
     recovery?: ActionRecovery,
-  ) => new ActionError(code, message, { kind, details, text_key: text.key, text_args: text.args, recovery: recovery ?? codeStep });
+  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery: recovery ?? codeStep });
   const declared: Readonly<Record<string, unknown>> = recoveries ?? {};
   for (const [reason, recovery] of Object.entries(declared)) {
     if (!Object.hasOwn(reasons, reason)) throw new TypeError(`Recovery for ${prefix}.${reason} names a reason that is not declared`);

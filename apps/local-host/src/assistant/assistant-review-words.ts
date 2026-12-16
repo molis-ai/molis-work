@@ -26,6 +26,8 @@ export function describeReview(document: Document): RawReview {
         ...(document.grants ? [{ label: "另要访问", value: [...document.grants.paths.map(grant => (grant.access === "write" ? "读写" : "读取") + " " + grant.path), ...(document.grants.network ? ["联网"] : [])].join("；") }] : [])] };
     case "mcp": return { summary: "MCP · " + document.server + " · " + document.tool, fields: [{ label: "参数", value: document.arguments_json }] };
     case "rewind": return { summary: "回退到检查点", fields: document.files.map(file => ({ label: { restore: "恢复", delete: "删除", create: "新建" }[file.change], value: file.path })) };
+    // The board's own titles: the next step is what the person lets start, the finished one is where it stands.
+    case "step-continuation": return { summary: document.next.title, fields: document.finished ? [{ label: "刚完成", value: document.finished.title }] : [] };
     default: return { summary: "需要你确认的操作", fields: [{ label: "内容", value: cutHead(JSON.stringify(document, null, 2), 4000) }] };
   }
 }

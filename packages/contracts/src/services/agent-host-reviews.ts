@@ -11,7 +11,7 @@ import type { AgentWriteCheckNote } from "./agent-host-write-checkers.js";
  * What a review's document is. A plugin's declared operation (`services.reviews`, batch 109-2) is one of the platform's two shapes,
  * `file-changes` or `operation`, whatever kind the plugin declared; the platform knows no plugin kind by name.
  */
-export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "file-changes" | "operation";
+export type AgentReviewKind = "text-edit" | "command" | "tool-operation" | "mcp" | "rewind" | "file-changes" | "operation" | "step-continuation";
 
 export interface AgentTextReviewDocument {
   kind: "text-edit";
@@ -108,6 +108,18 @@ export interface AgentRewindReviewDocument {
 }
 
 /**
+ * The person's "ask me before each next step" (`step_pause_mode: "ask_before_next_step"`, batch 62-4A, for every Agent alike): a round
+ * finished a step of the conversation's board and waits before starting the next. Approving lets the next step start; refusing keeps it
+ * waiting. It changes nothing by itself: the next step's own changes are reviewed as usual, and its decision grants nothing else.
+ */
+export interface AgentStepContinuationReviewDocument {
+  kind: "step-continuation";
+  /** The step just finished, as the board names it; absent when the person asked before the first step. */
+  finished?: { cell_id: string; title: string };
+  next: { cell_id: string; title: string };
+}
+
+/**
  * A plugin's declared operation as the card shows it: the plugin's document in one of the two platform shapes, with the declared kind's
  * title (`title_text`, the plugin's own words), both fixed when the review was asked.
  */
@@ -144,7 +156,8 @@ export type AgentReviewDocument =
   | AgentToolOperationReviewDocument
   | AgentMcpReviewDocument
   | AgentPluginReviewDocument
-  | AgentRewindReviewDocument;
+  | AgentRewindReviewDocument
+  | AgentStepContinuationReviewDocument;
 
 export type AgentReviewStatus = "pending" | "approved" | "rejected" | "cancelled";
 

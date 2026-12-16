@@ -1862,7 +1862,7 @@ async function registeredAction(t: TestContext, sdk: () => ObservedSdk, mode: "g
   t.mock.method(sessions, "open", async (...args: Parameters<typeof open>) => {
     const tools = args[1]?.tools;
     if (!tools) return open(...args);
-    const tool = tools.find(({ registration: { name } }) => mode === "fixed" ? name.startsWith("molis-action-")
+    const tool = tools.find(({ registration: { name } }) => mode === "fixed" ? name.startsWith("act__")
       : name === (view.operation === "query" ? "read-capability" : "change-capability"));
     assert.ok(tool, `SDK did not receive the ${mode} ${view.operation} tool`);
     registered.resolve(tool);

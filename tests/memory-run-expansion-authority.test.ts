@@ -33,7 +33,7 @@ for (const change of ["unchanged", "remove", "class-off"] as const) test(`C1 act
     let body = "";
     for await (const chunk of req.setEncoding("utf8")) body += chunk;
     const request = JSON.parse(body) as Request; seen.push(request);
-    const result = seen.length === 1 ? cogniaScriptedResponse({ name: request.tools!.find(tool => tool.name.startsWith("molis-action-"))!.name, input: { scope: "project" } })
+    const result = seen.length === 1 ? cogniaScriptedResponse({ name: request.tools!.find(tool => tool.name.startsWith("act__"))!.name, input: { scope: "project" } })
       : cogniaScriptedResponse(undefined, "完成。");
     res.writeHead(result.status, Object.fromEntries(result.headers)); res.end(await result.text());
   });

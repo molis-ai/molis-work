@@ -80,7 +80,7 @@ test("a refused account query reaches the person through change-capability and s
     };
     observations.length = 0;
     usage.length = 0;
-    script = [tools => fixed ? { name: tools.find(name => name.startsWith("molis-action-"))!, input }
+    script = [tools => fixed ? { name: tools.find(name => name.startsWith("act__"))!, input }
       : { name: "read-capability", input: { ...ref, input } }];
     if (retry !== "none") script.push(tools => ({ name: tools.find(name => name === "change-capability")!,
       input: { ...ref, input: retry === "same" ? input : { query: "different" } } }));

@@ -338,7 +338,7 @@ test("Agent tool declarations preserve each provider's own deadline and leave un
   // After-write checks run through the SDK's resolver, never as a tool the model can choose.
   assert.deepEqual(projected.tools.map(tool => tool.registration.timeoutMs), [2_000, 120_000, Number.MAX_SAFE_INTEGER]);
   assert.deepEqual(projected.tools.map(tool => tool.registration.effectKind), ["read", "read", "read"]);
-  assert.ok(projected.tools.every(tool => tool.registration.name.startsWith("molis-action-")));
+  assert.ok(projected.tools.every(tool => tool.registration.name.startsWith("act__")));
   // PA-22: a read only when both say so (specs/prologue-adoption §2 item 4): the runtime may start a read before the model has
   // finished speaking, so a query that declares a write, and any command, go through the change path.
   const writes: ActionDefinition = { ...definitions[0]!, capability_id: 'arbitrary.writes', action: { ...definitions[0]!.action, effect: 'local_write' } };
@@ -369,41 +369,39 @@ test("an after-write check resolves once from the writing workspace without edit
   assert.deepEqual(notes, [{ checker_id: "node", display_name: "Node", version: 2, write_call_id: "write" }]);
 });
 
-test("round tool scope follows the actual declaration, independently of localized labels", async () => {
-  const { prologueActionTools, actionToolRefs } = await actionToolsModule();
+test("an action tool's name is its own: reordering, other providers, labels and timeouts never rename it, and one capability from two providers gets two names", async () => {
+  const { prologueActionTools, actionToolRefs, agentActionToolName } = await actionToolsModule();
   const { ActionService } = await import('@molis-ai/molis-work-kernel');
-  const definition: ActionDefinition = { capability_id: 'arbitrary.read', operation: 'query',
-    action: { title: 'read', description: 'read', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } };
+  const define = (capability_id: string): ActionDefinition => ({ capability_id, operation: 'query',
+    action: { title: 'read', description: 'read', kind: 'query', effect: "read", scope: 'home', audiences: ['agent'], permissions: [], subject_kinds: [], input_schema: { type: 'object' } } });
   const context = { actor_id: 'agent', project_id: null, audience: 'agent' as const, principal: { kind: "assistant" as const }, permissions: [] };
-  const actions = (title: string) => {
+  // Each provider answers with its own id, so a call shows which provider the name was bound to.
+  const actions = (providers: ReadonlyArray<[string, string, string]>) => {
     const service = new ActionService();
-    service.registerProvider({ provider: { provider_id: 'fixture', title, kind: 'system' }, definitions: [definition], handlers: [{ ...definition, handle: () => ({}) }] });
-    return { tools: service.discover(context), client: { discover: async () => service.discover(context), invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
+    for (const [provider_id, title, capability_id] of providers) {
+      const definition = define(capability_id);
+      service.registerProvider({ provider: { provider_id, plugin_id: provider_id, title, kind: 'plugin' }, definitions: [definition], handlers: [{ ...definition, handle: () => ({ answered_by: provider_id }) }] });
+    }
+    return { tools: service.discover(context), client: { discover: async () => service.discover(context),
+      invoke: (ref: ExactActionReference, input: unknown, signal?: AbortSignal) => service.invoke({ ...context, signal }, ref, input) } };
   };
-  const rounds = {
-    plain: prologueActionTools(actions('fixture'), 60_000),
-    again: prologueActionTools(actions('fixture'), 60_000),
-    suggesting: prologueActionTools(actions('fixture'), 60_000, undefined, true),
-    // Adding the symbol tool changes the scope, even with the same actions.
-    symbols: prologueActionTools(actions('fixture'), 60_000, undefined, false, true),
-    renamed: prologueActionTools(actions('renamed'), 60_000),
-    sooner: prologueActionTools(actions('fixture'), 30_000),
-    empty: prologueActionTools({ ...actions('fixture'), tools: [] }, 60_000),
-    emptySuggesting: prologueActionTools({ ...actions('fixture'), tools: [] }, 60_000, undefined, true),
-  };
-  assert.ok(rounds.suggesting.names.some(name => name.startsWith('molis-suggest-')), 'the suggesting round carries the suggest tool');
-  const distinct = [rounds.plain, rounds.suggesting, rounds.symbols, rounds.sooner, rounds.empty];
-  assert.equal(new Set(distinct.map(projected => projected.scope)).size, distinct.length);
-  for (const [one, other] of [[rounds.renamed, rounds.plain], [rounds.again, rounds.plain], [rounds.emptySuggesting, rounds.empty]] as const) {
-    assert.equal(one.scope, other.scope);
-    assert.deepEqual(one.tools, other.tools);
-  }
-  assert.equal(rounds.sooner.tools[0]!.registration.timeoutMs, 30_000);
-  // A round's stored scope still names its own action tools back to their references.
-  const refs = [{ capability_id: definition.capability_id, provider_id: 'fixture' }];
-  for (const projected of [rounds.plain, rounds.suggesting, rounds.renamed]) {
-    assert.deepEqual([...actionToolRefs(refs, projected.scope).keys()], projected.names.filter(name => name.startsWith('molis-action-')));
-  }
+  const alpha = { provider_id: 'alpha', capability_id: 'notes.read' }, beta = { provider_id: 'beta', capability_id: 'notes.read' };
+  const alone = prologueActionTools(actions([['alpha', 'Alpha', 'notes.read']]), 60_000);
+  const crowded = prologueActionTools(actions([['gamma', 'Gamma', 'other.read'], ['beta', 'Beta', 'notes.read'], ['alpha', 'Alpha', 'notes.read']]), 60_000);
+  const relabelled = prologueActionTools(actions([['alpha', 'Renamed', 'notes.read']]), 30_000, undefined, true);
+  const name = agentActionToolName(alpha);
+  for (const round of [alone, crowded, relabelled]) assert.ok(round.names.includes(name), "the same action keeps its name in every round");
+  assert.notEqual(agentActionToolName(beta), name, "the same capability from another provider is another tool");
+  for (const tool of crowded.names.filter(item => item.startsWith('act__'))) assert.ok(tool.length <= 64 && /^[A-Za-z0-9_-]+$/.test(tool));
+  // The one way back from a name is the round's frozen references, and every name reaches the provider it was bound to.
+  const refs = actionToolRefs([alpha, beta, { provider_id: 'gamma', capability_id: 'other.read' }]);
+  assert.deepEqual([...refs.keys()].sort(), crowded.names.filter(item => item.startsWith('act__')).sort());
+  assert.deepEqual(refs.get(name), alpha);
+  assert.deepEqual(refs.get(agentActionToolName(beta)), beta);
+  // The round's own suggest tool follows the set of actions it points at, never their order or labels.
+  const suggesting = (providers: ReadonlyArray<[string, string, string]>) => prologueActionTools(actions(providers), 60_000, undefined, true).names.find(item => item.startsWith('molis-suggest-'));
+  assert.equal(suggesting([['beta', 'B', 'notes.read'], ['alpha', 'A', 'notes.read']]), suggesting([['alpha', 'Other', 'notes.read'], ['beta', 'Labels', 'notes.read']]));
+  assert.notEqual(suggesting([['alpha', 'A', 'notes.read']]), suggesting([['alpha', 'A', 'notes.read'], ['beta', 'B', 'notes.read']]));
 });
 
 test("the SDK gets stable provider ids, English effects and the original schema constraints across languages", async () => {
@@ -423,7 +421,10 @@ test("the SDK gets stable provider ids, English effects and the original schema 
   }
   const base = declarations("Notes");
   for (const title of ["笔记", "ノート"]) assert.deepEqual(declarations(title), base);
-  assert.notEqual(declarations("Notes", "New meaning").scope, base.scope);
+  // A changed meaning reaches the model under the same name: the session's tools are bound again every round.
+  const changed = declarations("Notes", "New meaning");
+  assert.deepEqual(changed.tools.map(tool => tool.registration.name), base.tools.map(tool => tool.registration.name));
+  assert.notDeepEqual(changed.tools.map(tool => tool.registration.description), base.tools.map(tool => tool.registration.description));
   for (const [index, [effect, meaning]] of rows.entries()) {
     const used = new Set<string>();
     for (const provider of ["first", "second"]) {

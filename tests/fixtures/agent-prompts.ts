@@ -42,7 +42,7 @@ export const allowedEditor = (actor_id: string): PromptEditor => ({ actor_id, ma
 /** Resolve a granted action in an actual SDK request. Display titles and mentions in prose cannot identify it. */
 export function offeredAction(tools: readonly { name: string; description?: string }[] | undefined, provider: string, capability: string) {
   const identity = `[${provider} / ${capability}]`;
-  return tools?.find(tool => tool.name.startsWith("molis-action-") && tool.description?.split("\n", 1)[0]?.endsWith(identity));
+  return tools?.find(tool => tool.name.startsWith("act__") && tool.description?.split("\n", 1)[0]?.endsWith(identity));
 }
 
 /** Find a child by the tools the real SDK request offers, independent of the page's language. */

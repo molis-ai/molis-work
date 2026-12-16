@@ -33,7 +33,7 @@ test("S-27 PA-16 a wait may not rest on a write, a judgment, an action the round
       waitFor("Judge job"),
       { text: "没有可以等的。" },
       openStep("again"),
-      boardWait("molis.action-query", statusParams("molis-action-not-in-this-round")),
+      boardWait("molis.action-query", statusParams("act__not_in_this_round__000000000000")),
     ][roundTurn++] ?? { text: "没有可以等的。" };
   });
   const completedActivity = async (ref: AgentRunRef) => {

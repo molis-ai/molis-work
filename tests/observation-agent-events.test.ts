@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { observeRun, type RunObservationStart } from "@molis-ai/molis-work-service-agent-host";
+import { agentActionToolName } from "../horizontal/agent-host/dist/adapters/prologue-action-tools.js";
 import type { AgentRoundSkill, AgentRunRef, AgentRunView, AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
 
@@ -82,9 +83,11 @@ test("OCL-01 OCL-05 OCL-06 OCL-08: a round's main event path becomes its work re
 
 test("OCL-08: a round's failures, cancellation, action tools and compaction variants keep their outcomes", () => {
   const facts: ObservationFactInput[] = [];
-  const observer = observeRun({ record: fact => { facts.push(fact); } }, ref, frozen, start, model);
-  observer.event({ type: "tool-call", call: { id: "a1", name: "molis-action-scope-notes", input: { note: "x" } } });
-  observer.event({ type: "tool-result", callId: "a1", name: "molis-action-scope-notes", text: "recorded", outcome: "returned" });
+  // An action tool is known by the reference the round froze, never by its name alone: its record names the provider and capability.
+  const notes = { provider_id: "fixture.notes", capability_id: "notes.record" }, tool = agentActionToolName(notes);
+  const observer = observeRun({ record: fact => { facts.push(fact); } }, ref, { ...frozen, action_tools: [notes] }, start, model);
+  observer.event({ type: "tool-call", call: { id: "a1", name: tool, input: { note: "x" } } });
+  observer.event({ type: "tool-result", callId: "a1", name: tool, text: "recorded", outcome: "returned" });
   observer.event({ type: "tool-call", call: { id: "t2", name: "read", input: { path: "notes.md" } } });
   observer.event({ type: "tool-result", callId: "t2", name: "read", text: "denied", outcome: "failed", errorCode: "files.forbidden" });
   observer.event({ type: "compaction-skipped" });
@@ -99,8 +102,10 @@ test("OCL-08: a round's failures, cancellation, action tools and compaction vari
   observer.event({ type: "cancelled" });
   const factsOf = (name: string) => facts.filter(fact => fact.fact === name);
   assert.deepEqual(factsOf("agent.tool").map(fact => [fact.stage, fact.outcome, fact.evidence?.map(item => item.ref.kind)]), [
-    ["molis-action-scope-notes", "succeeded", ["missing", "missing"]], ["read", "failed", ["content", "content"]]]);
+    [tool, "succeeded", ["missing", "missing"]], ["read", "failed", ["content", "content"]]]);
   assert.equal(factsOf("agent.tool")[0]!.evidence?.every(item => item.ref.kind === "missing" && item.ref.reason === "by_rule"), true);
+  assert.deepEqual([factsOf("agent.tool")[0]!.detail?.provider_id, factsOf("agent.tool")[0]!.detail?.capability_id], [notes.provider_id, notes.capability_id]);
+  assert.equal(factsOf("agent.tool")[1]!.detail?.provider_id, undefined, "a runtime tool names no action");
   assert.equal(factsOf("agent.tool")[1]!.detail?.code, "files.forbidden");
   assert.deepEqual(factsOf("agent.compaction").map(fact => [fact.stage, fact.outcome]), [[undefined, "no_action"], [undefined, "failed"], [undefined, "cancelled"]]);
   assert.deepEqual(factsOf("agent.usage").map(fact => [fact.stage, fact.detail?.model_call_id]), [["compaction", undefined]]);

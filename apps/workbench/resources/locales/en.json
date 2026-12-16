@@ -1053,6 +1053,8 @@
     "common.connection-need.not-connected-nothing-changed-here-can-try-again": "Connection not finished. Nothing changed here; try again anytime.",
     "common.connection-need.service-returned-invalid-authorization-address-please-retry": "The service returned an invalid authorization address. Please retry.",
     "common.connection-need.show-whole-area-first": "Show this whole area first",
+    "common.directory-list.description": "List what the workbench directory shows for this plugin, in the plugin's own order. Reads only.",
+    "common.directory-list.title": "List directory rows",
     "common.connection-slot.available": "Available",
     "common.connection-slot.choose-account-connection": "Choose an account connection",
     "common.connection-slot.disconnected": "Disconnected",

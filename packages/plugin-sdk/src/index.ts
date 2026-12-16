@@ -332,6 +332,7 @@ export { syncSection, syncSectionsDeclaration, syncSectionsTracking } from './sy
 export { assertAttentionEntryInput, attentionEntries, checkAttentionEntry, type AttentionEntriesWriter, type AttentionEntryCheck } from "./attention-entries.js";
 export { checkOverviewRow, overviewRows, overviewEventWindowEnd, overviewColumns, type OverviewRowCheck, type OverviewRowsWriter } from "./overview-rows.js";
 export { partitionDeclarationProblems, type PartitionDeclarationFields } from "./partition-declarations.js";
+export { bindDirectoryListHandler, directoryList } from "./directory-list.js";
 export { bindSearchEntriesHandler, bindFileEntriesHandler, searchEntriesPage, fileEntriesPage } from "./source-pages.js";
 export { fileHandlerDeclarationProblems, isValidFileHandlerExtension, isValidFileHandlerMimeType } from "./file-handler-declarations.js";
 export { manifestSvgIconPaths, uiIconDeclarationProblems } from "./view-placement-declarations.js";

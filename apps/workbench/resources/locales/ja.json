@@ -1053,6 +1053,8 @@
     "common.connection-need.not-connected-nothing-changed-here-can-try-again": "接続が完了しませんでした。現在の内容は変更されていないので、いつでもやり直せます。",
     "common.connection-need.service-returned-invalid-authorization-address-please-retry": "サービスから返された認証アドレスが無効です。再度お試しください。",
     "common.connection-need.show-whole-area-first": "先にこの領域全体を表示してください",
+    "common.directory-list.description": "ワークベンチのディレクトリに出す項目を、プラグイン自身の順で一覧します。読み取りだけです。",
+    "common.directory-list.title": "ディレクトリを一覧",
     "common.connection-slot.available": "利用可能",
     "common.connection-slot.choose-account-connection": "アカウント接続を選択してください",
     "common.connection-slot.disconnected": "切断済み",

@@ -1053,6 +1053,8 @@
     "common.connection-need.not-connected-nothing-changed-here-can-try-again": "连接未完成，当前内容未改动，可重新尝试。",
     "common.connection-need.service-returned-invalid-authorization-address-please-retry": "服务返回的授权地址无效，请重试。",
     "common.connection-need.show-whole-area-first": "请先让这一块完整显示",
+    "common.directory-list.description": "按插件自己的顺序，列出工作台目录里显示的条目。只读取，不改数据。",
+    "common.directory-list.title": "列出目录",
     "common.connection-slot.available": "可用",
     "common.connection-slot.choose-account-connection": "请选择账号连接",
     "common.connection-slot.disconnected": "已断开",

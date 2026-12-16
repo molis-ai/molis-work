@@ -414,6 +414,9 @@ export function createAssistant(host: Host) {
   if (panel && "MutationObserver" in window) new MutationObserver(() => {
     if (!panel.hidden && !layout.spacious()) display.drawerOpen = false;
     layout.paintLayout();
+    // What goes with the next message stands over the input while the conversation is open: drawn as it opens, not at the next
+    // focus, or the first press in the conversation would push its head out from under the pointer.
+    materials.paintMats();
     if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
     else { void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
   }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });

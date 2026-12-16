@@ -1,3 +1,4 @@
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
 import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
@@ -84,6 +85,9 @@ async function fixture(t: import("node:test").TestContext, script: Array<(body: 
     // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
     const review = options.review ? undefined : endingReviewAnswer(body, () => []);
     if (review) return reply(undefined, review);
+    // A working snapshot is a side call of the round, not one of the scripted turns.
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return reply(undefined, snapshot);
     requests.push(body);
     const next = script[turn++] ?? (() => reply());
     return next(body, init);

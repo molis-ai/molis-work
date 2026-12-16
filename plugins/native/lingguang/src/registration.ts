@@ -1,5 +1,5 @@
 import type { PluginWorkbenchRegistration, PluginRegistration } from "@molis-ai/molis-work-contracts/platform/plugin-registration";
-import { createLingguangPlugin, lingguangManifest, LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_STYLES, lingguangUiContribution } from "./index.js";
+import { createLingguangPlugin, lingguangManifest, LINGGUANG_STYLES, lingguangUiContribution } from "./index.js";
 
 /**
  * This plugin's entry in the built-in catalog (W5-02). `node scripts/generate-plugin-registry.mjs` lists it in
@@ -17,5 +17,5 @@ export const workbench: PluginWorkbenchRegistration = {
   order: 13,
   contributions: [lingguangUiContribution],
   stylesheet: LINGGUANG_STYLES,
-  clientFactory: LINGGUANG_CLIENT_FACTORY_SCRIPT,
+  clientFactory: new URL("./client.mjs", import.meta.url),
 };

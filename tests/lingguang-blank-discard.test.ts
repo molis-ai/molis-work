@@ -3,7 +3,8 @@ import test from "node:test";
 
 import type { AssistantPluginMessage } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { LINGGUANG_PLUGIN_ID } from "@molis-ai/molis-work-plugin-lingguang";
 import { fakeLifetime } from "./fixtures/fake-client-lifetime.js";
 import { lingguangHost } from "./fixtures/lingguang-host.js";
 import { chinesePagePacks, installPageClientText } from "./fixtures/page-text-packs.js";
@@ -127,12 +128,12 @@ async function mounted(initial: Spark[], options: { onGet?: (spark: Spark) => Sp
     return timer;
   }) as typeof setTimeout;
   const restoreText = installPageClientText("zh", chinesePagePacks("lingguang"));
-  const factory = Function(`return (${LINGGUANG_CLIENT_FACTORY_SCRIPT})`)() as (host: ReturnType<typeof lingguangHost>) => void;
+  const factory = Function(`return (${pageClientScript("lingguang")})`)() as (host: ReturnType<typeof lingguangHost>) => void;
   const delivery = createRefreshHandlers(new AbortController().signal, () => {}, error => { throw error; });
   let handled = Promise.resolve();
   const onRefresh = (handler: Parameters<typeof delivery.onRefresh>[0]) =>
     delivery.onRefresh(event => { handled = Promise.resolve(handler(event)); return handled; });
-  factory(lingguangHost(lifetime, { onRefresh }));
+  factory(lingguangHost(lifetime, { root: workbench, onRefresh }));
   await flush();
   const fire = async (event: ReturnType<typeof click>) => { await workbench.listeners.click!(event); await flush(); };
   return {

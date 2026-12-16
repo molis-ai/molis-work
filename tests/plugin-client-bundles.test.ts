@@ -19,7 +19,6 @@ import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/r
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -160,15 +159,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-146 RAC-147",
     owner: "lingguang",
     dir: "plugins/native/lingguang",
-    script: LINGGUANG_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/lingguang/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis:placement-result", "molis:placement-convert", "molis-work:select-item", "onOpenRecord", "lingguang.revert", "lingguang.save.saved"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch|1664eed4-14e6-4a1d-816d-0583cff24bab/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["lingguang"], () => renderLingguangWorkbench({ primitives: { escape: String, text: pageText("en", "lingguang") } })),
-      expectedKey: "lingguang.action.capture",
-    }),
   },
   {
     id: "RAC-158 RAC-159",

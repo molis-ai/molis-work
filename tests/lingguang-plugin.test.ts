@@ -1,5 +1,8 @@
 import { builtinPluginUuid, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { pageText, pageTextScript } from "./fixtures/page-text.js";
+import { readFileSync } from "node:fs";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -9,7 +12,7 @@ import {
   islandEntries, pluginMarketCards, railEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT, LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
+import { LINGGUANG_UI_CONTRIBUTION_ID, LINGGUANG_PLUGIN_ID, lingguangActions, lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore } from "./fixtures/plugin-home-stores.js";
 import { bindActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
@@ -110,22 +113,22 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
     plugin_stage_surfaces: [{ contribution_id: LINGGUANG_UI_CONTRIBUTION_ID, surface: "workbench" }],
     plugin_stages: [`<section data-work-surface="${LINGGUANG_PLUGIN_ID}" data-stage="host"></section>`],
   } as MolisWorkWebView;
-  const owner = renderMolisWorkWeb(hostFacts(view));
-  const html = owner + pluginDocuments(owner).join("\n");
-  assert.equal((html.match(/data-stage="host"/g) ?? []).length, 1, "the host's stage is kept once");
-  assert.doesNotMatch(html, /data-lingguang="directory"/, "the fallback did not render a second Lingguang stage");
+  const html = renderMolisWorkWeb(hostFacts(view));
+  const documents = pluginDocuments(html);
+  assert.equal(documents.filter(content => content.includes('data-stage="host"')).length, 1, "the host's stage is kept once");
+  const spark = `data-work-surface="${LINGGUANG_PLUGIN_ID}"`;
+  assert.equal(html.split(spark).length - 1, 1, "the fallback did not create a second Lingguang stage");
   const issues = `data-work-surface="${builtinPluginUuid("issues")}"`;
-  assert.ok(owner.includes(issues), "Issues, which needs no model, still comes from the Manifest stage");
-  assert.match(pluginDocuments(renderMolisWorkWeb(hostFacts({ ...view, plugin_stage_surfaces: [], plugin_stages: [] } as MolisWorkWebView))).join("\n"), /data-lingguang="directory"/,
-    "without the host's stage, Lingguang comes from its Manifest stage");
+  assert.ok(html.includes(issues), "Issues, which needs no model, still comes from the Manifest stage");
+  const fallback = renderMolisWorkWeb(hostFacts({ ...view, plugin_stage_surfaces: [], plugin_stages: [] } as MolisWorkWebView));
+  assert.ok(fallback.includes(spark), "without the host's stage, Lingguang comes from its Manifest stage");
 
   const hiddenIssues = { ...view, enabled_plugins: ["goals", "lingguang"].map(builtinPluginUuid) } as MolisWorkWebView;
   assert.ok(!renderMolisWorkWeb(hostFacts(hiddenIssues)).includes(issues), "a plugin the project does not show gets no fallback stage");
 });
 
-test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 Manifest 的 stage view 渲染", () => {
-  const owner = renderMolisWorkWeb(hostFacts(emptyView()));
-  const html = owner + pluginDocuments(owner).join("\n");
+test("PRR-12 工作台按声明挂上灵光工作面和右栏入口", () => {
+  const html = renderMolisWorkWeb(hostFacts(emptyView()));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${LINGGUANG_PLUGIN_ID}"`));
   // Top strip (WLN-16, 第 32 批): the start page behind ＋ lists every entry of the project, then the person's own tray and
   // the project button; the Assistant sits in the work line at the foot. 灵光 is a tab of the side panel, right after
@@ -156,32 +159,17 @@ test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 
   // 一个输入框（第 11 批 O1）：「发给」从框上方一行移到脚条里 ＋ 旁的标签，「发给：」由读屏念出。
   assert.match(stack, /class="mw-composer__to"><span class="mw-composer__to-label">发给：/, "输入框说明下一次发送给谁");
   assert.match(stack, /data-composer-send/);
-  assert.match(html, /data-lingguang="workbench"/);
-  assert.match(html, /data-lingguang-confirm/);
-  assert.match(html, /dialog class="mw-dialog/);
-  assert.match(html, /还没有灵光/);
-  assert.match(html, /data-lingguang-capture/);
-  assert.match(html, /data-lingguang-brainstorm/);
-  // The action says what it does: copy the text. No dialog pretends to hand it to Inbox, Goal or Functions.
-  assert.match(html, /data-lingguang-dispatch>复制内容</);
-  assert.doesNotMatch(html, /lingguang-dispatch-candidates/);
-  assert.doesNotMatch(html, /window\.confirm/);
-  const contents = pluginDocuments(owner).join("\n");
-  const lingguang = contents.slice(contents.indexOf('data-lingguang="workbench"'), contents.indexOf("data-lingguang-confirm"));
-  assert.match(lingguang, /plugin-stage-list mw-stage-list mw-stage-tree/);
-  assert.match(lingguang, /tree-create/);
-  assert.match(lingguang, /class="mw-empty"/);
-  assert.match(lingguang, /mw-empty__mark[\s\S]*#icon-idea/);
-  assert.doesNotMatch(lingguang, /lingguang-field/);
+  assert.doesNotMatch(html, /data-lingguang="workbench"/);
 });
 
 test("工作台客户端脚本挂上灵光后仍能解析，确认不用 window.confirm", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
   assert.match(script, /data-assistant-composer/);
-  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /window\.confirm/);
-  assert.doesNotMatch(LINGGUANG_CLIENT_FACTORY_SCRIPT, /openai|anthropic|api\.openai/i);
+  const module = readFileSync("plugins/native/lingguang/dist/client.mjs", "utf8");
+  assert.match(module, /mw-stage-entry directory-list-row/);
+  assert.doesNotMatch(module, /window\.confirm/);
+  assert.doesNotMatch(module, /openai|anthropic|api\.openai/i);
 });
 
 test("RAC-31 RAC-32 快记、重开还在；项目隔离；丢掉后离开列表", async t => {
@@ -252,14 +240,14 @@ function sparkPage(t: test.TestContext, read: (path: string) => unknown, pluginI
     own: (dispose: () => void) => signal.addEventListener("abort", dispose), whenVisible() {},
   };
   const host = {
-    pluginId, placeKey: "initial", onOpenRecord: records.onOpenRecord,
+    root, pluginId, placeKey: "initial", onOpenRecord: records.onOpenRecord,
     onRefresh(handler: typeof refresh) { refresh = handler; return () => {}; },
     mountPluginClient: () => life, view: { onClosing() {} }, pluginRoute: (path: string) => path, route: (path: string) => path,
   };
-  runInNewContext(`(${LINGGUANG_CLIENT_FACTORY_SCRIPT})(host)`, {
-    host, t: { text: (key: string) => key }, window: new EventTarget(), Error, CustomEvent, AbortController,
+  runInNewContext(`${pageTextScript("zh", "lingguang")}\n(${pageClientScript("lingguang")})(host)`, {
+    host, window: new EventTarget(), Error, CustomEvent, AbortController,
     URLSearchParams, queueMicrotask, clearTimeout, setTimeout,
-    document: Object.assign(new EventTarget(), { querySelector: () => root, createElement: () => new SparkElement() }),
+    document: Object.assign(new EventTarget(), { documentElement: {}, querySelector: () => root, createElement: () => new SparkElement() }),
     molisWorkRequest: async (path: string) => path === "/api/placement/describe" ? { associations: [] } : read(path),
   });
   return {
@@ -374,7 +362,7 @@ test("91B-0b missing and refused sparks answer false, a restore stays quiet and 
   assert.equal(await page.open({ id: "A", reason: "restore" }), false);
   assert.equal(page.note(), "");
   assert.equal(await page.open({ id: "gone", reason: "link" }), false);
-  assert.equal(page.note(), "lingguang.error.gone");
+  assert.equal(page.note(), pageText("zh", "lingguang")("lingguang.error.gone"));
   assert.equal(await page.open({ id: "A", reason: "link" }), false);
   assert.equal(page.note(), "Read denied");
   assert.deepEqual(page.unreadable, ["gone", "A", "gone", "A"]);

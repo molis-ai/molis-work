@@ -71,19 +71,19 @@ test("POLISH-43 (the parts): the card stack's card answers one question in place
   }
 });
 
-test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the three lists are keys inside the input's slot; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N", () => {
+test("WLN-37 (as specs/work-line §16 rewrote it), POLISH-16: the work state opens an overview; in the open list a source that cannot be read stands above what scrolls, the rest reads, and 办完 ends in 更早 N", () => {
   const html = main(frame("zh"));
   const lines = part(html, "wl-line").split('<div class="work-line" data-work-line').slice(1);
   assert.equal(lines.length, 3);
   for (const line of lines) {
     assert.match(line, /^ role="region" aria-label="底栏"/u);
-    // 办完, 在办 and 接下来 are inside the input's top right, after the input itself; the expand key carries the dot.
-    const slot = line.indexOf("data-work-line-slot"), counts = line.indexOf("data-work-counts"), composer = line.indexOf("data-slot=\"composer\"");
-    assert.ok(slot >= 0 && composer > slot && counts > composer, "the counts are in the input's slot, after the composer");
-    assert.deepEqual([...line.matchAll(/data-work-list="([a-z]+)"/g)].map(match => match[1]), ["done", "now", "next"]);
+    const state = tags(line, /<button[^>]*data-work-state[^>]*>/gu);
+    assert.equal(state.length, 1);
+    assert.ok(attr(state[0]!, "aria-label"), "the work state has an accessible name");
+    assert.equal(attr(state[0]!, "aria-expanded"), "false");
+    assert.ok(line.includes(`id="${attr(state[0]!, "aria-controls")}"`));
     assert.doesNotMatch(line, /class="work-lists"|data-work-lists\b/u, "POLISH-69: the foot holds no list of its own; the lists are the information column's");
   }
-  assert.deepEqual(tags(lines[0]!, /<button type="button" class="work-count"[^>]*>/gu).map(tag => attr(tag, "aria-label")), ["办完 · 3 件", "在办 · 2 件", "接下来 · 4 件"], "each key says its list and how many");
   // POLISH-20 / 第九节: the expand key shows one dot for a reply that came while closed; a conversation that waits on you is on the line, so no words stay above the input.
   assert.deepEqual(lines.map(line => /data-work-expand-dot hidden/u.test(line)), [true, true, true]);
   for (const line of lines) assert.doesNotMatch(line, /work-reply-mini|work-reply-peek|data-task-mark/u);

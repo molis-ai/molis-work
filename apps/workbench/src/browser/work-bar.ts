@@ -19,7 +19,7 @@ import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/acti
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { format, icon, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { EARLIER_AFTER, WORK_LISTS, workListName, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackLook, renderStackOtherItems, renderWorkOverview, workState, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
+import { EARLIER_AFTER, WORK_LISTS, workListName, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackLook, renderStackOtherItems, renderWorkOverview, workState, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
 import { installAcceptance } from "./work-acceptance.js";
 import { installEventCards, type EventCardHandle, type EventCardOpen, type PositionViews } from "./work-event-card.js";
 import { ASKS, FAILED, installTasks, type SubtaskRef } from "./work-tasks.js";
@@ -349,7 +349,7 @@ interface StackItem { readonly id: string; draw(more: number): string }
  * of what is under way, next and done — at once when nothing waits, else behind one line. A card the person is on is not swapped
  * under them (POLISH-42).
  */
-function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { waiting(): StackItem[]; counted(): void; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
+function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { waiting(): StackItem[]; counted(): void; checking(): string; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
   let front = "", all = false;
   const close = (give = false) => {
     if (pop.hidden) return;
@@ -361,14 +361,14 @@ function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> 
   const paint = (prefer?: string) => {
     // The space's own number is said with every drawing of the stack: the two count the same things (WLN-39).
     read.counted();
-    const waiting = read.waiting(), now = workState(waiting.length, read.running());
+    const waiting = read.waiting(), checking = read.checking(), now = workState(waiting.length, read.running(), checking);
     if (state.dataset.state !== now.state) {
       state.dataset.state = now.state;
       state.innerHTML = icon(now.glyph);
     }
     if (state.title !== now.label) state.title = state.ariaLabel = now.label;
     stack.hidden = !waiting.length;
-    drawIfChanged(overview, pop.hidden ? "" : renderWorkOverview(read.groups(), { issues: read.issues(), folded: waiting.length > 0 && !all }));
+    drawIfChanged(overview, pop.hidden ? "" : renderWorkOverview(read.groups(), { checking, issues: read.issues(), folded: waiting.length > 0 && !all }));
     if (!waiting.length) {
       const hadFocus = stack.contains(document.activeElement);
       front = "";
@@ -461,14 +461,12 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   const cacheKey = () => itemScope() ? projectCache + ":item:" + activeItemId : projectCache;
   const focusKey = () => projectCache + ":focus:" + (activeItemId ?? "");
   const restoreFocus = () => { try { focused = sessionStorage.getItem(focusKey()) ?? ""; } catch { focused = ""; } };
-  let knownAt: string | null = null;
+  let knownAt: string | null = null, asOf = "";
   const checking = (since: string | null, repaintStack = true) => {
-    const was = line.hasAttribute("data-checking");
-    const next = since !== null;
-    for (const chip of keys.querySelectorAll("[data-work-line-checking]")) chip.remove();
-    line.toggleAttribute("data-checking", next);
-    if (next) keys.insertAdjacentHTML("afterbegin", renderLineChecking(since ? format.date(since, "time") : ""));
-    if (repaintStack && was !== next) cardStack.paint();
+    const was = asOf;
+    asOf = since === null ? "" : since ? uiText.text("workbench.work-line.checking-as-of", { time: format.date(since, "time") }) : uiText.text("workbench.work-line.checking");
+    line.toggleAttribute("data-checking", since !== null);
+    if (repaintStack && was !== asOf) cardStack.paint();
   };
 
   const ownerOf = (from: { title: string; icon: string; surface: string }): LineOwnerView => ({ name: from.title, glyph: from.icon as PluginIconName, hue: hue.get(from.surface) ?? "" });
@@ -550,7 +548,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
       ...(other ? [{ id: "other-items", draw: (more: number) => renderStackOtherItems({ n: other, more }) }] : []),
     ];
   };
-  const cardStack = installStack({ state, stack, pop, overview }, { waiting: waitingItems, counted: () => paintWaiting(waitingCount()), running: () => wing("now").length,
+  const cardStack = installStack({ state, stack, pop, overview }, { waiting: waitingItems, counted: () => paintWaiting(waitingCount()), checking: () => asOf, running: () => wing("now").length,
     groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: () => [...new Set(issues.map(issue => issue.title))].map(renderLineUnreadable).join("") });
   // The key that opens the conversation: a dot when a reply came while it was closed. A conversation that waits on the person is an
   // event on the line with its own card, like any other (there is no main conversation).

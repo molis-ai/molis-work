@@ -1,6 +1,6 @@
 import { catalogBoardSay } from "./board-text.js";
 import { escapeHtml, icon, renderButton, renderComposer, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assistantComposerLabels, type WebLocale, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 const KIND_WORD = {
   change: "workbench.work-line-specimens.kind-change",
@@ -73,7 +73,7 @@ function tasks() {
 
 /** The product's composer with its "send to" tag: the part of the bar the line stands around. */
 function composer(to: { readonly name: string; readonly character?: boolean }): string {
-  return `<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-dock.ask-assistant-do-something"),
+  return `<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true), placeholder: uiText.text("workbench.assistant-island.say"),
     receiver: { label: to.name, icon: to.character ? "user" : "sparkles", open: true } })}</div>`;
 }
 

@@ -130,8 +130,7 @@ export function renderLineUnreadable(source: string): string {
 }
 
 /** What the line shows is the last it knew and is being checked (WLN-29): since when, and a press asks again. */
-export function renderLineChecking(since: string): string {
-  const label = since ? uiText.text("workbench.work-line.checking-as-of", { time: since }) : uiText.text("workbench.work-line.checking");
+function renderLineChecking(label: string): string {
   return `<button type="button" class="work-event" data-work-line-checking data-state="verify" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${icon("refresh")}${text("work-event-name", label)}</button>`;
 }
 
@@ -163,18 +162,18 @@ export function renderWorkLine(line: { readonly slot: string; readonly before?: 
     + `${line.after ?? ""}</div></div>`;
 }
 
-/** The circle's glyph and words: how many wait, else how many are under way. */
-export function workState(waiting: number, running: number): { state: "wait" | "run" | "idle"; glyph: PluginIconName; label: string } {
-  return waiting ? { state: "wait", glyph: "clipboard", label: uiText.text("workbench.work-line.your-turn-n", { n: waiting }) }
-    : running ? { state: "run", glyph: "clock", label: uiText.text("workbench.work-line.state-running", { n: running }) }
-      : { state: "idle", glyph: "clock", label: uiText.text("workbench.work-line.state-idle") };
+/** The circle's glyph and words: how many wait, else how many are under way; `checking` is said after them while the line is being read again. */
+export function workState(waiting: number, running: number, checking = ""): { state: "wait" | "run" | "idle"; glyph: PluginIconName; label: string } {
+  const label = waiting ? uiText.text("workbench.work-line.your-turn-n", { n: waiting }) : running ? uiText.text("workbench.work-line.state-running", { n: running }) : uiText.text("workbench.work-line.state-idle");
+  return { state: waiting ? "wait" : running ? "run" : "idle", glyph: waiting ? "clipboard" : "clock", label: [label, checking].filter(Boolean).join(" · ") };
 }
 
-/** The list the circle opens: what is under way, what comes next and what is done, each with its rows; a group with none is left out. */
-export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly issues: string; readonly folded: boolean }): string {
-  if (under.folded) return `<button type="button" class="work-pop-all" data-work-overview-open>${uiText("workbench.work-line.all-matters")}${icon("chevron-right")}</button>`;
+/** The list the circle opens: what is under way, what comes next and what is done, each with its rows; a group with none is left out. First, that the line is being checked. */
+export function renderWorkOverview(groups: readonly { readonly id: WorkListId; readonly n: number; readonly rows: string }[], under: { readonly checking: string; readonly issues: string; readonly folded: boolean }): string {
+  const checking = under.checking && renderLineChecking(under.checking);
+  if (under.folded) return `${checking}<button type="button" class="work-pop-all" data-work-overview-open>${uiText("workbench.work-line.all-matters")}${icon("chevron-right")}</button>`;
   const shown = groups.filter(group => group.rows);
-  return `${under.issues}${shown.length ? shown.map(group => `<section class="work-pop-group"><h3>${escapeHtml(workListName(group.id))}<small>${group.n}</small></h3><div class="work-list">${group.rows}</div></section>`).join("")
+  return `${checking}${under.issues}${shown.length ? shown.map(group => `<section class="work-pop-group"><h3>${escapeHtml(workListName(group.id))}<small>${group.n}</small></h3><div class="work-list">${group.rows}</div></section>`).join("")
     : `<p class="work-lists-empty">${uiText("workbench.work-line.nothing-under-way")}</p>`}`;
 }
 

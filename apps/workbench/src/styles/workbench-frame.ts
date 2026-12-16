@@ -148,6 +148,8 @@ ${BAR} .work-expand{position:relative;display:grid;place-items:center;width:var(
 ${BAR} .work-expand:hover{color:var(--ink)}
 ${BAR} .work-expand>svg{width:16px;height:16px;transition:rotate var(--dur-move) var(--ease-quint)}
 ${BAR} .work-expand[aria-expanded="true"]>svg{rotate:180deg}
+/* While the line is read again the circle's mark is faint; its name and the list it opens say since when. */
+${BAR} [data-checking] .mw-capsule__state>svg{opacity:.45}
 /* What the circle is about: the card that waits, and the list. */
 ${BAR} .work-pop{position:absolute;z-index:45;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
 ${BAR} .work-pop[hidden]{display:none}

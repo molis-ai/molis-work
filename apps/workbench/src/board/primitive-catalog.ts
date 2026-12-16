@@ -68,7 +68,7 @@ function renderBarSpecimen(lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   const { renderProjectPanel } = createWorkbenchSettingsNavigation(primitives);
   const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, rail: renderPluginRail(primitives, enabled, directory),
     projects: renderProjectPanel(project, [project], "#bar"), personal: renderPersonalMenuItems(primitives) } });
-  return `<div class="mw-catalog-bar-stage" data-catalog-bar>${renderImmersiveHeader()}${bar}</div>`;
+  return `<div class="immersive-workspace" data-workspace data-directory="closed" data-catalog-bar>${renderImmersiveHeader()}<div class="immersive-plugin-stage"></div>${bar}</div>`;
 }
 
 /** The board shows the bar in its own workbench context: the page the iframe below loads. */
@@ -87,7 +87,7 @@ export function renderMolisWorkBarSpecimen(appearance?: WorkbenchAppearance, lan
   ${appearanceHead(appearance)}
   <style>${CATALOG_FRAME_SCROLL}</style>
 </head>
-<body class="immersive-workbench mw-bar-specimen-page">
+<body class="immersive-workbench">
   ${renderIconSprite()}
   ${renderBarSpecimen(lang)}
   <script>${VISUAL_FOUNDATION_CLIENT_SCRIPT}${BAR_SPECIMEN_SCRIPT}</script>

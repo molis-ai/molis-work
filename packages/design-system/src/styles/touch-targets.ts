@@ -18,13 +18,12 @@
  * and below (`--reach`, 16px here) make it 44px tall and an equal negative margin takes the room back, so the line and the toast keep their
  * height. In a toast the same padding gives a fine pointer a 33px target (primitives.ts, .mw-toast, 10px). tests/request-failure-call-id.e2e.test.ts
  * measures it, with a finger's reach, in a toast and in an error area. */
-const SHELL = ":is(body.immersive-workbench, .mw-catalog-bar-stage)";
 const ASSIST = "body.immersive-workbench";
 
 export const TOUCH_TARGET_STYLES = `
   @media (max-width: 600px), (pointer: coarse) {
     ${ASSIST} .assistant-strip-chip { height: 44px; }
-    ${SHELL} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object), summary, a[href]:not(.assistant-link), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
+    ${ASSIST} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object), summary, a[href]:not(.assistant-link), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
     ${ASSIST} .assistant-head { height: 52px; }
     /* At 44px the key is no longer a small part: it comes back without overshooting (POLISH-35). */
     ${ASSIST} .assistant-head .dock-window-action { width: 44px; height: 44px; transition-timing-function: var(--ease-quint); }

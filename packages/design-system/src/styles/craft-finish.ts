@@ -28,7 +28,7 @@ import { BAR_ZONE_STYLES } from "./bar-zones.js";
 
 const WORKBENCH = "body.immersive-workbench";
 /** The workbench shell. The component board's bar stage takes the same rules so its specimen is the real bar. */
-const SHELL = ":is(body.immersive-workbench, .mw-catalog-bar-stage)";
+const SHELL = "body.immersive-workbench";
 /** The resident Assistant lives in the workbench bar; the chooser's bar is the same bar (body.immersive-workbench.arrival-page). */
 const ASSIST = WORKBENCH;
 const PAGES = "body:is(.immersive-workbench, .settings-page, .project-preferences-page)";
@@ -996,10 +996,8 @@ const CRAFT_PAGES_STYLES = `  /* 能力包 › 提示词: two groups of object r
   .mw-catalog .mw-craft-radius { width: 96px; height: 64px; box-shadow: var(--lift-1); }
   .mw-catalog :is(.mw-craft-lift, .mw-craft-radius) code { font-size: 11px; color: var(--ink-soft); }
   .mw-catalog :is(.mw-craft-lift, .mw-craft-radius) small { font-size: 11px; color: var(--muted); }
-  /* Component board: the real resident bar on a strip of desk, its overlays opening upward. */
+  /* Component board: the workbench's top strip and bar in their own page. */
   .mw-catalog-bar-frame { display: block; width: min(100%, 1100px); height: 440px; border: 0; border-radius: 14px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--hairline); }
-  body.mw-bar-specimen-page { background: var(--desk); }
-  .mw-catalog-bar-stage { box-sizing: border-box; display: flex; flex-direction: column; justify-content: flex-end; height: 100dvh; padding: 0 16px; background: var(--desk); }
   .mw-catalog .mw-craft-space { display: grid; grid-template-columns: 70px 1fr; grid-template-rows: 1fr 30px; column-gap: 0; width: min(100%, 440px); height: 200px; padding: 12px 12px 0; border-radius: 14px; background: var(--desk); box-shadow: inset 0 0 0 1px var(--hairline); overflow: hidden; }
   .mw-catalog .mw-craft-space__dir { grid-row: 1; margin: 16px 0 0; border-radius: 10px 0 0 10px; background: repeating-linear-gradient(180deg, color-mix(in srgb, var(--ink) 9%, transparent) 0 6px, transparent 6px 14px) 10px 12px / 44px 100% no-repeat, var(--surface-soft); }
   .mw-catalog .mw-craft-space__main { grid-row: 1; display: grid; grid-template-rows: 18px 1fr; }

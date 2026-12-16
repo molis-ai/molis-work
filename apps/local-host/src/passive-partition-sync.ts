@@ -53,7 +53,7 @@ export function passivePartitionSync(
       !current.grants.includes(permission) || !manifest.permissions.some(declared => declared.permission === permission) ||
       switchedOff(permission)
     )
-      throw new ActionError("actions.forbidden", "分区同步安装或授权已改变");
+      throw new ActionError("actions.forbidden", "Sync installation or grant changed", { text_key: "workbench.sync-error.registration-changed" });
   };
   const check = () => allowed("storage:private");
   const available = () => {
@@ -71,7 +71,7 @@ export function passivePartitionSync(
   let observe: ReturnType<typeof passiveSyncRevisions.get>;
   function bind(library: ReturnType<typeof openPartitionPluginDatabase>) {
     if (!("definition" in owner)) {
-      if (!library.fixedVersions) throw new ActionError("actions.forbidden", "当前库不能同步固定版本");
+      if (!library.fixedVersions) throw new ActionError("actions.forbidden", "Store cannot sync fixed versions", { text_key: "common.error.forbidden" });
       return fixedVersionsBinding(home, scope, manifest, library.fixedVersions.writer, allowed);
     }
     const { definition } = owner;
@@ -92,7 +92,7 @@ export function passivePartitionSync(
     let pending = false;
     try {
       const binding = bind(library);
-      if (!binding) throw new ActionError("actions.plugin_unavailable", "分区插件没有提供这个同步集合");
+      if (!binding) throw new ActionError("actions.plugin_unavailable", "Plugin does not provide this sync collection", { text_key: "common.error.unavailable" });
       observe = passiveSyncRevisions.get(binding.replica) ?? passiveSyncLibraryRevision(library.sync, collection.id);
       const result = run(binding);
       if (result instanceof Promise) {
@@ -135,7 +135,7 @@ export function passivePartitionSync(
       },
       authorizeKey: (key, value) =>
         use(({ replica }) => {
-          if (!replica.authorizeKey) throw new ActionError("actions.forbidden", "同步集合没有标识授权");
+          if (!replica.authorizeKey) throw new ActionError("actions.forbidden", "Sync collection lacks identity grant", { text_key: "common.error.forbidden" });
           replica.authorizeKey(key, value);
         }),
       next: (options) => use(({ replica }) => replica.next(options)),
@@ -147,7 +147,7 @@ export function passivePartitionSync(
       resolve: (key, choice, revision, state) => use(({ replica }) => replica.resolve(key, choice, revision, state)),
       locate: (key) => use((binding) => binding.locate?.(key) ?? null),
       hasProjectChanges: (id) => use(({ replica }) => {
-        if (!replica.hasProjectChanges) throw new ActionError("actions.plugin_unavailable", "同步集合未提供项目变更判断");
+        if (!replica.hasProjectChanges) throw new ActionError("actions.plugin_unavailable", "Missing project change check", { text_key: "workbench.sync-error.project-check-unsupported" });
         return replica.hasProjectChanges(id);
       }),
       retryWaiting: () => use(({ replica }) => replica.retryWaiting?.()),
@@ -155,7 +155,7 @@ export function passivePartitionSync(
       recoveries: () => use(({ replica }) => replica.recoveries?.() ?? []),
       inspectRecovery: (id) => use(({ replica }) => replica.inspectRecovery?.(id) ?? null),
       restoreRecovery: (id, choice, revision) => use(({ replica }) => {
-        if (!replica.restoreRecovery) throw new ActionError("actions.plugin_unavailable", "同步集合未提供记录恢复");
+        if (!replica.restoreRecovery) throw new ActionError("actions.plugin_unavailable", "Sync collection cannot restore records", { text_key: "common.error.unavailable" });
         return replica.restoreRecovery(id, choice, revision);
       }),
     },

@@ -1,3 +1,4 @@
+import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
 import { extractFencedMaterials } from './fixtures/fenced-materials.js';
 import { allowedEditor } from './fixtures/agent-prompts.js';
 import { PrologueInferenceError, ROLE_POINTER } from '@molis-ai/molis-work-service-agent-host';
@@ -473,7 +474,7 @@ test('team Memory refreshes a write once and hides malformed gateway responses',
   fail = true;
   const unavailable = await post();
   assert.equal(unavailable.status,503);
-  assert.deepEqual(await unavailable.json(),{error:'TEAM_MEMORY_UNAVAILABLE'});
+  assert.deepEqual(await unavailable.json(), { code: "team_memory.unavailable", text_key: "common.error.unavailable", error: readErrorWord("common.error.unavailable") });
   assert.deepEqual(rejected,[undefined,'initial',undefined]);
 });
 

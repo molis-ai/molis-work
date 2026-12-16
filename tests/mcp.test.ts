@@ -377,7 +377,9 @@ it("lets the current Runtime list, unbind, and separately confirm project deleti
         idempotency_key: "mcp-delete-current-project",
       });
       assert.equal(deniedDelete.result.isError, true);
-      assert.match(deniedDelete.result.content[0]?.text ?? "", /单独明确确认/);
+      const refusal = JSON.parse(deniedDelete.result.content[0]?.text ?? "{}");
+      assert.equal(refusal.code, "catalog.delete_confirmation_required");
+      assert.equal(refusal.text_key, "workbench.project-settings.error.confirm-deletion");
       assert.equal(fs.existsSync(removable.database_path), true);
 
       // SSC-23: MCP has no dialog to ask, so the files in the project's default output directory stay, even when the request asks to delete them.

@@ -103,7 +103,7 @@ export async function readSource(address: URL, route: "typed" | "preset" | "temp
     }
   }
   const proxy = environmentProxy();
-  if (proxy && route === "typed") throw new SourceError("provider_not_configured", "启用环境代理时无法固定手填地址的解析结果");
+  if (proxy && route === "typed") throw new SourceError("provider_not_configured", "Cannot pin a typed address through an environment proxy");
   let url = address;
   const { signal } = call;
   for (let hop = 0; ; hop++) {

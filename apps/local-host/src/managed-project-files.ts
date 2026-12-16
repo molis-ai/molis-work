@@ -1,3 +1,4 @@
+import { hostErrors } from "./host-errors.js";
 import type { CatalogCommit } from "./catalog-commit.js";
 import { promises as fs, renameSync } from "node:fs";
 import path from "node:path";
@@ -19,7 +20,7 @@ async createProject(input: CreateMolisWorkProjectInput, synced=false, beforeEffe
     beforeEffect();
     const actorId = this.validation.requiredActorId(input.actor_id);
     if (input.project_id) {
-      if (!isPrefixedUuid(input.project_id, "project-onboarding-") && !(synced && isPrefixedUuid(input.project_id, "project-"))) throw new Error("无效的恢复项目标识");
+      if (!isPrefixedUuid(input.project_id, "project-onboarding-") && !(synced && isPrefixedUuid(input.project_id, "project-"))) throw hostErrors.project_invalid("Invalid restored project ID", { key: "common.error.invalid" });
       const existing = this.projects.query.listPartitions().find(p => p.project_id === input.project_id);
       if (existing) return existing;
     }

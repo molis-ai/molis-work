@@ -104,7 +104,7 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   for (const path of ["/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const method = await fetch(origin + prefix + path);
     assert.equal(method.status, 405);
-    assert.deepEqual(await method.json(), { error: "请求方法不受支持" });
+    assert.deepEqual(await method.json(), { error: path === "/api/contextual/cancel" ? "请求方法不受支持" : "Method not allowed" });
   }
 });
 

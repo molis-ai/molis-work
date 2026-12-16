@@ -93,10 +93,9 @@ test("RAC-105-A-07: a Home Host without an adopted Agent defers existing SDK cle
 
   assert.equal(deferred.deletion.cleanup_state, "pending");
   assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "every other owner cleared; memory and the conversations wait for the executor");
-  for (const owner of ["agent-sessions", "memory"]) {
-    const step = deferred.deletion.owner_steps.find(item => item.owner_id === owner)!;
-    await assertDeferred(home, owner, step.error);
-  }
+  assert.deepEqual(JSON.parse(deferred.deletion.owner_steps.find(step => step.owner_id === "agent-sessions")?.error!), { code: "host.project_deleted_deferred", text_key: "workbench.project-settings.error.cleanup-elsewhere" });
+  assert.deepEqual(JSON.parse(deferred.deletion.owner_steps.find(step => step.owner_id === "memory")?.error!), { code: "host.project_deleted_deferred", text_key: "workbench.project-settings.error.cleanup-elsewhere" });
+  for (const owner of ["agent-sessions", "memory"]) await assertDeferred(home, owner);
   await assert.rejects(holdAgentRuntime(home), /agent.storage_busy/, "an idle Home Host already excludes a second execution process");
 
   // This Home Host ends; the Web server becomes the executor after the original owner actually closes:
@@ -163,7 +162,8 @@ test("RAC-105-A-07: a real SDK owner refuses Host and Catalog startup; after rel
   assert.equal(deferred.deletion.cleanup_state, "pending");
   assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "the other owners finished; memory and the conversations wait for the process that has the runtime");
   const step = deferred.deletion.owner_steps.find(item => item.owner_id === "memory");
-  await assertDeferred(home, "memory", step!.error);
+  assert.deepEqual(JSON.parse(step?.error!), { code: "host.project_deleted_deferred", text_key: "workbench.project-settings.error.cleanup-elsewhere" });
+  await assertDeferred(home, "memory");
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === gone), false);
 
   host = new MolisWorkLocalHost({ homeDirectory: home });

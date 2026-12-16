@@ -92,7 +92,7 @@ export function readEncodedBody(source: Readable, encoding: string, maxBytes: nu
       source.on('end', () => {
         if (wireBytes === 0) settle(undefined, Buffer.alloc(0));
       });
-      decoded.on('error', error => fail(failures.invalid(error.message)));
+      decoded.on('error', () => fail(failures.invalid('Response decompression failed')));
     }
     decoded.on('data', (chunk: Uint8Array | string) => {
       decodedBytes += Buffer.byteLength(chunk, chunkEncoding);
@@ -258,10 +258,10 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
   const addresses: LookupAddress[] = literal
     ? [{ address: host, family: literal as 4 | 6 }]
     : await Promise.race([new Promise<LookupAddress[]>((done, fail) => way.resolve(host, (error, rows) => {
-        if (error) fail(way.failure('connect', '网站地址解析失败')); else done(rows);
+        if (error) fail(way.failure('connect', 'Website DNS lookup failed')); else done(rows);
       })), way.stopped]);
   // An answer whose family is not its address's is malformed: refused like an address that is not public, before anything connects.
-  if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', '不能访问本机或内网地址');
+  if (!addresses.length || addresses.some(item => isIP(item.address) !== item.family || !way.allowed(item.address))) throw way.failure('private_address', 'Local or private address refused');
   await Promise.race([Promise.resolve(way.beforeEffect?.()), way.stopped]);
   if (way.stop.aborted) throw way.timeoutFailure?.() ?? way.signal.reason;
   way.current();
@@ -282,7 +282,7 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
           way.current();
         } catch (error) {
           revoked = { error };
-          callback(Object.assign(new Error('原调用已取消或授权已失效'), { code: 'INVOCATION_REVOKED' }), []);
+          callback(Object.assign(new Error('Invocation cancelled or grant revoked'), { code: 'INVOCATION_REVOKED' }), []);
           return;
         }
         if (lookupOptions?.all) callback(null, addresses);
@@ -308,9 +308,9 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
         way.stop.removeEventListener('abort', unanswered);
         done(response);
       });
-    } catch (error) {
+    } catch {
       // Making the connection can throw as it is made (the system refused it at once): nothing was sent.
-      fail(way.failure('connect', '访问网站失败：' + (error instanceof Error ? error.message : String(error))));
+      fail(way.failure('connect', 'Request creation failed'));
       return;
     }
     const request = outgoing;
@@ -318,13 +318,13 @@ async function openPinned(hop: Hop, way: Way): Promise<IncomingMessage> {
     // ClientRequest finish means flushed to the underlying system; constructing or queueing the request is not dispatch evidence.
     request.once('finish', () => way.outcome.sent(hop.method));
     // Nothing is written before the socket is handed over; a reused one would have skipped the recheck, so it is never written to.
-    request.once('socket', () => { if (request.reusedSocket) request.destroy(new Error('连接被复用，发出前没有复核原调用')); });
+    request.once('socket', () => { if (request.reusedSocket) request.destroy(new Error('Reused socket bypassed invocation recheck')); });
     request.on('error', error => {
       way.stop.removeEventListener('abort', unanswered);
       if ((error as { code?: string }).code === 'INVOCATION_REVOKED') fail(revoked ? revoked.error : error);
       else if (way.stop.aborted) fail(way.timeoutFailure?.() ?? way.signal.reason);
       else if (way.signal.aborted) fail(way.signal.reason);
-      else fail(way.failure('connect', '访问网站失败：' + error.message));
+      else fail(way.failure('connect', 'Website connection failed'));
     });
     if (early) {
       request.destroy(early);
@@ -350,7 +350,7 @@ async function follow(first: Hop, redirect: PublicHttpsRedirect, way: Way): Prom
     if (next === undefined) return response;
     // The redirect's own body is never read: its connection closes here, and the next hop opens one of its own.
     response.destroy();
-    if (followed === MAX_REDIRECTS) throw way.failure('redirect', `网站跳转次数过多（超过 ${MAX_REDIRECTS} 次）`);
+    if (followed === MAX_REDIRECTS) throw way.failure('redirect', 'Website redirect limit exceeded');
     hop = next;
   }
 }
@@ -402,11 +402,11 @@ export async function sendPublicHttps(request: PublicHttpsRequest, reader?: keyo
       throw problem('too_large', 'Response exceeds the reader limit');
     }
     const data = await Promise.race([readEncodedBody(response, encoding, limit, {
-      tooLarge: decoded => problem('too_large', decoded ? '网站返回的内容解压后太大（超过 1MB）' : '网站返回的内容太大（超过 1MB）'),
-      unsupported: name => problem('read', `网站返回的内容用了读不了的压缩格式（${name}）`),
-      invalid: message => problem('read', '网站返回的压缩内容解不开：' + message),
-      interrupted: () => signal.aborted ? signal.reason : problem('read', '读取网站返回的内容时连接中断'),
-      read: error => signal.aborted ? signal.reason : problem('read', '读取网站返回的内容失败：' + error.message),
+      tooLarge: decoded => problem('too_large', decoded ? 'Decoded response exceeds limit' : 'Response exceeds limit'),
+      unsupported: () => problem('read', 'Unsupported response encoding'),
+      invalid: () => problem('read', 'Response decompression failed'),
+      interrupted: () => signal.aborted ? signal.reason : problem('read', 'Response stream interrupted'),
+      read: () => signal.aborted ? signal.reason : problem('read', 'Response read failed'),
     }), stopped]);
     // What comes back is the decoded text: the headers that described the encoded bytes no longer do.
     const { 'content-encoding': _encoding, 'content-length': _length, ...decodedHeaders } = response.headers;
@@ -447,13 +447,13 @@ export async function sendPublicHttpsResponse(request: PublicHttpsStreamRequest)
   const connectStop = connectTimeout ? AbortSignal.any([signal, connectTimeout]) : signal;
   let abortConnect!: () => void;
   const stopped = new Promise<never>((_resolve, reject) => {
-    abortConnect = () => reject(connectTimeout?.aborted ? problem('timeout', '远程服务响应超时') : signal.reason);
+    abortConnect = () => reject(connectTimeout?.aborted ? problem('timeout', 'Remote service timed out') : signal.reason);
     connectStop.addEventListener('abort', abortConnect, { once: true });
   });
   stopped.catch(() => {});
   const way: Way = { allowed: request.allowAddress ?? publicAddress, resolve: request.lookup ?? systemLookup, stop: connectStop, stopped, connection: signal, signal,
     ...(request.testServer ? { testServer: request.testServer } : {}), ...(request.beforeEffect ? { beforeEffect: () => request.beforeEffect!() } : {}),
-    current: () => request.current(), timeoutFailure: () => connectTimeout?.aborted ? problem('timeout', '远程服务响应超时') : undefined, outcome, failure: problem };
+    current: () => request.current(), timeoutFailure: () => connectTimeout?.aborted ? problem('timeout', 'Remote service timed out') : undefined, outcome, failure: problem };
   try {
     const incoming = await follow({ url, method, headers: request.headers, ...(body === undefined ? {} : { body }) }, request.redirect, way);
     const status = incoming.statusCode ?? 0;

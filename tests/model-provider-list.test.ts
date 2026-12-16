@@ -1,3 +1,4 @@
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -252,7 +253,12 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     response = await ask({ base_url: serviceB, api_format: "anthropic-messages" });
     assert.equal(response.status, 400);
     const refused = await response.text();
-    assert.match(refused, /别处还在用/u);
+    const refusal = (text: string, code: string, text_key: string, text_args?: Record<string, string | number>) => {
+      const body = JSON.parse(text);
+      assert.deepEqual([body.code, body.text_key, body.text_args], [code, text_key, text_args]);
+      assert.equal(body.error, resolveActionErrorText({ text_key, text_args }, "zh"));
+    };
+    refusal(refused, "model_provider.connection_pinned", "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", { pinned: serviceA, origin: serviceB });
     assert.equal(refused.includes(secret), false);
     assert.equal(seen.filter((row) => row.origin === serviceB).length, reachedB);
     assert.equal(await connections(), pinned);
@@ -265,25 +271,30 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     // A provider with nothing saved and nothing typed has no key to ask with.
     const unsaved = await fetch(`${origin}/api/settings/models/other/models`, { method: "POST", headers: headers(), body: JSON.stringify({ base_url: serviceA, api_format: "anthropic-messages" }) });
     assert.equal(unsaved.status, 400);
-    assert.match(await unsaved.text(), /API Key/u);
+    refusal(await unsaved.text(), "model_provider.list_invalid", "workbench.model-provider-list.enter-api-key-choose-saved-connection");
 
     // Each refusal from the service is told in words the page shows, never with the key.
-    for (const [status, words] of [[401, /拒绝了这个 API Key（401）/u], [404, /不提供模型列表/u], [429, /额度用完/u], [503, /没有给出模型列表（503）/u]] as const) {
+    for (const [status, key] of [
+      [401, "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct"],
+      [404, "workbench.model-provider-list.service-does-not-list-its-models-type-model"],
+      [429, "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used"],
+      [503, "workbench.model-provider-list.service-did-not-return-model-list-status-try"],
+    ] as const) {
       answer = { status, body: "{}" };
       response = await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret });
       assert.equal(response.status, 400);
       const text = await response.text();
-      assert.match(text, words);
+      refusal(text, "model_provider.list_failed", key, status === 401 || status === 503 ? { status } : undefined);
       assert.equal(text.includes(secret), false);
     }
     answer = { status: 200, body: "<html>not json</html>" };
     response = await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret });
-    assert.match(await response.text(), /不是模型列表/u);
+    refusal(await response.text(), "model_provider.list_failed", "workbench.model-provider-list.service-s-answer-not-model-list-check-base");
     // A service that is not there.
     await new Promise<void>((resolve) => second.close(() => resolve()));
     response = await ask({ base_url: serviceB, api_format: "openai-chat-completions", api_key: secret });
     assert.equal(response.status, 400);
-    assert.match(await response.text(), /连不上这个地址/u);
+    refusal(await response.text(), "model_provider.list_failed", "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base");
     assert.equal(await connections(), pinned);
   } finally {
     for (const server of [first, second, web]) if (server.listening) await new Promise<void>((resolve) => server.close(() => resolve()));

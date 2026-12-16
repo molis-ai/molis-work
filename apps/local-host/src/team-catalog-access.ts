@@ -15,8 +15,12 @@ export function bindTeamCatalogAuthority(home: string, authority: TeamCatalogAut
   return () => { if (authorities.get(home) === authority) authorities.delete(home); };
 }
 
-function denied(): ActionError {
-  return new ActionError(TEAM_POLICY_DENIED, "Your team permissions don’t allow this action.", {
+export function teamReadOnlyError(): ActionError {
+  return new ActionError("host.team_sync_read_only", "Team space is read-only", { kind: "conflict", text_key: "common.error.sync-read-only" });
+}
+
+export function teamPolicyDenied(): ActionError {
+  return new ActionError(TEAM_POLICY_DENIED, "Team policy denied this operation", {
     text_key: "common.error.team-policy-denied",
   });
 }
@@ -35,7 +39,7 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   if (space?.kind !== "team") return { allows: () => true, require: () => undefined, requireWritable: () => undefined };
   const authority = authorities.get(home);
   const current = () => {
-    if (!authority || authorities.get(home) !== authority) throw denied();
+    if (!authority || authorities.get(home) !== authority) throw teamPolicyDenied();
     authority.assertCurrent();
     return authority;
   };
@@ -55,15 +59,13 @@ export async function readCatalogAccess(home: string): Promise<CatalogAccess> {
   return {
     allows,
     require(ability, options) {
-      if (!allows(ability, options)) throw denied();
-      try { current(); } catch { throw denied(); }
+      if (!allows(ability, options)) throw teamPolicyDenied();
+      try { current(); } catch { throw teamPolicyDenied(); }
     },
     requireWritable() {
-      if (!status || status.teamId !== space.teamId) throw denied();
-      try { current(); } catch { throw denied(); }
-      if (status.readOnly) throw new ActionError("host.team_sync_read_only", "This team space is read-only.", {
-        kind: "conflict", text_key: "common.error.sync-read-only",
-      });
+      if (!status || status.teamId !== space.teamId) throw teamPolicyDenied();
+      try { current(); } catch { throw teamPolicyDenied(); }
+      if (status.readOnly) throw teamReadOnlyError();
     },
   };
 }

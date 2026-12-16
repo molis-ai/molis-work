@@ -13,7 +13,7 @@ export function pagedPartitionedReplica(options: Parameters<typeof partitionedRe
     partitions() {
       const allowed = options.partitions(), id = filter.getStore();
       if (id === undefined) return allowed;
-      if (!allowed.includes(id)) throw new ActionError('actions.forbidden', '当前项目的同步集合不可用');
+      if (!allowed.includes(id)) throw new ActionError('actions.forbidden', 'Project sync collection unavailable', { text_key: 'common.error.forbidden' });
       return [id];
     },
   });

@@ -1,4 +1,4 @@
-import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
+import { readErrorWord, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { personalSpace } from "./fixtures/assistant-partition.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -61,11 +61,12 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   assert.deepEqual([prompt.status, prompt.body.code], [404, "prompts.not_found"]);
   for (const path of ["/api/assistant/preferences", "/api/memory/items", "/api/agent-definitions/prompt"]) {
     const malformed = await answer(home, path, "{");
-    assert.deepEqual([malformed.status, malformed.body.code, malformed.body.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
+    assert.deepEqual([malformed.status, malformed.body.code, malformed.body.text_key, malformed.body.error],
+      [400, "actions.input_invalid", "common.error.invalid", readErrorWord("common.error.invalid", "zh")]);
   }
   for (const [path, limit] of [["/api/assistant/preferences", 400_000], ["/api/memory/items", 400_000], ["/api/agent-definitions/prompt", 200_000]] as const) {
     const large = await answer(home, path, "x".repeat(limit + 1));
-    assert.deepEqual([large.status, large.body.code], [413, "actions.input_too_large"]);
+    assert.deepEqual([large.status, large.body.code, large.body.text_key], [413, "actions.input_too_large", "common.error.too-large"]);
   }
 });
 

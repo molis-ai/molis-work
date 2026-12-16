@@ -49,11 +49,11 @@ export function modelProviderSwitchHandler(home: string): ActionHandlerBinding {
         try {
           const now = catalog.store.get(usage_id);
           // Changed meanwhile (another key chosen, or removed): left as the person last set it.
-          if (now?.credential_ref !== from.credential_ref) throw modelProviderSwitchErrors.usage_missing("模型配置已经改过");
+          if (now?.credential_ref !== from.credential_ref) throw modelProviderSwitchErrors.usage_missing("Model credentials changed during switch", { key: "workbench.model-provider-setup.error.usage-changed" });
           // The address and the account are asked again at the write: either may have changed while the others were checked.
           const origin = usableOrigin(home, to.connection_id);
-          if (origin === null) throw connectionSwitchErrors.target_unavailable("要换成的账号现在不可用，请先连好它");
-          if (origin !== originOf(now.base_url)) throw modelProviderSwitchErrors.origin_mismatch("模型地址与这个账号保存时的地址不同");
+          if (origin === null) throw connectionSwitchErrors.target_unavailable("Target account unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
+          if (origin !== originOf(now.base_url)) throw modelProviderSwitchErrors.origin_mismatch("Model origin differs from saved account origin", { key: "workbench.model-provider-setup.error.origin-mismatch" });
           catalog.store.upsert({ provider_id: now.provider_id, display_name: now.display_name, base_url: now.base_url, api_format: now.api_format, enabled: now.enabled,
             prompt_cache: now.prompt_cache, thinking: now.thinking, models: now.models, credential_ref: to.credential_ref });
           result.switched.push(usage_id);

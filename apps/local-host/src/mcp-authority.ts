@@ -1,5 +1,4 @@
 import { mcpErrors } from "./mcp-errors.js";
-import { readErrorWord } from "./ui-error-words.js";
 import { isRuntimeContextMcpTool, type McpToolCallContext } from "@molis-ai/molis-work-app-mcp";
 import { isPlatformMcpTool } from "./mcp-platform-tools.js";
 import type { MolisWorkRuntimeConnection, MolisWorkRuntimeContextHost } from "@molis-ai/molis-work-contracts/platform/app-host";
@@ -32,22 +31,16 @@ export function assertMcpToolAllowed(
   if (catalog && !catalog.entries.some(entry => entry.definition.name === name)) {
     const known = catalog.known_names.has(name) || isPlatformMcpTool(name);
     if (!known) {
-      throw mcpErrors.tool_unknown(`${readErrorWord("common.error.not-found")}: ${name}`, { key: "common.error.not-found" });
+      throw mcpErrors.tool_unknown("Unknown MCP tool", { key: "common.error.not-found" });
     }
     if (state.audience === "runtime" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name)) {
-      throw mcpErrors.authority_denied(
-        `${readErrorWord("common.error.forbidden")}: ${name}`,
-        { key: "common.error.forbidden" },
-      );
+      throw mcpErrors.authority_denied("Management tool unavailable to Runtime callers", { key: "common.error.forbidden" });
     }
-    throw mcpErrors.tool_disabled(`${readErrorWord("common.error.unavailable")}: ${name}`, { key: "common.error.unavailable" });
+    throw mcpErrors.tool_disabled("MCP tool disabled", { key: "common.error.unavailable" });
   }
   if (state.audience === "management") return;
   if (!runtimeSurface(name, catalog)) {
-    throw mcpErrors.authority_denied(
-      `${readErrorWord("common.error.forbidden")}: ${name}`,
-      { key: "common.error.forbidden" },
-    );
+    throw mcpErrors.authority_denied("Tool unavailable to Runtime callers", { key: "common.error.forbidden" });
   }
   if (homeScoped(name, catalog)) {
     requireMcpRuntimeContextHost(state, callContext);
@@ -62,24 +55,17 @@ export function assertMcpProjectConnected(state: McpAuthorityState, callContext:
   if (!state.connectionState.explicit) {
     const host = requireMcpRuntimeContextHost(state, callContext);
     if (state.connectionState.observe(host.runtimeContext) === "refresh_required") {
-      throw mcpErrors.context_refresh_required(
-        readErrorWord("common.error.conflict"),
-        { key: "common.error.conflict" },
-        {
+      throw mcpErrors.context_refresh_required("MCP context needs a refresh", { key: "common.error.conflict" }, {
           next_action: "context_resolve_then_retry",
           requires_bind: false,
           requires_user_confirmation: false,
           retry_same_idempotency_key: true,
           retry_when_context_status: "bound",
-        },
-      );
+        });
     }
   }
   if (!state.runtimeConnection) {
-    throw mcpErrors.connection_incomplete(
-      readErrorWord("common.error.connection-required"),
-      { key: "common.error.connection-required" },
-    );
+    throw mcpErrors.connection_incomplete("No MCP project connection", { key: "common.error.connection-required" });
   }
 }
 
@@ -88,10 +74,7 @@ export function requireMcpRuntimeContextHost(
   callContext: MolisWorkMcpToolCallContext = EMPTY_TOOL_CALL_CONTEXT,
 ): MolisWorkRuntimeContextHost {
   if (!state.runtimeContextHost) {
-    throw mcpErrors.context_host_missing(
-      readErrorWord("common.error.invalid"),
-      { key: "common.error.invalid" },
-    );
+    throw mcpErrors.context_host_missing("Missing MCP runtime context host", { key: "common.error.invalid" });
   }
   if (!callContext.runtimeSessionId) return state.runtimeContextHost;
   return {

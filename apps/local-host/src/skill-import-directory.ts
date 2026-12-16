@@ -7,7 +7,7 @@ import { readWorkbenchText } from "./ui-error-words.js";
 
 type Who = { actor_id: string; project_id: string };
 const TTL = 5 * 60_000;
-const refused = () => skillErrors.import_source_unavailable(readWorkbenchText("workbench.settings-skills.directory-expired"));
+const refused = () => skillErrors.import_source_unavailable("Skill directory grant expired or used", { key: "workbench.settings-skills.directory-expired" });
 
 /** A picker result is read-only, bound to one person/project and consumed by one preview. It is never a plugin directory grant. */
 export class SkillImportDirectories {
@@ -22,7 +22,7 @@ export class SkillImportDirectories {
     // Reopening the chooser replaces this person's previous unused choice in this project, including on cancellation.
     for (const [id, grant] of this.grants) if (grant.expires <= this.now() || grant.actor_id === who.actor_id && grant.project_id === who.project_id) this.grants.delete(id);
     if (result.status === "cancelled") return { status: "cancelled" as const };
-    if (result.status !== "picked") throw skillErrors.import_source_unavailable(readWorkbenchText("workbench.settings-skills.directory-unavailable"));
+    if (result.status !== "picked") throw skillErrors.import_source_unavailable("Skill directory picker unavailable", { key: "workbench.settings-skills.directory-unavailable" });
     const root = realpathSync(result.path), stat = lstatSync(root);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw refused();
     const directory_id = randomUUID();
@@ -41,7 +41,7 @@ export class SkillImportDirectories {
     scan.allow(grant.root);
     scan.scanSkills(grant.root);
     // Never import a partial snapshot when any path could not be safely read.
-    if (scan.outsideSelectedRoots || scan.incomplete || scan.skills.some(skill => skill.incomplete)) throw skillErrors.import_source_unavailable(readWorkbenchText("workbench.settings-skills.directory-incomplete"));
+    if (scan.outsideSelectedRoots || scan.incomplete || scan.skills.some(skill => skill.incomplete)) throw skillErrors.import_source_unavailable("Skill directory scan incomplete or outside selection", { key: "workbench.settings-skills.directory-incomplete" });
     return { root: grant.root, skills: scan.skills };
   }
 }

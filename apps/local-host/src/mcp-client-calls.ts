@@ -109,18 +109,16 @@ export function resolveMcpActionContext(caller: ActionCallContext, catalog: read
  */
 export function personalConfirmationNeeded(service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext): boolean {
   if (caller.project_id !== PERSONAL_SPACE_PROJECT_ID || !caller.actor_id.startsWith("runtime:")) return false;
-  if (!service) throw new ActionError("actions.service_unavailable", "The permission service is unavailable. Reconnect before using the personal space.");
+  if (!service) throw new ActionError("actions.service_unavailable", "Permission service unavailable", { text_key: "common.error.unavailable" });
   const decision = service.check({ scope: { kind: "partition", partitionId: PERSONAL_SPACE_PROJECT_ID }, subject: { kind: "mcp_client", clientId: caller.actor_id },
     caller: permissionCaller(caller), capability: capability.clientUse, effect: "read" });
   if (decision.verdict === "allow") return false;
   if (isExternalRuntimeClient(caller.actor_id) && decision.verdict === "prompt" && decision.promptKey === PERSONAL_CLIENT_PROMPT_KEY) return true;
-  throw mcpGrantErrors.action_revoked("This client cannot use the personal space. Its switch is off in Settings › External AI tools.");
+  throw mcpGrantErrors.action_revoked("Personal space access is disabled", { key: "workbench.mcp-access.switch-off" });
 }
 
 /** The refusal while the person has not answered the personal-space card yet; the client may try again once they did. */
-export const personalConfirmationPending = () => mcpErrors.personal_confirmation_pending(
-  "Wait for the person to answer the personal space access card in Molis Work, then try again.",
-  undefined, { project_id: PERSONAL_SPACE_PROJECT_ID });
+export const personalConfirmationPending = () => mcpErrors.personal_confirmation_pending("Waiting for personal space confirmation", { key: "workbench.mcp-access.error.pending" }, { project_id: PERSONAL_SPACE_PROJECT_ID });
 
 /** Refuses an action the client may not call now (its switch off, the action turned off, revoked mid-flight, or a send or deletion not allowed). */
 export function assertMcpActionAuthority(caller: ActionCallContext, catalog: readonly ActionRow[], service: McpPermissionService | undefined,
@@ -129,7 +127,7 @@ export function assertMcpActionAuthority(caller: ActionCallContext, catalog: rea
   const allowed = resolveMcpActionContext(caller, catalog, service, fence).allowed_actions ?? [];
   if (!allowed.some(item => item.capability_id === reference.capability_id
     && (!reference.provider_id || item.provider_id === reference.provider_id))) {
-    throw mcpGrantErrors.action_revoked("This client cannot use this capability now: in Settings › External access, turn on its switch for this space or allow this capability");
+    throw mcpGrantErrors.action_revoked("Client has no grant for this action", { key: "workbench.mcp-access.error.allow" });
   }
 }
 

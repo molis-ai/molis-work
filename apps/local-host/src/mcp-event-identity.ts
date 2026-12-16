@@ -25,9 +25,7 @@ export function runtimeConnectionIdentity(
 ): { client_id: string; runtime_session_id: string | null; actor_id: string } {
   const runtimeId = host?.runtimeContext.runtime_id?.trim();
   if (!host || !runtimeId) {
-    throw mcpErrors.runtime_identity_missing(
-      "The MCP host has no trusted Runtime identity. Reconnect the Molis Work MCP so the host provides runtime_id; do not put an identity in tool arguments.",
-    );
+    throw mcpErrors.runtime_identity_missing("Missing trusted runtime identity", { key: "workbench.mcp-access.error.reconnect" });
   }
   const clientId = `runtime:${runtimeId}`;
   const sessionId = stableRuntimeSessionId(host, callContext);

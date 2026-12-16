@@ -15,7 +15,7 @@ export function registeredPackageDirectory(name: string): string {
     const file = join(directory, "package.json");
     if (existsSync(file) && (JSON.parse(readFileSync(file, "utf8")) as { name?: unknown }).name === root) return directory;
     const parent = dirname(directory);
-    if (parent === directory) throw new Error(`找不到 ${name} 的包目录`);
+    if (parent === directory) throw new Error("Registered plugin package directory missing");
     directory = parent;
   }
 }

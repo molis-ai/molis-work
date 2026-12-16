@@ -578,6 +578,9 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
 
     const rawPdf = await fetch(`${origin}/projects/${project.project_id}/api/side/files/raw?source=${encodeURIComponent(evilSource.id)}&kind=evil-doc&id=pdf-xss`);
     assert.equal(rawPdf.status, 415, "non-base64 plugin PDF is refused by /api/side/files/raw");
+    const unsupported = await rawPdf.json() as { code: string; text_key: string };
+    assert.equal(unsupported.code, "actions.subject_incompatible");
+    assert.equal(unsupported.text_key, "workbench.side-files.error.unsupported");
   } finally {
     await new Promise<void>(resolve => server.listening ? server.close(() => resolve()) : resolve());
     await host.close();

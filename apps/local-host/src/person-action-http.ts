@@ -26,14 +26,14 @@ export function invokePersonPageAction<Input, Output>(host: MolisWorkLocalHost, 
 export async function handlePersonActionRoutes(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost, project: LocalHostProjectReference,
   doors: { prefix: string; routes: ReadonlyMap<string, ActionDefinition>; refusal: string }): Promise<boolean> {
   if (!url.pathname.startsWith(`${doors.prefix}/`)) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "请求已经结束"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request closed", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: doors.prefix, maxBodyBytes: LOCAL_JSON_CONTROL_BYTES,
     async handle({ method, pathname, body }) {
       const definition = doors.routes.get(pathname.slice(doors.prefix.length + 1));
       if (!definition || method !== "POST") return null;
-      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", doors.refusal);
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", doors.refusal, { text_key: "common.error.forbidden" });
       return { status: 200, body: await invokePersonPageAction(host, project, definition, body, controller.signal) as object };
     } });
   } finally { request.off("aborted", cancel); response.off("close", disconnected); }

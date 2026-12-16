@@ -75,7 +75,7 @@ test("UPP-02 S-personal-partition-reserved creating, sync receiving, copy stagin
   ensureStorageSpace(home, personalStorageSpace("test-issuer", "test-app", "test-account"));
   await withMolisWorkProjectCatalog({ homeDirectory: home }, async catalog => {
     const before = JSON.stringify(catalog.listPartitions());
-    await assert.rejects(catalog.createProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "抢占", actor_id: "local-person" }), /无效的恢复项目标识/u,
+    await assert.rejects(catalog.createProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "抢占", actor_id: "local-person" }), { code: "host.project_invalid", text_key: "common.error.invalid" },
       "the person's own create takes no chosen id but an onboarding one");
     await assert.rejects(catalog.ensureSyncedProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "同步来的", actor_id: "local-person" }, () => {}), refused,
       "sync never makes or takes the personal space");

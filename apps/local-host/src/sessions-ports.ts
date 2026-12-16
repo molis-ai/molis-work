@@ -22,7 +22,6 @@ import { hostSearchPath, LOCAL_SEARCH_PATH_SYNTAX, resolveLocalExecutable } from
 import {
   identifySessionDirectory,
   identifySessionDirectoryAsync,
-  sessionSourceFailure,
   type SessionAttributionSuggester,
   type SessionCommandResult,
   type SessionDirectoryIdentity,
@@ -34,6 +33,7 @@ import {
   type SessionSuggestInput,
   type SessionsPorts,
 } from "@molis-ai/molis-work-service-sessions";
+import { sourceFailure } from "./sessions-source-failure.js";
 import { SESSIONS_SUGGEST } from "./agent-definitions/system-prompts.js";
 import { materialPrompt, promptFingerprint, promptRequest } from "./agent-definitions/instructions.js";
 import { integrationRegistryFor } from "./integration-registry.js";
@@ -130,7 +130,7 @@ export function assertReadOnlyToolArgv(tool: ExternalToolEntry, argv: readonly s
     template => template.length === argv.length && template.every((arg, index) => matchesTemplateArg(arg, argv[index]!)),
   );
   if (!matched) {
-    throw sessionsErrors.not_allowed("外部会话只允许执行登记表声明的只读命令");
+    throw sessionsErrors.not_allowed("Session command is not a registered read-only command", { key: "common.error.forbidden" });
   }
 }
 
@@ -183,18 +183,18 @@ async function resolveVerifiedToolBinary(
     : (tool.detect?.commands?.length ? tool.detect.commands : tool.terminal ? [tool.terminal.command] : []);
   const found = candidates.map(name => resolveLocalExecutable(name, searchPath)).find(Boolean);
   if (!found) {
-    throw sessionSourceFailure("tool_missing", `本机未找到 ${tool.display_name} 可执行文件`, false);
+    throw sourceFailure("tool_missing", "External tool executable missing", false);
   }
 
   let realBinary: string;
   try {
     realBinary = await fs.realpath(found);
   } catch {
-    throw sessionSourceFailure("tool_missing", `无法解析 ${tool.display_name} 可执行文件路径`, false);
+    throw sourceFailure("tool_missing", "Cannot resolve external tool executable", false);
   }
 
   if (tool.detect?.real_path_pattern && !new RegExp(tool.detect.real_path_pattern, "u").test(realBinary)) {
-    throw sessionSourceFailure("tool_missing", `${tool.display_name} 可执行文件路径不匹配已核对的发行形态`, false);
+    throw sourceFailure("tool_missing", "External tool executable does not match the verified distribution", false);
   }
 
   const childEnv = minimalToolEnv(tool, homeRoot, searchPath, sourceEnv);
@@ -207,10 +207,10 @@ async function resolveVerifiedToolBinary(
       versionOut = `${res.stdout}\n${res.stderr}`;
     } catch {
       signal.throwIfAborted();
-      throw sessionSourceFailure("version_mismatch", `无法读取 ${tool.display_name} 版本信息`, false);
+      throw sourceFailure("version_mismatch", "Cannot read external tool version", false);
     }
     if (!new RegExp(tool.detect.version_pattern, "u").test(versionOut)) {
-      throw sessionSourceFailure("version_mismatch", `${tool.display_name} 当前版本输出不匹配已核对格式`, false);
+      throw sourceFailure("version_mismatch", "Unexpected external tool version output", false);
     }
   }
   return { binary: realBinary, env: childEnv };
@@ -233,7 +233,7 @@ async function runExecFileCapture(
     signal.throwIfAborted();
     const err = error as { code?: string | number; stdout?: string; stderr?: string };
     if (err.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") {
-      throw sessionSourceFailure("read_error", "外部工具命令输出超出大小上限", false);
+      throw sourceFailure("read_error", "External tool output exceeds limit", false, "workbench.sessions.error.command-output-limit");
     }
     if (typeof err.code === "number") {
       return {
@@ -242,7 +242,7 @@ async function runExecFileCapture(
         exit_code: err.code,
       };
     }
-    throw sessionSourceFailure("read_error", "外部工具命令执行失败", true);
+    throw sourceFailure("read_error", "External tool command failed", true);
   }
 }
 
@@ -284,28 +284,28 @@ function createHostConnectionsPort(
       return { choices, connect_service_id: serviceId };
     },
     async request(_connectionId: string, _request: SessionServiceRequest, _signal: AbortSignal): Promise<SessionServiceResponse> {
-      throw sessionSourceFailure("read_error", "当前没有使用直连 HTTP 会话接口的外部工具适配", false);
+      throw sourceFailure("read_error", "No direct HTTP session adapter", false);
     },
     async command(connectionId: string, entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult> {
       const tool = findTool(entry);
-      if (!tool) throw sessionsErrors.source_unsupported(`未知的外部工具：${entry}`);
+      if (!tool) throw sessionsErrors.source_unsupported("Unknown external session tool", { key: "common.error.unavailable" });
       assertReadOnlyToolArgv(tool, argv);
 
       const connection = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);
-      if (!connection) throw sessionSourceFailure("connection_removed", "所选服务连接已不存在", false);
+      if (!connection) throw sourceFailure("connection_removed", "Selected service connection missing", false);
       if (!connection.enabled || connection.disconnected_at || connection.auth_method !== "cli") {
-        throw sessionSourceFailure("login_expired", "所选官方 CLI 连接已停用或已断开", false);
+        throw sourceFailure("login_expired", "Selected CLI connection disabled or disconnected", false);
       }
       const config = withConnectorProtocols(homeDirectory, store => store.get<CliProtocolRecord>(connectionId), true);
       if (!config || config.protocol !== "cli") {
-        throw sessionSourceFailure("login_expired", "请重新连接官方 CLI", false);
+        throw sourceFailure("login_expired", "CLI needs reconnection", false);
       }
       const cliSpec = connectorCli(integrationRegistryFor(homeDirectory).connectionService(connection.service_id));
       if (cliServiceForBinary(homeDirectory, config.binary) !== connection.service_id) {
-        throw sessionSourceFailure("read_error", "无法确定此命令行程序对应的服务", false);
+        throw sourceFailure("read_error", "Cannot determine service for CLI", false);
       }
       if (!cliSpec || cliSpec.binary !== config.binary) {
-        throw sessionSourceFailure("login_expired", "官方 CLI 连接配置无效", false);
+        throw sourceFailure("login_expired", "Invalid CLI connection configuration", false);
       }
 
       const call = await cliCall(homeDirectory, connection.service_id);
@@ -314,22 +314,22 @@ function createHostConnectionsPort(
 
       const verifyIdentityFingerprint = async (): Promise<void> => {
         const currentConn = withConnectorConnections(homeDirectory, store => store.get(connectionId), true);
-        if (!currentConn) throw sessionSourceFailure("connection_removed", "读取期间服务连接已被移除", false);
+        if (!currentConn) throw sourceFailure("connection_removed", "Connection removed during session read", false);
         if (!currentConn.enabled || currentConn.disconnected_at || currentConn.updated_at !== connection.updated_at
           || withConnectorConnections(homeDirectory, store => store.addressChange(currentConn), "required")) {
-          throw sessionSourceFailure("login_expired", "读取期间服务连接状态已变化", false);
+          throw sourceFailure("login_expired", "Connection changed during session read", false);
         }
         const { fingerprint } = await readCliIdentity(call, signal, undefined, async args => {
           const result = await runExecFileCapture(binary, args, cwd, env, signal);
-          if (result.exit_code !== 0) throw sessionSourceFailure("login_expired", `${cliSpec.binary} 登录已失效，请重新登录`, false);
+          if (result.exit_code !== 0) throw sourceFailure("login_expired", "CLI login expired", false);
           return result.stdout;
         }).catch(error => {
           signal.throwIfAborted();
-          if (error instanceof ConnectorCliError) throw sessionSourceFailure("parse_error", error.message, false);
+          if (error instanceof ConnectorCliError) throw sourceFailure("parse_error", "Cannot parse CLI login status", false);
           throw error;
         });
         if (!fingerprint || fingerprint !== config.fingerprint) {
-          throw sessionSourceFailure("account_changed", `${cliSpec.binary} 当前登录账号已切换，请重新核对连接`, false);
+          throw sourceFailure("account_changed", "CLI account changed", false);
         }
       };
 
@@ -449,7 +449,7 @@ export function createHostSessionsPorts(
     commands: {
       async run(entry: ExternalToolId, argv: readonly string[], signal: AbortSignal): Promise<SessionCommandResult> {
         const tool = findTool(entry);
-        if (!tool) throw sessionsErrors.source_unsupported(`未知的外部工具：${entry}`);
+        if (!tool) throw sessionsErrors.source_unsupported("Unknown external session tool", { key: "common.error.unavailable" });
         assertReadOnlyToolArgv(tool, argv);
         const { binary, env } = await resolveVerifiedToolBinary(tool, undefined, homeRoot, await searchPath(), sourceEnv, signal);
         return runExecFileCapture(binary, argv, homeRoot, env, signal);

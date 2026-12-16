@@ -41,6 +41,7 @@ import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { receiveError, sendError } from "../apps/local-host/dist/extension-host/marshal.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
+import { readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
 import { hostErrorResponse } from "./fixtures/host-error-response.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
@@ -253,9 +254,11 @@ test("Functions answers through the SDK: invalid JSON is 400 and an oversized bo
   const server = await serveNativeHttp((request, response, url) => handleFunctionsHttp(request, response, url, "/unused", { actions: never }));
   try {
     const notJson = await server.post("/api/functions/settings", "{not json");
-    assert.deepEqual([notJson.status, notJson.body.code, notJson.body.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
+    assert.deepEqual([notJson.status, notJson.body.code, notJson.body.text_key, notJson.body.error],
+      [400, "actions.input_invalid", "common.error.invalid", readErrorWord("common.error.invalid")]);
     const tooLarge = await server.post("/api/functions/settings", "x".repeat(1_100_000));
-    assert.deepEqual([tooLarge.status, tooLarge.body.code, tooLarge.body.error], [413, "actions.input_too_large", "请求内容过大"]);
+    assert.deepEqual([tooLarge.status, tooLarge.body.code, tooLarge.body.text_key, tooLarge.body.error],
+      [413, "actions.input_too_large", "common.error.too-large", readErrorWord("common.error.too-large")]);
   } finally { await server.close(); }
 });
 

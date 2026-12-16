@@ -37,10 +37,10 @@ function parseMessage(raw: RawData): ClientMessage {
   try {
     value = JSON.parse(rawToString(raw)) as ClientMessage;
   } catch {
-    throw new ActionError("actions.input_invalid", "终端请求无效");
+    throw new ActionError("actions.input_invalid", "Invalid terminal request", { text_key: "common.error.invalid" });
   }
   if (!value || typeof value !== "object" || typeof value.type !== "string") {
-    throw new ActionError("actions.input_invalid", "终端请求无效");
+    throw new ActionError("actions.input_invalid", "Invalid terminal request", { text_key: "common.error.invalid" });
   }
   return value;
 }
@@ -185,7 +185,7 @@ export function attachMolisWorkPtySocket(
             authed = true; send(ws, { type: "ready" }); return;
           }
           if (message.type !== "auth" || !bindAuthority(message.token)) {
-            sendError(new ActionError("actions.forbidden", "本地终端通道校验失败"), "common.error.forbidden");
+            sendError(new ActionError("actions.forbidden", "Terminal channel authentication failed", { text_key: "common.error.forbidden" }), "common.error.forbidden");
             ws.close(1008, "Authentication failed");
             return;
           }
@@ -196,15 +196,15 @@ export function attachMolisWorkPtySocket(
         }
         // Every connection, the control token's included, only attaches to, writes to, resizes and ends what the Host started.
         if (!("panelId" in message) || typeof message.panelId !== "string" || !message.panelId) {
-          throw new ActionError("actions.input_invalid", "终端请求无效");
+          throw new ActionError("actions.input_invalid", "Invalid terminal request", { text_key: "common.error.invalid" });
         }
         // A refusal names its panel, so the page can tell which terminal it was about.
-        const refuse = (text: string) => Object.assign(new ActionError("actions.input_invalid", text), { panelId: message.panelId });
+        const refuse = (text: string) => Object.assign(new ActionError("actions.input_invalid", text, { text_key: "common.error.invalid" }), { panelId: message.panelId });
         if (message.type === "spawn" && (message.attachOnly !== true || Object.keys(message).some(key => !["type", "panelId", "attachOnly", "cols", "rows"].includes(key))))
-          throw refuse("只能连接已经创建的终端");
-        if (message.type === "write" && typeof message.data !== "string") throw refuse("终端输入无效");
-        if (message.type === "spawn" && [message.cols, message.rows].some(value => value !== undefined && (!Number.isInteger(value) || value < 1 || value > 1000))) throw refuse("终端尺寸无效");
-        if (message.type === "resize" && [message.cols, message.rows].some(value => !Number.isInteger(value) || value < 1 || value > 1000)) throw refuse("终端尺寸无效");
+          throw refuse("Expected an existing terminal");
+        if (message.type === "write" && typeof message.data !== "string") throw refuse("Invalid terminal input");
+        if (message.type === "spawn" && [message.cols, message.rows].some(value => value !== undefined && (!Number.isInteger(value) || value < 1 || value > 1000))) throw refuse("Invalid terminal dimensions");
+        if (message.type === "resize" && [message.cols, message.rows].some(value => !Number.isInteger(value) || value < 1 || value > 1000)) throw refuse("Invalid terminal dimensions");
         if (pageAccess) {
           await pageAccess.assertPanel(message.panelId);
           if (authority && !authority.valid()) { ws.close(); return; }

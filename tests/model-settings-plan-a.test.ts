@@ -1,3 +1,4 @@
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import type { Server } from "node:http";
@@ -130,9 +131,10 @@ test("ASC-62 a save whose check the service refuses is coded, writes nothing, an
   for (const [key, code] of [[wrong, "model_provider.key_rejected"], [throttled, "model_provider.rate_limited"]] as const) {
     const refused = await save(key);
     assert.equal(refused.status, 400);
-    const body = await refused.json() as { error: string; code?: string };
+    const body = await refused.json() as { error: string; code?: string; text_key?: string };
     assert.equal(body.code, code, "the page is told why, so it can say it where it belongs");
-    assert.match(body.error, /连接检查没有通过，所以没有保存/);
+    assert.equal(body.text_key, key === wrong ? "workbench.model-provider-setup.error.save-key" : "workbench.model-provider-setup.error.save-limit");
+    assert.equal(body.error, resolveActionErrorText(body, "zh"));
     assert.equal(body.error.includes(key), false, "the reason never quotes the key");
     assert.deepEqual(await providers(), [], "a refused check saves nothing");
   }

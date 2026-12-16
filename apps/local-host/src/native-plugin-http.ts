@@ -1,9 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { withRecordedCallId } from "./call-id-response.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
-import { pluginModelFailure, sharedRefusalWords } from "./ui-error-words.js";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 /** L5-16. Admission budget for local routes that buffer and parse a complete JSON body. */
 export const LOCAL_JSON_CONTROL_BYTES = 256 * 1024;
@@ -27,7 +26,7 @@ export function readNativePluginJsonBody(
 ): Promise<Record<string, unknown>> {
   return readNativePluginBytes(request, maxBytes).then(bytes => {
     try { return bytes.length ? JSON.parse(bytes.toString("utf8")) as Record<string, unknown> : {}; }
-    catch { throw new ActionError("actions.input_invalid", "请求不是有效 JSON"); }
+    catch { throw new ActionError("actions.input_invalid", "Invalid plugin request JSON", { text_key: "common.error.invalid" }); }
   });
 }
 
@@ -43,7 +42,7 @@ export function readNativePluginBytes(request: IncomingMessage, maxBytes: number
     request.on("data", (chunk: Buffer) => {
       if (settled) return;
       bytes += chunk.length;
-      if (bytes > maxBytes) fail(new ActionError("actions.input_too_large", "请求内容过大"));
+      if (bytes > maxBytes) fail(new ActionError("actions.input_too_large", "Plugin request body exceeds limit", { text_key: "common.error.too-large" }));
       else chunks.push(chunk);
     });
     request.on("end", () => {
@@ -53,7 +52,7 @@ export function readNativePluginBytes(request: IncomingMessage, maxBytes: number
       chunks.length = 0;
     });
     request.on("error", fail);
-    request.on("aborted", () => fail(new ActionError("actions.cancelled", "请求已取消")));
+    request.on("aborted", () => fail(new ActionError("actions.cancelled", "Plugin request cancelled", { text_key: "common.error.cancelled" })));
   });
 }
 
@@ -101,10 +100,8 @@ export async function dispatchNativePluginJsonHttp(
     write(response, { ...result, body: withPluginInteraction(result.body) });
     return true;
   } catch (error) {
-    const refusal = actionErrorResponse(error);
-    // A refusal that names shared words (a scene mismatch does) answers with them, as the plugin-route exit does (`localizeWebErrorBody`).
-    const words = sharedRefusalWords(refusal.body), modelFailure = words === null ? pluginModelFailure(refusal.body) : null;
-    write(response, { ...refusal, body: withPluginInteraction(words !== null ? { ...refusal.body, error: words } : modelFailure ? { ...refusal.body, ...modelFailure } : refusal.body) });
+    const refusal = localizeActionErrorResponse(error);
+    write(response, { ...refusal, body: withPluginInteraction(refusal.body) });
     return true;
   }
 }

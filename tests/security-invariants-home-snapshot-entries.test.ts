@@ -15,6 +15,7 @@ import { runV1Cli, createHomeSnapshot, createMolisWorkLocalHost, MolisWorkUninst
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
+import { cliAccountUncertain, connectResidentAccount } from "../apps/local-host/dist/resident-account-connection.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 
@@ -162,15 +163,23 @@ test("ASR-02 RAC-105-S-08: the shipped installation CLI cannot open anonymous Ho
   const before = await snapshotBusinessFingerprint(f.home);
   const invoke = () => spawnSync(process.execPath, [cli, "v1", ...cliEntryProbe(database, "anonymous-refused")],
     { env: { ...process.env, MOLIS_WORK_HOME: f.home }, encoding: "utf8", timeout: 60_000 });
-  const assertRefused = () => {
+  const assertRefused = async () => {
+    let diagnostic = "";
+    await assert.rejects(connectResidentAccount(f.home, "http://127.0.0.1:1", cliAccountUncertain, undefined, true), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "actions.forbidden");
+      assert.equal(error.text_key, "workbench.mcp-access.error.installation-credential");
+      diagnostic = error.message;
+      return true;
+    });
     const result = invoke(); assert.equal(result.status, 1, result.stderr);
-    assert.match(result.stderr, /缺少原生连接凭据.*不能打开匿名业务/u);
+    assert.ok(diagnostic && result.stderr.includes(diagnostic), result.stderr);
     assert.equal(existsSync(dirname(database)), false);
   };
-  assertRefused();
+  await assertRefused();
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   await entry.release();
-  assertRefused();
+  await assertRefused();
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "releasing the storage owner never grants anonymous account authority");
 });
 

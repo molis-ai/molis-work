@@ -77,9 +77,9 @@ const modelProviderSetupErrors = defineErrorCodes("model_provider", {
  * without a key is kept as it is: the page says it still needs one, or it is reached without one (`auth_mode: "none"`, D-30).
  */
 function assertSaveable(catalog: MolisWorkProjectCatalog, save: ModelProviderSave) {
-  if (save.api_key && save.connection_id) throw modelProviderSetupErrors.setup_invalid(uiText.text("workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not"));
+  if (save.api_key && save.connection_id) throw modelProviderSetupErrors.setup_invalid("Both a connection and a new key were supplied", { key: "workbench.model-provider-setup.choose-saved-connection-enter-new-api-key-not" });
   if (save.check_connection && save.input.models?.some((model) => !model.model_id.trim())) {
-    throw modelProviderSetupErrors.setup_invalid(uiText.text("workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation"));
+    throw modelProviderSetupErrors.setup_invalid("Empty model name", { key: "workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation" });
   }
   return catalog.models.check(save.input);
 }
@@ -99,11 +99,11 @@ export function assertModelKeyMayFollow(catalog: MolisWorkProjectCatalog, store:
   if (!pinned || pinned === origin) return;
   const own = catalog.models.get(providerId);
   if (!own || own.credential_ref !== connection.credential_ref || new URL(own.base_url).origin !== pinned) {
-    throw modelProviderSetupErrors.connection_pinned(uiText.text("workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", { pinned, origin }));
+    throw modelProviderSetupErrors.connection_pinned("Connection pinned to another origin", { key: "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", args: { pinned, origin } });
   }
   const shared = store.held(connection.connection_id) || catalog.models.list()
     .some((provider) => provider.provider_id !== providerId && provider.credential_ref === connection.credential_ref);
-  if (shared) throw modelProviderSetupErrors.connection_pinned(uiText.text("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", { pinned, origin }));
+  if (shared) throw modelProviderSetupErrors.connection_pinned("Shared connection cannot change origin", { key: "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", args: { pinned, origin } });
 }
 
 /**
@@ -120,9 +120,9 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   const enabled = record.models.filter((model) => model.enabled).map((model) => model.model_id);
   if (enabled.length === 0) {
     if (existing) return null;
-    throw modelProviderSetupErrors.setup_invalid(uiText.text("workbench.model-provider-setup.no-model-yet-add-model-id-model-name"));
+    throw modelProviderSetupErrors.setup_invalid("No model to check", { key: "workbench.model-provider-setup.no-model-yet-add-model-id-model-name" });
   }
-  if (!home && (save.api_key || save.connection_id)) throw modelProviderSetupErrors.connection_unavailable(uiText.text("workbench.model-provider-setup.local-connection-store-unavailable"));
+  if (!home && (save.api_key || save.connection_id)) throw modelProviderSetupErrors.connection_unavailable("Missing connection store", { key: "workbench.model-provider-setup.local-connection-store-unavailable" });
   const known = existing?.models.filter((model) => model.enabled).map((model) => model.model_id) ?? [];
   const added = enabled.find((id) => !known.includes(id));
   const { current, picked } = home ? withConnectorConnections(home, (store) => ({
@@ -136,14 +136,14 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   if (unchanged) return null;
   const target = added ?? enabled[0];
   const model = record.models.find((entry) => entry.model_id === target);
-  if (!model) throw modelProviderSetupErrors.setup_invalid(uiText.text("workbench.model-provider-setup.no-model-yet-add-model-id-model-name"));
+  if (!model) throw modelProviderSetupErrors.setup_invalid("No model to check", { key: "workbench.model-provider-setup.no-model-yet-add-model-id-model-name" });
   // Reached without a key: checked without one, and no key is read or moved.
   if (record.auth_mode === "none") return { provider: record, model, api_key: "" };
   const connection = picked ?? current;
   let apiKey = save.api_key;
   if (!apiKey && connection && home) {
     apiKey = withConnectorConnections(home, (store) => {
-      if (store.state(connection) !== "connected") throw modelProviderSetupErrors.connection_unavailable(uiText.text("workbench.model-provider-setup.chosen-connection-unavailable"));
+      if (store.state(connection) !== "connected") throw modelProviderSetupErrors.connection_unavailable("Selected connection unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
       assertModelKeyMayFollow(catalog, store, connection, save.provider_id, record.base_url);
       return store.resolveToken(connection.connection_id, "model-api");
     });
@@ -151,50 +151,51 @@ export function planConnectionCheck(catalog: MolisWorkProjectCatalog, home: stri
   // A key is usable only through a connection pinned to the provider's address (the 2026-10-05 decision, 6fabc13e6): a
   // provider whose reference has no connection has no key to check with, and a Run would refuse it as well. The person
   // types the key again, which makes the connection.
-  if (!apiKey.trim()) throw modelProviderSetupErrors.setup_invalid(uiText.text("workbench.model-provider-setup.saved-key-could-not-be-read-enter-api"));
+  if (!apiKey.trim()) throw modelProviderSetupErrors.setup_invalid("Stored model key unavailable", { key: "workbench.model-provider-setup.saved-key-could-not-be-read-enter-api" });
   return { provider: { ...record, credential_ref: existing?.credential_ref || "pending-check" }, model, api_key: apiKey };
 }
 
+interface CheckWords { key: string; args?: { status: number } }
+
 /** Why a check failed, in words the person can act on: from the error's code only, never its text. Shared by saving and by "test". */
-export function modelCheckProblem(error: unknown): string {
+function checkWords(error: unknown, saving: boolean): CheckWords {
   // The finer words go by the runtime's code, the key and quota words by the reason it was classified as.
   const { sdk_code: code, status = 0, reason: why } = error instanceof PrologueInferenceError ? error : {};
-  const reason = code === "MODEL_HTTP_ERROR" ? httpReason(status, why)
-    : code === "MODEL_CONNECTION_REFUSED" ? uiText.text("workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base")
-    : code === "MODEL_HOST_NOT_FOUND" ? uiText.text("workbench.model-provider-setup.host-address-could-not-be-found-check-base")
-    : code === "MODEL_NETWORK_FAILED" ? uiText.text("workbench.model-provider-setup.could-not-connect-address-check-base-url-network")
-    : code === "MODEL_KEYLESS_REMOTE" ? uiText.text("workbench.model-provider-setup.keyless-service-only-reaches-this-machine")
-    : code === "MODEL_RESPONSE_INVALID" ? uiText.text("workbench.model-provider-setup.service-answered-but-not-api-format-check-base")
-    : code === "MODEL_TIMEOUT" ? uiText.text("workbench.model-provider-setup.no-response-came-back-check-address-network-then")
-    : uiText.text("workbench.model-provider-setup.check-did-not-finish-code", { code: code ?? "unknown" });
-  return reason;
+  return code === "MODEL_HTTP_ERROR" ? httpReason(status, why, saving)
+    : code === "MODEL_CONNECTION_REFUSED" ? { key: saving ? "workbench.model-provider-setup.error.save-offline" : "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base" }
+    : code === "MODEL_HOST_NOT_FOUND" ? { key: saving ? "workbench.model-provider-setup.error.save-address" : "workbench.model-provider-setup.host-address-could-not-be-found-check-base" }
+    : code === "MODEL_NETWORK_FAILED" ? { key: saving ? "workbench.model-provider-setup.error.save-network" : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network" }
+    : code === "MODEL_KEYLESS_REMOTE" ? { key: saving ? "workbench.model-provider-setup.error.save-local" : "workbench.model-provider-setup.keyless-service-only-reaches-this-machine" }
+    : code === "MODEL_RESPONSE_INVALID" ? { key: saving ? "workbench.model-provider-setup.error.save-format" : "workbench.model-provider-setup.service-answered-but-not-api-format-check-base" }
+    : code === "MODEL_TIMEOUT" ? { key: saving ? "workbench.model-provider-setup.error.save-timeout" : "workbench.model-provider-setup.no-response-came-back-check-address-network-then" }
+    : { key: saving ? "workbench.model-provider-setup.error.save-check" : "workbench.model-provider-setup.error.check-failed" };
 }
 
-/** What the person reads when the check before a save fails: nothing was saved, and what they typed is still there. */
-function modelCheckFailure(error: unknown): string {
-  return uiText.text("workbench.model-provider-setup.connection-check-did-not-pass-so-nothing-was", { reason: modelCheckProblem(error) });
-}
-
-function httpReason(status: number, why: string | undefined): string {
-  if (why === "key_rejected") return uiText.text("workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", { status });
-  if (why === "permission_denied") return uiText.text("workbench.model-provider-setup.service-denied-model-permission-status", { status });
-  if (why === "quota_exhausted") return uiText.text("workbench.model-provider-setup.service-says-quota-used-up-status", { status });
-  if (status === 404) return uiText.text("workbench.model-provider-setup.service-could-not-find-address-model-404-check");
-  if (status === 400 || status === 422) return uiText.text("workbench.model-provider-setup.service-did-not-accept-request-status-model-id", { status });
+function httpReason(status: number, why: string | undefined, saving: boolean): CheckWords {
+  if (why === "key_rejected") return { key: saving ? "workbench.model-provider-setup.error.save-key" : "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", args: { status } };
+  if (why === "permission_denied") return { key: saving ? "workbench.model-provider-setup.error.save-permission" : "workbench.model-provider-setup.service-denied-model-permission-status", args: { status } };
+  if (why === "quota_exhausted") return { key: saving ? "workbench.model-provider-setup.error.save-quota" : "workbench.model-provider-setup.service-says-quota-used-up-status", args: { status } };
+  if (status === 404) return { key: saving ? "workbench.model-provider-setup.error.save-not-found" : "workbench.model-provider-setup.service-could-not-find-address-model-404-check" };
+  if (status === 400 || status === 422) return { key: saving ? "workbench.model-provider-setup.error.save-request" : "workbench.model-provider-setup.service-did-not-accept-request-status-model-id", args: { status } };
   // A bare 429 can be a throttle or an account out of credit (`MODEL_PROVIDER_REASONS`): the words say both.
-  if (why === "rate_limited") return uiText.text("workbench.model-provider-setup.service-says-there-too-many-requests-quota-used");
-  if (status >= 500) return uiText.text("workbench.model-provider-setup.service-had-error-status-try-again-later", { status });
-  return uiText.text("workbench.model-provider-setup.service-refused-request-status", { status });
+  if (why === "rate_limited") return { key: saving ? "workbench.model-provider-setup.error.save-limit" : "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used" };
+  if (status >= 500) return { key: saving ? "workbench.model-provider-setup.error.save-service" : "workbench.model-provider-setup.service-had-error-status-try-again-later", args: { status } };
+  return { key: saving ? "workbench.model-provider-setup.error.save-refused" : "workbench.model-provider-setup.service-refused-request-status", args: { status } };
+}
+
+export function modelCheckProblem(error: unknown): string {
+  const { key, args } = checkWords(error, false);
+  return uiText.text(key, args);
 }
 
 /**
- * Run the check through the same Prologue path a Run takes. Throws the message above, coded with the check's reason, so the page
+ * Run the check through the same Prologue path a Run takes. Refuses the save, coded with the check's reason, so the page
  * can put a refused key under its field and a rate limit with when it checks again; nothing was written by then.
  */
 export async function verifyModelConnection(selection: ResolvedModelSelection, options: { home?: string; signal?: AbortSignal } = {}): Promise<void> {
   try { await testConfiguredModel(selection, options); }
   catch (error) {
-    throw modelProviderCheckErrors[modelCheckReason(error)](modelCheckFailure(error));
+    throw modelProviderCheckErrors[modelCheckReason(error)]("Model check failed before saving", checkWords(error, true));
   }
 }
 
@@ -202,7 +203,7 @@ export async function verifyModelConnection(selection: ResolvedModelSelection, o
 export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: string | undefined, save: ModelProviderSave) {
   assertSaveable(catalog, save);
   const { provider_id: providerId, input, api_key: apiKey, connection_id: requestedConnection } = save;
-  if (!home && (apiKey || requestedConnection)) throw modelProviderSetupErrors.connection_unavailable(uiText.text("workbench.model-provider-setup.local-connection-store-unavailable"));
+  if (!home && (apiKey || requestedConnection)) throw modelProviderSetupErrors.connection_unavailable("Missing connection store", { key: "workbench.model-provider-setup.local-connection-store-unavailable" });
   const hadReady = catalog.models.health().some((entry) => entry.status === "ready");
   // A provider reached without a key (D-30) stores, reads and moves none: a key typed with it is not kept.
   const keyless = (input.auth_mode ?? catalog.models.get(providerId)?.auth_mode) === "none";
@@ -216,7 +217,7 @@ export function commitModelProvider(catalog: MolisWorkProjectCatalog, home: stri
     const current = catalog.models.get(providerId)?.credential_ref;
     const connection = requestedConnection ? store.require(requestedConnection, "model-api")
       : store.list("model-api").find((row) => row.credential_ref === current);
-    if (requestedConnection && (!connection?.credential_ref || store.state(connection) !== "connected")) throw modelProviderSetupErrors.connection_unavailable(uiText.text("workbench.model-provider-setup.chosen-connection-unavailable"));
+    if (requestedConnection && (!connection?.credential_ref || store.state(connection) !== "connected")) throw modelProviderSetupErrors.connection_unavailable("Selected connection unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
     if (connection) {
       // The person changed the address on the settings page: the key follows the provider when nothing else relies on it.
       assertModelKeyMayFollow(catalog, store, connection, providerId, input.base_url);

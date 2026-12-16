@@ -1,3 +1,4 @@
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { randomUUID } from "node:crypto";
@@ -21,6 +22,11 @@ const wrongKey = "stand-in-wrong-key-0123456789";
 
 interface SettingsList { providers: { provider_id: string; display_name: string; models: { model_id: string }[] }[];
   health: { provider_id: string; status: string; last_check?: { at: string; outcome: string; code?: string; current: boolean } }[] }
+
+function refusal(body: Record<string, unknown>, code: string, text_key: string, text_args?: Record<string, string | number>) {
+  assert.deepEqual([body.code, body.text_key, body.text_args], [code, text_key, text_args]);
+  assert.equal(body.error, resolveActionErrorText({ text_key, text_args }, "zh"));
+}
 
 async function withHost(run: (host: {
   origin: string;
@@ -173,10 +179,7 @@ test("保存时检查连接：没通过什么都不留；通过才保存，并�
       // The key the provider rejects: a reason the person can act on, and nothing saved as working.
       const failed = await save("first", form(standIn.baseUrl, models, { api_key: wrongKey, check_connection: true }));
       assert.equal(failed.status, 400);
-      const message = String(failed.json.error);
-      assert.match(message, /连接检查没有通过，所以没有保存/);
-      assert.match(message, /服务拒绝了这个 API Key（401）/);
-      assert.match(message, /填写的内容还在/);
+      refusal(failed.json, "model_provider.key_rejected", "workbench.model-provider-setup.error.save-key", { status: 401 });
       assert.equal(failed.text.includes(wrongKey), false, "错误里不带密钥");
       assert.deepEqual((await providers()).providers, [], "供应商没有保存");
       assert.deepEqual(await connections(), [], "输入的密钥没有变成连接");
@@ -268,7 +271,8 @@ test("本人在设置页改了地址：已存的密钥跟着去新地址并改�
       assert.equal((await save("q", form(other.baseUrl, models, { connection_id: connectionId, check_connection: true }))).status, 200);
       const shared = await save("p", form(third.baseUrl, models, { connection_id: connectionId, check_connection: true }));
       assert.equal(shared.status, 400);
-      assert.match(String(shared.json.error), /别处还在用|used elsewhere/);
+      refusal(shared.json, "model_provider.connection_pinned", "workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new",
+        { pinned: other.origin, origin: third.origin });
       assert.equal(third.requests.length, 0, "没有任何请求到过新地址");
       // 钉还在原处：在原地址保存照常。
       assert.equal((await save("p", form(other.baseUrl, models, { connection_id: connectionId, display_name: "原地址", check_connection: true }))).status, 200);
@@ -286,15 +290,15 @@ test("连不上、没填模型 ID、没要求检查：各自的结果", async ()
     await withHost(async ({ save, providers }) => {
       const refused = await save("p", form(`http://127.0.0.1:${closedPort}/v1`, [{ model_id: "m", enabled: true }], { api_key: goodKey, check_connection: true }));
       assert.equal(refused.status, 400);
-      assert.match(String(refused.json.error), /连不上这个地址：对方没有在监听/);
+      refusal(refused.json, "model_provider.unreachable", "workbench.model-provider-setup.error.save-offline");
 
       const blank = await save("p", form(standIn.baseUrl, [{ model_id: "  ", enabled: true }], { api_key: goodKey, check_connection: true }));
       assert.equal(blank.status, 400);
-      assert.match(String(blank.json.error), /请填写模型 ID/);
+      refusal(blank.json, "model_provider.setup_invalid", "workbench.model-provider-setup.enter-model-id-model-name-provider-s-documentation");
 
       const none = await save("p", form(standIn.baseUrl, [], { api_key: goodKey, check_connection: true }));
       assert.equal(none.status, 400);
-      assert.match(String(none.json.error), /先添加一个模型 ID/);
+      refusal(none.json, "model_provider.setup_invalid", "workbench.model-provider-setup.no-model-yet-add-model-id-model-name");
 
       assert.deepEqual((await providers()).providers, [], "以上都没有留下供应商");
       assert.equal(standIn.requests.length, 0, "没填模型 ID 时不联网");
@@ -331,7 +335,7 @@ test("没有连接的供应商不能借检查把旧密钥发到新地址：改�
       // The address changes and no key is typed: the old key is not read, not sent, and the form says what to do.
       const moved = await save("legacy", form(other.baseUrl, models, { check_connection: true }));
       assert.equal(moved.status, 400);
-      assert.match(String(moved.json.error), /读不到已保存的密钥，请重新填写 API Key/);
+      refusal(moved.json, "model_provider.setup_invalid", "workbench.model-provider-setup.saved-key-could-not-be-read-enter-api");
       assert.equal(moved.text.includes(goodKey), false);
       assert.equal(other.requests.length, 0, "nothing reached the newly typed address");
       assert.equal(pinned.requests.length, 0, "nothing reached the old address either");

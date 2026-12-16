@@ -3,7 +3,8 @@ import type { Effect, EffectOrigin, PolicySnapshot } from "@prologue/sdk";
 import type { GatewayRefusalRecorder } from "./prologue-action-gateway.js";
 import { actionReads } from "./prologue-gateway-declared.js";
 import { ActionError, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { AgentActionReviewAuthority, AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { CONNECTOR_MCP_PROVIDER_PREFIX } from "@molis-ai/molis-work-contracts/services/connector-host";
+import type { AgentMcpToolFacts, AgentActionClient, AgentActionReviewControl, AgentDelegationActionChoice, ReviewDecisionSource } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { extractActionDelegation, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { agentErrors } from "../errors.js";
 import { reviewProposalVersion } from "../review-decisions.js";
@@ -23,7 +24,7 @@ export function actionCancelledBeforeDispatch(message: string, review?: AgentAct
 }
 
 interface HeldActionReview {
-  readonly mcp_tool?: AgentActionReviewAuthority["mcp_tool"];
+  readonly mcp_tool?: AgentMcpToolFacts & { confirmationRequired(): boolean };
   readonly tool: string;
   readonly args: string;
   readonly view: ActionView;
@@ -88,7 +89,10 @@ export class PrologueActionReviews {
     }
     const assertCurrent = () => { this.#assertRun(); original.assertCurrent(); this.delegation?.permission.assertCurrent(); };
     const control = { assertCurrent, beforeEffect: async () => { assertCurrent(); await original.beforeEffect(); assertCurrent(); } };
-    const automaticReview = view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
+    // Only the registered provider identifies the resolver. The original Host supplies the facts, never the model.
+    const mcpProvider = view.provider.kind === "mcp" || view.provider.kind === "system" && view.provider.provider_id.startsWith(CONNECTOR_MCP_PROVIDER_PREFIX);
+    const resolved = mcpProvider ? await original.resolveDelegation?.() : undefined;
+    const automaticReview = mcpProvider || view.action.account || view.action.agent_scenario?.review ? undefined : reversible ? this.#reversible(view, client, control) : await this.#automatic(original, view, input, control);
     let usedAutomatic = false;
     const assertAutomatic = () => {
       if (!automaticReview) throw agentErrors.review_not_permitted("原操作需要本人确认");
@@ -101,8 +105,9 @@ export class PrologueActionReviews {
     };
     control.assertCurrent();
     if (this.#calls.has(origin.toolCall)) throw agentErrors.review_version_changed("原工具调用已有固定提案，不能重新绑定");
-    const choice = view.action.account || original.mcp_tool ? undefined : choiceFor(view, input);
-    this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl, mcp_tool: original.mcp_tool,
+    const choice = view.action.account || mcpProvider ? undefined : choiceFor(view, input);
+    this.#calls.set(origin.toolCall, { tool, args: reviewProposalVersion(args), view: structuredClone(view), control: heldControl,
+      ...(resolved && "mcp_tool" in resolved ? resolved : {}),
       ...(choice ? { choice } : {}), assertChoiceCurrent: original.assertCurrent,
       automatic: policy => automaticReview ? {
         source: automaticReview.source(policy), assertCurrent: assertAutomatic,
@@ -125,7 +130,7 @@ export class PrologueActionReviews {
     const work = this.delegation;
     if (work?.permission.mode !== "automatic" || !work.permission.automatic || !original.resolveDelegation) return undefined;
     const facts = await original.resolveDelegation();
-    if (view.provider.kind === "mcp" || facts.confirmationRequired()) return undefined;
+    if ("mcp_tool" in facts || facts.confirmationRequired()) return undefined;
     const decided = await work.store.actionDecision(work.permission.subject, {
       work_epoch: work.permission.work_epoch, view, input,
       confirmation_required: false, target_owners: facts.target_owners,

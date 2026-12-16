@@ -342,7 +342,7 @@ const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, bo
 const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
-  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, subtask: body,
+  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: ["permanent"] }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
@@ -436,7 +436,8 @@ export const assistantPanelActions = {
     async (entry, input, caller) => ({ work: await of(entry).service.archive(input.work_id, input.body.archived !== false, assistantPermissionCaller(caller, entry.page)) })),
   review: panel("works.review", "local_write", "批准或拒绝工作里的待审操作", ofReview, (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page);
-    const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision, ...(typeof input.body.note === "string" ? { note: input.body.note } : {}) };
+    const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
+      ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}) };
     const assertReview = () => {
       control.assertCurrent();
     };

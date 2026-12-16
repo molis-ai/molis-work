@@ -116,12 +116,12 @@ export class AssistantOutcomes {
     return afterParkedAnswer(queuedAnswerFor(view.queued_inputs, runId, pendingId) ? refused : undefined, view);
   }
 
-  async decide(workId: string, input: ReviewDecision, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
+  async decide(workId: string, input: ReviewDecision & { remember?: "permanent" }, boundary?: Parameters<AgentHost["reviews"]["respond"]>[1], subtaskRun?: AgentRunRef, assertSubtaskCurrent?: () => void): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
     if (subtaskRun && work.step_gate?.id === input.review_id && work.step_gate.run_id !== subtaskRun.run_id) throw assistantErrors.stale("下一步确认不属于这次原执行");
     await boundary?.beforeEffect?.();
     // 「接着做下一步？」 is the Host's own confirmation (PWA-156), answered here the same as through the task's row.
-    if (work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
+    if (!input.remember && work.step_gate?.id === input.review_id && await this.link.stepGate?.answer(workId, input.review_id, input.version, input.decision, assertSubtaskCurrent)) return this.link.read(workId);
     const host = await this.ports.host();
     const review = host.reviews.get(String(input.review_id));
     // A plugin-carried work's confirmations are the plugin's own, in the same queue its page decides from.
@@ -130,7 +130,9 @@ export class AssistantOutcomes {
     if (!review || review.run?.session_id !== session || review.project_id !== ownerOf(work)
       || subtaskRun && (review.run.run_id !== subtaskRun.run_id || review.run.session_id !== subtaskRun.session_id)) throw assistantErrors.scope("这项确认不属于这项工作");
     if (!["approve", "reject"].includes(input.decision)) throw assistantErrors.invalid("请选择允许或拒绝");
-    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId, ...(input.note ? { note: String(input.note) } : {}) }, {
+    if (input.remember && (!review.remember_tool || work.reply_target || work.archived)) throw assistantErrors.invalid("请选择原审批支持的授权范围");
+    const receipt = await host.reviews.respond({ review_id: review.review_id, version: input.version, decision: input.decision, actor_id: this.actorId,
+      ...(input.note ? { note: String(input.note) } : {}), ...(input.remember ? { remember: input.remember } : {}) }, {
       beforeEffect: boundary?.beforeEffect,
       assertCurrent: request => {
         const current = this.store.get(this.actorId, workId);

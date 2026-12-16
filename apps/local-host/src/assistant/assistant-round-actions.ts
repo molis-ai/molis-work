@@ -288,7 +288,7 @@ export function assistantRoundActions(
         const originalCatalog = discovered;
         const installations = localHost.projectActionInstallations?.bind(localHost);
         return { ...held, assertCurrent, beforeEffect: async () => { await validate?.(); await held.beforeEffect(); mcp?.assertCurrent(); },
-          ...(mcp ? { mcp_tool: { ...mcp.facts, confirmationRequired } }
+          ...(mcp ? { resolveDelegation: async () => ({ mcp_tool: { ...mcp.facts, confirmationRequired } }) }
           : installations ? { resolveDelegation: async () => {
             const catalog = originalCatalog.length ? originalCatalog
               : view.action.delegation && view.action.delegation !== "confirmation-only" && view.action.delegation.targets.length

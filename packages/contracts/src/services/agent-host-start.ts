@@ -541,8 +541,10 @@ export interface AgentActionReviewControl {
 
 /** The Host's original installed provider and actual target owners, resolved with the original action registration. */
 export interface AgentActionReviewAuthority extends AgentActionReviewControl {
-  readonly mcp_tool?: import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean };
   resolveDelegation?(): Promise<{
+    /** Direct MCP resolves a tool for UPS, never an action scope for the work. */
+    readonly mcp_tool: import("./agent-host-ports.js").AgentMcpToolFacts & { confirmationRequired(): boolean };
+  } | {
     confirmationRequired(): boolean;
     assertProviderCurrent(): void;
     readonly target_owners: Readonly<Record<string, { readonly identity: AgentDelegationTargetOwner; assertCurrent(): void }>>;

@@ -60,7 +60,7 @@ export async function prepareMcpActionReview(host: Pick<MolisWorkLocalHost, "pre
   const held = host.prepareActionReview({ ...resolveMcpActionContext(caller, [view], permissions()), assert_authority_current: check }, view, input, project);
   const mcp = await host.holdMcpTool(view);
   return { ...held, assertCurrent: () => { held.assertCurrent(); mcp?.assertCurrent(); },
-    ...(mcp ? { mcp_tool: { ...mcp.facts, confirmationRequired: () => false } } : {}),
+    ...(mcp ? { resolveDelegation: async () => ({ mcp_tool: { ...mcp.facts, confirmationRequired: () => false } }) } : {}),
     beforeEffect: async () => { await beforeEffect(); await held.beforeEffect(); mcp?.assertCurrent(); } };
 }
 

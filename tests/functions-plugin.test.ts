@@ -434,7 +434,7 @@ test("Functions client clears leftover preview text when switching records and h
 
 test("system judgment editor and connection settings render without plugin contributions", () => {
   const stage = renderFunctionsWorkbench({ functions: [], primitives });
-  assert.match(stage, /functions-system-editor/);
+  assert.match(stage, /capabilities-system-editor/);
   assert.doesNotMatch(stage, /desktop-work-surface|data-plugin-surface/);
   assert.match(stage, /data-functions="workbench"/);
   assert.match(stage, /data-functions-new/);
@@ -446,7 +446,7 @@ test("system judgment editor and connection settings render without plugin contr
   assert.match(rulesClient, /kindChip\(rec\.primitive \|\| "choice"/);
   assert.doesNotMatch(rulesClient, /kind \+ " · " \+ rec\.function_key/);
   assert.doesNotMatch(rulesClient, /mw-status--plain mw-entry-status/);
-  assert.doesNotMatch(rulesClient, /className = "functions-row/);
+  assert.doesNotMatch(rulesClient, /className = "capabilities-row/);
   assert.match(stage, /data-functions-destinations/);
   assert.match(stage, /data-functions-subject-list/);
   assert.doesNotMatch(stage, /要不要出现「加入 Inbox」/);
@@ -472,7 +472,7 @@ test("system judgment editor and connection settings render without plugin contr
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /Inbox 列表的「下一步判断」/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /开关仍在现场/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /molis_work_v1_functions_invoke/);
-  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /functions-define/);
+  assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /capabilities-define/);
   assert.doesNotMatch(renderFunctionsWorkbench({ functions: [], primitives }), /发布给 Agent 调用/);
   const settings = renderFunctionsSettings({ settings: { has_credential: false, source: "none" }, primitives });
   assert.match(settings, /data-functions-settings/);
@@ -581,7 +581,7 @@ test("catalog HTTP saves a TypeSafe key without echoing it and keeps Functions o
   assert.match(runtimes, /href="\/settings\/kit/);
   const runtimesContent = runtimes.match(/<div class="settings-content">([\s\S]*?)<\/div>\s*<\/main>/)?.[1] ?? "";
   assert.notEqual(runtimesContent, "");
-  assert.doesNotMatch(runtimesContent, /data-functions-settings|class="functions-settings-document"|TypeSafe API Key/);
+  assert.doesNotMatch(runtimesContent, /data-functions-settings|class="capabilities-settings-document"|TypeSafe API Key/);
   const settingsHtml = renderMolisWorkSettings({
     section: "functions",
     plugin_settings_html: renderFunctionsSettings({

@@ -44,11 +44,14 @@ test('D-13 unchecking a project reports its effective access under the all-proje
   for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
     const root = new Element(), requests: unknown[] = [];
     let selected: boolean = initiallySelected;
+    const receipts: { text: string; undo?: () => void }[] = [];
     const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
     assert.ok(crossSpace);
     runInNewContext(settingsModule(crossSpace) + ".mount(document.querySelector('[data-personal-cross-space]'));", {
       document: { querySelector: () => root, createElement: () => new Element() },
-      window: new EventTarget(), CustomEvent,
+      window: Object.assign(new EventTarget(), { molisToast(text: string, options: { undo?: () => void }) {
+        receipts.push({ text, ...options });
+      } }), CustomEvent,
       t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
       async molisWorkRequest(path: string, request: { method: string; body?: { project_enabled: boolean } }) {
         assert.equal(path, '/api/settings/personal/cross-space');
@@ -64,13 +67,12 @@ test('D-13 unchecking a project reports its effective access under the all-proje
     await settle();
     assert.deepEqual(requests, [{ project_id: 'alpha', project_enabled: false }]);
     assert.equal(box().checked, allProjects);
-    assert.equal(root.querySelector('[data-cross-space-toast]').hidden, false);
     const message = allProjects ? 'still-allowed-space' : 'revoked-space';
-    assert.equal(root.querySelector('[data-cross-space-toast-text]').textContent, 'workbench.cross-space.' + message + ' Alpha');
-    const undo = root.querySelector('[data-cross-space-toast-undo]');
-    assert.equal(undo.hidden, !initiallySelected);
+    assert.equal(receipts.length, 1);
+    assert.equal(receipts[0]!.text, 'workbench.cross-space.' + message + ' Alpha');
+    assert.equal(Boolean(receipts[0]!.undo), initiallySelected);
     if (initiallySelected) {
-      undo.listeners.get('click')!();
+      receipts[0]!.undo!();
       await settle();
       assert.equal(selected, true);
     }

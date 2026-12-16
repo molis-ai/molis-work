@@ -444,6 +444,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
         " " +
         project.display_name +
         note;
+      if (!removing) window.molisCraft?.land(clickedCard);
     } catch (error) {
       molisWorkRequest.show(status, error);
     } finally {

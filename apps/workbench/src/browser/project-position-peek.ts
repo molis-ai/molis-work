@@ -75,6 +75,10 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       const hit = (event.target as Element)?.closest<HTMLElement>("button");
       if (!hit || !event.isTrusted) return;
       if (hit.dataset.homeControl === "close") { close(); return; }
+      if (hit.dataset.positionRetry !== undefined) {
+        if (!pending) void refresh(true);
+        return;
+      }
       const target = peekControls.get(hit.dataset.presentationAction ?? "");
       if (target) { void ports.navigate(target, hit); return; }
       const id = hit.dataset.positionOffer;
@@ -117,11 +121,11 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       drawChoices();
     } finally { if (pending === task) pending = undefined; }
   }
-  async function refresh() {
+  async function refresh(retry = false) {
     if (!selection) return;
     const open = selection, click = ports.lookup(open.key), data = ports.displayed();
     if (!click || !data || !ports.visible()) { close(); return; }
-    if (isPlacementControl(click.target.kind) && dialog?.open) { close(); return; }
+    if (isPlacementControl(click.target.kind) && dialog?.open && !retry) { close(); return; }
     const task = pending = new AbortController();
     try {
       const result = await read<Result>({ ...open.source, click, ...(ports.expanded() ? { expanded: true } : {}) }, task.signal);
@@ -140,7 +144,16 @@ export function createPositionPeek(root: HTMLElement, read: ReadPosition, host: 
       if (!dialog!.open) dialog!.showModal();
       (refocusOpen ? content!.querySelector<HTMLElement>("[data-presentation-action]") : button())?.focus({ preventScroll: true });
       refocusOpen = false;
-    } catch { if (pending === task && !task.signal.aborted) close(); }
+    } catch {
+      if (pending !== task || task.signal.aborted || !ports.visible()) return;
+      setup();
+      dialog!.setAttribute("aria-label", presentationWord("peek"));
+      content!.innerHTML = '<p role="alert">' + e(uiText.text("workbench.position.could-not-read")) + '</p>'
+        + renderButton({ label: uiText.text("common.control.retry"), variant: "secondary", attrs: { "data-position-retry": "" } });
+      drawChoices();
+      if (!dialog!.open) dialog!.showModal();
+      content!.querySelector<HTMLElement>("[data-position-retry]")?.focus();
+    }
     finally { if (pending === task) pending = undefined; }
   }
   return { scrub, refresh, close,

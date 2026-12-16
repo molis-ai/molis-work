@@ -20,7 +20,6 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench .immersive-plugin-stage > .plugin-stage-shell { padding: 0; overflow: hidden; }
   body.immersive-workbench .plugin-market-body { padding: 16px clamp(16px, 3%, 28px) 32px; }
   body.immersive-workbench .plugin-market-heading h1 { font-size: 24px; }
-  body.immersive-workbench .plugin-market-list article { min-height: 48px; padding: 8px; }
   body.immersive-workbench .mw-stage-tree { padding: 4px 12px 16px; gap: 4px; }
   body.immersive-workbench .plugin-stage-shell > .plugin-stage-list.mw-stage-tree {
     padding: 52px 24px 32px;

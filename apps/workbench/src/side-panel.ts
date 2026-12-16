@@ -165,6 +165,7 @@ body.is-side-resizing :is(iframe,canvas){pointer-events:none!important}
 body.is-side-resizing{cursor:col-resize;user-select:none}
 @media(max-width:760px){
  html body.immersive-workbench .mw-side-column{top:auto;left:var(--frame-gap);width:auto;height:var(--side-sheet-h)}
+ html body[data-side-lifted].immersive-workbench .mw-side-column{top:calc(var(--desktop-titlebar-height,48px) + 4px);bottom:var(--side-lift);height:auto}
  .mw-side-column .mw-side-block{flex:1 1 auto}
  .side-panel-divider{display:none}
 }

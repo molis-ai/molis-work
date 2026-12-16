@@ -273,6 +273,7 @@ body.immersive-workbench.mw-wls-page .mw-wls {
   /* The bar and the input are the product's; here they stand in the page, with room for what the circle opens above them. */
   & .mw-wls__hand { width: 100%; min-width: 0; max-width: 680px; margin: 0 auto; }
   & [data-wl-restore] { justify-self: center; }
+  & .assistant-strip-chip[hidden], & .assistant-strip-row:not(:has(.assistant-strip-chip:not([hidden]))) { display: none; }
   & .workbench-bar[data-work-bar] { position: relative; }
   & .workbench-bar[data-work-bar] .work-line-row { grid-template-columns: minmax(0,1fr) minmax(0,680px) minmax(0,1fr); }
   & .workbench-bar[data-work-bar][data-open] { padding-top: 190px; }

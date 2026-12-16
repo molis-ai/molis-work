@@ -38,8 +38,16 @@ export function createLayout({ paintStrip, syncComposer, side, sideToggle, displ
     panel.dataset.side = sideOpen() ? "open" : "closed";
     sideToggle?.setAttribute("aria-expanded", String(sideOpen()));
     island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
+    lift();
     paintStrip(); syncComposer();
   };
+  // On a phone the right column is a sheet over the page's foot, where the conversation opens too: while both are, the sheet stands above it.
+  const lift = () => {
+    const both = window.innerWidth <= 760 && !panel.hidden && document.body.dataset.sideOpen === "true";
+    document.body.toggleAttribute("data-side-lifted", both);
+    if (both) document.body.style.setProperty("--side-lift", `${Math.round(window.innerHeight - island.getBoundingClientRect().top + panel.offsetHeight + GAP * 2)}px`);
+  };
+  if (panel) new ResizeObserver(lift).observe(panel);
   sideToggle?.addEventListener("click", () => {
     display.drawerOpen = !display.drawerOpen;
     paintLayout();

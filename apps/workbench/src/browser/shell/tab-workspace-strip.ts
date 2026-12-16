@@ -224,7 +224,7 @@ export function createStrip(
       }
       reserved += child.getBoundingClientRect().width;
     }
-    // 全部标签 takes room only while the tabs, at their narrowest, still do not fit (a phone always shows it, by CSS).
+    // 全部标签 takes room only while the tabs, at their narrowest, still do not fit; a phone, with one tab in front, shows it once there is any.
     const all = strip.querySelector<HTMLElement>(":scope > [data-tab-all]");
     const phone = window.matchMedia("(max-width: 760px)").matches;
     const min = tabShareMin(window.matchMedia("(max-width: 760px), (pointer: coarse)").matches),
@@ -250,7 +250,7 @@ export function createStrip(
     };
     // On a phone the titlebar's row scrolls when it cannot hold it all (workbench-navigation.ts); its edges fade like other scrollers.
     if (strip.hasAttribute("data-titlebar-tabs")) strip.toggleAttribute("data-overflow-fade", phone);
-    if (all) all.hidden = !phone;
+    if (all) all.hidden = !phone || !strip.querySelector("[data-tab-id]");
     let allotted = allot();
     const floor = hugs.reduce((sum, hug) => sum + Math.min(hug, min), 0);
     if (all && !phone && scrollKids.some((el) => el.matches(".tab-group,.tab-item")) && reserved + floor > allotted + 0.5) {

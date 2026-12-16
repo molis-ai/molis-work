@@ -115,6 +115,7 @@ const CRAFT_BAR_STYLES = `
     min-height: min(280px, var(--assistant-room-y)); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
+  ${ASSIST}[data-side-lifted] .assistant-panel { max-height: min(40dvh, var(--assistant-room-y)); }
   /* Maximised: up to the tab strip (the height is measured, assistant-stage.ts); the work surface and the side give way and come back as they were. */
   ${ASSIST} .assistant-panel[data-max] { height: var(--assistant-room-y); max-height: none; animation: none; }
   ${ASSIST}[data-assistant-max] :is([data-plugin-stage], [data-side-panel], .side-panel-divider) { visibility: hidden; }

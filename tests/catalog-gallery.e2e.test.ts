@@ -20,6 +20,7 @@ test("scrolling over a framed specimen reaches the bottom of the board without t
     await command("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: 0, deltaY }, sessionId);
   };
   await waitFor(`document.readyState === "complete" && ${bar}.contentDocument?.querySelector("[data-catalog-bar]")`);
+  await evaluate(`${board}.scrollTop = 0`);
   assert.ok(await evaluate(`${bar}.getBoundingClientRect().bottom > innerHeight`), "the bar starts below the fold");
   await wheel(bar, 400);
   await waitFor(`${bar}.getBoundingClientRect().bottom <= innerHeight`);

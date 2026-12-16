@@ -1,11 +1,11 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
-import type { AgentCollaborationSessionView, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
+import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { whenThere } from "./assistant-errors.js";
-import { inAssistantWorkEffect } from "./assistant-work-permissions.js";
+import { assistantWorkEnding, inAssistantWorkEffect } from "./assistant-work-permissions.js";
 import { agentContinuationStarts } from "../agent-continuation-starts.js";
 import { roundsOnItsOwn } from "./assistant-delegation.js";
 import { handoffBlocked, roundLimit } from "./assistant-saved-text.js";
@@ -19,7 +19,7 @@ const RUNTIME = "prologue";
 const SETTLED: readonly AgentCollaborationWaitState[] = ["satisfied", "failed", "expired"];
 type Ports = {
   store: AssistantStore; actorId: string; host(): Promise<AgentHost>;
-  start(work: StoredWork, text: string, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
+  start(work: StoredWork, wait: AgentCollaborationWait, current: () => boolean, continuedFrom?: AgentRunRef): Promise<{ run_id?: string } | unknown>;
   changed(work: StoredWork, current: () => boolean): Promise<void>;
   /** A live run, subagent, or board changed: signal the Home's `/api/events` SSE stream. */
   onProgress?(): void;
@@ -79,10 +79,19 @@ export class AssistantContinuations {
     return view?.wait?.by === "app" ? undefined : view;
   }
   async state(work: StoredWork, fallback: AssistantWorkState, inspectActual = false): Promise<AssistantWorkState> {
-    // A Send's hold over a conversation that has never run a round (its first start failed, with no model set up, say) stays, so no
-    // wait goes on with older words (ASC-34), but there is no turn under it to show as paused or running: it reads as not started.
-    if (work.continuation_hold === "input" && work.executor.kind === "assistant" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
-    if (work.continuation_hold && work.executor.kind === "assistant") return work.continuation_hold === "input" ? "paused" : work.continuation_hold;
+    // Handover ignores a hold, but still needs the receipt of an accepted stop.
+    if (work.delegated_by && work.executor.kind === "assistant" && this.ports.store.requests.pendingStops(this.ports.actorId, work.work_id).some(stop => stop.accepted)) return "needs-check";
+    const hold = !inspectActual && work.executor.kind === "assistant" && work.continuation_hold;
+    if (fallback === "needs-check" || fallback === "failed") {
+      // A stop can be final while a separate operation (including a memory
+      // write) still needs checking. Only the owner's receipt proves the stop.
+      if (hold !== "stopped") return fallback;
+      const end = await assistantWorkEnding(await this.ports.host(), work)?.read();
+      return end?.lifecycle === "ended" && end.ended_reason === "stopped" ? "stopped" : fallback;
+    }
+    // The hold blocks a stale continuation, but a failed first start has no turn to pause (ASC-34).
+    if (hold === "input" && fallback === "idle" && !this.ports.store.rounds(work.work_id, 1).length) return "idle";
+    if (hold) return hold === "input" ? "paused" : hold;
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";
     if (!["completed", "idle"].includes(fallback)) return fallback;
@@ -302,7 +311,7 @@ export class AssistantContinuations {
     this.enter(work.work_id);
     entered = true;
     try {
-      const started = await this.ports.start(live, view.wait.reason, current, session.latest_run?.ref);
+      const started = await this.ports.start(live, view.wait, current, session.latest_run?.ref);
       const runId = (started as { run_id?: unknown } | undefined)?.run_id;
       return typeof runId === "string" ? { run: { run_id: runId, session_id: request.session_id } } : later("assistant.not_started");
     } catch (error) {

@@ -61,10 +61,11 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
+  if (intent?.resume_wait === "subtask-update") return { kind: "subtask-update" };
   if (intent?.reask) return { kind: "reask" };
 }
 
-export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "publicWork"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
+export type AssistantDispatchLinks = Pick<AssistantWorkReads, "assistantPart" | "workObjects" | "stateSafely" | "executorGone" | "summary"> & Pick<AssistantRoundMaterials, "roundMaterials"> & Pick<AssistantMemoryBridge, "memoryForRound"> & Pick<AssistantNotices, "notice"> & { read(workId: string): Promise<AssistantWorkView>; continuations: Pick<AssistantContinuations, "withdraw" | "watch">; delegations: Pick<AssistantDelegations, "startPlaced"> };
 
 /** Stop a round and wait (a bounded while) until it has ended. */
 async function stopAndWait(adapter: { control(ref: AgentRunRef, control: { kind: "stop" }): Promise<unknown>; observe(ref: AgentRunRef, listener: (view: { phase: AgentRunView["phase"] }) => void): () => void }, ref: AgentRunRef): Promise<void> {
@@ -154,14 +155,14 @@ export class AssistantDispatch {
     const host = await this.ports.host();
     assertAssistantSessionSettled(host, work);
     const ending = assistantWorkEnding(host, work);
-    const finish = await ending?.begin("executor-changed", control);
+    const change = await ending?.begin("executor-changed", control);
     let sessionId = this.store.relations.forWork(identity(work)).filter(row => row.relation === "session" && row.object.kind === provider.session_kind).at(-1)?.object.id ?? null;
     if (!sessionId) {
       sessionId = await executor.createSession(work.title, mode);
       await control.beforeEffect(); control.assertCurrent();
       this.store.relations.link(identity(work), "session", { kind: provider.session_kind, id: sessionId, revision: null }, `助理把这项工作交给「${provider.title}」继续`);
     } else if (mode) await executor.setMode(sessionId, mode);
-    await finish?.();
+    await change?.finish();
     await control.beforeEffect(); control.assertCurrent();
     this.store.update(this.actorId, work.work_id, null, { executor: { kind: "plugin", plugin_id: provider.plugin_id, title: provider.title, session_id: sessionId }, pending_handover: true });
   }
@@ -176,7 +177,7 @@ export class AssistantDispatch {
         case "report": return { author, kind: event.kind, tasks: event.tasks.map(({ title, outcome }) => ({ title, outcome })) };
         case "handback": return { author, kind: event.kind, results: event.results, pending: event.pending };
         case "scheduled": return { author, kind: event.kind, text: round.text };
-        case "parked-answer": case "reask": return { author, kind: event.kind };
+        case "parked-answer": case "reask": case "subtask-update": return { author, kind: event.kind };
         default: return { author, text: round.text };
       }
     });
@@ -482,7 +483,7 @@ export class AssistantDispatch {
     if (outcome === "started" && !quiet) this.link.notice(work, "running");
     // Only this Send's unchanged draft is consumed; a later saved draft stays while the work moves to the top.
     const updated = !current || current() ? this.store.update(this.actorId, work.work_id, null, draftCurrent?.() ? { draft: "" } : {}) : this.store.get(this.actorId, work.work_id);
-    return { work: this.link.publicWork(updated, await this.link.stateSafely(updated)), outcome, run_id: runId };
+    return { work: await this.link.summary(updated), outcome, run_id: runId };
   }
 
   /** Every action this scope offers to agents, by whether it can run now. The Host re-checks each one at start and at dispatch. */

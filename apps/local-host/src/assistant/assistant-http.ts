@@ -24,7 +24,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { agentSubagentCommandSchema, type AgentSubagentCommand } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantControl, type AssistantTakeBack, type AssistantHandover, type AssistantPageCardInput, type AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { dispatchNativePluginJsonHttp, type NativePluginJsonResult, readNativePluginBytes, writeNativePluginJsonResponse } from "../native-plugin-http.js";
 import { CONVERSATION_ATTACHMENT_LIMITS } from "@molis-ai/molis-work-contracts/services/materials";
 import { readText, pageLocale, type WebLocale } from "../web-locale.js";
@@ -418,7 +418,13 @@ export const assistantPanelActions = {
     rules: await of(entry).service.followUps.addRule({ ...rule, surfaces: rule.surfaces ?? [], except: rule.except ?? [] }, assistantPermissionCaller(caller, entry.page), rule_id) })),
   removeRule: panel("rules.remove", "local_write", "删除提醒规则", ofRule, (entry, { rule_id }) => ({ rules: of(entry).service.followUps.removeRule(rule_id) })),
   control: panel("works.control", "local_write", "暂停、继续、停止或撤回", ofWork,
-    (entry, input, caller) => of(entry).service.control(input.work_id, pageBody<AssistantControl>(input.body), assistantPermissionCaller(caller, entry.page))),
+    async (entry, input, caller) => {
+      const service = of(entry).service, control = assistantPermissionCaller(caller, entry.page);
+      if (input.body.kind === "check-stop" && typeof input.body.request_id === "string") {
+        return service.subtaskReports.checkStop(input.work_id, input.body.request_id, control);
+      }
+      return service.control(input.work_id, pageBody<AssistantControl>(input.body), control);
+    }),
   draft: panel("works.draft", "local_write", "保存输入草稿", ofWork,
     (entry, input) => {
       const { draft, expected_draft_revision } = pageBody<{ draft: string; expected_draft_revision?: number }>(input.body);
@@ -429,7 +435,7 @@ export const assistantPanelActions = {
   mode: panel("works.mode", "local_write", "设定执行方的后续模式", ofWork,
     (entry, input) => of(entry).service.dispatcher.setExecutorMode(input.work_id, String(input.body.mode ?? ""))),
   takeBack: panel("works.take_back", "local_write", "收回委托的子任务", ofWork,
-    (entry, input, caller) => of(entry).service.takeBack(input.work_id, assistantPermissionCaller(caller, entry.page))),
+    (entry, input, caller) => of(entry).service.takeBack(input.work_id, pageBody<AssistantTakeBack>(input.body), assistantPermissionCaller(caller, entry.page))),
   undo: panel("works.undo", "local_write", "撤销一项已做的操作", ofItem,
     async (entry, input, caller) => of(entry).service.outcomes.undo(input.work_id, input.item, cardDecision(entry, caller))),
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,

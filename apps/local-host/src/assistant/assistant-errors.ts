@@ -13,6 +13,13 @@ export const assistantErrors = defineErrorCodes("assistant", {
   pending_request: "check_result", needs_check: "check_result",
 });
 
+/** The control was handed to the owner. Only the original receipt can settle the request. */
+export function pendingSubtaskReceipt(cause: unknown, message = "Check the original subtask request before continuing."): ActionError {
+  const failure = assistantErrors.pending_request(message, { key: "workbench.subtask-conversation.unknown" });
+  failure.cause = cause;
+  return failure;
+}
+
 /** Only a refusal from the question or execution owner frees a submitted request for another attempt. */
 export function controlRefused(error: unknown): boolean {
   if (!(error instanceof ActionError)) return false;

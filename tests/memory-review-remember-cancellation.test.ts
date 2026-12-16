@@ -116,6 +116,8 @@ for (const { boundary, action } of scenarios) {
       assert.equal(controlled.work.state, action === "stop" ? "stopped" : "paused");
       assert.equal(current.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).continuation_hold, action === "stop" ? "stopped" : "paused");
       if (action === "stop") {
+        assert.equal((await current.service.list()).find(work => work.work_id === sent.work.work_id)?.state, "stopped",
+          "a stopped conversation also stays stopped in the list while the memory owner checks the write");
         assert.equal(lifecycleAtStop, "ending", "the delegation is ending before the original Run processes Stop");
         await untilSetup(async () => (await workDelegation())?.lifecycle === "ended" || undefined, "the delegation ends on the Run receipt while the memory owner is still held");
         const receipt = await adapter.read({ session_id: sent.work.session_id!, run_id: sent.run_id! });

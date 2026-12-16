@@ -4,7 +4,8 @@ import type { CharacterRoleCatalog } from "@molis-ai/molis-work-contracts/module
 import { roleKey } from "./assistant-characters.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import type { AgentReportRange } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { takeBackAssistantWork } from "./assistant-work-control.js";
+import { partSteps } from "./assistant-subtask-binding.js";
+import { takeBackAssistantWork, type BoundExecutor } from "./assistant-work-control.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantErrors, delegationError, whenThere } from "./assistant-errors.js";
 import { eventBehind } from "./assistant-line-actions.js";
@@ -15,7 +16,7 @@ import type { AgentConversationBoardPort, AgentBoardCell } from "@molis-ai/molis
 import { isTerminalAgentPhase, planTextMaterial, type AgentActionReviewControl, type AgentDelegatedWork, type AgentDelegation, type AgentDelivery, type AgentRunView, type AgentRuntimeAdapter, type AgentTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
-import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, AssistantSavedText, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCharacter, AssistantCharacterRef, AssistantMaterial, AssistantSavedText, AssistantSubtaskBinding, AssistantWork, AssistantWorkState, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { handoffBlocked, roundLimit, savedFailure } from "./assistant-saved-text.js";
 import type { AssistantStore, StoredRound, StoredWork } from "./assistant-store.js";
 import { identity } from "./assistant-relations.js";
@@ -41,8 +42,6 @@ export function roundsOnItsOwn(rounds: readonly Pick<StoredRound, "written_by" |
 }
 const RUNTIME = "prologue";
 const ENDED: readonly string[] = ["succeeded", "failed", "cancelled"];
-/** A part's steps on its delegating work's graph: the one it was handed out as, and those named after it (follow-ups, the person's rounds). */
-const partSteps = (nodes: readonly AgentBoardCell[], child: StoredWork) => nodes.filter(node => node.node_id === child.delegated_by!.node_id || node.node_id.startsWith(`${child.delegated_by!.node_id}.`));
 /** A part with a step not yet ended still has something to do, or waits on the person: its delegating work waits for it. */
 const open = (steps: readonly AgentBoardCell[]) => steps.filter(step => !ENDED.includes(step.state));
 const followUps = (steps: readonly AgentBoardCell[]) => steps.filter(step => /\.f\d+$/.test(step.node_id)).length;
@@ -237,7 +236,7 @@ export class AssistantDelegations {
           const control = assistantEndControl(store, child, { assertCurrent, beforeEffect: async () => assertCurrent() });
           await stopOriginalRun(host.adapter(RUNTIME), latest.ref, control);
           // The stopped child loses its pending approvals even if the parent stopped during settlement.
-          host.reviews.cancelPending(latest.ref.run_id, "委托它的工作停止了这个子任务");
+          host.reviews.cancelPending(latest.ref.run_id, { code: "actions.cancelled", text_key: "workbench.assistant-review.child-stopped" });
           assertCurrent();
         }
         return view(store.get(actorId, child.work_id), await (await this.#graphs(host)).read(child.delegated_by!.taskboard_id), host);
@@ -285,14 +284,22 @@ export class AssistantDelegations {
     const children = this.ports.store.delegatedBy(this.ports.actorId, work);
     if (!children.length) return [];
     const host = await this.ports.host(), nodes = await (await this.#graphs(host)).read(work.taskboard_id!);
-    return Promise.all(children.map(async child => ({ work_id: child.work_id, title: child.title, state: await this.ports.stateOf(host, child), follow_ups: followUps(partSteps(nodes, child)), created_at: child.created_at,
-      ...(child.delegated_by?.taken_back_at ? { taken_back: true } : {}), ...(child.serves?.length ? { serves: child.serves.map(one => ({ ...one })) } : {}), ...(child.line_event ? { line_event: true as const } : {}) })));
+    return Promise.all(children.map(async child => {
+      const parts = partSteps(nodes, child);
+      const steps = parts.flatMap(node => node.session_id && node.session_id === child.session_id
+        ? [{ task_id: node.node_id, session_id: node.session_id }] : []);
+      return { work_id: child.work_id, title: child.title, state: await this.ports.stateOf(host, child), follow_ups: followUps(parts), created_at: child.created_at,
+        ...(steps.length ? { steps } : {}), ...(child.delegated_by?.taken_back_at ? { taken_back: true } : {}),
+        ...(child.serves?.length ? { serves: child.serves.map(one => ({ ...one })) } : {}), ...(child.line_event ? { line_event: true as const } : {}) };
+    }));
   }
 
   /** The person ends what of a part is not done: its round can no longer report on it (the generation moved on). */
   async #endOpen(work: StoredWork, note: string, control?: AgentActionReviewControl): Promise<void> {
     const host = await this.ports.host(), graphs = await this.#graphs(host), { taskboard_id } = work.delegated_by!;
-    for (const step of open(partSteps(await graphs.read(taskboard_id), work))) {
+    const steps = open(partSteps(await graphs.read(taskboard_id), work));
+    if (steps.some(step => step.session_id !== work.session_id)) throw assistantErrors.stale("The original step has been reassigned", { key: "workbench.assistant-board.stale" });
+    for (const step of steps) {
       const end = () => graphs.end({ taskboard_id, node_id: step.node_id, note, actor_id: this.ports.actorId });
       if (control) await inAssistantWorkEffect(host.adapter(RUNTIME), control, end);
       else await end();
@@ -323,9 +330,8 @@ export class AssistantDelegations {
    * the person ends what of the part is not done (its round can no longer report on it); nothing is handed to the
    * delegating work's session, whose rounds stand on its own root (§6.0k).
    */
-  async takeBack(childId: string, caller?: AgentActionReviewControl): Promise<AssistantWorkView> {
-    const child = this.ports.store.get(this.ports.actorId, childId);
-    return takeBackAssistantWork(child, this.parentOf(child), { ...this.ports, endOpen: (work, control) => this.#endOpen(work, TAKEN_BACK_NOTE, control) }, caller);
+  takeBack(binding: AssistantSubtaskBinding, executor: BoundExecutor, caller?: AgentActionReviewControl) {
+    return takeBackAssistantWork(binding, { ...this.ports, executor, endOpen: (work, control) => this.#endOpen(work, TAKEN_BACK_NOTE, control) }, caller);
   }
 
   /** The person closed an interrupted round of a part: what of it was not done ends as theirs, and its delegating work may go on. */

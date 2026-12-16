@@ -1040,6 +1040,8 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
     const stopped = await f.service.control(sent.work.work_id, { kind: "stop" });
     assert.equal(stopped.work.state, "stopped");
+    const listed = async () => (await f.service.list()).find(item => item.work_id === sent.work.work_id)?.state;
+    assert.equal(await listed(), "stopped", "the work list agrees with the conversation while the effect is unresolved");
     const originalRun = { session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! };
     const originalView = await f.adapter.read(originalRun);
     assert.equal(originalView.phase, "reconcile-required");
@@ -1056,6 +1058,8 @@ test("APR-08/11 ADH-12: stopping a change preserves the original unknown effect,
     finish();
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
+    assert.equal(settled.work.state, "stopped", "the owner's late receipt does not restart this work");
+    assert.equal(await listed(), "stopped");
     assert.equal(settled.objects.some(object => object.relation === "result"), false, "the old grant cannot publish a result relation");
     const receipt = await until(async () => {
       await f.queue.refresh(f.project.project_id);

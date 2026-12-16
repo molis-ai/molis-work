@@ -9,7 +9,7 @@ import { icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui
 
 export const LINGGUANG_UI_CONTRIBUTION_ID = "io.molis.work.lingguang.ui.v1";
 
-export type LingguangUiSurface = "directory" | "workbench" | "side";
+export type LingguangUiSurface = "workbench" | "side";
 
 export interface LingguangUiPrimitives {
   escape(value: unknown): string;
@@ -25,7 +25,6 @@ export const lingguangUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "灵光",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     // The same stage as a side panel tab: jot an idea down beside whatever else is open (specs/archive/side-panel).
     { surface_id: "side", target_slot_id: "workbench.side", format: "declarative-html" },
@@ -37,8 +36,6 @@ export const lingguangUiContribution: UiContribution<LingguangUiModel> = {
   descriptor: lingguangUiDescriptor,
   render(request: UiRenderRequest<LingguangUiModel>): string {
     switch (request.surface as LingguangUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
       case "side":
         return renderLingguangWorkbench(request.model);

@@ -54,6 +54,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
+  // The destination shows the person's project name verbatim, including the demo project's Chinese name.
+  if (locale === "en") await browser.web.post(`/api/settings/projects/${projectId}/rename`, { display_name: "Image studio" });
   const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
   const baseUrl = `${provider.origin}/v1`;
   const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
@@ -84,6 +86,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
   assert.ok(text.includes(locale === "zh" ? "描述你想要的图片" : "Describe your image"));
   if (locale === "en") {
+    assert.ok(text.includes("Image studio"));
     const labels = await evaluate<string>(`[...document.querySelectorAll("[data-images=workbench] [placeholder], [data-images=workbench] [aria-label], [data-images=workbench] [title]")]
       .flatMap(control => ["placeholder", "aria-label", "title"].map(name => control.getAttribute(name))).join(" ")`);
     assert.doesNotMatch(text + labels, /\p{Script=Han}/u, "the initial English page and its controls use the selected locale");

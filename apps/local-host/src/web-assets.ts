@@ -172,7 +172,7 @@ export function createLocalWebAssets(ports: {
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-frame.js"
-        ? { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8" }
+        ? { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8", compact: true }
       : pathname === "/assets/molis-work-workbench.js"
         ? { body: renderMolisWorkWorkbenchClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-mainline.js"

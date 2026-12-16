@@ -194,7 +194,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
 
   async readSession(session: AgentSessionRef): Promise<AgentSessionView> {
     const record = await this.#store.loadSession(session.session_id);
-    const latest = record.runs.at(-1), view = latest ? structuredClone(this.#store.requireRun(latest.run_id).view) : null;
+    const latest = record.runs.at(-1), view = latest ? structuredClone(this.#store.current(this.#store.requireRun(latest.run_id))) : null;
     // Read only while no round is live (ended, or stopped for checking): what a live round takes is its own (specs/ai-input-receipts D31).
     const queued = view && !isTerminalOrReconcilingAgentPhase(view.phase) ? undefined : await this.#runtime.sessions.queued?.(session.session_id);
     return {

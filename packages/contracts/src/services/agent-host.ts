@@ -118,7 +118,7 @@ export type {
   AgentSessionView,
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
-export { agentRunPatch, applyAgentRunFrame } from "./agent-host-run-stream.js";
+export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";
 export type {
   AgentReviewKind,

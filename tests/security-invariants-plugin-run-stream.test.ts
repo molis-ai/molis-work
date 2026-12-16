@@ -2,15 +2,13 @@
 import assert from "node:assert/strict";
 import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
-import { fileURLToPath } from "node:url";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
-import { buildSync } from "esbuild";
 import { PrologueAgentAdapter, runViewVersion, type PrologueEvent } from "@molis-ai/molis-work-service-agent-host";
 import { roundHandle, waitForRunChange } from "@molis-ai/molis-work-service-agent-host/testing";
 import { agentRunPatch, applyAgentRunFrame, type AgentRunStreamFrame, type AgentRunView, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { SKILLS_PROVIDER_ID, skillCatalogActions } from "@molis-ai/molis-work-contracts/services/skills";
-import type { UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
 import { followPluginRun } from "../apps/local-host/dist/plugin-run-stream.js";
 
 const owner = { project_id: "project-one", plugin_id: "plugin-one", install_id: "install-one", actor_id: "person-one" };
@@ -121,6 +119,10 @@ test("streaming text-delta does not resend unchanged fact collections or empty l
     role_id: "reader",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] },
   });
+  emit!({ type: "text-delta", text: "nobody listening" });
+  const latest = (await adapter.readSession(created)).latest_run;
+  assert.equal(latest?.turns.at(-1)?.text, "nobody listening");
+  assert.deepEqual(latest?.turns, (await adapter.read(run)).turns);
   const following = followPluginRun(grant.page, adapter, created, run, output);
   const current = () => frames.reduce<AgentRunView | undefined>(applyAgentRunFrame, undefined)!;
   await waitForFrame(() => frames.length >= 1);
@@ -403,18 +405,77 @@ test("S-plugin-run-stream: the plugin page guard admits the stream request of an
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
 
+const { frameRunFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/run-stream.js") =
+  browserModule("plugin-frame/run-stream", { AbortController, URLSearchParams, TextDecoder, queueMicrotask });
+
+test("one upstream per page and round replays the newest view until its last subscriber leaves", async () => {
+  const lifetime = new AbortController();
+  const sent: { signal: AbortSignal; write(frame: AgentRunStreamFrame): void; close(): void }[] = [];
+  const follower = frameRunFollower("/api/host/plugin-run-stream", async (_, init) => {
+    const signal = init!.signal!;
+    return new Response(new ReadableStream<Uint8Array>({ start(controller) {
+      signal.addEventListener("abort", () => controller.close(), { once: true });
+      sent.push({signal, write: frame => controller.enqueue(new TextEncoder().encode("data: " + JSON.stringify(frame) + "\n\n")), close: () => controller.close()});
+    } }));
+  }, lifetime.signal);
+  const events: string[] = [];
+  const follow = (name: string) => follower.follow(session, run, v => events.push(name + "-" + v.phase), end => events.push(name + "-" + end));
+  const stop = follow("first");
+  const stopEarly = follow("early");
+  stopEarly();
+  assert.equal(sent.length, 1);
+  sent[0]!.write({type:"view",view:view({})});
+  await setImmediate();
+  let snapshot: AgentRunView | undefined;
+  const broken = follower.follow(session, run, value => {
+    snapshot = value;
+    throw new Error("consumer left");
+  }, end => events.push("broken-" + end));
+  const second = follow("second");
+  await setImmediate();
+  broken();
+  assert.ok(snapshot && Object.isFrozen(snapshot) && Object.isFrozen(snapshot.turns));
+  assert.deepEqual(events, ["first-running","broken-false","second-running"]);
+  stop();
+  assert.equal(sent[0]!.signal.aborted,false);
+  sent[0]!.write({type:"patch",fields:{phase:"completed"}});
+  sent[0]!.write({type:"end"});
+  sent[0]!.close();
+  await setImmediate();
+  assert.deepEqual(events.slice(3), ["second-completed","second-true"]);
+  second();
+  const old = follow("old");
+  old();
+  assert.equal(sent[1]!.signal.aborted,true);
+  follow("new");
+  await setImmediate();
+  follow("also");
+  follower.follow(session,{...run,run_id:"other"},()=>{});
+  assert.equal(sent.length, 4, "a stale stream closing must leave its replacement and other rounds alone");
+  lifetime.abort();
+  await setImmediate();
+  assert.ok(sent.slice(1).every(call => call.signal.aborted));
+  assert.equal(events.length,5);
+});
+
+test("a refused response releases its unread body before another subscription to the same round", async () => {
+  let calls = 0, cancelled = 0, delivered = 0;
+  const follower = frameRunFollower("/api/host/plugin-run-stream", async () => {
+    if (++calls === 1) return new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode("unavailable")); },
+      cancel() { cancelled++; },
+    }), { status: 503 });
+    return new Response('data: {"type":"end"}\n\n');
+  }, new AbortController().signal);
+  const next = () => new Promise<boolean>(resolve => follower.follow(session, run, () => { delivered++; }, resolve));
+  assert.equal(await next(), false);
+  assert.equal(cancelled, 1);
+  assert.equal(await next(), true);
+  assert.equal(delivered, 0);
+  assert.equal(calls, 2);
+});
+
 test("frameRunFollower does not invoke done when frame lifetime aborts, and reports server end vs cut", async () => {
-  const bundled = buildSync({
-    entryPoints: [fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/run-stream.ts", import.meta.url))],
-    bundle: true,
-    write: false,
-    format: "esm",
-    platform: "browser",
-    target: "es2022",
-  }).outputFiles[0]!.text;
-  const { frameRunFollower } = await import(`data:text/javascript;base64,${Buffer.from(bundled).toString("base64")}`) as {
-    frameRunFollower: (path: string, fetchFrame: typeof fetch, lifetime: AbortSignal) => UiRunFollower;
-  };
   const encode = (frames: AgentRunStreamFrame[]) => new ReadableStream<Uint8Array>({
     start(controller) {
       const encoder = new TextEncoder();

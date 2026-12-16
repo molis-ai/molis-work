@@ -146,6 +146,27 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
   }
 });
 
+test("The Workflows palette and the first station show the shared Artifacts name in all three languages", async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { command, sessionId, navigate, origin, projectId } = browser;
+  const frame = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}`);
+  for (const [locale, label] of [["zh", "成果"], ["en", "Artifacts"], ["ja", "成果物"]] as const) {
+    await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${next}` }, sessionId));
+    await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+    await frame.click("[data-wf-action=new]");
+    const add = "[data-wf-action=append][data-wf-plugin=artifacts]";
+    await frame.waitFor(`document.querySelector('${add}')`);
+    assert.equal(await frame.evaluate(`document.querySelector('${add} span').textContent`), label);
+    await frame.click(add);
+    await frame.waitFor("document.querySelector('[data-wf-station] .wf-station__name')");
+    assert.equal(await frame.evaluate("document.querySelector('[data-wf-station] .wf-station__name').textContent"), label);
+    await frame.click("[data-wf-action=back]");
+    await frame.waitFor("document.querySelector('[data-workflows=workbench]').dataset.wfMode === 'list'");
+  }
+});
+
 test("Workflows embeds the fixed version chosen as its first step in the current project", async t => {
   const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
   if (!browser) return;

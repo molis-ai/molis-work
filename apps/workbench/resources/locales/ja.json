@@ -9850,7 +9850,7 @@
     "workbench.provider.acceptance": "要件・根拠・承認",
     "workbench.provider.characters": "ロール",
     "workbench.provider.action-usages": "機能の利用状況",
-    "workbench.provider.artifacts": "成果物",
+    "common.provider.artifacts": "成果物",
     "workbench.provider.artifacts-plugin-sdk": "{plugin} · 成果物",
     "workbench.provider.automation-adoption": "プロジェクトの自動化提案",
     "workbench.provider.sessions": "外部セッション",

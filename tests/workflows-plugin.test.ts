@@ -384,7 +384,7 @@ test("成果库里的一版可以作为一次运行的起点，带着 owner 预�
     } finally { releasePages(); }
     const stations = (await call("GET", "/workflows")).body.stations as Array<{ plugin: string; supported: boolean; receives?: boolean }>;
     assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true,
-      provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "workbench.provider.artifacts" } },
+      provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "common.provider.artifacts" } },
       can_start_blank: false, receives: false });
     assert.equal(stations.find(station => station.plugin === "pages")?.receives, true);
 

@@ -62,8 +62,8 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
   const adapter = await make();
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    const snapshot = compactionAnswer(body);
-    if (snapshot !== undefined) return response(snapshot);
+    const working = compactionAnswer(body);
+    if (working !== undefined) return response(working);
     assert.ok(body.tools?.length, "only a builder turn can advance the board");
     calls++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);

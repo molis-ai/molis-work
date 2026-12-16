@@ -8,7 +8,7 @@ import { join } from "node:path";
 import vm from "node:vm";
 import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
-import { createUiRequest } from "@molis-ai/molis-work-ui-host";
+import { createUiFailureView, createUiRequest } from "@molis-ai/molis-work-ui-host";
 import { DATASET_CLIENT_FACTORY_SCRIPT, datasetActions as actions, datasetManifest, DATASET_ACTION_PERMISSIONS, parseCsv, renderDatasetWorkbench, toCsv, DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
@@ -844,12 +844,15 @@ async function mountDatasetClient(
     newKey: () => `k-${Date.now()}-${Math.random()}`,
     readText: pageTextForPacks("zh", chinesePagePacks("dataset")),
   }, UI_HOST_CLIENT_CODES);
+  // The page's helper is the request call with the shared failure view on it.
+  const view = createUiFailureView({ createElement: tag => new DatasetDomNode(tag) as never, copy: async () => {}, readText: pageTextForPacks("zh", chinesePagePacks("dataset")),
+    setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
   const molisWorkRequest = Object.assign(
     async (url: string, init: Record<string, unknown> = {}) => {
       const run = () => uiRequest(url, init as never);
       return options.intercept ? options.intercept(url, init, run) : run();
     },
-    uiRequest,
+    uiRequest, { text: view.text, show: view.show, toast: view.toast },
   );
 
   const fakeDocument = {

@@ -118,7 +118,7 @@ export function createPptActionHandlers(ports: PptActionPorts): ActionHandlerBin
   // The text an outline is made from: what was pasted, or a document as Markdown with its title as the deck title.
   const outlineSource = async (input: OutlineInput, caller: ActionCallContext): Promise<string> => {
     if (input.text !== undefined) return input.text;
-    if (!ports.readPage) throw new ActionError("actions.connection_required", "No document reader connected for the outline", { text_key: "ppt.actions.pages-unavailable" });
+    if (!ports.readPage) throw new ActionError("actions.unavailable", "No document reader for the outline", { text_key: "ppt.actions.pages-unavailable" });
     const page = await ports.readPage(input.page_id!, caller, input.page_source);
     const body = page.body.trim();
     return /^#\s/u.test(body) ? body : `# ${page.title}\n\n${body}`;

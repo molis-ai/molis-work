@@ -34,7 +34,12 @@ export function installOutline(page: PptPage): void {
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
     errorBox.hidden = false;
-    molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => { endOutline(); box?.close(); void page.loadList(); } });
+    // Checking reads the open deck again (its slides and version), as a manual refresh does; once read, the next ask is a new one.
+    molisWorkRequest.show(errorBox, error, uiText.text("ppt.error.request"), { check_result: () => {
+      endOutline();
+      void page.refresh({ trigger: "manual", signal: page.host.scope.signal })
+        .then(() => { asked = null; box?.close(); }, (next: unknown) => showOutlineFailure(next));
+    } });
     if (reply !== undefined) {
       const original = document.createElement("span");
       original.className = "ppt-outline-reply";

@@ -484,7 +484,6 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .info-tab:active { transform: scale(.98); }
   ${ASSIST} .assistant-segment { transition: background-color var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), box-shadow var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   /* Moving between works: the new work's content arrives; a drawer slides from its edge; the list grows from its button. */
-  ${ASSIST} .assistant-panel[data-arrive] :is(.assistant-thread, .assistant-side) { animation: craft-rise var(--dur-move) var(--ease-quint); }
   ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-side { animation: assistant-drawer var(--dur-move) var(--ease-quint); }
   @keyframes assistant-drawer { from { opacity: .6; transform: translateX(16px); } to { opacity: 1; transform: none; } }
   ${ASSIST} .assistant-works:not([hidden]) { transform-origin: top right; animation: craft-drop var(--dur-move) var(--ease-quint); }
@@ -522,10 +521,11 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
   /* Copy an answer: it appears with the pointer over the round (always on touch) and says when it is done. */
   ${ASSIST} .assistant-copy { align-self: flex-start; position: relative; margin: -6px 0 0 -6px; height: 22px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
-    opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
+    opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
   ${ASSIST} :is(.assistant-copy, .assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
-  ${ASSIST} :is(.assistant-round:hover .assistant-copy, .assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; }
+  ${ASSIST} .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
+  ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
   ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
   ${ASSIST} .assistant-copy[data-copy=done] { color: var(--hue-green-fill); }
   @media (hover: none) { ${ASSIST} .assistant-copy { opacity: 1; } }
@@ -574,7 +574,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* News alone is a quiet bell; a number means something waits for the person. */
   /* The work's own menu: where it belongs, who carries it, handing over, usage. */
   /* A long message of the person's folds after six lines. */
-  ${ASSIST} .assistant-msg--user[data-folded] { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; }
+  ${ASSIST} .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
+  ${ASSIST} [data-fold-tail][hidden="until-found"] { display: block; }
   ${ASSIST} .assistant-msg-more { align-self: flex-end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
   ${ASSIST} .assistant-msg-more:hover { color: var(--ink); }
   ${ASSIST} .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }

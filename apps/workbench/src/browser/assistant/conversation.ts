@@ -5,6 +5,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import { ASSISTANT_REPLY_KIND } from "@molis-ai/molis-work-contracts/services/contextual";
 import { createAssistantCodeGrow } from "../../scripts/client/assistant-code-grow.js";
+import { historyFolds, searchableCode } from "./folds.js";
 import { createMaterialTitle } from "./attachments.js";
 import type { createConnection } from "./connection.js";
 import type { createReceipts } from "./receipts.js";
@@ -46,7 +47,8 @@ export function createConversation({
   /* ─── Showing a thing: the side panel previews it when it is there, otherwise it opens where it lives ─── */
   // The side panel claims the request (preventDefault); unclaimed, the object opens in its own surface as before.
   // The highlighter is shared with the server and describes only the DOM operations it uses.
-  const { bindMore, growCode, paint: paintCode } = createAssistantCodeGrow(globalThis.t.text) as unknown as {
+  const folds = historyFolds();
+  const { bindMore, growCode, paint: paintCode } = createAssistantCodeGrow(globalThis.t.text, figure => searchableCode(figure as unknown as HTMLElement)) as unknown as {
     bindMore(figure: HTMLElement): void; paint(figure: HTMLElement): void;
     growCode(kept: Element, next: Element): boolean;
   };
@@ -67,7 +69,9 @@ export function createConversation({
     root.querySelectorAll<HTMLElement>(".assistant-code:not([data-bound])").forEach((figure) => {
       figure.dataset.bound = ""; const copy = figure.querySelector<HTMLButtonElement>(".assistant-code-copy")!;
       copy.addEventListener("click", () => copyFrom(copy, () => figure.dataset.code!));
-      bindMore(figure); if (figure.dataset.paint) paintCode(figure);
+      bindMore(figure);
+      if (figure.dataset.paint) paintCode(figure);
+      else searchableCode(figure);
     });
   };
   const bindText = (root: HTMLElement) => {
@@ -332,20 +336,13 @@ export function createConversation({
           });
           put(copy);
         }
-        // A long message of the person's folds after a few lines; the whole of it is one click away.
-        if (kind === "user" && (turn.text.length > 240 || turn.text.split("\n").length > 6)) {
-          if (!bubble.hasAttribute("data-unfolded")) bubble.setAttribute("data-folded", "");
-          const more = keyed(node, "data-entry", "fold:" + turn.turn_id, () => {
-            const btnEl = el("button", "assistant-msg-more"); btnEl.type = "button";
-            btnEl.addEventListener("click", () => {
-              const folded = bubble.hasAttribute("data-folded");
-              bubble.toggleAttribute("data-folded", !folded); bubble.toggleAttribute("data-unfolded", folded);
-              btnEl.textContent = folded ? globalThis.t.text("workbench.assistant-conversation.collapse") : globalThis.t.text("workbench.assistant-conversation.show-all");
-            });
-            return btnEl;
-          });
-          if (!more.textContent) more.textContent = bubble.hasAttribute("data-folded") ? globalThis.t.text("workbench.assistant-conversation.show-all") : globalThis.t.text("workbench.assistant-conversation.collapse");
-          put(more);
+        if (kind === "user") {
+          const sent = session.justSent;
+          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === sent.request : round.run_id === sent.run);
+          if (fresh || live) bubble.dataset.fresh = "";
+          if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
+          const more = bubble.nextElementSibling;
+          if (more instanceof HTMLElement && more.dataset.entry === "fold:" + entry.key) put(more);
         }
         if ((kind === "user" || kind === "host") && carried) { put(carried); carried = null; }
       } else run.push(entry.item);
@@ -376,5 +373,7 @@ export function createConversation({
     return node;
   };
 
-  return { removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
+  const reset = () => { lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
+  const dispose = () => { reset(); scrollOwner()?.dispose(); };
+  return { reset, dispose, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
 }

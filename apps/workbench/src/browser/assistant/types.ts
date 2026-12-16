@@ -84,6 +84,7 @@ export interface Session {
   urgentWorks: Set<string>;
   unreadWorks: Set<string>;
   askedIn: string | null;
+  justSent?: { work: string; run?: string; request: string };
   unseen: boolean;
 }
 export interface Selection {

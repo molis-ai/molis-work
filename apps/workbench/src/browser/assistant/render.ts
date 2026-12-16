@@ -54,13 +54,14 @@ interface Options {
   thread: HTMLElement;
   session: Session;
   heading: ReturnType<typeof createHead>;
+  reading: ReturnType<typeof import("./reading.js").readingPlaces>;
   setPanel: (open: boolean) => void;
 }
 
 export function createRender({
   panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
   showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
-  info, conversation, thread, session, heading,
+  info, conversation, thread, session, heading, reading,
 }: Options) {
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
@@ -90,8 +91,8 @@ export function createRender({
     if (at !== lastReply.work) { const asked = Boolean(at) && session.askedIn === at; lastReply = { work: at, reply: asked ? "" : reply }; if (!asked) { if (at) session.askedIn = null; return; } }
     if (reply && reply !== lastReply.reply) { lastReply.reply = reply; session.askedIn = null; if (panel && panel.hidden) host.lineConversation?.({ unread: true }); }
   };
+  let shownRound: Round | undefined;
   const render = () => {
-    const before = conversation.nearBottom() ? null : thread.scrollHeight;
     const work = session.view && session.view!.work.work_id === session.curId ? session.view!.work : null;
     if (work) {
       const index = session.works.findIndex((row) => row.work_id === work.work_id);
@@ -216,7 +217,13 @@ export function createRender({
       thread.append(box);
     }
     info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work);
-    if (before === null) conversation.scrollOwner()?.pin(); else if (thread.scrollHeight > before + 4) session.unseen = true;
+    const latest = rounds.at(-1);
+    if (!reading.show()) {
+      if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
+      else if (shownRound && latest && (latest.run_id !== shownRound.run_id || latest.phase !== shownRound.phase ||
+        latest.turns.at(-1)?.text !== shownRound.turns.at(-1)?.text || latest.activity.length !== shownRound.activity.length)) session.unseen = true;
+    }
+    shownRound = latest;
     heading.paintJump();
   };
 
@@ -226,6 +233,7 @@ export function createRender({
   const renderLive = (round: Round, textOnly: boolean, stable: StableReply) => {
     const work = session.view?.work;
     if (!work || work.work_id !== session.curId) return;
+    shownRound = round;
     if (!textOnly || !conversation.appendReply(work, round, stable)) conversation.renderRound(work, round, true);
     if (!textOnly) {
       receipts.paint(round);

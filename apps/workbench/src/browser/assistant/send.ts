@@ -90,6 +90,7 @@ export function createSend({
       const visible = sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
       retainSent(res.work); materials.takeMaterials(intent, visible);
       if (visible && !intent.projectOnce) {
+        session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
         if (!intent.work) { editorState.handedOver = true; session.askedIn = res.work.work_id; } session.curId = res.work.work_id; remember();
         if (targeting.pendingChar === intent.character) targeting.pendingChar = undefined;
         if (targeting.nextChar === intent.character) targeting.nextChar = undefined;

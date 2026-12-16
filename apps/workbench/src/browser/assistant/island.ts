@@ -16,6 +16,7 @@ import { createMaterials } from "./materials.js";
 import { createNotices } from "./notices.js";
 import { createPageMessages } from "./page-messages.js";
 import { createPermissions } from "./permissions.js";
+import { readingPlaces } from "./reading.js";
 import { createReceipts } from "./receipts.js";
 import { createRecipients } from "./recipients.js";
 import { createRender, problemOf } from "./render.js";
@@ -92,7 +93,7 @@ export function createAssistant(host: Host) {
 
   const isLive = (state: string) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
   let seeWorksAgain: (() => void) | undefined;
-  const setPanel = (open: boolean) => { if (!open) { subtasks.closeSubtask(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
+  const setPanel = (open: boolean) => { if (!open) { reading.remember(); subtasks.closeSubtask(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
     if (display.discussionMode) { input.readOnly = false; input.placeholder = readText("workbench.discussion.write-placeholder"); if (sync) composer.syncComposer(); return; }
@@ -120,6 +121,7 @@ export function createAssistant(host: Host) {
   // `about`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
+    reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
@@ -267,6 +269,7 @@ export function createAssistant(host: Host) {
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit,
     session,
   });
+  const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal);
   const subtasks = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError });
   const stripPanel = createStrip({
     handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
@@ -303,7 +306,7 @@ export function createAssistant(host: Host) {
     sideContext: { paint: () => materials.sideContext.paint() }, results,
     usagePane: { paint: work => materials.usagePane.paint(work) }, announceEffects, empty, showError, eventHint,
     receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList, info, conversation,
-    thread, session, heading,
+    thread, session, heading, reading,
   });
   const listing = createWorks({
     api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, streaming: follower.streaming,
@@ -428,7 +431,7 @@ export function createAssistant(host: Host) {
     // focus, or the first press in the conversation would push its head out from under the pointer.
     materials.paintMats();
     if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
-    else { void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
+    else { reading.show(); void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
     });
     observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     watchers.push(observer);
@@ -494,5 +497,5 @@ export function createAssistant(host: Host) {
       if (panel && !panel.hidden) void choices.ensureExecutors();
     },
     executors: () => (choices.projectExecutors()),
-    dispose: () => { subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill(); document.removeEventListener("molis-work:attention", heading.placedMoved); lifetime.abort(); follower.dispose(); kit.retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer.destroyComposer(); } };
+    dispose: () => { subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill(); document.removeEventListener("molis-work:attention", heading.placedMoved); lifetime.abort(); follower.dispose(); conversation.dispose(); kit.retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer.destroyComposer(); } };
 }

@@ -1,6 +1,6 @@
 import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { saveOnDraftFlush } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
-import { generated, onClick, selectForm } from "./commands.js";
+import { generated, onClick, rereadForm, selectForm } from "./commands.js";
 import { formDraft } from "./draft.js";
 import { collectAnswers, missingRequired } from "./fields.js";
 import { closeEditor, listFailed, loadList, paintModel, refreshForm } from "./list.js";
@@ -9,7 +9,7 @@ import { clearCopyMark, fillOptions } from "./questions.js";
 import { formRequest } from "./request.js";
 import { importAnswers, submitPreview } from "./results.js";
 import { queueSave, save } from "./save.js";
-import { draftNote, setBusy, showNote } from "./status.js";
+import { draftNote, setBusy, showFailure, showNote } from "./status.js";
 import type { FormClientHost } from "./types.js";
 
 /** Answers typed in the preview: remembered as unsent, and a required-field note goes once nothing required is empty. */
@@ -106,7 +106,8 @@ export function formClient(host: FormClientHost): void {
   const page = formPage(host, request, bench);
   page.draft = formDraft({ host, request, readText: page.readText, ask: page.one("[data-form-draft-ask]")!, prompt: page.aiPrompt,
     button: page.one<HTMLButtonElement>("[data-form-generate-ai]")!, form: () => page.sel, done: (record) => generated(page, record),
-    note: (text, isError) => draftNote(page, text, isError) });
+    note: (text, isError) => draftNote(page, text, isError), failure: (error, steps) => showFailure(page, error, steps, "draft"),
+    reread: () => rereadForm(page) });
   listen(page);
   void loadList(page).catch((error: Error) => { showNote(page, error.message, true); listFailed(page, error); });
 }

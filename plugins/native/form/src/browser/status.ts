@@ -1,5 +1,6 @@
 import type { FormRecord, FormStatus } from "../contract.js";
 import { type FormPage, hasUnsaved } from "./page.js";
+import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -13,6 +14,17 @@ export const showNote = (page: FormPage, text: string, isError: boolean, scope =
   note.textContent = text || "";
   note.classList.toggle("is-error", Boolean(isError && text));
   if (isError && text) note.scrollIntoView({ block: "nearest" });
+};
+
+/** A failure on the note line as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
+export const showFailure = (page: FormPage, error: unknown, steps?: UiFailureSteps, scope = "") => {
+  page.noteScope = scope;
+  const { note } = page;
+  if (!note) return;
+  note.hidden = false;
+  molisWorkRequest.show(note, error, uiText.text("form.error.request"), steps);
+  note.classList.add("is-error");
+  note.scrollIntoView({ block: "nearest" });
 };
 
 /** The 「AI 生成题目」 words on the note line: they always show; `""` takes back only a note the draft put there, never a save's or a publication's. */

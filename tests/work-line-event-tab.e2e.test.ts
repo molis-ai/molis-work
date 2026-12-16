@@ -343,7 +343,15 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   assert.match(String(await evaluate(`${ROW}.closest('.work-list-item').textContent`)), /给王总回电话[\s\S]*先问预算/u, "the row stands under the event it is done for");
   await evaluate(openRow);
   await waitFor(`${CARD} && document.activeElement?.matches('[data-task-panel-close]')`);
-  assert.equal(await evaluate(`(() => { const card = document.querySelector('[data-work-task-float]').getBoundingClientRect(), column = document.querySelector('[data-assistant-side]').getBoundingClientRect(), tabs = document.querySelector('[data-info-tabs]').getBoundingClientRect(); return card.left >= column.left && card.right <= column.right && card.top >= tabs.bottom && card.bottom <= column.bottom; })()`), true, "decision 49: the card stands in the information column's place, under its tabs");
+  // Report a layout regression independently so Escape and the subsequent keyboard checks still run.
+  await t.test("decision 49: the task card fits under the information tabs", async () => {
+    const { card, column, tabs } = await evaluate<Record<string, { left: number; right: number; top: number; bottom: number }>>(`(() => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect().toJSON();
+      return { card: rect('[data-work-task-float]'), column: rect('[data-assistant-side]'), tabs: rect('[data-info-tabs]') };
+    })()`);
+    assert.ok(card.left >= column.left && card.right <= column.right && card.top >= tabs.bottom && card.bottom <= column.bottom,
+      JSON.stringify({ card, column, tabs }));
+  });
   // Esc takes the innermost first (36A-3): the card goes, the row it was opened from has the focus again and its list still shows.
   for (const type of ["keyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
   await waitFor(`!document.querySelector('[data-work-task-float]') && document.activeElement === ${ROW} && document.querySelector('[data-assistant-side]').dataset.info === ${LIST}`);
@@ -422,13 +430,14 @@ test("WLN-03 WLN-07 WLN-08 WLN-12 WLN-13 POLISH-66: a press on an event turns th
   assert.equal(await evaluate("document.activeElement === document.querySelector('[data-work-pop] button')"), true, "Alt+L opens the state and focuses its first action");
   await evaluate(key("key: 'Escape'"));
   await waitFor("document.querySelector('[data-work-pop]').hidden && document.activeElement.matches('[data-work-state]')");
+  if (await evaluate("document.querySelector('[data-assistant-panel]').hidden")) await browser.click("button[data-dialog-open]");
   const list = await evaluate<string>(`${EVENT}.closest('[data-work-list-rows]').dataset.workListRows`);
   const LIST_TAB = `document.querySelector('[data-info-tab="${list}"]')`, INFO_TAB = `document.querySelector('[data-info-tab="info"]')`;
   await evaluate(`${INFO_TAB}.click(); ${INFO_TAB}.focus()`);
   for (let at = 0; at < 4 && !await evaluate<boolean>(`document.activeElement === ${LIST_TAB}`); at++) await evaluate(key("key: 'ArrowRight'"));
   await waitFor(`document.activeElement === ${LIST_TAB} && ${LIST_TAB}.getAttribute('aria-selected') === 'true' && !document.querySelector('[data-work-lists]').hidden`);
   await evaluate(key("key: 'ArrowDown'"));
-  const ROWS = `[...document.querySelectorAll('[data-work-list-rows="${list}"] :is([data-work-event],[data-task-open],[data-subtask-open],[data-work-lists-earlier])')]`;
+  const ROWS = `[...document.querySelectorAll('[data-work-lists] [data-work-list-rows="${list}"] :is([data-work-event],[data-task-open],[data-subtask-open],[data-work-lists-earlier])')]`;
   assert.equal(await evaluate(`document.activeElement === ${ROWS}[0]`), true, "↓ from the list's tab goes to its first row");
   if (await evaluate<number>(`${ROWS}.length`) > 1) {
     await evaluate(key("key: 'ArrowDown'"));

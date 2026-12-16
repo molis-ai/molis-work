@@ -85,7 +85,8 @@ test("BCDR-02 Dataset cursors survive a removed anchor and a newer table; every 
   assert.deepEqual([...newest.items, ...oldest.items].map(v => v.note).sort(), ["Version A", "Version B", "Version C"]);
   const snapshot = oldest.items[0]!;
   assert.equal(store.rollback(id, snapshot.id).title, snapshot.note);
-  assert.throws(() => store.listPage({ cursor: "bad" }), { code: "dataset.invalid" });
+  assert.throws(() => store.listPage({ cursor: "bad" }), { code: "dataset.invalid", text_key: "common.error.invalid" });
+  assert.throws(() => store.rollback(id, "missing"), { code: "dataset.not_found", text_key: "dataset.error.version-not-found" });
 });
 
 test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CSV follow the table, fixed versions stay independent", async t => {
@@ -113,7 +114,12 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   const exported = await invoke("export", { id: dataset.id });
   assert.deepEqual(parseCsv(exported.csv).rows.map(r => r.cells), imported.rows.map((r: any) => r.cells));
   assert.equal(exported.csv, toCsv(imported));
-  await assert.rejects(f.bound.invoke(actions.import, { id: dataset.id, csv: 'col\n"broken' }), { code: "dataset.invalid" });
+  for (const [csv, text_key] of [
+    ["", "dataset.error.csv-header-required"],
+    ["col\na,b", "dataset.error.csv-extra-columns"],
+    ['col\na"b', "dataset.error.csv-invalid-quote"],
+    ['col\n"broken', "dataset.error.csv-unclosed-quote"],
+  ] as const) await assert.rejects(f.bound.invoke(actions.import, { id: dataset.id, csv }), { code: "dataset.invalid", text_key });
   assert.deepEqual((await invoke("get", { id: dataset.id })).dataset, imported);
   const snapshot = (await invoke("snapshot", { id: dataset.id, note: "Original snapshot" })).version;
   assert.equal((await invoke("versions", { id: dataset.id })).items[0].id, snapshot.id);
@@ -133,7 +139,8 @@ test("W5-01-DATASET-01: Dataset registers all business actions; snapshots and CS
   });
   const store = openDatasetStore(f.home, f.ref.project_id), elsewhere = openDatasetStore(f.home, "b"); let foreign: string;
   try { foreign = elsewhere.create({ title: "Private" }).id; assert.deepEqual(store.get(dataset.id), restored); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition as never, { id: foreign } as never), { code: "dataset.not_found" });
+  for (const definition of [actions.get, actions.versions, actions.export, actions.delete]) await assert.rejects(f.bound.invoke(definition as never, { id: foreign } as never),
+    { code: "dataset.not_found", text_key: "dataset.error.not-found" });
   const another = await fixture(t);
   assert.deepEqual((await another.bound.invoke(actions.list, {})).items, []);
   await f.host.closeProject(f.ref);
@@ -229,6 +236,23 @@ test("Dataset deletion rolls version removal back when the SQL boundary refuses 
   } finally { db.close(); }
 });
 
+function emptyColumnName(error: unknown) {
+  assert.ok(error instanceof ActionError);
+  assert.equal(error.code, "dataset.invalid");
+  assert.equal(error.text_key, "dataset.ai.invalid-reply");
+  assert.equal(error.details, undefined, "a structured answer with a blank name has no invalid reply to display");
+  return true;
+}
+
+function modelRequestFailed(error: unknown) {
+  assert.ok(error instanceof ActionError);
+  assert.equal(error.code, "plugin.model_failed");
+  assert.equal(error.kind, "upstream");
+  assert.equal(error.details, undefined);
+  assert.ok(!error.message.includes("Fixture failure"));
+  return true;
+}
+
 for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "success"] as const) test(`Dataset explicit AI ${mode} preserves current data and permissions`, async t => {
   const entered = Promise.withResolvers<void>(), released = Promise.withResolvers<void>(); let calls = 0;
   const f = await fixture(t, mode === "missing" ? null : async (prompt, options) => {
@@ -254,8 +278,9 @@ for (const mode of ["missing", "failure", "empty", "cancel", "edit", "delete", "
     assert.deepEqual((await f.bound.invoke(actions.get, { id: dataset.id })).dataset, added);
     return;
   }
-  const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" } : mode === "failure" ? { code: "plugin.model_failed", message: "模型请求失败，请重试" } : mode === "empty" ? /没有返回有效列名/
-    : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found" });
+  const rejection = mode === "edit" ? Promise.resolve() : assert.rejects(pending, mode === "missing" ? { code: "actions.model_required", recovery: "open_model_settings" }
+    : mode === "failure" ? modelRequestFailed : mode === "empty" ? emptyColumnName
+    : mode === "cancel" ? { name: "AbortError" } : { code: "dataset.not_found", text_key: "dataset.error.not-found" });
   if (mode === "edit") {
     // B-D1: the column name is paid for; a table edited while the model answered still gets it, on its latest version.
     await entered.promise;
@@ -286,7 +311,8 @@ test("Dataset AI availability follows all required grants and the caller capabil
     { ...f.caller, allowed_actions: [{ capability_id: listed.capability_id, provider_id: listed.provider.provider_id }] },
   ]) {
     const result = await f.client.invoke(caller, actions.list, {});
-    assert.equal(result.ai_available, false); assert.match(result.ai_unavailable_reason!, /权限/);
+    assert.equal(result.ai_available, false);
+    assert.equal(result.ai_unavailable_reason, pageTextForPacks("zh", chinesePagePacks())("common.error.forbidden"));
     await assert.rejects(f.client.invoke(caller, actions.generateAi, { id: "irrelevant", prompt: "日期" }), { code: "actions.forbidden" });
   }
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, true);
@@ -317,7 +343,7 @@ test("B-D2: an AI column name of any length is the model's answer and is added; 
   const added = addedResult.dataset;
   assert.equal(added.columns.at(-1)!.name, "🟢".repeat(81));
   reply = JSON.stringify({ name: " " });
-  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), { code: "dataset.invalid", message: /没有返回有效列名/ });
+  await assert.rejects(f.bound.invoke(actions.generateAi, { id: dataset.id, prompt: "状态灯" }), emptyColumnName);
   assert.equal((await f.bound.invoke(actions.get, { id: dataset.id })).dataset.columns.length, 1);
 });
 

@@ -129,7 +129,7 @@ export function createAssistant(host: Host) {
   // `about`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
-    records.reset(); reading.leave(); conversation.reset();
+    renderer.resetPages(); records.reset(); reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
@@ -144,7 +144,16 @@ export function createAssistant(host: Host) {
   const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
   const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
   const showError = (next: unknown) => { if (lifetime.signal.aborted) return; session.problem = problemOf(next); renderer.render(); };
-  const adoptView = (workId: string, next: View) => { if (session.curId !== workId) return false; session.view = next; renderer.render(); return true; };
+  const adoptView = (workId: string, next: View) => {
+    if (session.curId !== workId || lifetime.signal.aborted || next.work.work_id !== workId) return false;
+    // A command's HTTP response can arrive after a later stream frame, even
+    // at the same work revision. Only the stream orders those projections.
+    if (follower.streaming()) return true;
+    if (session.view?.work.work_id === workId && session.view.work.revision > next.work.revision) return false;
+    session.view = next;
+    renderer.render(); follower.sync();
+    return true;
+  };
   const showWorkError = (workId: string, next: unknown) => { if (session.curId === workId) showError(next); };
   /* A change the Assistant made is announced once, so the surface that owns that data can show it (and not overwrite it). */
   let announced = new Map<string, Set<string>>();
@@ -190,7 +199,7 @@ export function createAssistant(host: Host) {
   offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
   const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh"));
   retry.type = "button";
-  retry.onclick = () => follower.retry();
+  retry.onclick = () => follower.refresh();
   offline.append(retry);
   const release = (id: string) => {
     drafts.draftAdapters.delete(id);
@@ -205,7 +214,10 @@ export function createAssistant(host: Host) {
   };
   const follower = followWork({
     route: host.route, session, get: getWork, live: isLive, failed: showError,
-    snapshot() { void choices.ensureExecutors(); renderer.render(); records.render(); board.draw(); },
+    snapshot(reopened) {
+      if (reopened) { reading.reopen(); renderer.resetPages(); }
+      void choices.ensureExecutors(); renderer.render(); records.render(); board.draw();
+    },
     changed: (...args) => renderer.renderLive(...args),
     board: state => {
       session.board = state;
@@ -214,11 +226,18 @@ export function createAssistant(host: Host) {
       const work = session.view?.work;
       if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); }
     },
-    subtasks() { records.render(); board.draw(); const work = session.view?.work ?? null; pathPanel.renderPath(work); info.paintSum(); info.paintSideDot(work); },
+    subtasks() {
+      const view = session.view;
+      if (!view || view.work.work_id !== session.curId) return;
+      for (const round of view.rounds) {
+        if (round.activity.some(item => item.child_run)) conversation.renderRound(view.work, round);
+      }
+      records.render(); board.draw(); pathPanel.renderPath(view.work); info.paintSum(); info.paintSideDot(view.work);
+    },
     offline(lost) { if (lost) thread.append(offline); else offline.remove(); },
     removed,
   });
-  const { reload, sync: poll } = follower;
+  const { reload, refresh, sync: poll } = follower;
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); }
   }, { signal: lifetime.signal });
@@ -246,7 +265,7 @@ export function createAssistant(host: Host) {
   const handback = createBrowserHandback({
     paintSum: (...args) => info.paintSum(...args), session, api, host, getWork, reload, poll,
   });
-  const permissions = createPermissions({ readText, reload, getWork, session, choices, island });
+  const permissions = createPermissions({ readText, reload: refresh, getWork, session, choices, island });
   const layout = createLayout({
     changed() {
       board.draw();
@@ -266,7 +285,7 @@ export function createAssistant(host: Host) {
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit,
     session,
   });
-  const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal);
+  const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal, (): Promise<void> => renderer.earlierPage());
   const page: AssistantTaskPage = {
     root: el("section", "assistant-task-record"), input: el("div", "assistant-task-input"),
     back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
@@ -291,14 +310,14 @@ export function createAssistant(host: Host) {
     release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(),
     show() { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } },
   });
-  const board = taskBoard({ island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.retry, signal: lifetime.signal });
+  const board = taskBoard({ island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.refresh, signal: lifetime.signal });
   const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({
     readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel,
-    reload, session, api, adoptView, host, kit, WAITING, stripPanel,
+    reload: refresh, session, api, adoptView, host, kit, WAITING, stripPanel,
   });
   const results = createSummary({
-    pickable: (...args) => materials.pickable(...args), api, adoptView, confirmMemoryRemoval, host, reload,
+    pickable: (...args) => materials.pickable(...args), api, adoptView, confirmMemoryRemoval, host, reload: refresh,
     session, setPanel, kit, blocks, readText,
   });
   const info = createInfo({
@@ -378,7 +397,7 @@ export function createAssistant(host: Host) {
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
   const messages = createPageMessages({
     threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
-    switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, session, renderer, showError,
+    switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError,
   });
   display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.

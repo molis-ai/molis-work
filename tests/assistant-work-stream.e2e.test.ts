@@ -4,7 +4,10 @@ import test from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { openWork, putInput } from "./fixtures/assistant-send-journey.js";
+import { DatabaseSync } from "node:sqlite";
+import { homeSqlitePath } from "@molis-ai/molis-work-storage";
+import { AssistantStore } from "@molis-ai/molis-work-app-local-host";
+import { openWork, putInput, seedWork, sendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const answer = "document.querySelector('[data-assistant-thread] .assistant-msg--assistant')";
 const input = "document.querySelector('[data-assistant-composer] .mw-composer__input')";
@@ -43,10 +46,23 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
     show('已经完成 <strong>审核</strong>');
     const marked = el.querySelector('strong')?.textContent;
     const flashed = !!el.querySelector('strong .mw-fresh');
+    show("选中刚刚到达的几个字");
+    show("选中刚刚到达的几个字，并保留原位");
+    const fresh = el.querySelector(".mw-fresh");
+    const selection = getSelection();
+    selection.setBaseAndExtent(fresh.firstChild, 5, fresh.firstChild, 1);
+    const selected = selection.toString();
+    fresh.dispatchEvent(new Event("animationend"));
+    const held = selected && selected === selection.toString() && selection.anchorOffset > selection.focusOffset;
+    selection.removeAllRanges();
+    const head = '<div lang="ja">', fixed = '<p>最初の段落</p>';
+    molisStreamText(el, '<div>' + fixed + '<p>次</p></div>');
+    molisStreamText(el, head + fixed + '<p>次の段落</p></div>', { stable: { keep: 1, open: head.length, from: head.length + fixed.length } });
+    const whole = el.textContent;
     el.remove();
-    return { kept, marked, flashed };
+    return { kept, marked, flashed, held, whole };
   })()`);
-  assert.deepEqual(motion, { kept: true, marked: "审核", flashed: false });
+  assert.deepEqual(motion, { kept: true, marked: "审核", flashed: false, held: true, whole: "最初の段落次の段落" });
   const original = "回答本周的上线情况\n" + "请检查统计口径。\n".repeat(45) + "原始记录的末句";
   const user = "document.querySelector('[data-assistant-thread] .assistant-msg--user')";
   const thread = "document.querySelector('[data-assistant-thread]')";
@@ -59,7 +75,10 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   const prelude = "**周五已上线。**\n\n" + "周五 14 时，已核验。\n\n".repeat(500);
   assert.equal(await evaluate(`${user}?.textContent`), original);
   assert.equal(await evaluate(`${user}.offsetHeight > 300 && !${user}.hasAttribute("data-folded")`), true);
-  text.write(prelude);
+  const quoted = "[retained assistant run:demo]";
+  text.write(quoted);
+  await waitFor(`${answer}?.textContent === ${JSON.stringify(quoted)}`);
+  text.write("\n\n" + prelude);
   await waitFor(`${answer}?.querySelector('strong')?.textContent === '周五已上线。'`);
   await evaluate(`(() => {
     window.bubble = ${answer};
@@ -87,14 +106,40 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
   await browser.reloadPage();
   await waitFor(`${answer}?.textContent.includes("最新的核验记录来自值班表。")`);
   assert.equal(count(path + "/stream"), 2);
+  assert.equal(await evaluate(`${answer}.textContent.startsWith(${JSON.stringify(quoted)})`), true);
+  // The last work streams on reload even while the dock is closed. Open it before using its keyboard controls.
   await openWork(browser, id);
+  await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', {
+    configurable: true, value: async text => { window.copiedReply = text }
+  })`);
+  // Copy is revealed by keyboard focus or hovering the round.
+  const copy = '[data-assistant-thread] button.assistant-copy';
+  await waitFor(`document.querySelector('${copy}')?.checkVisibility()`);
+  assert.equal(await evaluate(`(() => {
+    const button = document.querySelector('${copy}'); button.focus(); return document.activeElement === button;
+  })()`), true);
+  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await command("Input.dispatchKeyEvent", { ...enter, type: "keyDown", text: "\r" }, sessionId);
+  await command("Input.dispatchKeyEvent", { ...enter, type: "keyUp" }, sessionId);
+  await waitFor("typeof window.copiedReply === 'string'");
+  assert.equal(await evaluate("window.copiedReply"), quoted + "\n\n" + prelude + appended);
   await waitFor(`${user}?.matches('[data-folded][data-more]')`);
   assert.equal(await evaluate(`getComputedStyle(${user}).getPropertyValue('--mw-fd').trim()`), "to bottom");
   assert.equal(await evaluate(`${user}.querySelector('[hidden=until-found]').textContent.includes('原始记录的末句')`), true);
-  await evaluate(`${user}.querySelector('[hidden=until-found]').dispatchEvent(new Event('beforematch', { bubbles: true }))`);
-  assert.equal(await evaluate(`${user}.innerText`), original);
-  assert.equal(await evaluate(`${user}.matches('[data-user-toggled]:not([data-folded])')`), true);
-  await evaluate(`${user}.nextElementSibling.click(); ${thread}.scrollTop = 580`);
+  // Close before the next frame, after the "until-found" mutation was delivered.
+  // The horizontal overflow sensor must not erase a folded message's vertical fade.
+  const expanded = await evaluate(`(async () => {
+    const message = ${user};
+    message.querySelector('[hidden=until-found]').dispatchEvent(new Event("beforematch", { bubbles: true }));
+    const opened = [message.innerText, message.matches('[data-user-toggled]:not([data-folded])')];
+    await Promise.resolve();
+    message.nextElementSibling.click();
+    ${thread}.scrollTop = 580;
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    return opened;
+  })()`);
+  assert.deepEqual(expanded, [original, true]);
+  assert.equal(await evaluate(`${user}.matches('[data-folded][data-more=end]')`), true);
   await waitFor(`${thread}.scrollTop === 580 && ${thread}.dataset.follow === 'detached'`);
   await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
   await waitFor(`!${CURRENT_WORK} && !${answer}`);
@@ -118,4 +163,56 @@ test("CUI-01: one live Assistant stream appends to the same reply; a reread neve
     [580, "detached", true, "第一行\n第二行\n第三行", 4, 7]);
   assert.equal(calls, 1);
   assert.equal(count("/api/assistant/send"), 1);
+});
+
+test("CUI-01/05: reopen the paragraph on an older page, with its actual reply and without sending again", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], { replyText: "**第一份材料**是本周数据。" });
+  if (!browser) return;
+  const id = await seedWork(browser, "第一份材料记录了什么？");
+  const { evaluate, waitFor, sessionId, command } = browser;
+  // Keep the first model response. The later inputs are history whose Run details have expired.
+  const grow = (from: number, to: number) => {
+    const db = new DatabaseSync(homeSqlitePath(browser.homeDirectory, "home"));
+    try {
+      const store = new AssistantStore(db);
+      for (let index = from; index <= to; index++) store.addRound(id, {
+        run_id: "archived-" + index, text: "核对记录 " + index, materials: [], context: null, started_at: new Date(Date.now() + index).toISOString(),
+      });
+    } finally { db.close(); }
+  };
+  grow(1, 65);
+  const url = "/api/assistant/works/" + id, paths: string[] = [];
+  await command("Network.enable", {}, sessionId);
+  t.after(browser.on("Network.requestWillBeSent", (message, session) => {
+    if (session === sessionId) paths.push(new URL((message.request as { url: string }).url).pathname);
+  }));
+  const earlier = "[data-assistant-thread] [data-earlier-rounds]";
+  const thread = "document.querySelector('[data-assistant-thread]')";
+  const rounds = thread + ".querySelectorAll('[data-round]')";
+  const firstReply = answer + "?.querySelector('strong')?.textContent";
+  await openWork(browser, id);
+  await waitFor(`document.querySelector('${earlier}')`);
+  await evaluate(`${thread}.dispatchEvent(new WheelEvent('wheel', { deltaY: -100 })); ${thread}.scrollTop = 0`);
+  let pages = 0;
+  while (await evaluate(`!!document.querySelector('${earlier}')`)) {
+    const count = await evaluate<number>(rounds + ".length");
+    await evaluate(`document.querySelector('${earlier}').click()`);
+    await waitFor(`${rounds}.length > ${count}`);
+    pages++;
+  }
+  assert.ok(pages > 1);
+  assert.equal(await evaluate(firstReply), "第一份材料", "earlier rounds use the same Markdown rendering as the current one");
+  await evaluate(`${thread}.scrollTop = 32`);
+  await waitFor(`${thread}.scrollTop === 32 && ${thread}.dataset.follow === 'detached'`);
+  await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
+  await waitFor(`!${CURRENT_WORK} && !${answer}`);
+  grow(66, 66);
+  await openWork(browser, id);
+  await waitFor(`${firstReply} === '第一份材料' && ${thread}.scrollTop === 32 && ${thread}.dataset.follow === 'detached'`);
+  assert.equal(await evaluate(rounds + ".length"), 67, "one new round appended while away");
+  await browser.reloadPage();
+  await openWork(browser, id);
+  await waitFor(`${firstReply} === '第一份材料' && ${thread}.scrollTop === 32 && ${thread}.dataset.follow === 'detached'`);
+  assert.equal(paths.filter(path => path.endsWith(url + "/rounds")).length, pages * 3);
+  assert.equal(paths.filter(path => path.endsWith("/api/assistant/send")).length, 0);
 });

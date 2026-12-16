@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
 
 test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay in one live process", { timeout: 90_000 }, async t => {
@@ -105,6 +106,68 @@ test("CUI-01: a completed change invalidates its surfaces once per distinct atte
   await evaluate("nextAttempt()");
   await waitFor("receipts.length > 1 && document.querySelectorAll('[data-assistant-thread] [data-mw-step]').length === 2");
   assert.deepEqual(await evaluate("receipts"), ["draft.save", "draft.save"]);
+});
+
+test("an explicit retry of a failed read on a healthy stream waits for a new snapshot and never resends", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t);
+  if (!browser) return;
+  const { evaluate, click, waitFor } = browser;
+  const retry = "[data-assistant-block=attention] .assistant-side-action";
+  await evaluate("sample.memory_candidates = null; snapshot()");
+  await click("[data-assistant-more]");
+  await click("[data-info-details-open]");
+  await waitFor(`document.querySelector('${retry}')?.offsetWidth`);
+  const requests = browser.model!.requests.length;
+  await evaluate("sample.memory_candidates = []");
+  await click(retry);
+  await waitFor(`connections === 2 && liveConnections === 1 && !document.querySelector('${retry}')`);
+  assert.equal(await evaluate("document.querySelector('[data-info-details]').hidden"), false);
+  assert.equal(browser.model!.requests.length, requests);
+});
+
+test("a delayed page reply cannot roll the streamed answer back; an executor handover keeps this work and draft", { timeout: 90_000 }, async t => {
+  const browser = await replayWork(t);
+  if (!browser) return;
+  const { evaluate, waitFor, workId } = browser;
+  await evaluate(`(() => {
+    const previous = window.molisWorkUiTransport, before = JSON.stringify(sample);
+    const target = '/api/assistant/works/' + sample.work.work_id;
+    window.molisWorkUiTransport = (input, init) => {
+      const path = new URL(input, location.href).pathname;
+      if (path.endsWith(target + '/results')) return new Promise(resolve => {
+        window.reply = () => resolve(new Response(before, { headers:{ 'content-type':'application/json' } }));
+      });
+      if (path.endsWith(target)) {
+        const after = structuredClone(sample);
+        after.work.executor = {kind:"plugin",plugin_id:"desk",title:"新执行方",session_id:"delegated"};
+        return Promise.resolve(Response.json(after));
+      }
+      return previous(input, init);
+    };
+    const detail = { work_id:sample.work.work_id, source:{surface:'desk'}, purpose:'reply', message_id:'page-receipt',
+      object:{kind:'note',id:'one'} };
+    window.dispatchEvent(new CustomEvent("molis:assistant-message", { detail }));
+  })()`);
+  await waitFor("window.reply");
+  const words = "在请求发出以后到账";
+  await evaluate(`(() => {
+    const last = sample.rounds.at(-1).turns.at(-1);
+    last.text = "${words}"; last.html = "<p>${words}</p>"; snapshot();
+  })()`);
+  const visible = `document.querySelector('[data-assistant-thread]').innerText.includes('${words}')`;
+  await waitFor(visible);
+  await evaluate("reply();new Promise(resolve => requestAnimationFrame(()=>requestAnimationFrame(()=>resolve(true))))");
+  assert.equal(await evaluate(visible), true);
+  assert.equal(await evaluate("connections"), 1);
+  await evaluate(`(() => {
+    const input = document.querySelector("[data-assistant-composer] textarea");
+    input.value = "仍在写的补充"; input.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    emitFrame({type:'end'});
+  })()`);
+  await waitFor("liveConnections === 0 && document.querySelector('[data-assistant-meta]').textContent.includes('新执行方')");
+  assert.equal(await evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "仍在写的补充");
+  assert.equal(await evaluate(CURRENT_WORK), workId);
+  assert.equal(browser.model!.requests.length, 1);
 });
 
 test("CUI-10: a long target cannot hide a single missing receipt or drop its focused check when another step starts", { timeout: 90_000 }, async t => {

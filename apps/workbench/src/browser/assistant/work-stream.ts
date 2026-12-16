@@ -37,23 +37,30 @@ export function applyRound(round: Round, changes: readonly AssistantRoundChange[
  * subscription. A new session or a reconnect reads its own pages. */
 export function replaceWindow(previous: View | null, view: View) {
   if (!previous || previous.work.work_id !== view.work.work_id || !view.earlier_rounds) return view;
-  const start = previous.rounds.findIndex(round => round.run_id === view.rounds[0]?.run_id);
+  // Only assistant rounds page. The executor window is already complete and can
+  // contain older sessions on either side of the assistant cursor.
+  const start = previous.rounds.findIndex(round => round.executor !== "plugin" && round.run_id === view.earlier_rounds);
   if (start <= 0) return view;
-  return { ...view, rounds: [...previous.rounds.slice(0, start), ...view.rounds], earlier_rounds: previous.earlier_rounds };
+  const earlier = previous.rounds.slice(0, start).filter(round => round.executor !== "plugin");
+  if (!earlier.length) return view;
+  const rounds = [...earlier, ...view.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at));
+  return { ...view, rounds, earlier_rounds: previous.earlier_rounds };
 }
 
 interface Reader {
   session: Session;
   route: Host["route"];
-  snapshot(): void;
+  snapshot(reopened?: boolean): void;
   changed(round: Round, textOnly: boolean, stable: StableReply): void;
   board(state?: ConversationBoardState): void;
   subtasks(): void;
   offline(lost: boolean): void;
   removed(id: string): void;
+  handedOver(): void;
 }
 
-/** A work opened from a different page still belongs to its original partition. */
+/** The chooser can show personal work while a different project is selected. Its
+ * actions, history, children and original materials stay at the work's own address. */
 export function workRoute(project: string, session: Session, route: Host["route"], path: string) {
   return session.project?.id === project ? route(path)
     : project === PERSONAL_SPACE_PROJECT_ID ? path : "/projects/" + encodeURIComponent(project) + path;
@@ -69,8 +76,7 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
   let stopped = false, frame = 0, textOnly = true, version = -1;
   let stable: StableReply;
   const current = () => !stopped && id === session.curId;
-  let received: () => void;
-  const first = new Promise<void>(resolve => { received = resolve; });
+  let first: Promise<void>;
   const cancelPaint = () => { cancelAnimationFrame(frame); frame = 0; textOnly = true; stable = undefined; };
   const paint = () => {
     frame = 0;
@@ -85,6 +91,8 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
     follow(_session, receive, unreadable, done) {
       const controller = new AbortController(), { signal } = controller;
       let sequence = 0, ready = false;
+      let received!: () => void;
+      first = new Promise<void>(resolve => { received = resolve; });
       const live = () => current() && !signal.aborted;
       const removed = () => {
         if (!live()) return;
@@ -97,14 +105,19 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         if (event.sequence <= sequence) return;
         if (event.sequence !== ++sequence) throw new Error("Missing Assistant frame");
         if (event.type === "clear") return removed();
+        if (event.type === "end") {
+          stop();
+          reader.handedOver();
+          return;
+        }
         if (event.type === "snapshot") {
           const next = event.view as View;
           if (next.work.work_id !== id || next.work.session_id !== conversation || next.work.scope.project_id !== project) return removed();
           cancelPaint();
           session.view = replaceWindow(ready ? session.view : null, next);
-          ready = true;
           reader.offline(false);
-          reader.snapshot();
+          reader.snapshot(!ready);
+          ready = true;
           received();
           return;
         }
@@ -153,16 +166,16 @@ export function followPersonalWork(work: AssistantWork, reader: Reader) {
         }
         disconnected();
       });
-      return () => { controller.abort(); cancelPaint(); };
+      return () => { controller.abort(); cancelPaint(); received(); };
     },
   }, { session_id: conversation, runtime_id: "prologue" }, state => { if (current()) reader.board(state); });
   function stop() {
     if (stopped) return;
     stopped = true;
     subscription.stop();
-    received();
     reader.offline(false);
     reader.board();
   }
-  return { id, first, stop, readAgain: subscription.readAgain };
+  return { id, get first() { return first; }, stop,
+    readAgain() { subscription.readAgain(); return first; } };
 }

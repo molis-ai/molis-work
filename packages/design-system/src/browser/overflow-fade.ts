@@ -7,11 +7,14 @@ import { overflowSides } from "../overflow-sides.js";
  * focus, as the segmented thumbs are, and when a page puts one in later (a list row drawn after load). A box that does not scroll (overflow visible) is never masked: the mask would cut off
  * what it lets show.
  */
+// Vertical disclosures own their fades. A horizontal measurement queued before
+// a fold must not clear its end marker when the frame eventually runs.
+const strip = '[data-overflow-fade]:not([data-overflow-fade="block"])';
 const seen = new WeakSet<HTMLElement>();
 const due = new Set<HTMLElement>();
 
 function measure() {
-  const found = [...due].map((node) => {
+  const found = [...due].filter(node => node.matches(strip)).map((node) => {
     const scrolls = /auto|scroll|hidden/.test(getComputedStyle(node).overflowX);
     return [node, overflowSides(Math.abs(node.scrollLeft), scrolls ? node.scrollWidth - node.clientWidth : 0)] as const;
   });
@@ -23,13 +26,10 @@ function measure() {
   }
 }
 function check(node: HTMLElement) {
-  // A disclosure with a hidden continuation owns its vertical fade. There
-  // is no horizontal scroll range from which to infer its state.
-  if (node.dataset.overflowFade === "block") return;
   if (!due.size) requestAnimationFrame(measure);
   due.add(node);
 }
-const strips = () => document.querySelectorAll<HTMLElement>("[data-overflow-fade]");
+const strips = () => document.querySelectorAll<HTMLElement>(strip);
 const sized = typeof ResizeObserver === "function" ? new ResizeObserver((entries) => entries.forEach((entry) => check(entry.target as HTMLElement))) : null;
 
 function watch(node: HTMLElement) {
@@ -50,6 +50,6 @@ for (const type of ["click", "focusin"]) addEventListener(type, scan, true);
 addEventListener("pageshow", scan);
 document.addEventListener("DOMContentLoaded", scan);
 document.fonts?.addEventListener?.("loadingdone", () => strips().forEach(check));
-const marked = (node: Node) => node instanceof Element && (node.matches("[data-overflow-fade]") || node.querySelector("[data-overflow-fade]") !== null);
+const marked = (node: Node) => node instanceof Element && (node.matches(strip) || node.querySelector(strip) !== null);
 new MutationObserver((records) => { if (records.some((record) => [...record.addedNodes].some(marked))) scan(); }).observe(document.documentElement, { childList: true, subtree: true });
 scan();

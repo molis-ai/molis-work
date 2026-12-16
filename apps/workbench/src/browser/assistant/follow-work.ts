@@ -1,12 +1,11 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createFollower } from "./follow.js";
-import { followPersonalWork } from "./work-stream.js";
+import { followPersonalWork, workRoute } from "./work-stream.js";
 import type { Problem, View } from "./types.js";
 
-interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "removed"> {
+interface WorkReader extends Omit<Parameters<typeof followPersonalWork>[1], "handedOver"> {
   get(): AssistantWork | null;
   live(state: string): boolean;
-  removed(id: string): void;
   failed(error: unknown): void;
 }
 
@@ -19,7 +18,12 @@ export function followWork(reader: WorkReader) {
     || ["starting", "running", "compacting"].includes(view.rounds.at(-1)?.phase ?? "")
     || view.delegated?.some(child => !child.taken_back && reader.live(child.state))
     || view.sdk_subtasks?.children?.some(child => child.state === "running") || false;
-  const shell = createFollower({ route, current: () => session.curId, followed: ongoing, onMissing: id => reader.removed(id),
+  const address = (path: string) => {
+    const work = reader.get();
+    // Before the list resolves, Home can resolve a person's own work by id.
+    return work ? workRoute(work.scope.project_id, session, route, path) : path;
+  };
+  const shell = createFollower({ route: address, current: () => session.curId, followed: ongoing, onMissing: id => reader.removed(id),
     show: view => { session.view = view; reader.snapshot(); sync(); } });
   const stop = () => {
     read?.abort(); read = undefined;
@@ -29,7 +33,7 @@ export function followWork(reader: WorkReader) {
   const stream = (work: AssistantWork) => {
     if (personal?.id !== work.work_id) {
       stop();
-      personal = followPersonalWork(work, reader);
+      personal = followPersonalWork(work, { ...reader, handedOver: () => { void readOnce(work.work_id); } });
     }
     return personal.first;
   };
@@ -37,6 +41,7 @@ export function followWork(reader: WorkReader) {
     const work = reader.get();
     if (!work || disposed) { stop(); return; }
     if (work.executor.kind === "assistant" && work.session_id) { void stream(work); return; }
+    if (personal) stop();
     if (session.view?.work.work_id === work.work_id && ongoing(session.view)) shell.follow(work.work_id);
     else shell.stop();
   }
@@ -45,10 +50,14 @@ export function followWork(reader: WorkReader) {
     const id = session.curId, work = reader.get();
     if (!id) { stop(); return; }
     if (work?.executor.kind === "assistant" && work.session_id) return stream(work);
+    return readOnce(id);
+  };
+  const readOnce = async (id: string) => {
+    if (disposed || session.curId !== id) return;
     stop();
     const { signal } = read = new AbortController();
     try {
-      const next = await molisWorkRequest<View>(route("/api/assistant/works/" + encodeURIComponent(id)), { signal });
+      const next = await molisWorkRequest<View>(address("/api/assistant/works/" + encodeURIComponent(id)), { signal });
       if (signal.aborted || id !== session.curId) return;
       session.view = next;
       reader.snapshot();
@@ -59,6 +68,9 @@ export function followWork(reader: WorkReader) {
       else reader.failed(error);
     }
   };
-  return { sync, reload, stop, retry: () => personal?.readAgain(), streaming: () => !!personal && personal.id === session.curId,
+  // An external edit, a failed side read or a memory decision isn't a new
+  // run event. Reopen the same managed subscription for its authorised snapshot.
+  const refresh = () => personal && personal.id === session.curId ? personal.readAgain() : reload();
+  return { sync, reload, stop, refresh, streaming: () => !!personal && personal.id === session.curId,
     dispose() { disposed = true; stop(); } };
 }

@@ -1,13 +1,27 @@
 import type { ScrollFollower } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { Session } from "./types.js";
 
-type Position = { top: number; state: ScrollFollower["state"] };
+type Position = { top: number; run?: string; offset?: number };
 
-/** Only numeric positions and the reader's choice to follow, per tab. The key
- * stays with the mounted conversation even while the chooser changes project. */
+/** A saved place contains only the run identity and pixel offsets. When newer
+ * rounds have shifted the page boundary, locate that run in fresh authorised
+ * history. A change of conversation never reuses old messages or grants. */
 export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: Session, scoped: (name: string) => string,
-  follow: () => ScrollFollower | undefined, signal: AbortSignal) {
-  let key = "", restore: Position | undefined, frame = 0;
+  follow: () => ScrollFollower | undefined, signal: AbortSignal, earlier: () => Promise<void>) {
+  let key = "", restore: Position | undefined, loading: Position | undefined, frame = 0;
+  const rounds = () => thread.querySelectorAll<HTMLElement>(":scope > [data-round]");
+  const position = (): Position => {
+    const rows = rounds(), edge = thread.getBoundingClientRect().top;
+    // In a long conversation only the row at the top of the viewport matters.
+    let start = 0, end = rows.length;
+    while (start < end) {
+      const mid = Math.floor((start + end) / 2);
+      if (rows[mid]!.getBoundingClientRect().bottom <= edge) start = mid + 1;
+      else end = mid;
+    }
+    const row = rows[start];
+    return { top: thread.scrollTop, run: row?.dataset.round, offset: row && row.getBoundingClientRect().top - edge };
+  };
   // A short transcript is bottom-aligned. Merely releasing scrollTop still lets the spare space
   // above the first sentence disappear when a reply arrives. Preserve it once, at hand-off.
   const align = (state: ScrollFollower["state"]) => {
@@ -37,12 +51,12 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     const state = owner.state;
     try {
       if (state === "following") sessionStorage.removeItem(key);
-      else sessionStorage.setItem(key, JSON.stringify({ state, top: thread.scrollTop }));
+      else sessionStorage.setItem(key, JSON.stringify(position()));
     } catch { /* The browser can disable session storage. Reading in place still works. */ }
   };
   const leave = () => {
     remember();
-    key = ""; restore = undefined; session.unseen = false;
+    key = ""; restore = loading = undefined; session.unseen = false;
     cancelAnimationFrame(frame); frame = 0;
     follow()?.resume();
   };
@@ -52,8 +66,27 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     const wanted = restore;
     restore = undefined;
     const owner = follow();
-    if (wanted.state === "detached") { owner?.restore(wanted.top); owner?.release(); }
-    else owner?.pin();
+    const row = wanted.run && [...rounds()].find(node => node.dataset.round === wanted.run);
+    const top = row && wanted.offset !== undefined
+      ? thread.scrollTop + row.getBoundingClientRect().top - thread.getBoundingClientRect().top - wanted.offset
+      : wanted.top;
+    owner?.restore(top);
+    owner?.release();
+  };
+  const locate = async (wanted: Position) => {
+    loading = wanted;
+    while (wanted.run && restore === wanted && session.view?.earlier_rounds &&
+      !session.view.rounds.some(round => round.run_id === wanted.run)) {
+      const before = session.view.earlier_rounds;
+      await earlier();
+      if (before === session.view?.earlier_rounds) break;
+    }
+    if (loading !== wanted) return;
+    loading = undefined;
+    if (restore === wanted && !panel.hidden) frame = requestAnimationFrame(land);
+  };
+  const reopen = () => {
+    if (key && !restore && !panel.hidden && !panel.dataset.record && follow()?.state === "detached") restore = position();
   };
   const show = () => {
     const next = session.curId && session.view?.work.work_id === session.curId
@@ -64,14 +97,24 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
       if (!key) return;
       try {
         const saved = JSON.parse(sessionStorage.getItem(key) || "null");
-        if (saved?.state === "detached" && Number.isFinite(saved.top)) restore = saved;
+        if (Number.isFinite(saved?.top)) restore = { top: saved.top,
+          ...(typeof saved.run === "string" && Number.isFinite(saved.offset) ? { run: saved.run, offset: saved.offset } : {}) };
       } catch { /* No usable reading position. */ }
       if (restore) follow()?.release();
     }
-    if (restore && !panel.hidden && !frame) frame = requestAnimationFrame(land);
+    if (restore && !panel.hidden && !frame && loading !== restore) void locate(restore);
     return Boolean(restore);
   };
-  const read = () => { restore = undefined; follow()?.release(); };
+  const cancel = () => {
+    if (!restore) return;
+    restore = loading = undefined;
+    cancelAnimationFrame(frame); frame = 0;
+  };
+  const read = () => { cancel(); follow()?.release(); };
+  // An explicit gesture always takes precedence over a slow page read.
+  for (const type of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    thread.addEventListener(type, cancel, { passive: true, signal, capture: true });
+  }
   thread.addEventListener("scroll", remember, { passive: true, signal });
   window.addEventListener("pagehide", remember, { signal });
   thread.addEventListener("beforematch", event => {
@@ -109,5 +152,5 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     if (summary || event.target.closest(".assistant-msg-more, .assistant-code-more, .assistant-attachment, [data-assistant-object]")) read();
   }, { signal, capture: true });
   signal.addEventListener("abort", leave, { once: true });
-  return { leave, show, remember, read, align };
+  return { leave, show, remember, read, align, reopen };
 }

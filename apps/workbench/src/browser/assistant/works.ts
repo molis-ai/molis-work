@@ -78,7 +78,12 @@ export function createWorks({
     }
     const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
     const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
-    session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
+    // A save can finish and the editor can switch while the list is in flight.
+    session.works = [...found.values()].map((work) => {
+      const draft = drafts.get(work.work_id);
+      return draft && (work.work_id === session.curId || draft.draft_revision >= work.draft_revision)
+        ? { ...work, ...draft } : work;
+    });
     for (const id of drafts.keys()) if (id !== session.curId && !found.has(id)) release(id);
     // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
     if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));

@@ -81,7 +81,7 @@ export function createRender({
     if (!button || !work || button.ariaDisabled === "true") return;
     const run = button.closest<HTMLElement>("[data-round]")?.dataset.round;
     const result = button.nextElementSibling as HTMLElement;
-    const { signal } = session;
+    const { signal } = pages;
     button.ariaDisabled = "true";
     try {
       const report = await api<AssistantRecovery>("/works/" + encodeURIComponent(work) + "/recovery", "GET", undefined, undefined, signal);
@@ -121,6 +121,13 @@ export function createRender({
     if (reply && reply !== lastReply.reply) { lastReply.reply = reply; session.askedIn = null; if (panel && panel.hidden) host.lineConversation?.({ unread: true }); }
   };
   let shownRound: Round | undefined;
+  let pages = new AbortController(), readingEarlier: Promise<void> | undefined;
+  const resetPages = () => {
+    pages.abort();
+    pages = new AbortController();
+    readingEarlier = undefined;
+    for (const button of thread.querySelectorAll<HTMLButtonElement>("[data-earlier-rounds], [data-more-objects]")) button.disabled = false;
+  };
   const render = () => {
     const work = session.view && session.view!.work.work_id === session.curId ? session.view!.work : null;
     if (work) {
@@ -159,15 +166,15 @@ export function createRender({
         moreObjects = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.more-objects"));
         moreObjects.type = "button"; moreObjects.dataset.moreObjects = "";
         moreObjects.onclick = async () => {
-          const id = session.curId!, cursor = session.view!.objects_next_cursor;
+          const id = session.curId!, cursor = session.view!.objects_next_cursor, { signal } = pages;
           moreObjects!.disabled = true;
           try {
-            const page = await api<{ items: View["objects"]; next_cursor?: string }>("/works/" + encodeURIComponent(id) + "/objects?cursor=" + encodeURIComponent(cursor!));
-            if (session.curId !== id || session.view?.objects_next_cursor !== cursor) return;
+            const page = await api<{ items: View["objects"]; next_cursor?: string }>("/works/" + encodeURIComponent(id) + "/objects?cursor=" + encodeURIComponent(cursor!), "GET", undefined, undefined, signal);
+            if (signal.aborted || session.curId !== id || session.view?.objects_next_cursor !== cursor) return;
             session.view = { ...session.view!, objects: [...session.view!.objects, ...page.items], objects_next_cursor: page.next_cursor };
             render();
-          } catch (error) { if (session.curId === id) showError(error); }
-          finally { moreObjects!.disabled = false; }
+          } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
+          finally { if (!signal.aborted) moreObjects!.disabled = false; }
         };
       }
       put(moreObjects);
@@ -244,19 +251,25 @@ export function createRender({
     heading.paintJump();
   };
 
-  const earlierPage = async () => {
+  const readEarlier = async ({ signal }: AbortController) => {
     const before = session.view?.earlier_rounds, work = session.view?.work;
     const earlier = thread.querySelector<HTMLButtonElement>("[data-earlier-rounds]");
     if (!work || !before || !earlier || earlier.disabled) return;
     earlier.disabled = true;
     const { work_id: id } = work;
     try {
-      const page = await api("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before));
-      if (session.curId !== id || session.view?.earlier_rounds !== before) return;
+      const page = await api<Pick<View, "rounds" | "earlier_rounds">>("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before), "GET", undefined, undefined, signal);
+      if (signal.aborted || session.curId !== id || session.view?.earlier_rounds !== before) return;
       session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
       render();
-    } catch (error) { if (session.curId === id) showError(error); }
-    finally { earlier.disabled = false; }
+    } catch (error) { if (!signal.aborted && session.curId === id) showError(error); }
+    finally { if (!signal.aborted) earlier.disabled = false; }
+  };
+  // Restoring a place, locating a task and a manual click can all need the
+  // same preceding page. A stale result cannot be applied on A → B → A.
+  const earlierPage = () => {
+    const owner = pages;
+    return readingEarlier ??= readEarlier(owner).finally(() => { if (pages === owner) readingEarlier = undefined; });
   };
   const clearObjects = () => conversationObjects?.clear();
   const updateObjects = () => { void conversationObjects?.update(false); };
@@ -274,5 +287,5 @@ export function createRender({
     if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
     else if (!session.unseen) { session.unseen = true; heading.paintJump(); }
   };
-  return { render, renderLive, earlierPage, clearObjects, updateObjects };
+  return { render, renderLive, earlierPage, resetPages, clearObjects, updateObjects };
 }

@@ -7,9 +7,8 @@ import type { createComposer } from "./composer.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
 import type { createMaterials } from "./materials.js";
-import type { createRender } from "./render.js";
 import type { createThreadReply } from "./thread-reply.js";
-import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject, Round } from "./types.js";
+import type { ReadText, Host, View, Session, Selection, Display, Editor, Tray, Api, Subject, Round } from "./types.js";
 import { typeableOrCap } from "./stage.js";
 import type { createWorks } from "./works.js";
 
@@ -51,16 +50,17 @@ interface Options {
   tray: Tray;
   materials: ReturnType<typeof createMaterials>;
   reload: () => Promise<void>;
+  refresh: () => Promise<void>;
   poll: () => void;
   api: Api;
   session: Session;
-  renderer: ReturnType<typeof createRender>;
-  showError: (error: unknown) => void;
+  adoptView(workId: string, view: View): boolean;
+  showWorkError(workId: string, error: unknown): void;
 }
 
 export function createPageMessages({
   threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
-  switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, session, renderer, showError,
+  switchTo, heading, setPanel, info, input, tray, materials, reload, refresh, poll, api, session, adoptView, showWorkError,
 }: Options) {
   /* ─── What plugin pages tell the Assistant (spec 8.3): by purpose, never by wording ───────────────────────── */
   const heard = new Set();
@@ -233,7 +233,8 @@ export function createPageMessages({
     if (message.purpose === "change") {
       if (!message.object) return;
       materials.forgetRelated(message.object);
-      if (session.view && materials.belongsToWork(message.object)) void reload().then(poll).catch(() => {});
+      materials.paintMats();
+      if (session.view && materials.belongsToWork(message.object)) void refresh();
       return;
     }
     if (message.purpose === "suggest") { showOffer(message, false); return; }
@@ -243,10 +244,10 @@ export function createPageMessages({
       return;
     }
     if (message.purpose === "reply") {
-      if (!message.work_id || !message.object) return;
-      void api("/works/" + encodeURIComponent(message.work_id) + "/results", "POST", { object: message.object, source: message.source })
-        .then((res) => { if (session.curId === message.work_id) { session.view = res; renderer.render(); } })
-        .catch((error) => showError(error));
+      const id = message.work_id;
+      if (!id || !message.object) return;
+      void api("/works/" + encodeURIComponent(id) + "/results", "POST", { object: message.object, source: message.source })
+        .then(res => adoptView(id, res), error => showWorkError(id, error));
     }
   }, { signal: session.signal });
 

@@ -98,6 +98,22 @@ test("feed stage search keeps a single frame", () => {
   assert.doesNotMatch(workbench, /\.feed-stage-search input \{[^}]*border: 1px solid/);
 });
 
+test("Capabilities keeps the editor pinned and scrolls its columns", () => {
+  const settings = renderMolisWorkSettingsStylesheet();
+  const editor = settings.match(/^\s*\.capabilities-editor\s*\{([^}]+)\}/m)?.[1] ?? "";
+  const columns = settings.match(/^\s*\.capabilities-columns\s*\{([^}]+)\}/m)?.[1] ?? "";
+  const workspace = settings.match(/\.plugin-stage-workspace\s*>\s*\.capabilities-editor\s*\{([^}]+)\}/)?.[1] ?? "";
+  for (const rule of [editor, columns, workspace]) {
+    assert.match(rule, /\bflex:\s*1\s*;/);
+    assert.doesNotMatch(rule, /\bflex:\s*none\b/);
+    assert.match(rule, /min-height:\s*0\s*;/);
+  }
+  assert.match(editor, /overflow:\s*hidden\s*;/);
+  assert.doesNotMatch(editor, /overflow:\s*visible\b/);
+  assert.match(columns, /overflow:\s*auto\s*;/);
+  assert.match(columns, /overscroll-behavior:\s*contain\s*;/);
+});
+
 test("Form editors scroll inside their pinned workspace", () => {
   const workbench = renderMolisWorkWorkbenchWithPluginStylesheets();
   const formWorkspace = workbench.match(/\.form-workspace \{[^}]+\}/)?.[0] ?? "";

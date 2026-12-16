@@ -82,7 +82,8 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id).fixed_ordinal, 1);
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
-  for(const action of [actions.get,actions.export,actions.delete] as const)await assert.rejects(f.bound.invoke(action as never,{id:foreign}),{code:'ppt.not_found'});
+  for (const action of [actions.get, actions.export, actions.delete] as const)
+    await assert.rejects(f.bound.invoke(action as never, { id: foreign }), { code: "ppt.not_found", text_key: "ppt.error.not-found" });
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
   await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
@@ -181,13 +182,13 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   const more = await f.bound.invoke(actions.outline, { id: created.id, text: "## 第 46 页\n- 收尾" });
   assert.equal(more.presentation.slides.length, 46);
   assert.equal(more.presentation.slides.at(-1)!.title, "第 46 页");
-  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid" });
+  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid", text_key: "ppt.outline.empty-text" });
   // A replace asked on an older reading does not wipe pages it never saw: it is added after them, both sides kept.
   const late = await f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", replace: true, read_version: replaced.presentation.version });
   assert.deepEqual([late.presentation.slides.length, late.presentation.slides.at(-1)!.title], [47, "晚了"], "a stale replace falls back to adding");
   const current = await f.bound.invoke(actions.outline, { id: created.id, text: "## 新的一页", replace: true, read_version: late.presentation.version });
   assert.deepEqual(current.presentation.slides.map(slide => slide.title), ["新的一页"], "a replace on the reading that is current replaces");
-  await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.model_required", recovery: "open_model_settings" });
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
@@ -386,9 +387,9 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "actions.input_invalid" });
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
-  const unreadable = await pptOnly.invoke(actions.outlinePages, {});
+  const unreadable = await runWithLocale("ja", () => pptOnly.invoke(actions.outlinePages, {}));
   assert.deepEqual(unreadable.items, []);
-  assert.ok(unreadable.unavailable_reason);
+  assert.equal(unreadable.unavailable_reason, pageText("ja", "ppt")("ppt.actions.pages-unavailable"));
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id, page_source: source }), { code: "actions.forbidden" });
@@ -562,7 +563,7 @@ test("113-6 PPT pages include tied timestamps beyond the first page after its la
   const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
   assert.deepEqual(rest.items.map(row => row.id), expected.slice(first.items.length));
   assert.equal(rest.next_cursor, null);
-  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid" });
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid", text_key: "common.error.invalid" });
 });
 
 test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not resurrect the moved presentation", async t => {

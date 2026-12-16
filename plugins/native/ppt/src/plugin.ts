@@ -2,7 +2,7 @@ import { pptAggregates } from "./replication.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
 import { type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readPages } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionAvailability, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type ActionView, type WorkflowPayload, type WorkflowStartItem } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginActionDirectory, PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { PPT_PLUGIN_ID, type OutlineDocument } from "./contract.js";
 import { pptErrors } from "./error.js";
@@ -23,25 +23,27 @@ export function createPptPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const database = context.services?.database, fixed = context.services?.fixedVersions;
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供演示稿库");
-    if (!fixed) throw new ActionError("actions.unredeemed", "宿主未提供固定版本服务");
+    if (!database) throw new ActionError("actions.unredeemed", "PPT needs its plugin database", { text_key: "common.error.unavailable" });
+    if (!fixed) throw new ActionError("actions.unredeemed", "PPT needs the fixed version service", { text_key: "common.error.unavailable" });
     // One instance per partition (the personal space or a project), each with that partition's own library.
     const partition = context.project_id;
-    if (!partition) throw new ActionError("actions.project_required", "演示稿需要在个人空间或项目里打开");
+    if (!partition) throw new ActionError("actions.project_required", "PPT needs a personal or project partition", { text_key: "common.error.invalid" });
     const stores: PptStores = {
       ui: context.services?.ui,
       read: run => run(new PptStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "演示稿的读取不写入"); } }, partition)),
+        run: () => { throw new ActionError("actions.execution_failed", "Attempted a write during a presentation read", { text_key: "common.error.internal" }); } }, partition)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new PptStore(transaction, partition))),
     };
     const model = context.services?.model, directory = context.services?.actions?.directory;
     const ports: PptActionPorts = { ...stores, fixed,
-      modelAvailability: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
-      ...(model ? { complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); } } : {}),
+      ...(model ? {
+        modelAvailability: () => model.availability(),
+        complete: async (prompt, { beforeDispatch, ...request }) => { await beforeDispatch?.(); return model.complete(prompt, request); },
+      } : {}),
       ...(directory ? {
         listPages: async caller => {
           const stations = await discoverContentStations(directory);
-          if (!stations.length) throw new ActionError("actions.forbidden", "没有可读取的文档内容站权限");
+          if (!stations.length) throw new ActionError("actions.forbidden", "No document source is readable by the caller", { text_key: "ppt.actions.pages-unavailable" });
           const documents: OutlineDocument[] = [];
           for (const station of stations) {
             const pages = readPages(request => directory.invoke<Page<WorkflowStartItem>>(refOf(station.list), request), caller.execution_signal ?? caller.signal!);

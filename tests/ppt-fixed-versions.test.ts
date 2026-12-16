@@ -43,8 +43,8 @@ function fixture(t: TestContext, readJson: (uuid: string) => Promise<unknown>) {
 test("PPT rejects an incomplete slide, rolls back a failed receipt and only refreshes the committed copy", async t => {
   let value: unknown = { ...deck, slides: [{ title: "缺少讲者备注", bullets: [] }] };
   const { db, store, copy, notices } = fixture(t, async () => value);
-  await assert.rejects(copy(undefined, undefined, deck), { code: "ppt.invalid" });
-  await assert.rejects(copy(), { code: "ppt.invalid" });
+  await assert.rejects(copy(undefined, undefined, deck), { code: "ppt.invalid", text_key: "ppt.error.fixed-required" });
+  await assert.rejects(copy(), { code: "ppt.invalid", text_key: "common.error.invalid" });
   value = deck;
   db.exec("CREATE TRIGGER fail_receipt BEFORE INSERT ON presentation_copies BEGIN SELECT RAISE(ABORT, 'receipt rejected'); END");
   await assert.rejects(copy(), { message: "receipt rejected" });
@@ -55,7 +55,7 @@ test("PPT rejects an incomplete slide, rolls back a failed receipt and only refr
   const first = store.list()[0]!;
   assert.deepEqual([first.title, first.description, first.color_primary, first.slides[0]!.notes], ["", "  原文\n", "#123ABC", "讲者\n备注"]);
   assert.deepEqual(await copy(), saved);
-  await assert.rejects(copy(undefined, randomUUID()), { code: "ppt.conflict" });
+  await assert.rejects(copy(undefined, randomUUID()), { code: "ppt.conflict", text_key: "ppt.error.copy-conflict" });
   assert.deepEqual(store.list(), [first]);
   assert.deepEqual(notices, [{ topics: ["self", "search"], subjects: [{ kind: PPT_SUBJECT_KIND, id: first.id }] }]);
 });

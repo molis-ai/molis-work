@@ -281,6 +281,8 @@ test("PPT：多页编辑、主题色、JSON 导出字段，重开还在", async 
     const { actions } = pptTestPorts(store, PROJECT);
     const created = await actions.invoke(pptActions.create, { title: "季度回顾" });
     const id = created.presentation.id;
+    await assert.rejects(actions.invoke(pptActions.outlineAi, { id, text: "季度回顾" }),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     const updated = await actions.invoke(pptActions.update, {
       id,
       color_primary: "#5e6ad2",

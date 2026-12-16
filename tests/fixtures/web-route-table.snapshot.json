@@ -641,7 +641,7 @@
     "status": 404,
     "type": "application/json",
     "code": "ppt.not_found",
-    "error": "找不到这份演示稿"
+    "text_key": "ppt.error.not-found"
   },
   "GET <project>/api/jelly": {
     "status": 404,

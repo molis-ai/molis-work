@@ -10,6 +10,7 @@ import { fileURLToPath } from "node:url";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { MolisWorkLocalHost, recordProjectEnabledConsentAtHome } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
+import { pageText } from "./fixtures/page-text.js";
 
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
 // handler answers each address, in the same order, and what falls through to the 404s. This asks the public web server (the same
@@ -19,7 +20,7 @@ import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fix
 
 const SNAPSHOT = fileURLToPath(new URL("./fixtures/web-route-table.snapshot.json", import.meta.url));
 
-type Probe = { method: "GET" | "POST"; path: string; body?: unknown; html?: boolean; bare?: boolean };
+type Probe = { method: "GET" | "POST"; path: string; body?: unknown; html?: boolean; bare?: boolean; refusalOwner?: string };
 
 /** Addresses outside any project: before the request is resolved, then the Home's own pages and APIs. */
 const HOME_PROBES: Probe[] = [
@@ -129,7 +130,7 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/connections" },
   { method: "GET", path: "/api/ppt" },
   { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt" },
-  { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such" },
+  { method: "GET", path: "/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt/no-such", refusalOwner: "ppt" },
   { method: "GET", path: "/api/jelly" },
   { method: "GET", path: "/api/plugins/180d8725-84a4-4575-b313-1b2bc156db5b/" },
   { method: "GET", path: "/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items" },
@@ -182,7 +183,7 @@ const PROJECT_PROBES: Probe[] = [
 ];
 
 /** What decides which handler answered, with the parts that change per run (ids, the temporary Home) replaced. */
-async function fingerprint(response: Response, scrub: (text: string) => string): Promise<Record<string, unknown>> {
+async function fingerprint(response: Response, scrub: (text: string) => string, refusalOwner?: string): Promise<Record<string, unknown>> {
   const type = response.headers.get("content-type") ?? "";
   const location = response.headers.get("location");
   const out: Record<string, unknown> = { status: response.status, type: type.split(";")[0] ?? "" };
@@ -194,7 +195,11 @@ async function fingerprint(response: Response, scrub: (text: string) => string):
     if (body && typeof body === "object" && !Array.isArray(body)) {
       const record = body as Record<string, unknown>;
       if (typeof record.code === "string") out.code = record.code;
-      if (typeof record.error === "string") out.error = scrub(record.error);
+      if (refusalOwner) {
+        assert.ok(typeof record.text_key === "string");
+        assert.equal(record.error, pageText("zh", refusalOwner)(record.text_key));
+        out.text_key = record.text_key;
+      } else if (typeof record.error === "string") out.error = scrub(record.error);
       else out.keys = Object.keys(record).sort();
     } else out.json = Array.isArray(body) ? "array" : typeof body;
   } else if (type.includes("html")) {
@@ -249,7 +254,7 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
     const response = await fetch(`${origin}${prefix}${probe.path}`, { method: probe.method, headers, redirect: "manual",
       ...(probe.body !== undefined ? { body: JSON.stringify(probe.body) } : {}) });
     const key = `${probe.method} ${prefix ? "<project>" : ""}${probe.path}${probe.html ? " (page)" : ""}${probe.bare ? " (no token)" : ""}`;
-    return [key, await fingerprint(response, scrub)] as const;
+    return [key, await fingerprint(response, scrub, probe.refusalOwner)] as const;
   };
   const seen: Array<readonly [string, Record<string, unknown>]> = [];
   for (const probe of HOME_PROBES) seen.push(await ask(probe, ""));

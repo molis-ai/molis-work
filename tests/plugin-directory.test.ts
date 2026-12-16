@@ -16,11 +16,11 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 import { seedDemoGoals } from "./fixtures/demo-seed.js";
 import {
-  BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, creatableKinds, hostSurfaceDirectory,
+  BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, clientPluginDirectory, hostSurfaceDirectory,
   islandEntries, pluginDirectoryFor, railEntries, renderPluginDirectoryData, sanitizePluginDirectory, scriptJson, settingsEntries, type PluginDirectoryEntry,
 } from "@molis-ai/molis-work-app-workbench";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
-import { UiHost } from "@molis-ai/molis-work-ui-host";
+import { creatableKinds, UiHost } from "@molis-ai/molis-work-ui-host";
 import { defineWorkflowContentActions } from "@molis-ai/molis-work-plugin-sdk";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
 import { pluginActions } from "./fixtures/plugin-actions.js";
@@ -312,7 +312,7 @@ test("RAC-605 the Host reads the directory from the Manifests the project's Runt
     // The directory the shell is given keeps every built-in's rail declarations whole once taken in.
     const taken = pluginDirectoryFor([...running, ...builtinPluginDirectory()]);
     // The installed fixture's start is its station's blank create, so it is also one of the kinds; every built-in's stays as it was.
-    assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id !== pluginId), creatableKinds(EVERYTHING), "creates survive being taken in");
+    assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id !== pluginId), creatableKinds(EVERYTHING, builtinPluginDirectory()), "creates survive being taken in");
     assert.deepEqual(creatableKinds([...EVERYTHING, pluginId], taken).filter(kind => kind.plugin_id === pluginId).map(kind => [kind.station, kind.title]), [["directory-notes", "笔记"]]);
     // RAC-609: a plugin turned off leaves the directory at the next read.
     platform.supervisor.revoke(pluginId);

@@ -7,7 +7,8 @@ import { declaredStageContributionId } from "./declared-stages.js";
 import type { MolisWorkWebView } from "./page-view.js";
 import { createRendererHelpers, type RendererLocale } from "./renderer-helpers.js";
 import { createArtifactReferenceRenderer, mountContributionsOf, renderWorkbenchContribution } from "./ui-composition.js";
-import { creatableKinds, pluginDirectoryFor } from "./plugin-catalog.js";
+import { creatableKinds } from "@molis-ai/molis-work-ui-host";
+import { pluginDirectoryFor } from "./plugin-catalog.js";
 import { shownPagePlugins } from "./page-plugin-visibility.js";
 
 /**

@@ -5,7 +5,8 @@ import type { MolisWorkWebView, WorkbenchRenderer } from "@molis-ai/molis-work-a
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
 import { stageArtifacts } from "./stage-artifacts.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
-import { creatableKinds, pluginDirectoryFor, stageObjectAction, stageDataAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
+import { creatableKinds } from "@molis-ai/molis-work-ui-host";
+import { sanitizePluginDirectory, stageObjectAction, stageDataAction, stageOpeningView } from "@molis-ai/molis-work-app-workbench";
 import { readRuntimeStageOwner, type RuntimeStageOwner } from "./project-plugin-stages.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { LOCAL_PAGE_CSP, requestAbortSignal, sendLocalWebJson } from "./web-http.js";
@@ -90,7 +91,7 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
       ? await stageArtifacts(subjectId, ports.bind(artifactsActions.subjectEmbeds, owner, signal), ports.readArtifactDisplay, ports.context.project?.project_id, ports.homeDirectory)
       : undefined;
     const context = facts ? { demo: ports.context.demo, artifacts,
-      creatable_kinds: facts.includes("creatable_kinds") ? creatableKinds(showing, pluginDirectoryFor(ports.context.plugin_directory)) : [] } : undefined;
+      creatable_kinds: facts.includes("creatable_kinds") ? creatableKinds(showing, sanitizePluginDirectory(ports.context.plugin_directory)) : [] } : undefined;
     if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
     if (!owner.view.render) {

@@ -157,6 +157,7 @@ export const workflowsActions = {
     "Use the action provider's own undo command to reverse one step's effect. Later steps are unaffected.", "local_write",
     undoStepInput, object({ instance }), write, runWrite),
   searchEntries: workflowsSearchActions.entries,
+  directoryList: workflowsSearchActions.directoryList,
   subject: workflowsSearchActions.subject,
 };
 export const WORKFLOWS_ACTIONS: readonly ActionDefinition[] = [...Object.values(workflowsActions), ...workflowPublication.actions];

@@ -9,7 +9,7 @@ import { icon, renderPluginStageShell } from "@molis-ai/molis-work-plugin-sdk/ui
 
 export const WORKFLOWS_UI_CONTRIBUTION_ID = "io.molis.work.workflows.ui.v1";
 
-export type WorkflowsUiSurface = "directory" | "workbench";
+export type WorkflowsUiSurface = "workbench";
 
 export interface WorkflowsUiPrimitives {
   escape(value: unknown): string;
@@ -25,7 +25,6 @@ export const workflowsUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "workflows.page.title",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -35,8 +34,6 @@ export const workflowsUiContribution: UiContribution<WorkflowsUiModel> = {
   descriptor: workflowsUiDescriptor,
   render(request: UiRenderRequest<WorkflowsUiModel>): string {
     switch (request.surface as WorkflowsUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
         return renderWorkflowsWorkbench(request.model);
       default:

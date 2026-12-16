@@ -16,7 +16,7 @@ export async function loadVersions(page: BriefPage, more = false, signal = page.
       ...(more ? { cursor: previous!.next_cursor } : previous?.items.length ? { page_size: previous.items.length } : {}) });
     if (current()) state.history = more ? { ...result, items: [...previous!.items, ...result.items] } : result;
   } catch (error) {
-    if (current()) page.toast(error instanceof Error ? error.message : globalThis.t.text("work-brief.error.failed"), true);
+    if (current()) page.failure(error);
   } finally {
     if (current()) { state.historyLoading = false; page.render(); }
   }

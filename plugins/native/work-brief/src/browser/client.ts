@@ -196,6 +196,7 @@ export function mountWorkBrief(host: WorkBriefHost): void {
   const page = briefPage(host, draw);
   if (!page) return;
   const { scope, body, state } = page;
+  page.recheck = () => loadHead(page, { quiet: true, finishWrite: true });
   scope.listen(body, "click", event => {
     const target = event.target as Element;
     const button = target.closest<HTMLElement>("[data-wb-act]");

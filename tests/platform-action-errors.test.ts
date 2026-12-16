@@ -21,7 +21,7 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const { host, home, origin, controlToken, createProject, grant, mcp } = await openTestHome(t);
   const project = await createProject("Gateway errors");
   const details = { current_version: 3, call_id: "owner-data-only", code: "owner-data-only" };
-  let failure: unknown = new ActionError("example.stale", "原资料已变化", { kind: "conflict", details });
+  let failure: unknown = new ActionError("example.stale", "The source record changed", { kind: "conflict", details, text_key: "common.error.conflict" });
   const writes: string[] = [];
   await host.withProject(project.reference, () => host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "example-platform", title: "Example", kind: "plugin", plugin_id: "0716fa0f-6cdb-4a83-8045-e6001e3abcd9" },
@@ -41,14 +41,14 @@ test("W3-02-G1-01 real gateway preserves owner kind and details and marks only t
   const rawId = randomUUID();
   const denied = await send({ operation: "invoke", instance_id, call_id: rawId, capability: { capability_id: command.capability_id }, input: {} });
   assert.equal(denied.status, 409);
-  assert.deepEqual(await denied.json(), { error: "原资料已变化", code: "example.stale", details, call_id: rawId });
+  assert.deepEqual(await denied.json(), { error: pageText("zh")("common.error.conflict"), code: "example.stale", text_key: "common.error.conflict", details, call_id: rawId });
   assert.equal(denied.headers.get("x-molis-work-call-id"), rawId);
   assert.equal(host.callLog!.find(rawId).length, 1);
   const forwardedId = randomUUID();
   await withCallId(forwardedId, async () => {
     await assert.rejects(client.invoke(caller, command, {}), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.deepEqual([error.code, error.message, error.kind, error.details], ["example.stale", "原资料已变化", "conflict", details]);
+      assert.deepEqual([error.code, error.message, error.kind, error.details, error.text_key], ["example.stale", pageText("zh")("common.error.conflict"), "conflict", details, "common.error.conflict"]);
       return true;
     });
     assert.equal(recordedCallId(), forwardedId, "the matching Host row is marked before the client throws");
@@ -125,7 +125,7 @@ test("W3-02-G1-03 real Home, Placement and Contextual routes preserve owner deta
   }]);
   const note = { id: "note-1", project_id: project.project_id, body: "原有正文" };
   const details = { current_version: 4, call_id: "owner-data-only", code: "owner-data-only" };
-  let failure: unknown = new ActionError("example.stale", "原资料已变化", { kind: "conflict", details });
+  let failure: unknown = new ActionError("example.stale", "The source record changed", { kind: "conflict", details, text_key: "common.error.conflict" });
   const writes: string[] = [];
   await host.withProject(project.reference, () => host.actionRegistry(project.reference).registerProvider({
     provider: { provider_id: "example-platform", title: "Example", kind: "plugin", plugin_id: "0716fa0f-6cdb-4a83-8045-e6001e3abcd9", project_id: project.project_id },

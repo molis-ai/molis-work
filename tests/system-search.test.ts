@@ -429,7 +429,7 @@ test("open verifies the object: a deleted one is reported and leaves the index",
   const missing = await f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: hit.hit_id });
   assert.equal(missing.state, "missing");
   assert.deepEqual(ids(await ask(f, owner("a"), "临时")), []);
-  await assert.rejects(f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: "not-a-hit" }), { code: "actions.input_invalid", text_key: "common.error.invalid" });
+  await assert.rejects(f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: "not-a-hit" }), { code: "actions.input_invalid", text_key: "workbench.search.error.hit-stale" });
 });
 
 test("open on a listed object whose reader refuses reports it unavailable and keeps it searchable; only the owner's listing proves it gone", async t => {

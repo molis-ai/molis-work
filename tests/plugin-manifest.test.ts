@@ -171,7 +171,7 @@ test("views must resolve to declared contributions; ui.commands is retired and r
   }, "未在 ui.contributions 声明");
   rejects((manifest) => {
     (manifest.ui as { commands?: unknown[] }).commands = [];
-  }, "ui.commands 已取消");
+  }, "ui.commands is obsolete");
 });
 
 test("routes reject duplicate paths and permissions the Manifest never declared", () => {

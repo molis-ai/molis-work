@@ -111,9 +111,11 @@ test("BSH-09 the SDK keeps project request fields, refusal details and individua
   const keys = seen.slice(4).map(one => new Headers(one.init.headers as HeadersInit).get("x-molis-work-idempotency-key"));
   assert.deepEqual(keys.slice(0, 2), ["same-intent-key", "same-intent-key"]);
   assert.ok(keys[2] && keys[2] !== "same-intent-key", "without one every request gets a new key");
-  // The step a failure names is read as a field the platform knows, never from words.
+  // The step a failure names is read as a field, never from words; it is any string the failure names (the failure view offers only the
+  // steps it knows), and none is null.
   assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "open_model_settings" })), "open_model_settings");
-  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "reinstall" })), null);
+  assert.equal(stepOf(Object.assign(new Error("x"), { recovery: "reinstall" })), "reinstall");
+  assert.equal(stepOf(new Error("x")), null);
   assert.equal(stepOf(null), null);
 });
 

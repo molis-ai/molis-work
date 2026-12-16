@@ -161,7 +161,7 @@ test("Web settings guidance obeys live read/write policy", async () => {
   const ref = molisWorkHostProjectReference({ projectId: project.project_id, databasePath: project.database_path });
   const denied = new Set<string>();
   const host = new MolisWorkLocalHost({ homeDirectory: home, completeText: null, actionAvailability: (_caller, action) =>
-    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "说明停用" } : { available: true } });
+    denied.has(action.capability_id) ? { available: false, code: "actions.plugin_disabled", reason: "说明停用", text_key: "common.error.plugin-disabled" } : { available: true } });
   const token = "guidance-control-token-0123456789";
   const server = createMolisWorkWebServer({ homeDirectory: home, localHost: host, controlToken: token });
   try {
@@ -221,7 +221,7 @@ test("F-hc2-27: /api/project-guidance localizes project_guidance_error for non-z
     completeText: null,
     actionAvailability: (_caller, action) =>
       action.capability_id === g.read.capability_id
-        ? { available: false, code: "actions.plugin_disabled", reason: "说明停用" }
+        ? { available: false, code: "actions.plugin_disabled", reason: "说明停用", text_key: "common.error.plugin-disabled" }
         : { available: true },
   });
   const token = "guidance-i18n-control-token-0123456789";

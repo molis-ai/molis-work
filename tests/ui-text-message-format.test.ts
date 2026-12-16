@@ -138,7 +138,10 @@ test("FSS-39 zoned dates preserve the original place through the DST boundary", 
     const invalid = { time_zone: "Unsupported/Place" };
     assert.equal(formatDate(after, "time", "en", { ...invalid, problem: code => problems.push(code) }), after);
     assert.deepEqual(problems, ["ui.text_bad_time_zone"]);
-    assert.throws(() => ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(after, "time", invalid) }) }, WORKBENCH_TEXT_OWNER), /time_zone/u);
+    // The refusal carries only a code and the shared words; that the zone is its cause shows in the same reference binding with a real zone.
+    assert.doesNotThrow(() => ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(after, "time", options) }) }, WORKBENCH_TEXT_OWNER));
+    assert.throws(() => ownedTextRef({ key: "workbench.reminder.due", args: textArgs({ at: dateArg(after, "time", invalid) }) }, WORKBENCH_TEXT_OWNER),
+      { code: "ui.text_ref_invalid", text_key: "common.error.invalid" });
   } finally {
     if (previous === undefined) delete process.env.TZ;
     else process.env.TZ = previous;

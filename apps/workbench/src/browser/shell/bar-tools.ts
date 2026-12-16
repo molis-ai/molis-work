@@ -59,7 +59,12 @@ export function createBarTools() {
     more.focus({ preventScroll: true });
   });
   fit();
-  new ResizeObserver(fit).observe(tools);
+  // Tucking changes the row's own size, so a resize is answered in the next frame, never inside the round of observations.
+  let fitting = 0;
+  new ResizeObserver(() => {
+    cancelAnimationFrame(fitting);
+    fitting = requestAnimationFrame(fit);
+  }).observe(tools);
   new MutationObserver((records) => {
     if (records.some(({ target }) => target === tools || (target as HTMLElement).dataset.sideTool)) fit();
   }).observe(tools, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "aria-pressed"] });

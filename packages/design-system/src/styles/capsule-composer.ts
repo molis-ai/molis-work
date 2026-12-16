@@ -46,7 +46,7 @@ export const CAPSULE_COMPOSER_STYLES = `
   ${BOX} > .mw-composer__status { grid-row: 6; padding: 0 8px 8px; }
   ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { box-sizing: border-box; height: auto; min-height: 24px; max-height: min(40dvh, 320px); padding: 0; font-size: 15px; line-height: 24px; }
   ${REST} > .mw-composer__box > .mw-composer__text { grid-area: 7 / 4 / 8 / 5; padding: 0 8px; }
-  ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: var(--capsule-h); max-height: var(--capsule-h); padding-block: calc((var(--capsule-h) - 24px) / 2); overflow: hidden; resize: none; }
+  ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 24px; max-height: 24px; overflow: hidden; resize: none; }
   ${IN} .mw-composer__input::placeholder { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* The foot: each part keeps its column in both. */
   ${IN} .mw-composer__to { grid-area: 7 / 2; min-width: 0; margin-inline: 6px 0; }
@@ -87,6 +87,7 @@ export const CAPSULE_COMPOSER_STYLES = `
     :is(${DOCK}, .work-line-slot) { --capsule-pad: 6px; --capsule-h: 44px; }
     ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 44px; }
     ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; padding-block: 10px; font-size: 16px; }
+    ${REST} > .mw-composer__box > .mw-composer__text > .mw-composer__input:not(#mw-composer) { height: 44px; max-height: 44px; }
     ${IN} .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
     ${REST} .mw-composer__to .mw-tag { max-width: 6em; }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }

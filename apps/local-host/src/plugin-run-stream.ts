@@ -7,7 +7,7 @@ import type { pluginPageRequest } from "./plugin-page-authority.js";
 
 type Page = Pick<NonNullable<ReturnType<typeof pluginPageRequest>>, "actor_id" | "install_id" | "plugin_id" | "project_id" | "beforeEffect" | "signal">;
 
-const refused = () => new ActionError("actions.forbidden", "这一轮不属于当前插件页面");
+const refused = () => new ActionError("actions.forbidden", "Run does not belong to the current plugin page", { text_key: "common.error.forbidden" });
 const frame = (value: AgentRunStreamFrame) => `data: ${JSON.stringify(value)}\n\n`;
 
 /**

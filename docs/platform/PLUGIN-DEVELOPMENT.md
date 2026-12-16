@@ -157,7 +157,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 ### 在页面中显示另一个对象
 
-在主视图里留出有宽高的元素，调用 `host.view.embed(element, { surface, itemId })`。目标须属于当前项目的另一个 `surface`。宿主直接挂载目标视图。插件只需处理 `ready` 的成功和失败，换目标或关闭时调用 `dispose()`。见[随包接入示例](../../skills/molis-plugin-dev/ui.md#objects-and-host-controls-in-your-page)和[工作流步骤](../../plugins/native/workflows/src/browser/run.ts)。
+在主视图里留出有宽高的元素，调用 `host.view.embed(element, { surface, itemId })`。目标须属于当前项目的另一个 `surface`。如果上层已经打开了同一对 `surface` 和 `itemId`，宿主会拒绝这次嵌入，避免循环。并排的两个位置可以显示同一对象。插件应在原位置显示 `ready` 返回的错误，换目标或关闭时调用 `dispose()`。见[随包接入示例](../../skills/molis-plugin-dev/ui.md#objects-and-host-controls-in-your-page)和[工作流步骤](../../plugins/native/workflows/src/browser/run.ts)。
 
 要让自己的视图能接住打开请求，从 `host.root` 上的 `molis-work:select-item` 读取对象和视图。声明了 `record_kinds` 的视图可用 `host.onOpenRecord` 回答记录是否已显示。`host.search` 只提供公开导航参数，按 `host.placeKey` 恢复所在位置的偏好，见[位置键与结构化选择](../../skills/molis-plugin-dev/ui.md#position-and-selection)。同一对象双开时，试着在一边切换选择，检查另一边的筛选和草稿保持原样。
 

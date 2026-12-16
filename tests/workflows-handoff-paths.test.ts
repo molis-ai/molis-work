@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import test, { type TestContext } from "node:test";
-import { homeExtensionHost } from "@molis-ai/molis-work-app-local-host";
+import { homeExtensionHost, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionService } from "@molis-ai/molis-work-kernel";
@@ -85,7 +85,7 @@ async function handoff(t: TestContext, home: TestHome, firstAnswer: (request: Lo
   return {
     advance: (control?: Control) => actions(control).invoke(w.continue, { id, updated_at: before.updated_at }),
     reopen: async () => (await actions().invoke(w.instance, { id })).instance,
-    assertUnchanged, assertDeliveredOnce,
+    requests: () => requests, assertUnchanged, assertDeliveredOnce,
   };
 }
 
@@ -152,6 +152,27 @@ test("104-1b T2 Workflows: cancelling an in-flight AI handoff writes and deliver
     controller.abort();
     await Promise.all([assert.rejects(pending, { name: "AbortError" }), disconnected]);
   } finally { release.resolve(); }
+  run.assertUnchanged();
+  await run.advance();
+  assert.deepEqual(run.assertDeliveredOnce(), []);
+});
+
+test("104-1b T3 Workflows: the model connection changes after the answer, so that handoff is refused and nothing is asked again", { timeout: 60_000 }, async t => {
+  const home = await openTestHome(t, { host: { completeText: undefined } });
+  const run = await handoff(t, home, () => cogniaScriptedResponse({ name: "submit_answer", input: { title: "旧回答", body: "连接改过之前的回答" } }));
+  let changed = false;
+  // The answer is in; before the handoff is written the person reconnects the model.
+  const validate_authority = () => {
+    if (changed || run.requests() === 0) return;
+    changed = true;
+    withConnectorConnections(home.home, store => {
+      const connection = store.list("model-api")[0]!;
+      store.setEnabled(connection.connection_id, false);
+      store.setEnabled(connection.connection_id, true);
+    });
+  };
+  await assert.rejects(run.advance({ validate_authority }), { code: "actions.configuration_changed" });
+  assert.ok(changed);
   run.assertUnchanged();
   await run.advance();
   assert.deepEqual(run.assertDeliveredOnce(), []);

@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { serviceInstance, servicePlugin, startFixture, startService } from "./fixtures/integration-plugins.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -7,14 +9,18 @@ import { DatabaseSync } from "node:sqlite";
 import test, { type TestContext } from "node:test";
 import {
   assertConnectorSetup,
+  bindConnectorAuthorizationProtocol,
+  clearConnectorAuthorizationPresentation,
   connectorAuthorizationStatus,
   prepareConnectorAuthorization,
+  readConnectorAuthorizationPresentation,
   reopenFailedCliAuthorization,
+  saveConnectorAuthorizationPresentation,
   startConnectorSetupSubmission,
 } from "../apps/local-host/dist/connectors/oauth.js";
 import { HomeServices } from "../apps/local-host/dist/connectors/service-records.js";
 import { withConnectorRequest } from "../apps/local-host/dist/connectors/store.js";
-import { homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, registerHostCode, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
+import { connectorProtocolSecrets, homeIntegrationRegistry, installHostUiText, IntegrationRegistry, registeredBuiltinText, registerHostCode, withConnectorConnections, withConnectorProtocols } from "@molis-ai/molis-work-app-local-host";
 import { createFileSecretStore, homeSqlitePath, peekSealedEntry, readSecretsFileMeta, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 
 const probeToken = (n: number) => `fixture-declarer-token-${String(n).padStart(4, "0")}`;
@@ -192,4 +198,92 @@ test("S-104 C-09 changing a service declaration or owner cancels prior prepared 
     db.prepare("UPDATE connector_authorization_results SET status='prepared' WHERE id=?").run(underOther.id);
   } finally { db.close(); }
   assert.throws(() => assertConnectorSetup(directory, underOther.id, { service_id: "github", method: "token" }), { code: "connector.connection.invalid" });
+});
+
+test("authorization presentation cleanup discards bound protocol sessions, deletes secrets, and handles corrupt JSON or non-UUID IDs safely", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "auth-presentation-cleanup-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  installHostUiText();
+  const readSecret = (key: string) => runWithMolisWorkHome(directory, () => createFileSecretStore().get(key));
+  const writeSecret = (key: string, value: string) => runWithMolisWorkHome(directory, () => createFileSecretStore().put(key, value));
+
+  // Direct cleanup on a fresh Home is a no-op and does not initialize home.db or secrets.json.
+  const untouched = await mkdtemp(join(tmpdir(), "auth-presentation-untouched-"));
+  t.after(() => rm(untouched, { recursive: true, force: true }));
+  clearConnectorAuthorizationPresentation(untouched, randomUUID());
+  clearConnectorAuthorizationPresentation(untouched, "not-a-uuid");
+  assert.equal(existsSync(homeSqlitePath(untouched, "home")), false);
+  assert.equal(existsSync(runWithMolisWorkHome(untouched, () => readSecretsFileMeta().path)), false);
+
+  // Direct cleanup: bound protocol session + staged protocol secrets + presentation secret are all removed.
+  const authId = randomUUID();
+  const connectionId = randomUUID();
+  const sessionId = randomUUID();
+  const origin = "http://127.0.0.1:4207";
+  const state = withConnectorProtocols(directory, store =>
+    store.begin(origin, { protocol: "oauth" as const, connectionId, sessionId, serviceId: "github" }));
+  connectorProtocolSecrets(directory, sessionId).put("client", "fixture-staged-client");
+  bindConnectorAuthorizationProtocol(directory, authId, state, "github");
+  saveConnectorAuthorizationPresentation(directory, authId, { authorization_url: "https://example.com/authorize", user_code: "ABCD-EFGH" });
+  assert.deepEqual(readConnectorAuthorizationPresentation(directory, authId), { authorization_url: "https://example.com/authorize", user_code: "ABCD-EFGH" });
+  assert.ok(readSecret(`connector-authorization:${authId}:presentation`));
+
+  clearConnectorAuthorizationPresentation(directory, authId);
+  assert.equal(readSecret(`connector-authorization:${authId}:presentation`), null);
+  assert.equal(readConnectorAuthorizationPresentation(directory, authId), undefined);
+  assert.equal(connectorProtocolSecrets(directory, sessionId).get("client"), null);
+  assert.throws(() => withConnectorProtocols(directory, store => store.read(state, origin)), { code: "connector.connection.invalid" });
+
+  // Corrupt/malformed presentation JSON is tolerated on read and deleted on cleanup.
+  for (const broken of ["{broken", "null", "[]", ""]) {
+    const corruptId = randomUUID();
+    const key = `connector-authorization:${corruptId}:presentation`;
+    writeSecret(key, broken);
+    assert.equal(readConnectorAuthorizationPresentation(directory, corruptId), undefined);
+    clearConnectorAuthorizationPresentation(directory, corruptId);
+    assert.equal(readSecret(key), null);
+  }
+  for (const badProtocol of [JSON.stringify({ protocol: { state: 123 } }), JSON.stringify({ protocol: "bad", user_code: "WXYZ-1234" })]) {
+    const malformedId = randomUUID();
+    const key = `connector-authorization:${malformedId}:presentation`;
+    writeSecret(key, badProtocol);
+    assert.equal(readConnectorAuthorizationPresentation(directory, malformedId)?.user_code, badProtocol.includes("WXYZ-1234") ? "WXYZ-1234" : undefined);
+    clearConnectorAuthorizationPresentation(directory, malformedId);
+    assert.equal(readSecret(key), null);
+  }
+
+  // Non-UUID IDs: read/write reject with connector.connection.invalid; cleanup is a safe no-op.
+  assert.throws(() => saveConnectorAuthorizationPresentation(directory, "not-a-uuid", { authorization_url: "https://example.com/authorize" }), { code: "connector.connection.invalid" });
+  assert.throws(() => saveConnectorAuthorizationPresentation(directory, authId, { authorization_url: "http://evil.example.com/authorize" }), { code: "connector.connection.invalid" });
+  assert.throws(() => bindConnectorAuthorizationProtocol(directory, "not-a-uuid", state, "github"), { code: "connector.connection.invalid" });
+  assert.throws(() => readConnectorAuthorizationPresentation(directory, "not-a-uuid"), { code: "connector.connection.invalid" });
+  clearConnectorAuthorizationPresentation(directory, "not-a-uuid");
+
+  // Service declaration update in HomeServices shares the same cleanup path for bound protocols and corrupt entries.
+  const services = new HomeServices(directory);
+  const { manifest } = servicePlugin("github");
+  services.register(manifest, manifest.plugin_uuid, null);
+  const initiator = { actor_id: "person", project_id: null };
+  const pending = prepareConnectorAuthorization(directory, { service_id: "github", method: "token", display_name: "Declarer change" }, initiator);
+  const corruptPrepared = prepareConnectorAuthorization(directory, { service_id: "github", method: "cli", display_name: "Corrupt presentation" }, initiator);
+  const svcSessionId = randomUUID();
+  const svcState = withConnectorProtocols(directory, store =>
+    store.begin(origin, { protocol: "oauth" as const, connectionId: randomUUID(), sessionId: svcSessionId, serviceId: "github" }));
+  connectorProtocolSecrets(directory, svcSessionId).put("verifier", "fixture-staged-verifier");
+  bindConnectorAuthorizationProtocol(directory, pending.id, svcState, "github");
+  saveConnectorAuthorizationPresentation(directory, pending.id, { authorization_url: "https://example.com/reauth" });
+  writeSecret(`connector-authorization:${corruptPrepared.id}:presentation`, "{corrupt-json");
+
+  services.register({
+    ...manifest,
+    connection_services: manifest.connection_services!.map(service => service.service_id === "github"
+      ? { ...service, origins: [...(service.origins ?? []), "https://updated.github.example"] } : service),
+  }, manifest.plugin_uuid, null);
+
+  assert.equal(connectorAuthorizationStatus(directory, pending.id)?.status, "cancelled");
+  assert.equal(connectorAuthorizationStatus(directory, corruptPrepared.id)?.status, "cancelled");
+  assert.equal(readSecret(`connector-authorization:${pending.id}:presentation`), null);
+  assert.equal(readSecret(`connector-authorization:${corruptPrepared.id}:presentation`), null);
+  assert.equal(connectorProtocolSecrets(directory, svcSessionId).get("verifier"), null);
+  assert.throws(() => withConnectorProtocols(directory, store => store.read(svcState, origin)), { code: "connector.connection.invalid" });
 });

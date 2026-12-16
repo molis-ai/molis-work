@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
-import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
+import { PluginHostExecutor, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import { bindActionClient, type ActionHandlerBinding } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PPT_ACTION_PERMISSIONS, PPT_PLUGIN_ID, pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
@@ -69,3 +69,31 @@ for (const edit of [true, false]) {
       edit ? [manual, ...outline.slides] : outline.slides);
   });
 }
+
+test("104-1b T3 PPT outline: the model connection changes after the answer, so that outline is refused and nothing is asked again", { timeout: 60_000 }, async t => {
+  const env = await openTestHome(t, { host: { completeText: undefined } });
+  const { requests } = await recordingTextModel(t, env.home, () => JSON.stringify(outline), env.withCatalog);
+  const gate = pauseOutlineWrite(t, () => requests.length === 1);
+  const { reference, project_id } = await env.createProject("Outline", [PPT_PLUGIN_ID]);
+  const bound = bindActionClient(env.host.actionClient(reference), () => ({ actor_id: "web-user", project_id, audience: "user",
+    principal: { kind: "human", entry: "workbench" }, permissions: PPT_ACTION_PERMISSIONS }));
+  const { presentation: { id } } = await bound.invoke(pptActions.create, { title: "Original" });
+  const { presentation: before } = await bound.invoke(pptActions.update, { id, slides: [{ title: "First draft", bullets: ["Pending"] }] });
+  const ask = () => bound.invoke(pptActions.outlineAi, { id, read_version: before.version, text: "Summarize progress and next steps.", replace: true });
+  const pending = ask();
+  try {
+    await Promise.race([gate.ready, pending.then(() => assert.fail("expected the outline write to wait"))]);
+    // The answer is in; before it is written the person reconnects the model.
+    withConnectorConnections(env.home, store => {
+      const connection = store.list("model-api")[0]!;
+      store.setEnabled(connection.connection_id, false);
+      store.setEnabled(connection.connection_id, true);
+    });
+  } finally { gate.release(); }
+  await assert.rejects(pending, { code: "actions.configuration_changed" });
+  assert.equal(requests.length, 1, "the refused outline is not asked for again");
+  assert.deepEqual((await bound.invoke(pptActions.get, { id })).presentation, before);
+  const result = await ask();
+  assert.equal(requests.length, 2);
+  assert.equal(result.slide_count, outline.slides.length);
+});

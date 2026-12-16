@@ -1,4 +1,5 @@
 import { keepFailure } from "./api.js";
+import { pickedFile } from "./files.js";
 import type { Saves } from "./saves.js";
 import { included, invalidateSource, invalidateSourceForEdit, type Sources } from "./selection.js";
 import type { Choices, Page, Progress, Selection } from "./state.js";
@@ -137,7 +138,7 @@ export function bindEdits(host: Editor) {
         s.excluded = [...excluded];
         changed = true;
       } else if (el.dataset.upload) {
-        await acceptUpload(el);
+        await acceptUpload(el.dataset.upload, Array.from(el.files!, pickedFile));
         changed = true;
       }
       if (changed) await save();

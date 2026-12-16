@@ -61,7 +61,18 @@ test("L7: failure explanations read structured error_code and stop_category fiel
   assert.equal(words.explainFailure({ error_code: "MODEL_RESPONSE_INVALID" })?.titleKey, "coding.failure.response");
   assert.equal(words.explainFailure({ stop_category: "refused" })?.titleKey, "coding.failure.refused");
   assert.equal(words.explainFailure({ stop_category: "output-truncated" })?.titleKey, "coding.failure.truncated");
+  assert.equal(words.explainFailure({ stop_category: "request-refused" })?.titleKey, "coding.failure.provider");
+  assert.equal(words.explainFailure({ stop_category: "request-refused" })?.hintKey, "coding.failure.provider.hint");
   assert.equal(words.explainFailure({}), null, "absent structured fields produce no guessed explanation");
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const read = pageText(locale, "coding");
+    assert.deepEqual(codingTimelineWords(read).explainFailure({ stop_category: "request-refused" }), {
+      titleKey: "coding.failure.provider",
+      hintKey: "coding.failure.provider.hint",
+      title: read("coding.failure.provider"),
+      hint: read("coding.failure.provider.hint"),
+    });
+  }
 
   const full = "RESOURCE_CAPACITY_FULL: Publishing this resource would pass the total capacity limit.";
   const restore = installTextForTest({ locale: "en", packs: [pagePack("coding", "en")] });

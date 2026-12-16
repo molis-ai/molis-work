@@ -131,6 +131,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     recheck = undefined;
     edits += 1;
     root.replaceChildren(...replacement.childNodes);
+    bindFallback(root);
     dirty = false;
   };
   const mutate = <T>(path: string, body: unknown, method: "POST" | "DELETE" = "POST") =>
@@ -440,8 +441,7 @@ export function mount(root: HTMLElement, options: ModelOptions, otherTabs: Broad
     if (required) required.disabled = target.value !== "anthropic-messages";
     if (required?.disabled && required.selected) find<HTMLSelectElement>("[data-model-prompt-cache]").value = "off";
   });
-  const fallback = find("[data-model-fallback]");
-  if (fallback) bindFallback(fallback);
+  bindFallback(root);
   window.addEventListener("beforeunload", (event) => {
     if (dirty) {
       event.preventDefault();

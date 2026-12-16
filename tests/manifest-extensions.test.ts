@@ -1,3 +1,4 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -31,9 +32,6 @@ import {
 import { projectDirectoryWords, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { readCodePackage, runningPluginDirectory } from "@molis-ai/molis-work-app-local-host";
 import {
-  PLUGIN_WORKBENCH_FACTORY_SCRIPT,
-  SIDE_FILES_FACTORY_SCRIPT,
-  TAB_WORKSPACE_FACTORY_SCRIPT,
   artifactBrowserUiContribution,
   clientPluginDirectory,
   dispatchFileHandler,
@@ -45,6 +43,11 @@ import {
   sanitizePluginDirectory,
 } from "@molis-ai/molis-work-app-workbench";
 import { codeBundle, NOTES_CLIENT, packageAuthor, withActionNamespace } from "./fixtures/code-package.js";
+
+const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");
+const TAB_WORKSPACE_FACTORY_SCRIPT = browserExport("shell/tab-workspace", "createTabWorkspace");
+const SIDE_FILES_FACTORY_SCRIPT = browserExport("side-tools/files/entry", "mountFiles");
+
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 import { openTestHome } from "./fixtures/test-home.js";
 
@@ -1377,7 +1380,7 @@ test("S11 home-plugin-page resolves TextRef toolbar_actions via locale.readText 
   assert.equal("bubbles" in refreshArtifactPane && refreshArtifactPane.bubbles, true);
   assert.equal(refreshArtifactPane.detail, "none");
   assert.ok(
-    PAGE_STATE_OWNERS["tab-workspace"].files.includes("apps/workbench/src/scripts/client/pane-clones.ts"),
+    PAGE_STATE_OWNERS["tab-workspace"].files.includes("apps/workbench/src/browser/shell/pane-clones.ts"),
     "tab-workspace owner must list pane-clones.ts which handles molis-work:refresh-artifact-pane",
   );
 

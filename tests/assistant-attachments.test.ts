@@ -24,20 +24,19 @@ import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-import { runInNewContext } from "node:vm";
 import { AssistantMaterialAccess } from "../apps/local-host/dist/assistant/assistant-attachments.js";
 import { AssistantInputs } from "../apps/local-host/dist/assistant/assistant-inputs.js";
 import { formatSentMaterialBlock } from "../apps/local-host/dist/assistant/assistant-external-sessions.js";
 import { pageText } from "./fixtures/page-text.js";
 import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ASSISTANT_MATERIAL_TITLE, ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-attachments.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 test("the same file reads in the page language while what the model reads stays the same in every page language", () => {
   const file = { material_id: "doc", title: "Q1, 2026.pdf", kind: "file" as const, explicit: true, text: "Report", pages: 3, chunks: 2, truncated: true };
   for (const locale of ["zh", "ja", "en"] as const) {
     const read = pageText(locale);
     const notes = listArg([read("workbench.assistant-attachments.pages", { count: 3 }), read("workbench.assistant-attachments.chunks", { count: 2 }), read("workbench.assistant-attachments.partial")]);
-    const title = runInNewContext("(" + ASSISTANT_MATERIAL_TITLE + ")", { readText: read, listArg });
+    const title = assistantModule("attachments", { listArg }).createMaterialTitle(read);
     assert.equal(title(file), read("workbench.assistant-attachments.title", { name: file.title, notes }));
   }
   // Reuse the same input identity so the evidence fence is deterministic across these requests.
@@ -361,7 +360,7 @@ test("a picture the person brings is kept by the platform's attachments and show
 });
 
 test("assistant attachments client factory advertises HEIC/HEIF in accept and classifies .heic as an image", async () => {
-  const createAttachments = new Function(`return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`)() as (deps: {
+  const createAttachments = assistantModule("attachments").createAttachments as (deps: {
     readText: (key: string) => string;
     api: () => Promise<unknown>;
   }) => { accept: string; upload: (file: { name: string; type: string; size: number }) => Promise<{ state: string; reason?: string }> };
@@ -390,18 +389,9 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
       });
     }
   }
-  const createAttachments = new Function(
-    "File",
-    "FileReader",
-    "crypto",
-    "listArg",
-    `return (${ASSISTANT_ATTACHMENTS_FACTORY_SCRIPT});`,
-  )(
-    File,
-    StubFileReader,
-    { randomUUID: () => `uuid-${++seq}` },
-    listArg,
-  ) as (deps: {
+  const createAttachments = assistantModule("attachments", {
+    File, FileReader: StubFileReader, crypto: { randomUUID: () => `uuid-${++seq}` }, listArg,
+  }).createAttachments as (deps: {
     readText: (key: string) => string;
     api: (path: string, method: string, body: { name: string; data: string }) => Promise<unknown>;
   }) => {
@@ -433,7 +423,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     assert.equal(client.material(res.ref!)?.kind, "file", `${docName} treated as document, not image`);
   }
   const oversizedDoc = { name: "huge.docx", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.document_bytes + 1 };
-  assert.deepEqual(await client.upload(oversizedDoc), {
+  assert.deepEqual(structuredClone(await client.upload(oversizedDoc)), {
     state: "failed",
     reason: "workbench.assistant-attachments.file-over-25-mb-bring-only-part-need",
   });
@@ -441,14 +431,14 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 2. Legacy spreadsheets and legacy office documents/presentations without file.type keep exact guidance keys.
   for (const sheetName of ["legacy.xls", "macro.xlsm", "table.ods", "apple.numbers"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(4)], sheetName, { type: "" })),
+      structuredClone(await client.upload(new File([new Uint8Array(4)], sheetName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.sheet-save-as-csv-or-pdf" },
       sheetName,
     );
   }
   for (const officeName of ["legacy.doc", "macro.docm", "deck.ppt", "slides.odp", "talk.key", "writer.odt", "memo.rtf", "essay.pages"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(4)], officeName, { type: "" })),
+      structuredClone(await client.upload(new File([new Uint8Array(4)], officeName, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.document-save-as-pdf-or-text" },
       officeName,
     );
@@ -463,13 +453,13 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
     assert.equal(client.material(res.ref!)?.kind, "image", `${imgName} stored as image`);
   }
   const oversizedPng = { name: "big.png", type: "", size: CONVERSATION_ATTACHMENT_LIMITS.image_bytes + 1 };
-  assert.deepEqual(await client.upload(oversizedPng), {
+  assert.deepEqual(structuredClone(await client.upload(oversizedPng)), {
     state: "failed",
     reason: "workbench.assistant-attachments.image-still-over-5-mb",
   });
   for (const nonDirectImg of ["raw.heic", "raw.heif", "scan.tiff", "bitmap.bmp", "vector.svg"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" })),
+      structuredClone(await client.upload(new File([new Uint8Array(8)], nonDirectImg, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" },
       nonDirectImg,
     );
@@ -488,7 +478,7 @@ test("L40: catalog-driven attachment factory preserves classification for dragge
   // 5. Unsupported binary / prototype-property suffixes fail pre-upload with the unsupported key.
   for (const unsupported of ["bundle.zip", "audio.mp3", "installer.exe", "proto.constructor"]) {
     assert.deepEqual(
-      await client.upload(new File([new Uint8Array(8)], unsupported, { type: "" })),
+      structuredClone(await client.upload(new File([new Uint8Array(8)], unsupported, { type: "" }))),
       { state: "failed", reason: "workbench.assistant-attachments.only-text-documents-images-can-be-read" },
       unsupported,
     );

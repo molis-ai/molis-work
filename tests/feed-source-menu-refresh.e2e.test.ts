@@ -10,7 +10,7 @@ import { openGoalBrowser, sharedGoalChrome } from './fixtures/goal-browser.js';
 
 const chrome = sharedGoalChrome();
 import { seedBoard } from './fixtures/goal-application.js';
-import { createLocalFeedSourceService } from './fixtures/feed-library.js';
+import { createLocalFeedApplication, createLocalFeedSourceService } from './fixtures/feed-library.js';
 import { feedDatabaseOf } from './fixtures/feed-assembly.js';
 import { reviewEvidenceUrl, shouldSaveReviewScreenshots } from './fixtures/review-evidence.js';
 
@@ -37,7 +37,7 @@ async function page(b: Browser, t: TestContext) {
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   b.setFrameInitScript(`window.t403Reads={total:0,pending:0,holdNext:false,held:false};
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{${observePageRefresh}
-      const read=host.view.readDocument;host.view.readDocument=async(...args)=>{
+      t403Reads.host=host;const read=host.view.readDocument;host.view.readDocument=async(...args)=>{
         const hold=t403Reads.holdNext;t403Reads.holdNext=false;t403Reads.total++;t403Reads.pending++;
         const released=hold?new Promise(resolve=>t403Reads.release=resolve):null;
         try{const html=await read(...args);if(hold){t403Reads.held=true;await released;}return html;}
@@ -232,6 +232,135 @@ test('RAC-2841: explicitly reselecting all, selecting a source and reselecting t
   } catch (error) { failures.push(error); try { await shot(b, 'selection-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
   if (failures.length) throw new AggregateError(failures, 'RAC-2841 explicit source selection failed');
+});
+
+test('91B-0b Feed restores each tab’s filters through frame reuse, split and reload', async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed");
+  const feed = createLocalFeedApplication(b.store.db, undefined, b.projectId!);
+  const { source } = await createLocalFeedSourceService(b.store.db, b.projectId!).register({ kind: 'web_query', query: 'fruit' });
+  const [orange, lemon] = ['oranges', 'lemons'].map(title => feed.ingestItem({
+    source, externalId: title, title, summary: title, body: title, occurredAt: new Date().toISOString(), attention: false,
+  }).item.item_id);
+  await page(b, t);
+  await b.setViewport(1680, 960, false);
+  const pane = (index: number) => pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane]:nth-of-type(${index}) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  const left = await pane(1), right = await pane(2);
+  const search = async (view: Child, text: string) => {
+    await view.click('[data-feed-search]');
+    await view.evaluate("document.querySelector('[data-feed-search]').select()");
+    await b.command('Input.insertText', { text }, b.sessionId);
+  };
+  const expectList = async (view: Child, text: string, item: string, quick: string) => {
+    await view.waitFor(`document.querySelector('[data-feed-search]')?.value === '${text}' && t403Reads.pending === 0
+      && document.querySelector('[data-feed-quick="${quick}"]')?.getAttribute('aria-pressed') === 'true'
+      && document.querySelector('[data-feed-item-id="${item}"][data-feed-entry-id]')?.checkVisibility()`);
+    assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-entry-id]')].filter(row => row.checkVisibility()).map(row => row.dataset.feedItemId)`), [item]);
+  };
+  await search(left, 'oranges');
+  await expectList(left, 'oranges', orange!, 'all');
+  const original = await left.evaluate<string>('t403Reads.host.placeKey');
+  await left.evaluate(`t403Reads.host.openItem("${plugin}", "${lemon}", "lemons")`);
+  await left.waitFor(`t403Reads.host.placeKey !== '${original}' && document.querySelector('[data-feed-detail="${lemon}"]')?.checkVisibility()`);
+  assert.equal(await left.evaluate("document.querySelector('[data-feed-search]').value"), '');
+  await b.click(`[data-titlebar-tabs] [data-tab-id="${original}"] .tab-item-trigger`);
+  await expectList(left, 'oranges', orange!, 'all');
+
+  await b.click('[data-layout-open]');
+  await b.click('[data-layout-split=right]');
+  await right.clientReady();
+  await right.click('[data-feed-quick=unread]');
+  await right.waitFor("t403Reads.pending === 0 && document.querySelector('[data-feed-quick=unread]').getAttribute('aria-pressed') === 'true'");
+  await search(right, 'oranges');
+  await expectList(right, 'oranges', orange!, 'unread');
+  await search(left, 'lemons');
+  await expectList(left, 'lemons', lemon!, 'all');
+  await expectList(right, 'oranges', orange!, 'unread');
+  await b.reloadPage();
+  await expectList(left, 'lemons', lemon!, 'all');
+  await expectList(right, 'oranges', orange!, 'unread');
+});
+
+test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps its board and a late read cannot change the new choice', async t => {
+  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, projectPlugins: ['feed', 'goals'] });
+  if (!b) return;
+  const plugin = builtinPluginUuid('goals'), prefix = `/projects/${b.projectId}`;
+  await page(b, t);
+  await b.setViewport(1680, 960);
+  const left = b.goals, right = await pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  const work = (id: string) => `document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === '${id}'
+    && document.querySelector('[data-document-pane] [data-goal-view="${id}"]')?.checkVisibility()`;
+  const board = (view: string) => `document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === '${view}'
+    && document.querySelector('[data-goal-node-workspace]')?.hidden && document.querySelector('[data-goal-frame-surface]')?.hidden`;
+  await child(b).evaluate(`t403Reads.host.openItem('${plugin}', 'CORE', 'Core', 'work')`);
+  await left.waitFor(work('CORE'));
+  await b.reloadPage();
+  await left.waitFor(work('CORE'));
+  await b.showGoalStageList();
+  await left.click('[data-goal-stage-list] [data-select-goal=CORE]');
+  await left.waitFor(work('CORE'));
+  await b.click('[data-layout-open]');
+  await b.click('[data-layout-split=right]');
+  await right.waitFor(board('list'));
+  await right.click('[data-board-view-tab=kanban]');
+  await right.waitFor(board('kanban'));
+  b.setFrameInitScript(`window.molisWorkbenchPluginFactories = new Proxy({}, {set(target, key, factory) {
+    target[key] = host => { window.pageHost = host; return factory(host); };
+    return true;
+  }});`);
+  await b.reloadPage();
+  await left.waitFor(work('CORE'));
+  await right.waitFor(board('kanban'));
+
+  // Hold a real document reply while a new frame is selected without a replacement document read.
+  const prior = await right.evaluate<string>("document.querySelector('[data-document-pane] [data-goal-view]')?.dataset.goalView");
+  const delayed = prior === 'V1' ? 'WEB' : 'V1';
+  await right.evaluate(`(() => {
+    const read = pageHost.readPageFragment;
+    pageHost.readPageFragment = async (path, options) => {
+      const reply = await read(path, options);
+      if (path.includes('/goals/${delayed}/document')) await new Promise(resolve => { window.finishSearch = resolve; });
+      return reply;
+    };
+  })()`);
+  await b.evaluate(`document.dispatchEvent(new CustomEvent('molis-work:open-record', { cancelable: true,
+    detail: { surface: '${plugin}', request: { reason: 'search', kind: 'goal', id: '${delayed}', text: 'absent phrase' },
+      reply: shown => window.searchShown = shown } }))`);
+  await right.waitFor("window.finishSearch");
+  await b.evaluate(`document.querySelector('[data-tab-pane]:nth-of-type(2) [data-work-surface="${plugin}"]:not([hidden])')
+    .dispatchEvent(new CustomEvent('molis-work:select-item', { detail: { itemId: 'CORE', view: 'frame', intent: 'open' } }))`);
+  const frame = "document.querySelector('[data-goal-frame-surface][data-frame-goal=CORE]')?.checkVisibility()";
+  await right.waitFor(frame);
+  await right.evaluate('finishSearch()');
+  await b.waitFor('window.searchShown !== undefined');
+  assert.equal(await b.evaluate('searchShown'), false);
+  assert.equal(await right.evaluate(frame), true);
+  assert.equal(await right.evaluate("document.querySelector('[data-document-pane] [data-goal-view]')?.dataset.goalView"), prior);
+  assert.equal(await left.evaluate(work('CORE')), true);
+
+  await http(b).post(`${prefix}/api/plugins/${plugin}/goals/CORE/archive`, { archived: true, reason: 'Check the collection link' });
+  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}${prefix}/archive/goals/CORE` }, b.sessionId));
+  await left.waitFor(`document.body.dataset.boardView === 'archive' && document.querySelector('[data-goal-view=CORE]')?.checkVisibility()`);
+});
+
+test('91B-0b a spark opened beside Feed shows the requested body on first mount and reload', async t => {
+  const b = await openGoalBrowser(t, 'user', undefined, null, undefined, undefined, { chrome, projectPlugins: ['feed', 'lingguang'] });
+  if (!b) return;
+  const plugin = builtinPluginUuid('lingguang'), path = `/projects/${b.projectId}/api/plugins/${plugin}/sparks`;
+  const { spark } = await http(b).post<{ spark: { id: string } }>(path, { title: 'Morning', body: 'Light on the sill' });
+  await http(b).post(path, { title: 'Evening', body: 'The other note' });
+  await page(b, t);
+  await b.setViewport(1680, 960);
+  const right = await pluginFrameBrowser(t, b, plugin, undefined,
+    `[data-tab-pane]:nth-of-type(2) [data-work-surface]:not([hidden]) > iframe[data-plugin-frame="${plugin}"]`);
+  const editor = `document.querySelector('[data-lingguang-body]')?.checkVisibility()
+    && document.querySelector('[data-lingguang-body]').value === 'Light on the sill'`;
+  await child(b).evaluate(`t403Reads.host.openBeside('${plugin}', '${spark.id}', 'Morning')`);
+  await right.waitFor(editor);
+  await b.reloadPage();
+  await right.waitFor(editor);
+  assert.equal(await child(b).evaluate("document.querySelector('[data-feed-search]')?.checkVisibility()"), true);
 });
 
 test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and never takes focus back from the owner', { timeout: 120_000 }, async t => {

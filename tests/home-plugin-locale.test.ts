@@ -1,3 +1,4 @@
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -38,7 +39,40 @@ test("W2-18-HOME-LOCALE-01: the Home document uses its request locale before mou
   // The plugin's own stylesheet goes ahead of its content.
   const ownContent = (html: string) => pluginDocuments(html).map(document => document.replace(/^(?:<link rel="stylesheet" href="\/assets\/molis-work-plugins\/[a-z0-9-]+\.css">)*/u, ""));
   assert.deepEqual(ownContent(english), [content], "owner content is passed through; this renderer only translates its own chrome");
-  assert.match(english, /translate:globalThis\.t\.text/);
+  const config = /<script type="application\/json" data-home-plugin-config>([^<]+)<\/script>/u.exec(english);
+  assert.ok(config);
+  const origin = "http://127.0.0.1:4173", requests: string[] = [];
+  const parent = { postMessage(data: { type: string }, destination: string) {
+    assert.equal(destination, origin);
+    requests.push(data.type);
+  } };
+  let message!: (event: { source: object; origin: string; data: unknown }) => void;
+  let page!: () => unknown;
+  const root = {};
+  const { mountHomePlugin } = browserModule("shell/home-plugin", {
+    window: { parent }, top: parent, parent, location: { origin }, t: { text: readText },
+    document: { querySelector(selector: string) {
+      if (selector === "script[data-home-plugin-config]") return { textContent: config[1] };
+      return selector === "[data-deferred-surface]" ? root : null;
+    } },
+    addEventListener(name: string, listener: typeof message) { if (name === "message") message = listener; },
+    molisPluginFrames: { mount(node: object, host: { page(): unknown; side: boolean }, pack: { placeKey: string }) {
+      assert.equal(node, root);
+      assert.equal(host.side, true);
+      assert.equal(pack.placeKey, `side:${entry.manifest.plugin_uuid}/side`);
+      page = host.page;
+      return Promise.resolve();
+    } },
+  });
+  mountHomePlugin(() => ({}));
+  assert.deepEqual(requests, ["molis:side-place?"]);
+  assert.equal(page(), null);
+  const data = { type: "molis:side-place", place: "active-tab" };
+  message({ source: {}, origin, data });
+  message({ source: parent, origin: "https://other.invalid", data });
+  assert.equal(page(), null);
+  message({ source: parent, origin, data });
+  assert.equal(page(), "active-tab");
   assert.equal(english.split(UI_REQUEST_CLIENT_SCRIPT).length - 1, 1);
   assert.ok(english.indexOf("data-ui-language-resource") < english.indexOf(UI_REQUEST_CLIENT_SCRIPT));
   assert.ok(english.indexOf(UI_REQUEST_CLIENT_SCRIPT) < english.indexOf('<script src="/assets/molis-work-plugin-frame.js"'));

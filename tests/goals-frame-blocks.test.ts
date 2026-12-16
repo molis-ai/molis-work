@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { UiFrameBlockTarget } from "@molis-ai/molis-work-contracts/platform/ui";
 import { fillBody, type FrameBlock } from "../plugins/native/goals/src/browser/frame-blocks.js";
+import { frameContainerClient } from "../plugins/native/goals/src/browser/frame-container.js";
+import { GOALS_PLUGIN_ID } from "../plugins/native/goals/src/identity.js";
 
 // A minimal DOM: enough of an element for a frame block's article, its body and a read reply's template.
 class FakeElement {
@@ -27,6 +29,84 @@ const withFakeDocument = (t: test.TestContext) => {
 
 const block: FrameBlock = { id: "block-1", kind: "notes", itemId: "note-1", readingSurface: "notes", readingObject: "note-1", title: "Note", x: 0, y: 0 };
 const route = (path: string) => path;
+
+test("91B-0b board choices stay in their place while the same Goal keeps its camera across places in one project", t => {
+  const scope = globalThis as unknown as Record<string, unknown>;
+  const saved = { document: scope.document, window: scope.window, localStorage: scope.localStorage, sessionStorage: scope.sessionStorage, CSS: scope.CSS, t: scope.t, Element: scope.Element };
+  t.after(() => { Object.assign(scope, saved); });
+  const local = new Map<string, string>(), session = new Map<string, string>();
+  const storage = (values: Map<string, string>) => ({
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+  });
+  Object.assign(scope, {
+    localStorage: storage(local), sessionStorage: storage(session),
+    CSS: { escape: String }, t: { text: (key: string) => key }, Element: EventTarget,
+  });
+  const mount = (project: string, place: string) => {
+    const nodes = new Map<string, ReturnType<typeof node>>();
+    function node() {
+      return Object.assign(new EventTarget(), {
+        hidden: false, dataset: {} as Record<string, string>, style: {} as Record<string, string>,
+        querySelector: (selector: string): EventTarget | null => nodes.get(selector) ?? null,
+        querySelectorAll: () => [], closest: () => null, replaceChildren() {},
+      });
+    }
+    for (const name of ["goal-canvas-shell", "goal-frame-surface", "frame-canvas", "frame-world", "frame-picker", "frame-picker-search", "frame-picker-kind", "frame-picker-list"]) {
+      nodes.set("[data-" + name + "]", node());
+    }
+    const shell = nodes.get("[data-goal-canvas-shell]")!;
+    scope.document = Object.assign(node(), { body: { dataset: { boardView: "current" } } });
+    scope.window = new EventTarget();
+    const container = frameContainerClient({
+      get placeKey() { return place; }, getProjectId: () => project, getSurface: () => GOALS_PLUGIN_ID,
+      visibleGoals: () => ["A", "B"].map(goal_id => ({ goal: { goal_id, title: goal_id } })),
+      showToast() {}, frameAssets: async () => ({ list: async () => [], resolve: async asset => asset, drag: async () => undefined }),
+      setWorkSurface() {}, setDirectory() {},
+      setWorkspaceMode() {}, setMobileView() {}, applySelection() {}, locateGraphNode() {}, route,
+    });
+    return {
+      container, shell, move(to: string) { place = to; container.restore(); },
+      pan() { nodes.get("[data-frame-canvas]")!.dispatchEvent(Object.assign(new Event("wheel"), { deltaX: 40, deltaY: 10 })); },
+      camera() { return nodes.get("[data-frame-world]")!.style.transform; },
+    };
+  };
+  const first = mount("project", "right");
+  first.container.showList();
+  first.move("left");
+  first.container.showCanvas();
+  first.container.showGoalFrame("A");
+  const initial = first.camera();
+  first.pan();
+  const moved = first.camera();
+  assert.notEqual(moved, initial);
+  first.move("right");
+  assert.equal(first.container.isFrameTabActive(), false);
+  assert.equal(first.shell.dataset.boardView, "list");
+  first.container.showKanban();
+  first.move("left");
+  assert.equal(first.shell.dataset.boardView, "canvas");
+  const copy = mount("project", "right");
+  assert.equal(copy.shell.dataset.boardView, "kanban");
+  copy.container.showGoalFrame("A");
+  assert.equal(copy.camera(), moved);
+  copy.container.showGoalFrame("B");
+  assert.equal(copy.camera(), initial);
+  const persistentKeys = local.size;
+  const fresh = mount("project", "new");
+  assert.equal(fresh.shell.dataset.boardView, "kanban");
+  fresh.container.showCanvas();
+  assert.equal(local.size, persistentKeys, "a new place adds no persistent layout key");
+  session.clear();
+  const restarted = mount("project", "right");
+  assert.equal(restarted.shell.dataset.boardView, "canvas");
+  restarted.container.showGoalFrame("A");
+  assert.equal(restarted.camera(), moved);
+  const other = mount("other", "left");
+  assert.equal(other.shell.dataset.boardView, "list");
+  other.container.showGoalFrame("A");
+  assert.equal(other.camera(), initial);
+});
 
 // BL-frame-container-double-read: a frame redraw rebuilds every block's article while an opened block's body is still being
 // read. The new body joins the read under way; once that read settles, opening the block again asks the owner afresh.

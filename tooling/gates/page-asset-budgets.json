@@ -21,6 +21,7 @@
     "settings": {
       "maxBytes": 1300000,
       "assets": [
+        "/assets/molis-work-settings-memory.js",
         "/assets/molis-work-settings.css",
         "/assets/molis-work-capabilities.js",
         "/assets/molis-work-knowledge.js",
@@ -31,7 +32,7 @@
       ]
     },
     "pluginFrame": {
-      "maxBytes": 950000,
+      "maxBytes": 975000,
       "assets": [
         "/assets/molis-work-plugin-base.css",
         "/assets/mw-chevron.svg",

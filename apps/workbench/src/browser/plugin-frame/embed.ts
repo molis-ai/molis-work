@@ -1,78 +1,153 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
+import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import type { UiPageView } from "@molis-ai/molis-work-contracts/platform/ui";
-import { childPlaces, overFrame } from "./over-frame.js";
-import type { FrameDown, FrameScope, FrameUp } from "./types.js";
+import { childPlaces, frameLayout, overFrame } from "./over-frame.js";
+import type { FrameBox, FrameDown, FrameHost, FrameScope, FrameUp } from "./types.js";
 
 type EmbedMessage = Extract<FrameUp, { type: "embed-open" | "embed-layout" | "embed-close" }>;
+type Target = Extract<EmbedMessage, { type: "embed-open" }>["target"];
+type Mount = NonNullable<FrameHost["mountObject"]>;
+type Entry = { holder: HTMLDivElement; place: string; box: FrameBox | null; object?: ReturnType<Mount> };
 
-/** Content is composed by the shell as a sibling of the opaque page. No content document or channel enters that page. */
-export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement, pageId: string, route: (path: string) => string, placeKey: () => string) {
-  const entries = new Map<number, { frame: HTMLIFrameElement; box: HTMLDivElement; place: string }>();
-  const close = (id: number) => { entries.get(id)?.box.remove(); entries.delete(id); };
-  scope.own(() => { for (const id of entries.keys()) close(id); });
-  scope.whenVisible(() => {
-    for (const entry of entries.values()) entry.box.hidden = false;
-    return () => { for (const entry of entries.values()) entry.box.hidden = true; };
+// Only the trusted bridge for this exact root can navigate its slot. Nothing is looked up by surface or window.
+const embeddedViews = new WeakMap<HTMLElement, {
+  open(target: Target, view?: string): void;
+  unavailable(itemId?: string): void;
+}>();
+
+export const embeddedView = (root: HTMLElement) => embeddedViews.get(root);
+
+function embedTarget(root: HTMLElement, { surface, itemId, title = "" }: Target) {
+  if (typeof surface !== "string" || !WORK_SURFACE.test(surface) || surface === root.dataset.workSurface
+    || typeof itemId !== "string" || !itemId || itemId.length > 1000 || typeof title !== "string" || title.length > 1000) return;
+  const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]:not([data-surface-host])');
+  // Workflows names a fixed version. Only the shell can build its current-project fragment URL.
+  if (surface === "artifacts" && target?.hasAttribute("data-artifact-stage-shell")) {
+    if (isUuid(itemId)) return { plugin: "system.artifacts", surface, itemId, title, fragment: true };
+    return;
+  }
+  const plugin = target?.dataset.installedPlugin || target?.dataset.pluginOwner || target?.dataset.pluginClient;
+  if (plugin) return { plugin, surface, itemId, title, fragment: false };
+}
+
+/** Only a clipping box shares the owner's surface. The workbench mounts the target from its own declaration. */
+export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLElement, owner: HTMLIFrameElement,
+  pageId: string, route: (path: string) => string, placeKey: () => string, mountObject: FrameHost["mountObject"]) {
+  const entries = new Map<number, Entry>();
+  const slot = embeddedView(root);
+  if (slot) scope.listen(root, "molis-work:item-unreadable", event => {
+    if (event.target === root) slot.unavailable((event as CustomEvent<{ itemId: string }>).detail.itemId);
   });
-  const embedTarget = (surface: string, id: string, title: string, key: number, place: string) => {
-    if (!WORK_SURFACE.test(surface) || surface === root.dataset.workSurface || !id || id.length > 1000 || title.length > 1000) throw new Error("Content view unavailable");
-    const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]');
-    if (!target) throw new Error("Content view unavailable");
-    const url = new URL(route("/"), location.origin);
-    url.hash = new URLSearchParams({ place }).toString();
-    url.searchParams.set("workbenchPane", "embedded-" + key);
-    url.searchParams.set("panePlugin", surface); url.searchParams.set("paneItem", id); url.searchParams.set("paneTitle", title);
-    return { url: url.href, label: title || target.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin") };
+  const show = ({ holder, object }: Entry, shown: boolean) => {
+    if (holder.hidden === !shown) return;
+    holder.hidden = !shown;
+    object?.setVisible(shown);
   };
-  scope.listen(window, "message", event => {
-    const message = event as MessageEvent;
-    if (message.origin !== location.origin || message.data?.type !== "workbench-pane-open") return;
-    const entry = [...entries].find(([, entry]) => entry.frame.contentWindow === message.source);
-    if (!entry) return;
-    try {
-      const target = embedTarget(message.data.plugin, message.data.itemId, message.data.title ?? "", entry[0], entry[1].place);
-      entry[1].frame.title = target.label;
-      entry[1].frame.src = target.url;
-    }
-    catch { /* A nested view cannot choose an address outside this project's visible content. */ }
+  const layout = frameLayout(scope, entries, {
+    anchors: () => [owner],
+    measure() {
+      const bounds = owner.getBoundingClientRect();
+      for (const entry of entries.values()) {
+        const { box, holder, object } = entry;
+        if (object) show(entry, !owner.hidden && !!box && overFrame(root, bounds, holder, object.root, box));
+      }
+    },
   });
-  return async (message: EmbedMessage) => {
-    if (!Number.isSafeInteger(message.id) || message.id < 1) return;
-    if (message.type === "embed-close") { close(message.id); return; }
-    if (message.type === "embed-layout") {
-      const entry = entries.get(message.id); if (!entry) return;
-      const box = message.box;
-      if (!scope.visible || !box || ![box.x, box.y, box.width, box.height].every(Number.isFinite) || box.width <= 0 || box.height <= 0) { entry.box.hidden = true; return; }
-      entry.box.hidden = !overFrame(root, owner.getBoundingClientRect(), entry.box, entry.frame, box);
-      return;
-    }
-    if (entries.has(message.id)) return;
-    const frame = document.createElement("iframe"), box = document.createElement("div");
-    // Reuse the first free slot in this page, even if the plugin remounts it with a new request id.
+  const close = (id: number) => {
+    const entry = entries.get(id);
+    if (!entry) return;
+    entries.delete(id);
+    entry.object?.dispose();
+    entry.holder.remove();
+    layout();
+  };
+  const failed = (id: number) => {
+    close(id);
+    if (scope.alive) port.postMessage({ type: "embedded", id, error: uiText.text("workbench.browser-ui.content-unavailable") } satisfies FrameDown);
+  };
+  scope.own(() => { for (const id of entries.keys()) close(id); });
+  scope.whenVisible(() => () => {
+    for (const entry of entries.values()) { entry.box = null; show(entry, false); }
+  });
+  scope.listen(document, "molis-work:plugins-changed", () => {
+    for (const [id, entry] of entries) if (entry.object && !entry.object.root.isConnected) failed(id);
+  });
+  const check = (page: string) => molisWorkRequest(route("/api/host/plugin-page-check"), {
+    body: {}, scope, headers: { "x-molis-plugin-page": page },
+  });
+  const freePlace = () => {
     const prefix = `embed:${placeKey()}/`;
     const occupied = new Set(Array.from(entries.values(), entry => entry.place));
-    let slot = 0;
-    while (occupied.has(prefix + slot)) slot++;
-    const place = prefix + slot;
-    entries.set(message.id, { frame, box, place });
+    let index = 0;
+    while (occupied.has(prefix + index)) index++;
+    return prefix + index;
+  };
+  const open = async (id: number, target: Target, previous?: Entry, view?: string) => {
+    const next = target && embedTarget(root, target);
+    if (!next || !mountObject) { if (!previous) failed(id); return; }
+    // Reserve before the first await. A navigation reuses the place and clip but supersedes the old opening.
+    const entry: Entry = previous ? { ...previous } : { holder: document.createElement("div"), place: freePlace(), box: null };
+    const current = () => entries.get(id) === entry;
+    entries.set(id, entry);
     try {
-      const { surface, itemId, title = "" } = message.target;
-      if (typeof surface !== "string" || typeof itemId !== "string" || typeof title !== "string") throw new Error("Content view unavailable");
-      const { url, label } = embedTarget(surface, itemId, title, message.id, place);
-      await molisWorkRequest(route("/api/host/plugin-page-check"), { body: {}, scope, headers: { "x-molis-plugin-page": pageId } });
-      scope.assertCurrent(); if (entries.get(message.id)?.frame !== frame) return;
-      box.style.cssText = "position:absolute;overflow:hidden;z-index:1"; box.hidden = true;
-      frame.style.cssText = "position:absolute;border:0;background:var(--surface)";
-      frame.title = label;
-      frame.dataset.pluginEmbedded = surface;
-      frame.addEventListener("load", () => { if (scope.alive) port.postMessage({ type: "embedded", id: message.id } satisfies FrameDown); }, { once: true });
-      box.append(frame); root.append(box); frame.src = url;
-    } catch (error) {
-      close(message.id);
-      if (scope.alive) port.postMessage({ type: "embedded", id: message.id, error: error instanceof Error ? error.message : "Content view unavailable" } satisfies FrameDown);
+      const caller = previous ? previous.object?.root.dataset.pluginPage : pageId;
+      if (!caller) { failed(id); return; }
+      await check(caller);
+      scope.assertCurrent();
+      if (!current()) return;
+      const { holder } = entry;
+      entry.object?.dispose();
+      holder.dataset.pluginEmbedded = next.surface;
+      holder.style.cssText = "position:absolute;overflow:hidden;z-index:1;opacity:0";
+      holder.hidden = true;
+      holder.inert = true;
+      if (!previous) root.append(holder);
+      const { plugin, surface, itemId, title } = next;
+      const object = entry.object = mountObject(holder, { plugin, surface, itemId, view, placeKey: entry.place, reason: previous ? "open" : "initial" });
+      object.root.style.cssText = "position:absolute;overflow:hidden;padding:0;background:var(--surface)";
+      embeddedViews.set(object.root, {
+        open(target, view) { if (current() && scope.visible) void open(id, target, entry, view); },
+        unavailable(item) { if (current() && (item === undefined || item === itemId)) failed(id); },
+      });
+      layout();
+      const ready = await object.ready;
+      scope.assertCurrent();
+      if (!current()) return;
+      const grant = object.root.dataset.pluginPage;
+      if (!ready || (!next.fragment && !grant)) { failed(id); return; }
+      // Either page can be revoked during load. A shell fragment is authorised by its own version request.
+      await Promise.all([check(pageId), grant && check(grant)]);
+      scope.assertCurrent();
+      if (!current()) return;
+      if (!object.root.isConnected || object.root.dataset.pluginPage !== grant) { failed(id); return; }
+      const frame = object.root.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
+      if (title && frame) frame.title = title;
+      holder.style.removeProperty("opacity");
+      holder.inert = false;
+      port.postMessage({ type: "embedded", id } satisfies FrameDown);
+    } catch {
+      if (current()) failed(id);
     }
   };
+  const receive = (message: EmbedMessage) => {
+    const { id } = message;
+    if (!Number.isSafeInteger(id) || id < 1) return;
+    if (message.type === "embed-close") { close(id); return; }
+    if (message.type === "embed-layout") {
+      const entry = entries.get(id); if (!entry) return;
+      const box = message.box;
+      entry.box = scope.visible && box && [box.x, box.y, box.width, box.height].every(Number.isFinite) && box.width > 0 && box.height > 0 ? box : null;
+      if (!entry.box) show(entry, false);
+      layout();
+      return;
+    }
+    if (!entries.has(id)) void open(id, message.target);
+  };
+  return { receive, revoke() {
+    slot?.unavailable();
+    for (const id of entries.keys()) failed(id);
+  } };
 }
 
 /** Slots report geometry only. The content remains inaccessible to the plugin and moves with the visible slot. */
@@ -94,6 +169,7 @@ export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HT
   });
   return (element, target) => {
     scope.assertCurrent();
+    for (const [prior, entry] of entries) if (entry.element === element || !entry.element.isConnected) close(prior);
     const id = ++sequence;
     const ready = new Promise<void>((resolve, reject) => entries.set(id, { element, resolve, reject }));
     send({ type: "embed-open", id, target });

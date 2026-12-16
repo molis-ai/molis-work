@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { FRAME_VISIBILITY_RELAY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { ACCOUNT_CLIENT_SCRIPT } from "../scripts/account.js";
 import { t as uiText, escapeHtml, icon, renderEmpty, renderSpinner, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -134,6 +135,10 @@ export function createArrivalShell(p: ArrivalShellPrimitives) {
   return { bar, document, caption, wordmark: () => renderWordmark() };
 }
 
+const loginMark = readFileSync(new URL("../../dist/login-mark.js", import.meta.url), "utf8").trim();
+const login = readFileSync(new URL("../../dist/login-entry.js", import.meta.url), "utf8").trim();
+const sameOrigin = readFileSync(new URL("../../dist/account-same-origin.js", import.meta.url), "utf8");
+
 /**
  * The same workbench document and account controls, without opening an anonymous business Home. This document only stands in
  * for the address while the account is not there yet (signing in, switching, not ready), so 「重试」 opens the address again: a
@@ -165,69 +170,13 @@ export function renderPersonalAccountEntry(controlToken: string, message?: strin
         </div>
       </div></div></main>
     </div>${renderShellEnvironmentBadge(environmentName)}
-      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT}
-        (() => {
-          const mark = document.querySelector('.ob-greeting-wordmark [data-wordmark]');
-          // A native WebView can pass through this entry again while it connects to the signed-in window.
-          let continuing = false;
-          try {
-            if (${installationLogin || !!message}) sessionStorage.removeItem('molis-work:login-opening');
-            else continuing = sessionStorage.getItem('molis-work:login-opening') === '1';
-          } catch { /* Storage is optional. */ }
-          mark.dataset.pace = 'ritual';
-          molisArrival.settleWordmark(mark);
-          if (continuing) {
-            document.querySelector('.arrival').classList.remove('login-page');
-            document.querySelector('.opening').classList.remove('login-layout');
-          } else {
-            // Group the existing letters on either side of the space in the brand name.
-            const letters = [...mark.querySelectorAll('.mw-wordmark__l')];
-            const split = 'Molis'.length;
-            const first = document.createElement('span'), second = document.createElement('span');
-            first.className = second.className = 'login-word';
-            first.append(...letters.slice(0, split));
-            second.append(...letters.slice(split + 1), mark.querySelector('.mw-wordmark__caret'));
-            letters[split].classList.add('login-space');
-            mark.replaceChildren(first, letters[split], second);
-            if (${installationLogin} && !molisArrival.still()) {
-              document.querySelector('.login-layout').classList.add('login-moving');
-            }
-          }
-          molisArrival.mountCaption(document.querySelector('.opening-caption [data-caption]'));
-        })();
-      </script>
-      <script>${UI_REQUEST_CLIENT_SCRIPT}${message ? `document.querySelector('[data-account-entry-retry]').onclick=()=>location.replace(location.pathname+location.search);` : installationLogin ? ACCOUNT_CLIENT_SCRIPT : `
-      (() => {
-        const status=document.querySelector('[data-account-entry-status]'),retry=document.querySelector('[data-account-entry-retry]');
-        const start=async()=>{
-          retry.hidden=true;
-          try {
-            if(document.documentElement.dataset.nativeDesktop==='true'){
-              const state=await molisWorkRequest('/api/personal/status');
-              if(state.identity && state.ready && state.browserSessionTicket){
-                // One protocol for both desktop entries: attach only when the WebView still lacks the same browser session.
-                const browser=await molisWorkRequest('/api/personal/status?browser=1');
-                if(browser.identity?.userId!==state.identity.userId || browser.identity?.applicationId!==state.identity.applicationId){
-                  await molisWorkRequest('/api/personal/native-attach?ticket='+encodeURIComponent(state.browserSessionTicket),{method:'POST',body:{}});
-                }
-                location.replace('/');
-                return;
-              }
-            }
-            const result=await molisWorkRequest('/api/personal/login',{control:true,body:{}});
-            const url=new URL(result.loginUrl,location.origin);
-            url.searchParams.set('accountEntry','1');
-            location.replace(url.href);
-          } catch(error) { molisWorkRequest.show(status,error);retry.hidden=false; }
-        };
-        const open=()=>navigator.locks?navigator.locks.request('molis-account-entry',start):start();
-        retry.onclick=()=>location.replace(location.pathname+location.search);void open();
-      })();`}</script>`});
+      <script>${ARRIVAL_MOTION_CLIENT_SCRIPT};${loginMark}(${installationLogin}, ${!!message});</script>
+      <script>${UI_REQUEST_CLIENT_SCRIPT}${!message && installationLogin ? ACCOUNT_CLIENT_SCRIPT : `;${login}(${!!message});`}</script>`});
 }
 
 /** Credential-free document for external entry; the next navigation uses the normal session rules. */
 export function renderAccountSameOriginEntry(): string {
-  return '<!doctype html><meta charset="utf-8"><title>Molis Work</title><script>location.replace(location.href)</script><noscript><a href="/">Molis Work</a></noscript>';
+  return '<!doctype html><meta charset="utf-8"><title>Molis Work</title><script>' + sameOrigin + '</script><noscript><a href="/">Molis Work</a></noscript>';
 }
 
 /** A failed page can be retried on the same URL even when the Workbench client cannot load. */

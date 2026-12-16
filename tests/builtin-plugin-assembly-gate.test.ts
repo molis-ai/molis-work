@@ -312,7 +312,7 @@ test("PEQ-03 platform directories never import native plugin packages outside ge
       { file: "packages/design-system/src/index.ts", source: 'import { FEED_STYLES } from "@molis-ai/molis-work-plugin-feed";\n' },
       { file: "apps/local-host/src/plugin-registry.generated.ts", source: 'import { goalsActions } from "@molis-ai/molis-work-plugin-goals";\n' },
       { file: "modules/local-collab/src/index.ts", source: 'import { goalsManifest } from "@molis-ai/molis-work-plugin-goals";\n' },
-      { file: "apps/workbench/src/scripts/client/bootstrap.ts", source: 'import x from "../../../../../plugins/native/goals/src/index.js";\n' },
+      { file: "apps/workbench/src/browser/shell/initialization.ts", source: 'import x from "../../../../../plugins/native/goals/src/index.js";\n' },
       { file: "horizontal/observation/src/index.ts", source: 'const m = await import("@molis-ai/molis-work-plugin-goals");\n' },
       { file: "modules/projects/src/index.ts", source: 'const c = require("@molis-ai/molis-work-plugin-feed");\n' },
       { file: "server/src/routes.ts", source: 'const d = await import(`@molis-ai/molis-work-plugin-${name}`);\n' },
@@ -329,7 +329,7 @@ test("PEQ-03 platform directories never import native plugin packages outside ge
   assert.match(disallowed[1]!, /design-system\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[2]!, /generated registry may only import.*\/registration/);
   assert.match(disallowed[3]!, /modules\/local-collab\/src\/index\.ts.*PEQ-03/);
-  assert.match(disallowed[4]!, /bootstrap\.ts.*plugins\/native\/goals.*PEQ-03/);
+  assert.match(disallowed[4]!, /initialization\.ts.*plugins\/native\/goals.*PEQ-03/);
   assert.match(disallowed[5]!, /observation\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[6]!, /projects\/src\/index\.ts.*PEQ-03/);
   assert.match(disallowed[7]!, /server\/src\/routes\.ts.*dynamically import.*PEQ-03/);

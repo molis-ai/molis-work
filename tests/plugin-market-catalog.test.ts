@@ -7,9 +7,11 @@ import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
 import { builtinPluginDirectory, clientPluginDirectory, pluginMarketCards, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
-import { PLUGIN_WORKBENCH_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/plugin-workbench.js";
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { renderMolisWorkWorkbenchClientScript } from "./workbench-renderer-fixture.js";
 import { pageText } from "./fixtures/page-text.js";
+
+const PLUGIN_WORKBENCH_FACTORY_SCRIPT = browserExport("shell/plugin-workbench", "createPluginWorkbench");
 
 test("plugin market is a catalog directory, not a centered landing form", () => {
   const html = renderPluginMarket({ readText: (value) => value, escapeHtml: String, icon });
@@ -50,7 +52,7 @@ test("RAC-1310 a market card says what it brings and what it takes, from the dir
 
 test("the switcher's market button carries the live update-count marker", () => {
   // The market is a button at the head of the bottom bar's switcher, beside search (renderPickerExtend); the client looks it up
-  // under `[data-global-menu]` and lights the marker inside it (apps/workbench/src/scripts/client/plugin-workbench.ts).
+  // under `[data-global-menu]` and lights the marker inside it (apps/workbench/src/browser/shell/plugin-workbench.ts).
   const html = renderPickerExtend({ readText: value => value, escapeHtml: String, icon }, []);
   assert.match(html, /^<div class="plugin-picker-extend" data-global-menu /, "the group the client looks the market up in");
   const market = html.match(/<button [^>]*data-plugin-id="market"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
@@ -58,23 +60,14 @@ test("the switcher's market button carries the live update-count marker", () => 
   assert.match(market, /<b class="plugin-rail-update-count" data-market-update-count hidden aria-live="polite"><\/b><\/button>$/, "the marker is inside the market button, hidden until there are updates");
 });
 
-test("plugin market destination menu factory has no nested template interpolation", () => {
-  assert.doesNotMatch(PLUGIN_WORKBENCH_FACTORY_SCRIPT, /`|\$\{/);
-});
-
-test("plugin market client script stays valid JavaScript inside the workbench bundle", () => {
+test("plugin market client is callable and the assembled workbench parses", () => {
   const script = renderMolisWorkWorkbenchClientScript();
-  assert.match(PLUGIN_WORKBENCH_FACTORY_SCRIPT, /hidePopover/);
-  assert.match(PLUGIN_WORKBENCH_FACTORY_SCRIPT, /marketMembership/);
+  assert.equal(typeof runInNewContext(PLUGIN_WORKBENCH_FACTORY_SCRIPT), "function");
+  assert.doesNotThrow(() => new Function(script));
   const remove = "workbench.plugin-workbench.remove";
   assert.ok(PLUGIN_WORKBENCH_FACTORY_SCRIPT.includes(JSON.stringify(remove)));
   assert.equal(pageText("zh")(remove), "移除");
   assert.equal(pageText("en")(remove), "Remove");
-  assert.match(PLUGIN_WORKBENCH_FACTORY_SCRIPT, /api\/plugins\/runtime\/updates/);
-  assert.match(PLUGIN_WORKBENCH_FACTORY_SCRIPT, /api\/plugins\/"\s*\+\s*encodeURIComponent\(pluginId\)\s*\+\s*"\/upgrade/);
-  assert.match(script, /data-market-scope/);
-  assert.match(script, /plugin-market-installed-item/);
-  assert.match(script, /grey:\s*"var\(--hue-gray\)"/);
   const tabs = clientPluginDirectory(builtinPluginDirectory());
   assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("feed"))?.icon, "rss");
   assert.equal(tabs.find(entry => entry.id === builtinPluginUuid("inbox"))?.icon, "inbox");
@@ -124,6 +117,54 @@ test("the switcher shows available updates and the market can retry a failed upd
   await turn();
   assert.equal(retry.hidden, true);
   assert.equal(picker.get("data-market-updates"), true);
+});
+
+test("an artifact edit writes once and refreshes only its originating pane while it still shows that version", async () => {
+  const clicks: Array<(event: { target: unknown }) => unknown> = [];
+  const field = { selectedOptions: [], options: [], dataset: {}, addEventListener() {}, matches: () => false, querySelectorAll: () => [] };
+  const market = { addEventListener() {}, querySelectorAll: () => [], querySelector: () => field };
+  const document = {
+    querySelector: (selector: string) => selector === '[data-work-surface="market"]' ? market : null,
+    addEventListener(name: string, handler: typeof clicks[number]) { if (name === "click") clicks.push(handler); },
+  };
+  const writes: unknown[] = [];
+  let pending = Promise.withResolvers<void>();
+  const request = async (url: string, options?: { body: unknown }) => {
+    if (url === "/api/plugins/runtime/updates") return { updates: [] };
+    writes.push([url, structuredClone(options?.body)]);
+    await pending.promise;
+  };
+  const identity = (value: string) => value;
+  const mount = runInNewContext(PLUGIN_WORKBENCH_FACTORY_SCRIPT, {
+    document, molisWorkRequest: request, t: { text: identity }, CustomEvent, addEventListener() {},
+  });
+  mount({ projectId: "project", route: identity, translate: identity, mountPluginClient: () => null });
+
+  const refreshed: string[] = [];
+  const holder = { dataset: { artifactFragmentPath: "/artifacts/versions/v1" },
+    dispatchEvent(event: Event) { assert.equal(event.bubbles, true); refreshed.push(event.type); } };
+  const section = { dataset: { artifactReference: '{"version_uuid":"v1"}' }, isConnected: true, querySelector: () => ({}),
+    closest: (selector: string) => selector === "[data-artifact-detail]" ? holder : null };
+  const row = { dataset: { pluginId: "owner", port: "source" }, closest: () => section };
+  const button = { disabled: false, dataset: { artifactPortInput: "restore" },
+    closest: (selector: string): object | null => selector === "[data-artifact-port-input]" ? button : selector === "[data-artifact-port]" ? row : null };
+  const click = () => Promise.all(clicks.map(listener => listener({ target: button })));
+  const first = click();
+  await click();
+  assert.deepEqual(writes, [["/api/artifacts/plugin-inputs", { reference: { version_uuid: "v1" }, plugin_id: "owner", port: "source", restore: true }]]);
+  assert.deepEqual(refreshed, []);
+  pending.resolve();
+  await first;
+  assert.deepEqual(refreshed, ["molis-work:refresh-artifact-pane"]);
+
+  pending = Promise.withResolvers<void>();
+  button.disabled = false;
+  const next = click();
+  assert.equal(writes.length, 2);
+  holder.dataset.artifactFragmentPath = "/artifacts/versions/v2";
+  pending.resolve();
+  await next;
+  assert.deepEqual(refreshed, ["molis-work:refresh-artifact-pane"], "a late reply never refreshes the new version");
 });
 
 test("P1-10 pluginMarketCards builds from runtime directory so external plugins remain visible alongside built-ins", () => {

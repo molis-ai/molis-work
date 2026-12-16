@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { WORKBENCH_TEXT_OWNER, installTextForTest, parseLocalePack } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderImmersiveHeader, renderPluginRail } from "../apps/workbench/src/immersive-shell.ts";
-import { BUILTIN_PLUGIN_CATALOG, builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "../apps/workbench/src/plugin-catalog.ts";
+import { renderImmersiveHeader, renderPluginRail } from "../apps/workbench/dist/immersive-shell.js";
+import { builtinPluginDirectory, extendPluginIds, pluginMarketCards } from "@molis-ai/molis-work-app-workbench";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 
 import { builtinPluginUuid, BUILDER_PLUGIN_ID, SHELF_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";

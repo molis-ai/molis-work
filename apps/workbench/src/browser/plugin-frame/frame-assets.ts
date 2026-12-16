@@ -10,10 +10,8 @@ export interface FrameAsset {
   reference: UiFrameAssetReference;
   source: HTMLElement;
 }
-type PaneMessages = { from(event: { origin: string; data: { type: string }; source: Window }): HTMLIFrameElement | null };
 type DragSource = { root: HTMLElement; current(reference: UiFrameAssetReference): boolean };
 const sources = new Map<string, DragSource>();
-let panes: PaneMessages | undefined;
 const route = (path: string) => (document.body.dataset.routePrefix ?? "") + path;
 const key = (ref: UiFrameAssetReference) => ref.kind + "\0" + ref.id;
 const FRAME_ASSET_KIND = /^[a-z][a-z0-9-]{0,100}$/;
@@ -66,8 +64,6 @@ async function* load(root: HTMLElement, signal?: AbortSignal): AsyncGenerator<Fr
 }
 
 export const frameAssets = {
-  configure(value?: PaneMessages) { panes = value; },
-  fromPane(source: Window) { return panes?.from({ origin: location.origin, data: { type: "frame-asset-source" }, source }) ?? null; },
   async list(signal?: AbortSignal): Promise<FrameAsset[]> {
     const items = new Map<string, FrameAsset>();
     for (const root of document.querySelectorAll<HTMLElement>("[data-plugin-producer]:not([data-pane-clone])")) {
@@ -92,19 +88,7 @@ export const frameAssets = {
   async drag(value: unknown, signal?: AbortSignal): Promise<FrameAsset | undefined> {
     if (!value || typeof value !== "object" || !("handle" in value) || typeof value.handle !== "string"
       || !("reference" in value) || !reference(value.reference)) return;
-    const payload = { handle: value.handle, reference: value.reference }, windows: Window[] = [window];
-    // The same S-30 owner check used by pane messages selects trusted shell documents, never an opaque child.
-    let outer: Window = window;
-    if (parent !== window && parent.molisPluginFrames?.assets.fromPane(window)) outer = parent;
-    if (outer !== window) windows.push(outer);
-    for (const frame of outer.document.querySelectorAll<HTMLIFrameElement>('#side-panel iframe[data-pane-owner="side"]')) {
-      if (frame.contentWindow && outer.molisPluginFrames?.assets.fromPane(frame.contentWindow) === frame) windows.push(frame.contentWindow);
-    }
-    for (const owner of new Set(windows)) {
-      if (owner.document.body.dataset.routePrefix !== document.body.dataset.routePrefix) continue;
-      const found = await owner.molisPluginFrames?.assets.localDrag(payload, signal);
-      if (found) return found;
-    }
+    return frameAssets.localDrag({ handle: value.handle, reference: value.reference }, signal);
   },
 };
 

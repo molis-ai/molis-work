@@ -1,3 +1,4 @@
+import { browserExport } from "./fixtures/workbench-browser-module.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageTextForPacks, shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
@@ -1650,7 +1651,7 @@ test("SLIM-17 A-12 C-11 S-composer-source-call parent-hosted picker keeps raw li
 
 test("BL-458 the page reads the declared search sources once for its toolbar and every frame, again after a plugin is turned on or off", async () => {
   const bundled = buildSync({ stdin: { resolveDir: fileURLToPath(new URL("../apps/workbench/src/", import.meta.url)), loader: "ts",
-    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/subjects.ts"; export { CONTEXTUAL_SURFACES_SCRIPT } from "./scripts/client/contextual-surfaces.ts";' },
+    contents: 'export { subjectSurfaces } from "./browser/plugin-frame/subjects.ts"; export { sharedSurfaces } from "./browser/contextual/surfaces.ts";' },
   bundle: true, write: false, platform: "browser", format: "iife", globalName: "SurfacesMod" }).outputFiles[0]!.text;
   const listeners = new Map<string, Array<() => void>>(), asked: string[] = [];
   let failNext = false;
@@ -1662,9 +1663,9 @@ test("BL-458 the page reads the declared search sources once for its toolbar and
   };
   const context: Record<string, unknown> = { document, molisWorkRequest };
   runInNewContext(bundled, context);
-  const mod = context.SurfacesMod as { subjectSurfaces: (route: (path: string) => string, scope: { assertCurrent(): void }) => Promise<Record<string, string>>; CONTEXTUAL_SURFACES_SCRIPT: string };
+  const mod = context.SurfacesMod as { subjectSurfaces: (route: (path: string) => string, scope: { assertCurrent(): void }) => Promise<Record<string, string>>; sharedSurfaces(): (address: string) => Promise<unknown> };
   // The toolbar's part of the page makes the reader; the frames take the same one.
-  const toolbar = runInNewContext(mod.CONTEXTUAL_SURFACES_SCRIPT, context) as (address: string) => Promise<unknown>;
+  const toolbar = mod.sharedSurfaces();
   const route = (path: string) => "/projects/p1" + path, scope = { assertCurrent() {} };
   const [first, second] = await Promise.all([mod.subjectSurfaces(route, scope), mod.subjectSurfaces(route, scope), toolbar(route("/api/contextual/surfaces"))]);
   assert.deepEqual({ ...first }, { todo: "todo.items" }, "a kind claimed by two surfaces is left out");
@@ -1707,11 +1708,6 @@ test("X1-05 the SDK serializes each handler, merges hidden work and aborts on un
 });
 
 test("X1-10 P1-1 a follower whose first attention read races tab restore paints the current line and then follows only its partition", async () => {
-  const { CLIENT_SCRIPT } = await import("@molis-ai/molis-work-app-workbench");
-  // Exercise the actual factory, including its serialized dependencies, in the emitted project client.
-  const end = CLIENT_SCRIPT.indexOf(")({ translate: readText, route, projectId: project.project_id,");
-  const begin = CLIENT_SCRIPT.lastIndexOf("((host) => {", CLIENT_SCRIPT.indexOf("const { translate: readText, projectId, openItem, route: contextRoute,"));
-  assert.ok(begin >= 0 && end > begin);
   let surface = "", resume: (() => void) | undefined;
   const doc = Object.assign(new EventTarget(), { hidden: false, body: { dataset: { projectId: "p" } },
     querySelector: (selector: string) => selector.startsWith("meta") ? { content: "proof.scope.transport" }
@@ -1721,7 +1717,7 @@ test("X1-10 P1-1 a follower whose first attention read races tab restore paints 
   doc.addEventListener("molis-work:attention", event => drawn.push((event as CustomEvent).detail.line.events));
   let channel: { onmessage?(event: { data: unknown }): void } | undefined;
   class Channel { constructor() { channel = this; } onmessage?: (event: { data: unknown }) => void; }
-  const start = runInNewContext(CLIENT_SCRIPT.slice(begin, end + 1), {
+  const start = runInNewContext(browserExport("shell/attention", "mountAttention"), {
     window: new EventTarget(), document: doc, BroadcastChannel: Channel, navigator: { locks: { async request() {} } },
     AbortController, CustomEvent, performance, clearTimeout() {}, setTimeout(fn: () => void) { resume = fn; },
     molisWorkRequest(path: string) { paths.push(path); const reply = Promise.withResolvers<{ line: { events: string[] } }>(); pending.push(reply); return reply.promise; },

@@ -2,7 +2,7 @@ const LIST_HINT = { now: "workbench.work-line.list-now-hint", next: "workbench.w
 
 /**
  * The foot of the workbench and the information column's lists (specs/screen-polish §4「底栏第十三版」; specs/work-line §2, §4):
- * from what the page's one attention read (`molis-work:attention`, scripts/client/attention.ts) says is on this project's line it
+ * from what the page's one attention read (`molis-work:attention`, browser/shell/attention.ts) says is on this project's line it
  * counts 办完, 在办 and 接下来 — inside the input while the conversation is closed, on the information column's tabs while it is
  * open — draws the list each opens (one row per event, the tasks behind it under it, a sub-agent's step one level further in),
  * puts what waits for the person in the card stack, marks the key that opens the conversation, and gives the first place in the
@@ -17,7 +17,7 @@ const LIST_HINT = { now: "workbench.work-line.list-now-hint", next: "workbench.w
  */
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { StateRingState, UiRequest } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
+import type { BackgroundTaskRow, BackgroundTasksReadResult, MainlineIssue, WorkLineEvent, WorkLineReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
 import { format, t as uiText, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { EARLIER_AFTER, WORK_LISTS, workListName, renderLineChecking, renderLineEvent, renderLineUnreadable, renderListEarlier, glyphOfEvent, renderListGroup, renderParkedList, renderStateGlyph, renderPlaceCard, renderReplyPlaced, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderStackOtherItems, type LineEventState, type LineEventView, type LineOwnerView, type WorkListId } from "../work-line-parts.js";
 import { installAcceptance } from "./work-acceptance.js";
@@ -781,7 +781,8 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
   });
   // A part the read could not get is null: adopt events first so the tasks see them, then paint the lists & cards with live tasks.
   document.addEventListener("molis-work:attention", event => {
-    const { line: read, tasks: table, started, sequence } = (event as CustomEvent<{ line?: WorkLineReadResult | null; tasks?: BackgroundTasksReadResult | null; started?: number; sequence?: number }>).detail;
+    const { line: read, tasks: table, started, sequence, sources } = (event as CustomEvent<{ line?: WorkLineReadResult | null; tasks?: BackgroundTasksReadResult | null; started?: number; sequence?: number;
+      sources?: BackgroundTaskRow["source"][] }>).detail;
     const before = read ? adopt(read) : events;
     const wasChecking = line.hasAttribute("data-checking");
     let enteredChecking = false;
@@ -807,7 +808,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
     }
     const resumed = table ? tasks.offline(null) : false;
     if (table) tasksReady = true;
-    const tasksChanged = table ? tasks.take(table, started ?? 0, sequence) : false;
+    const tasksChanged = table ? tasks.take(table, started ?? 0, sequence, sources) : false;
     const lineDrawn = read ? draw(read, before) : false;
     if (!lineDrawn && (tasksChanged || resumed || (read && wasChecking) || enteredChecking)) {
       if (tasksChanged || resumed || enteredChecking) list.draw();

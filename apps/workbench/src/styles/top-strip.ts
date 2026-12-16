@@ -15,14 +15,13 @@
  * These rules follow the work line's in the page (page-assets.ts), so they are the last word on the strip. Standard CSS nesting
  * (`&`) keeps the exact selector specificity without repeating the 60-byte strip prefix on every rule.
  */
-/** The shell outside a pane and the component board's real-bar specimen, as the design system's own rules name it. */
-const SHELL = "html :is(body.immersive-workbench:not([data-pane-embedded]),.mw-catalog-bar-stage)";
-/** The strip. Its mark is written three times so that these rules weigh what the strip's earlier rules weigh (0,4,2). An
- * embedded pane's page needs no `:not([data-pane-embedded])` here: it does not draw the title bar at all (tab-workspace.ts). */
+/** The workbench shell and the component board's real-bar specimen, as the design system's own rules name it. */
+const SHELL = "html :is(body.immersive-workbench,.mw-catalog-bar-stage)";
+/** The strip. Its mark is written three times so that these rules weigh what the strip's earlier rules weigh (0,4,2). */
 const TOP = "html body .workbench-header[data-dock][data-dock][data-dock]";
 const HOVER = "var(--dur-hover) var(--ease-quint)";
 /** A pane's own strip, where the work area is split: each sheet carries its tabs. */
-const PANE = "html body.immersive-workbench:not([data-pane-embedded]) .tab-workspace[data-split] .tab-workspace-panes>.tab-pane";
+const PANE = "html body.immersive-workbench .tab-workspace[data-split] .tab-workspace-panes>.tab-pane";
 const SIDE_OPEN_TOP = "html body[data-side-open=true] .workbench-header[data-dock][data-dock][data-dock]";
 /** The current tab in the strip and in a split pane's own strip. */
 const EAR_BASE = "box-sizing:border-box;height:var(--ear-rest);border-radius:var(--r-control);background-color:var(--paper);box-shadow:var(--lift-1);color:var(--ink);font-weight:500;transform:none";
@@ -184,8 +183,8 @@ ${PANE}{
 
 /* A phone: one row (POLISH-07). */
 @media (max-width:760px){
-  html body.immersive-workbench:not(.arrival-page):not([data-pane-embedded]){--tab-strip-h:0px}
-  html body.immersive-workbench:not(.arrival-page):not([data-pane-embedded]) .tab-workspace{--tab-strip-h:44px}
+  html body.immersive-workbench:not(.arrival-page){--tab-strip-h:0px}
+  html body.immersive-workbench:not(.arrival-page) .tab-workspace{--tab-strip-h:44px}
   ${TOP}{
     --dock-btn:44px;--ear-rise:44px;--ear-foot:0px;padding:0 4px;gap:0;flex-wrap:nowrap;
     &>.workspace-history{order:0;gap:0;padding:0}

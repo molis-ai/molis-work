@@ -1,4 +1,4 @@
-import { exactParameterView } from "../../authorization-scope-view.js";
+import { exactParameterView } from "../settings/exact-parameters.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentDelegationMode, AgentExactDelegationScope } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { FrameScope } from "./types.js";

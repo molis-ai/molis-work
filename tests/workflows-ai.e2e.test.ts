@@ -41,7 +41,16 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
       links: [{ kind: "ai", title_template: "", body_template: "", instructions }] },
   });
   const { click, waitFor, evaluate } = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
-  const original = await pluginFrameBrowser(t, browser, PAGES_PLUGIN_ID, `iframe[data-plugin-embedded="${PAGES_PLUGIN_ID}"]`);
+  const embedded = (plugin: string) => pluginFrameBrowser(t, browser, plugin, undefined,
+    `[data-plugin-embedded="${plugin}"] > [data-surface-host] > iframe[data-plugin-frame="${plugin}"]`);
+  const original = await embedded(PAGES_PLUGIN_ID), receiver = await embedded(PPT_PLUGIN_ID);
+  const documents: string[] = [];
+  await command("Network.enable", {}, sessionId);
+  t.after(browser.on("Network.requestWillBeSent", event => {
+    if (event.type !== "Document") return;
+    const url = new URL((event.request as { url: string }).url);
+    if (url.origin === origin && (url.pathname === "/" || url.pathname === `/projects/${projectId}/`)) documents.push(url.pathname + url.search);
+  }));
   const register = homePrompts(homeDirectory), key = `${WORKFLOWS_PLUGIN_ID}/workflows.ai-handoff`;
   const edited = "Use the person's handoff style.  保留数字";
   const boundaries = new Set<string>();
@@ -58,6 +67,7 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     const { instance } = await web.post<{ instance: WorkflowInstance }>(path + "/" + workflow.workflow_id + "/instances", { item_id: document.id });
     await browser.setViewport(width, 900);
     const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}`);
+    documents.length = 0;
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${next}` }, sessionId));
     await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
     const open = `[data-wf-open="${workflow.workflow_id}"]`, run = `[data-wf-open-instance="${instance.instance_id}"]`;
@@ -74,13 +84,13 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     const saved = (await web.get<{ instance: WorkflowInstance }>(path + "/instances/" + instance.instance_id)).instance;
     const receiverName = pageTextForPacks(locale, [shippedPagePack("ppt", locale)])("ppt.directory.name");
     assert.equal(await evaluate("document.querySelector('[data-wf-stage-head] strong').textContent"), receiverName);
-    const target: string | null = await browser.evaluate<string | null>(`document.querySelector('iframe[data-plugin-embedded="${PPT_PLUGIN_ID}"]')?.src ?? null`);
-    assert.ok(target, "the handoff opens the receiver's actual work surface");
-    assert.equal(new URL(target).searchParams.get("paneItem"), saved.steps[1]!.item!.item_id);
+    await receiver.waitFor(`document.querySelector('[data-ppt-id="${saved.steps[1]!.item!.item_id}"][aria-selected=true]')`);
+    assert.equal(await receiver.evaluate("document.querySelector('[data-ppt-title]').value"), name);
     await click('[data-wf-vchain] [data-wf-step="0"]');
     await waitFor("document.querySelector('.wf-record[open] .wf-payload pre')");
     assert.equal(await evaluate("document.querySelector('.wf-record .wf-payload pre').innerText"), result.body);
     await original.waitFor(`document.querySelector('.ProseMirror')?.textContent.includes(${JSON.stringify(markdown)})`);
+    assert.deepEqual(documents, [decodeURIComponent(next)], "switching steps loads no second workbench document");
     assert.equal(await evaluate(`document.body.innerText.includes(${JSON.stringify(markdown)})`), false, "the embedded source stays in its own frame");
     for (const theme of ["light", "dark"]) {
       await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme },
@@ -128,9 +138,38 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
 
     await click("[data-wf-action=back-to-flow]");
     await waitFor("document.querySelector('[data-workflows=workbench]').dataset.wfMode === 'workflow'");
+    await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
     await click("[data-wf-action=back]");
     await waitFor("document.querySelector('[data-workflows=workbench]').dataset.wfMode === 'list'");
   }
+});
+
+test("Workflows embeds the fixed version chosen as its first step in the current project", async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { projectPlugins: ["workflows", "pages"] });
+  if (!browser) return;
+  const { origin, projectId, web, navigate, command, sessionId } = browser;
+  const base = `/projects/${projectId}/api/plugins`, path = `${base}/${WORKFLOWS_PLUGIN_ID}/workflows`, pages = `${base}/${PAGES_PLUGIN_ID}/pages`;
+  const { document } = await web.post<{ document: { id: string } }>(pages, { title: "Fixed brief", markdown: "Pinned source text" });
+  const { artifact } = await web.post<{ artifact: { version_uuid: string } }>(pages + "/" + document.id + "/promote", {});
+  await web.post(pages + "/" + document.id, { markdown: "Later edit" });
+  const { workflow } = await web.post<{ workflow: Workflow }>(path, {
+    title: "From a fixed version", chain: { stations: [{ plugin: "artifacts" }, { plugin: "pages" }], links: [{ kind: "manual" }] },
+  });
+  const { instance } = await web.post<{ instance: WorkflowInstance }>(path + "/" + workflow.workflow_id + "/instances", { item_id: artifact.version_uuid });
+  const owner = await pluginFrameBrowser(t, browser, WORKFLOWS_PLUGIN_ID);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${WORKFLOWS_PLUGIN_ID}` }, sessionId));
+  const open = `[data-wf-open="${workflow.workflow_id}"]`, run = `[data-wf-open-instance="${instance.instance_id}"]`;
+  await owner.waitFor(`document.querySelector('${open}')`);
+  await owner.click(open);
+  await owner.waitFor(`document.querySelector('${run}')`);
+  await owner.click(run);
+  await owner.waitFor("document.querySelector('[data-wf-frame-slot]:not(.is-loading)')");
+  const preview = "document.querySelector('[data-plugin-embedded=artifacts] [data-artifact-business-preview]')";
+  await browser.waitFor(`${preview}?.checkVisibility() && ${preview}.innerText.includes("Pinned source text")`);
+  assert.equal(await browser.evaluate(`${preview}.innerText.includes("Later edit")`), false);
+  assert.equal(await owner.evaluate("document.body.innerText.includes('Pinned source text')"), false);
+  await owner.click("[data-wf-action=back-to-flow]");
+  await browser.waitFor("!document.querySelector('[data-plugin-embedded]')");
 });
 
 // Five full page loads across three locales: about 40 s on a developer machine and three times that on a loaded CI runner.

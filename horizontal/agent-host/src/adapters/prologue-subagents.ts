@@ -1,9 +1,9 @@
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import type { AgentAnswerControl, AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import { agentErrors } from "../errors.js";
-import { childCallerTask } from "./prologue-session-opening.js";
+import { canonicalCallerOpening, childGeneration } from "./prologue-session-opening.js";
 import type { ChildAttemptOpening, ChildOpeningFact } from "./prologue-session-index.js";
-import type { Runtime, SubagentHandle, SubagentStartedObserver, ExactRef, ModelEvent, Session } from "@prologue/sdk";
+import { isTerminalEventType, type Runtime, type SubagentHandle, type SubagentStartedObserver, type ExactRef, type ModelEvent, type Session } from "@prologue/sdk";
 import type {
   AgentFrozenSubagentRole,
   AgentRunRef,
@@ -13,7 +13,7 @@ import type {
   AgentStartExecution,
   AgentUsageCoverage,
 } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { applyRunEvent, emptyPrologueStreamState } from "./prologue-stream.js";
+import { applyRunEvent, emptyPrologueStreamState, type PrologueStreamState } from "./prologue-stream.js";
 import { subagentConversation } from "./prologue-subagent-conversation.js";
 import { originalRunEvents } from "./prologue-original-inputs.js";
 import type { PrologueRuntimePort } from "./prologue-ports.js";
@@ -71,62 +71,72 @@ export interface PrologueSubagentProjection {
   retryOpenings?: Record<string, ChildAttemptOpening>;
 }
 
-async function projectSubagentView(
-  runtime: Runtime,
+/** What a child's own ledger says, before the parent's provenance is laid over it. */
+interface ChildLedgerFacts {
+  /** `sealed`: the attempt's ledger has the SDK's terminal event, so it takes no more events. */
+  attempts: { ref: ExactRef<"run">; sealed: boolean; terminal?: "completed" | "failed" | "cancelled"; usage?: AgentSubagentView["usage"]; stop_reason?: string }[];
+  latest: Pick<PrologueStreamState, "activity" | "usage" | "stop_reason" | "error_code" | "stop_category"> & { result: string | null };
+  /** The first attempt's one caller opening; shown as the task only once the parent's provenance proves that generation. */
+  opening: string | undefined;
+}
+
+async function readChildLedger(runtime: Runtime, child: SubagentHandle) {
+  const session = await runtime.sessions.open(child.session);
+  if (!session) throw new Error("子任务原始会话不可读取，不能当作空结果");
+  const attempts: PrologueSubagentProjection["attempts"] = [];
+  for (const ref of child.attempts?.length ? child.attempts : [child.run]) attempts.push({ ref, events: await originalRunEvents(session, ref) });
+  return { session, attempts };
+}
+
+function childLedgerFacts(attempts: PrologueSubagentProjection["attempts"]): ChildLedgerFacts {
+  let latest = emptyPrologueStreamState();
+  const summaries = attempts.map(({ ref, events }) => {
+    const stream = emptyPrologueStreamState();
+    for (const event of events) applyRunEvent(stream, event, null);
+    latest = stream;
+    const terminal = [...events].reverse().find(event => event.type === "completed" || event.type === "failed" || event.type === "cancelled")?.type as ChildLedgerFacts["attempts"][number]["terminal"];
+    return { ref, sealed: events.some(event => isTerminalEventType(event.type)), ...(terminal ? { terminal } : {}),
+      ...(stream.usage ? { usage: stream.usage } : {}), ...(stream.stop_reason ? { stop_reason: stream.stop_reason } : {}) };
+  });
+  return {
+    attempts: summaries,
+    latest: { activity: latest.activity, usage: latest.usage, stop_reason: latest.stop_reason, error_code: latest.error_code, stop_category: latest.stop_category,
+      result: latest.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n") || null },
+    opening: canonicalCallerOpening(attempts[0]!.events),
+  };
+}
+
+function childView(
   run: AgentRunRef,
   child: SubagentHandle,
   provenance: PrologueSubagentProvenance,
   roles: ReadonlyMap<string, AgentFrozenSubagentRole>,
   defaultMaxTurns: number,
-): Promise<PrologueSubagentProjection> {
-  const session = await runtime.sessions.open(child.session);
-  if (!session) throw new Error("子任务原始会话不可读取，不能当作空结果");
-  const attemptRefs = child.attempts?.length ? child.attempts : [child.run];
-  const attemptSummaries: AgentSubagentAttemptSummary[] = [];
-  const attempts: PrologueSubagentProjection["attempts"] = [];
-  let latestStream = emptyPrologueStreamState();
-
-  for (const [idx, attemptRef] of attemptRefs.entries()) {
-    const events = await originalRunEvents(session, attemptRef);
-    attempts.push({ ref: attemptRef, events });
-    const stream = emptyPrologueStreamState();
-    for (const event of events) applyRunEvent(stream, event, null);
-    if (idx === attemptRefs.length - 1) latestStream = stream;
-    const terminalEvent = [...events].reverse().find(event => event.type === "completed" || event.type === "failed" || event.type === "cancelled");
-    const state: AgentSubagentView["state"] = terminalEvent
-      ? terminalEvent.type
-      : idx === attemptRefs.length - 1
-        ? child.state
-        : "failed";
-    const attemptSource = idx === 0 ? undefined : provenance.retry_openings?.[attemptRef.id]?.source;
-    const attemptReason = idx === 0 ? undefined : provenance.retry_openings?.[attemptRef.id]?.reason;
-    const attemptError = provenance.errors?.[attemptRef.id] ?? stream.stop_reason;
-    attemptSummaries.push({
-      attempt: idx + 1,
-      run_id: attemptRef.id,
-      state,
-      ...(attemptSource ? { source: attemptSource } : {}),
-      ...(attemptReason ? { reason: attemptReason } : {}),
-      ...(stream.usage ? { usage: stream.usage } : {}),
-      ...(attemptError ? { error: attemptError } : {}),
-    });
-  }
+  { attempts, latest, opening }: ChildLedgerFacts,
+): AgentSubagentView {
+  const attemptSummaries: AgentSubagentAttemptSummary[] = attempts.map(({ ref, terminal, usage, stop_reason }, idx) => {
+    // An earlier attempt that left no terminal event did not finish: a retry replaced it.
+    const state: AgentSubagentView["state"] = terminal ?? (idx === attempts.length - 1 ? child.state : "failed");
+    const retry = idx === 0 ? undefined : provenance.retry_openings?.[ref.id];
+    const error = provenance.errors?.[ref.id] ?? stop_reason;
+    return { attempt: idx + 1, run_id: ref.id, state, ...(retry?.source ? { source: retry.source } : {}), ...(retry?.reason ? { reason: retry.reason } : {}),
+      ...(usage ? { usage: structuredClone(usage) } : {}), ...(error ? { error } : {}) };
+  });
 
   const role = childGrant(roles, child.character);
   if (!role) throw new Error("原子角色来源不可读取，不能猜测其权限与身份");
   const root = child.workspace && provenance.roots?.find(entry => entry.id === child.workspace!.id && sameRoot(entry.rootRef, child.workspace!.rootRef));
   if (child.workspace && !root || provenance.roots?.length && !root) throw new Error("子任务原目录来源不可读取，不能显示为主工作区");
-  const firstRunRef = attemptRefs[0]!;
-  const task = childCallerTask(provenance.child_openings ?? [], run.run_id, child.session, firstRunRef, attempts[0]!.events);
+  const task = childGeneration(provenance.child_openings ?? [], run.run_id, child.session, attempts[0]!.ref) ? opening : undefined;
   const maxAttempts = Math.max(1, provenance.budgets?.[child.ref.id]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS);
-  const usedAttempts = attemptRefs.length;
-  const latestRunId = attemptRefs[attemptRefs.length - 1]!.id;
+  const usedAttempts = attempts.length;
+  const latestRunId = attempts[attempts.length - 1]!.ref.id;
   const latestRetrySource = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.source : undefined;
   const latestRetryReason = usedAttempts > 1 ? provenance.retry_openings?.[latestRunId]?.reason : undefined;
   // A number only when the receipts report input and output in full: an unknown or partial count is never shown as one (PROLOGUE-AI §6).
   const whole = (coverage: AgentUsageCoverage | undefined) => coverage === "reported" || coverage === "estimated";
-  const usedTokens = latestStream.usage && whole(latestStream.usage.coverage?.input) && whole(latestStream.usage.coverage?.output)
-    ? latestStream.usage.tokens.input + latestStream.usage.tokens.output
+  const usedTokens = latest.usage && whole(latest.usage.coverage?.input) && whole(latest.usage.coverage?.output)
+    ? latest.usage.tokens.input + latest.usage.tokens.output
     : undefined;
   const effectiveState = attemptSummaries.at(-1)?.state ?? child.state;
   const exhausted = usedAttempts >= maxAttempts && effectiveState !== "running" && effectiveState !== "completed";
@@ -134,7 +144,7 @@ async function projectSubagentView(
   const prefix = provenance.plan_revision === undefined ? undefined : `${planPrefix(provenance.plan_revision)}.`;
   const nodeId = rawNode && prefix && rawNode.startsWith(prefix) ? rawNode.slice(prefix.length) : rawNode;
 
-  const view: AgentSubagentView = {
+  return {
     continuation_task: task === undefined ? { status: "unavailable" } : { status: "available", text: task },
     subagent_id: child.ref.id,
     parent_run: { ...run },
@@ -145,10 +155,11 @@ async function projectSubagentView(
     role_name: role.name,
     task: task ?? "",
     state: effectiveState,
-    result: latestStream.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n") || null,
+    result: latest.result,
     workspace_path: root?.path ?? provenance.path,
-    activity: latestStream.activity,
-    usage: latestStream.usage,
+    // Each view gets its own copies: the facts behind it may be shared by every later list.
+    activity: structuredClone(latest.activity),
+    usage: latest.usage && structuredClone(latest.usage),
     host_tools: [...role.host_tools],
     budget: {
       attempt: usedAttempts,
@@ -160,11 +171,10 @@ async function projectSubagentView(
       ...(latestRetryReason ? { retry_reason: latestRetryReason } : {}),
       ...(attemptSummaries.length > 1 ? { prior_attempts: attemptSummaries.slice(0, -1) } : {}),
     },
-    ...(provenance.errors?.[child.run.id] || latestStream.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latestStream.stop_reason } : {}),
-    ...(latestStream.error_code ? { error_code: latestStream.error_code } : {}),
-    ...(latestStream.stop_category ? { stop_category: latestStream.stop_category } : {}),
+    ...(provenance.errors?.[child.run.id] || latest.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latest.stop_reason } : {}),
+    ...(latest.error_code ? { error_code: latest.error_code } : {}),
+    ...(latest.stop_category ? { stop_category: latest.stop_category } : {}),
   };
-  return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
 }
 
 /** SDK owns parent/child identity and the event ledger. This projects and governs subagent attempts and budgets (BL-051). */
@@ -181,15 +191,25 @@ export function createPrologueSubagents(
     if (!child) throw agentErrors.collaboration_unknown("子任务不属于这一轮执行");
     return child;
   };
-  const project = async (run: AgentRunRef, child: SubagentHandle) => {
-    const provenance = await provenanceOf(run);
-    return projectSubagentView(runtime, run, child, provenance, new Map(provenance.roles), defaultMaxTurns);
+  // A child whose every attempt has its terminal event has a final ledger. The SDK hands out a new frozen handle whenever a child
+  // changes (a retry, a continuation, a state), so its facts are read once per handle instead of on every list (105-2 ①). The facts
+  // stay the SDK's: they live as long as its register keeps the handle and are read again after a restart.
+  const settled = new WeakMap<SubagentHandle, ChildLedgerFacts>();
+  const remember = (child: SubagentHandle, facts: ChildLedgerFacts) => {
+    if (facts.attempts.every(attempt => attempt.sealed)) settled.set(child, facts);
+    return facts;
+  };
+  const project = async (run: AgentRunRef, child: SubagentHandle): Promise<PrologueSubagentProjection> => {
+    const provenance = await provenanceOf(run), { session, attempts } = await readChildLedger(runtime, child);
+    const view = childView(run, child, provenance, new Map(provenance.roles), defaultMaxTurns, remember(child, childLedgerFacts(attempts)));
+    return { session, attempts, view, personOpenings: provenance.person_openings, retryOpenings: provenance.retry_openings };
   };
   const projectChildren = async (run: AgentRunRef, children: readonly SubagentHandle[]) => {
     const provenance = await provenanceOf(run), roles = new Map(provenance.roles);
     const result: AgentSubagentView[] = [];
     for (const child of children) {
-      result.push((await projectSubagentView(runtime, run, child, provenance, roles, defaultMaxTurns)).view);
+      const facts = settled.get(child) ?? remember(child, childLedgerFacts((await readChildLedger(runtime, child)).attempts));
+      result.push(childView(run, child, provenance, roles, defaultMaxTurns, facts));
     }
     return result;
   };

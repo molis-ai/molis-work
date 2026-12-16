@@ -2,10 +2,12 @@ import { builtinPluginUuid } from "./builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { Script } from "node:vm";
 import test from "node:test";
+import ts from "typescript";
 import { openBoardBrowser as openGoalBrowser } from "./board-browser.js";
 import { layoutFindings } from "./layout-audit.js";
 import { renderInteractionNextSteps } from "@molis-ai/molis-work-design-system";
-import { CLIENT_SCRIPT, assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
+import { browserBundle } from "./workbench-browser-module.js";
+import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { agentQuestionHtml } from "@molis-ai/molis-work-app-local-host";
 
 // DESIGN.md → Focus and accessibility: every target is 44px wherever the pointer is coarse (a phone, a phone held sideways, a
@@ -306,8 +308,8 @@ const PANEL_HEADER = `(async () => {
 })()`;
 
 /** The body of the opened Assistant panel: what the panel really shows with a current work (the details pane with its blocks and the list
- * of all works), and every kind of control the island can put into a thread or the details of a work. The latter are read from the script
- * the page runs (each `el("button", "assistant-…")`) and put into the thread one each, because the states that make a person's work
+ * of all works), and every kind of control the island can put into a thread or the details of a work. The latter are read from the
+ * Assistant module before minification and put into the thread one each, because the states that make a person's work
  * produce them (a reply with code, a link, a question, an approval, a step list, a usage budget) need a model. A control is a target by
  * its box, except what sits inside a sentence: a link is as wide as its words and its box is 44px tall; an object chip's box is the chip,
  * and what is 44px is the area that answers to a finger (read by hit testing above and below it). */
@@ -320,10 +322,28 @@ const NEXT_STEPS_HTML = renderInteractionNextSteps([
 ], "下一步", { max: 3, more: count => `还有 ${count} 项` });
 type BodyControl = { cls: string; w: number; h: number; hit?: boolean };
 type PanelBody = { real: Record<string, BodyControl[]>; made: BodyControl[]; kinds: number; overflow: number };
-// Minification may rename el and pool its strings. Enumerate the canonical public program and the real Host renderers;
-// the served program is still fetched and parsed below, and every discovered control is measured in the real browser.
-const PANEL_CLIENT_KINDS = [...CLIENT_SCRIPT.matchAll(/\bel\(\s*(["'])(button|summary|a|input|select|textarea|label)\1\s*,\s*(["'])((?:assistant|mw)-[^"']*)\3/g)]
-  .map(match => [match[2]!, match[4]!] as const);
+// The same attachment can be a button or plain text, and a block heading can be a summary or a paragraph.
+// Enumerate the interactive branches before the bundler renames the element factory and pools its strings.
+function panelClientKinds() {
+  const source = ts.createSourceFile("island.js", browserBundle("browser/assistant/island"), ts.ScriptTarget.Latest);
+  const controls = new Set(["button", "summary", "a", "input", "select", "textarea", "label"]);
+  const kinds: [string, string][] = [];
+  function visit(node: ts.Node) {
+    if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && /^el\d*$/.test(node.expression.text)) {
+      const [tag, classes] = node.arguments;
+      const base = classes && ts.isBinaryExpression(classes) && classes.operatorToken.kind === ts.SyntaxKind.PlusToken ? classes.left : classes;
+      if (tag && base && ts.isStringLiteral(base) && (base.text.startsWith("assistant-") || base.text.startsWith("mw-"))) {
+        for (const option of ts.isConditionalExpression(tag) ? [tag.whenTrue, tag.whenFalse] : [tag]) {
+          if (ts.isStringLiteral(option) && controls.has(option.text)) kinds.push([option.text, base.text]);
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  }
+  visit(source);
+  return kinds;
+}
+const PANEL_CLIENT_KINDS = panelClientKinds();
 const PANEL_HOST_CONTROLS = assistantTextHtml('[link](https://example.test) 「固定资料」\n\n```ts\n' + 'const value = 1;\n'.repeat(20) + '```', [
   { title: '固定资料', subject: { kind: 'page', id: 'fixed-page' }, relation: 'material', state: 'current',
     open: { surface: builtinPluginUuid("pages"), id: 'fixed-page' }, recorded_revision: null, current_revision: null, recorded_at: '' },
@@ -848,11 +868,11 @@ export function testTouchTargets(scheme: "light" | "dark") {
     }
     // The opened panel's body is 44px too: the details of the work (its blocks, actions and the hint to add a file), the list of all works,
     // and each kind of control the island can put into a thread or into the details of a work. A kind this test has not seen the
-    // island create cannot slip in: they are read from the script the page runs.
+    // island create cannot slip in: enumerate its module and the served script, then measure the controls in the page.
     for (const [width, height] of [[320, 568], [360, 740], [390, 844], [852, 393], [1024, 768]] as const) {
       await w.open(width, height, "", "true");
       const body = await w.panelBody();
-      assert.ok(body.kinds >= 30, `panel body · ${width}: the island's controls were read from the page's script (${body.kinds} kinds)`);
+      assert.ok(body.kinds >= 30, `panel body · ${width}: the island's controls were read from its module and page (${body.kinds} kinds)`);
       assert.ok(body.made.length === body.kinds, `panel body · ${width}: and each was put into the thread`);
       for (const [place, kinds] of [["the details", ["assistant-block-head", "assistant-side-action"]], ["all works", ["assistant-works-item"]], ["what a work shows when it runs", ["assistant-control", "assistant-jump"]], ["the next steps", ["mw-ix-step", "mw-ix-steps__more"]]] as const) {
         assert.ok(kinds.every(kind => body.real[place].some(item => item.cls.includes(kind))), `panel body · ${width}: ${place} shows what this test measures (${JSON.stringify(body.real[place])})`);

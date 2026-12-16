@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, renderIconSprite, STATE_RING_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT } from "@molis-ai/molis-work-design-system";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
@@ -27,16 +28,8 @@ export function renderPluginDocumentShell(input: {
     + '<style>html,body{margin:0;width:100%;height:100%;overflow:hidden}[data-work-surface]{position:relative;display:block;width:100%;height:100%}.icon-sprite{position:absolute;width:0;height:0;overflow:hidden}</style></head><body' + (input.accountRegistration ? ACCOUNT_REGISTRATION_BODY : '') + '>'
     + renderIconSprite() + renderPluginFrameSurface(input.html, input.plugin_id, input.title, false)
     + '<script>' + CONTROL_CLIENT_SCRIPT + MICRO_INTERACTION_CLIENT_SCRIPT + COPY_FEEDBACK_CLIENT_SCRIPT + FEEDBACK_CLIENT_SCRIPT + CRAFT_FINISH_CLIENT_SCRIPT + REFLOW_CLIENT_SCRIPT + STATE_RING_CLIENT_SCRIPT + '</script><script src="/assets/molis-work-plugin-frame.js"></script><script>'
-    + 'const root=document.querySelector("[data-work-surface]"),holder=frameElement;'
-    + 'const owned=holder?.parentElement?.dataset.installedPlugin===' + literal(input.plugin_id) + ',position=()=>owned?parent.molisWorkbenchPositionFrom?.(holder):null;'
-    + 'const mounted=molisPluginFrames.mount(root,{translate:s=>s,positionNavigationFrom:()=>position()?.navigationFrom(),positionChanged:()=>position()?.changed(),mountPluginClient:(' + UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT + ')(),'
-    + 'projectId:()=>'+ literal(input.project_id) + ',route:path=>' + literal(input.route_prefix) + '+path,page:()=>('+literal(input.page)+')},'+literal(pack)+')'
-    + '.catch(error=>{const note=document.createElement("p");note.setAttribute("role","alert");note.textContent=error.message;document.body.append(note);return null;});'
-    // Only the owning shell can select a panel, and only in this same carrier's still-current opaque frame.
-    + 'if(holder?.parentElement?.dataset.installedPlugin===' + literal(input.plugin_id) + ')window.addEventListener("message",event=>{'
-    + 'if(event.source!==parent||event.origin!==location.origin||event.data?.type!=="workbench-view"||event.data.intent!=="open")return;'
-    + 'const {panel,itemId}=event.data,text=(value,max)=>typeof value==="string"&&value.length>0&&value.length<=max;'
-    + 'const detail=text(panel,100)&&itemId===undefined?{panel}:text(itemId,1000)&&panel===undefined?{itemId}:null;if(!detail)return;'
-    + 'void mounted.then(value=>{if(value?.scope.alive&&root.isConnected&&holder===frameElement&&holder.isConnected&&!holder.closest("[hidden]"))root.dispatchEvent(new CustomEvent("molis-work:select-item",{detail:{...detail,intent:"open"}}));});});'
-    + '</script></body></html>';
+    + PLUGIN_DOCUMENT + "(" + literal({ pack, project: input.project_id, route: input.route_prefix, page: input.page })
+    + ", (" + UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT + ")());</script></body></html>";
 }
+
+const PLUGIN_DOCUMENT = readFileSync(new URL("./plugin-document.js", import.meta.url), "utf8").trim();

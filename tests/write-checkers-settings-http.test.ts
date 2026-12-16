@@ -122,7 +122,7 @@ test("PA-43 the page's markup holds every sentence; its program holds none, asks
 
     const inline = page.text.slice(page.text.indexOf("<script>", page.text.indexOf("data-settings-toast")));
     assert.ok(inline.includes(bundle), "the project settings page carries the program");
-    assert.ok(inline.indexOf(bundle) < inline.indexOf("bindWorkspaces"), "before the script that looks for it");
+    assert.ok(inline.indexOf(bundle) < inline.indexOf("typeof molisWorkWriteCheckers"), "before the script that looks for it");
 
     const global = await f.get("/settings/models");
     assert.equal(global.status, 200);

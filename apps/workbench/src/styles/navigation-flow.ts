@@ -3,8 +3,8 @@
  * workbench and settings pages, so it speaks the same tokens and wins over nothing but its own selectors.
  */
 const WORKBENCH = "body.immersive-workbench";
-/** The bar outside a pane, and the component board's real-bar specimen. */
-const BAR = "html :is(body.immersive-workbench:not([data-pane-embedded]), .mw-catalog-bar-stage) .workbench-bar";
+/** The workbench bar and the component board's real-bar specimen. */
+const BAR = "html :is(body.immersive-workbench, .mw-catalog-bar-stage) .workbench-bar";
 
 export const NAVIGATION_FLOW_STYLES = `
   /* A cover names itself where the tabs are and carries its own close. */

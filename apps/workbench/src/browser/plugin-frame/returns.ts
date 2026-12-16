@@ -6,35 +6,20 @@ import type { FrameDown, FramePack, FrameScope, FrameUp } from "./types.js";
  * The frame host's half of the return trips (specs/draft-and-return/spec.md §2.3, §2.4, §3.1). The page gives only the need and its
  * carry; where it is (its installation, surface and the pane it is in) is written here from the page's authority and the trusted DOM,
  * and recomputed each time the trip is claimed. The trips themselves live with the outer document's `settings-return` owner, reached
- * only through `molis-work:open-settings-path` (a pane's through the pane relay), `molis-work:return-claim` and
+ * only through `molis-work:open-settings-path`, `molis-work:return-claim` and
  * `molis-work:return-settled` on the outer document.
  */
 
 /** The one thing a page hears when its trip cannot open, whatever the reason. */
 export const RETURNS_UNAVAILABLE = "Unavailable";
 
-// A document going away (a reload, a pane frame removed) is not the page leaving: its trips stay for the layout to judge (§2.4).
-// The capture listener runs before the client lifetime's own `pagehide`, which disposes every mount.
-let unloading = false;
-if (typeof window !== "undefined") window.addEventListener("pagehide", event => { if (!event.persisted) unloading = true; }, { capture: true });
-if (typeof window !== "undefined") window.addEventListener("pageshow", () => { unloading = false; });
-
 function outerDocument(): Document {
   try { if (window.top && window.top !== window) return window.top.document; } catch { /* A cross-origin embedder keeps its own documents. */ }
   return document;
 }
 
-/**
- * A page never navigates a document. A settings address opens the workbench's settings in place, in the shell page that owns them:
- * a frame in the shell asks the outer document, and a pane hands the address (and a trip's source) to the pane's one relay, which
- * puts its own pane on the source. Any other address changes nothing.
- */
+/** Moved tabs dispatch locally. An independent tool document still asks its outer shell. */
 export function openSettings(url: URL, trip: Record<string, unknown> = {}): void {
-  const pane = new URLSearchParams(location.search).get("workbenchPane");
-  if (window.parent !== window && pane !== null) {
-    window.parent.postMessage({ type: "workbench-open-settings", paneId: pane, href: url.href, ...trip }, location.origin);
-    return;
-  }
   outerDocument().dispatchEvent(new CustomEvent("molis-work:open-settings-path", { detail: { href: url.href, ...trip } }));
 }
 
@@ -42,7 +27,6 @@ type Claimed = { status: "ready" | "not_ready"; carry: UiReturnCarry } | { open:
 
 export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElement, pack: FramePack, storageScope: string, visible: () => boolean) {
   const mount = crypto.randomUUID(), surface = root.dataset.workSurface || pack.id, outer = outerDocument();
-  const inPane = window.parent !== window && new URLSearchParams(location.search).has("workbenchPane");
   const from = () => ({ kind: "page", mount, scope: storageScope, plugin: pack.plugin_id, surface, place: placeOf(root, surface) });
   const claim = (ask: { return_id?: string; drop?: true }): Claimed => {
     const detail: Record<string, unknown> = { ...ask, origin: { scope: storageScope, surface, place: placeOf(root, surface) } };
@@ -82,7 +66,7 @@ export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElem
   scope.whenVisible(() => { for (const returnId of [...goes.keys()]) tryGo(returnId); tryArrived(); return () => undefined; });
   scope.own(() => {
     // The page leaving in this document (its signal, a disabled or removed plugin, a revoked page) ends its trips as not ready.
-    if (!unloading) for (const returnId of goes.keys()) claim({ return_id: returnId, drop: true });
+    for (const returnId of goes.keys()) claim({ return_id: returnId, drop: true });
     goes.clear(); arrived = null;
   });
   const go = (message: Extract<FrameUp, { type: "return-go" }>) => {
@@ -90,12 +74,12 @@ export function pageReturns(port: MessagePort, scope: FrameScope, root: HTMLElem
     if (!request || !visible() || !scope.alive) { if (id > 0) answer(id, { error: RETURNS_UNAVAILABLE }); return; }
     trip("/settings/models", request.need, { id: request.id, carry: request.carry, finish: result => answer(request.id, result) });
   };
-  /** Opens a trip this page claims; in the outer document it is open by now, a pane's opens after the relay and a refusal ends it. */
+  /** The owner opens or refuses the trip synchronously. */
   const trip = (path: string, need: Record<string, unknown>, going: Going) => {
     const returnId = crypto.randomUUID();
     goes.set(returnId, going);
     openSettings(new URL(path, location.origin), { return_id: returnId, need, from: from(), ...(going.id ? { carry: going.carry } : {}) });
-    if (!inPane && goes.has(returnId) && !claim({ return_id: returnId })) { goes.delete(returnId); going.finish({ error: RETURNS_UNAVAILABLE }); }
+    if (goes.has(returnId) && !claim({ return_id: returnId })) { goes.delete(returnId); going.finish({ error: RETURNS_UNAVAILABLE }); }
   };
   return {
     /** An ordinary settings link of the page: the settings open with this page as where the person came from, and nothing is handed back. */

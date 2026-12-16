@@ -1,7 +1,7 @@
 import { processFold } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The resident Assistant lives in the workbench bar (as in craft-finish.ts). */
-const A = "body.immersive-workbench:not([data-pane-embedded])";
+const A = "body.immersive-workbench";
 
 /**
  * What a round did between two messages (VUX-13, the page's `assistant-process.ts`): one quiet line per run of steps that

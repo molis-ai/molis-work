@@ -1,7 +1,6 @@
 /**
  * Logging in again to a remote MCP service (spec assistant-service-connections §13.2, ASC-59). MCP gives no stable account identity,
- * so a new login is always a new connection; the page then offers to move what used the old one to it. DOM-independent, and
- * serialized into the settings client like the authorization monitor.
+ * so a new login is always a new connection; the page then offers to move what used the old one to it. The page supplies the switch report and the list of uses.
  */
 
 type Report = {

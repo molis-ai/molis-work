@@ -2,7 +2,7 @@ import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * How the platform names a permission a plugin asks for, in plain words, and what it says the permission lets a plugin do. The install
- * sheet (package-install-card.ts) and the 插件 settings page (settings-plugins.ts: its install preview and each installed plugin's details)
+ * sheet (package-install-card.ts) and the 插件 settings page (browser/settings/plugins/)
  * read this one table, so a person sees one name for one permission wherever it is shown, in their language; the raw permission id never
  * reaches the screen. Both are text keys here, read with the page's own `t`.
  *
@@ -29,7 +29,7 @@ interface PermissionEntry extends PermissionWords {
   describe(readText: Translate, permission: string): string;
 }
 
-/** Keep both the keys and their readers together. The settings script embeds this same table builder. */
+/** Keep both the keys and their readers together. The install sheet and the plugin page import this table directly. */
 function permissionTable(): { readonly exact: Readonly<Record<string, PermissionEntry>>; readonly kinds: Readonly<Record<string, PermissionEntry>>;
   readonly reads: Readonly<Record<string, PermissionEntry>>;
   readonly platformKinds: readonly string[]; readonly platform: PermissionEntry; readonly own: PermissionEntry } {
@@ -127,6 +127,3 @@ export function permissionWords(table: typeof PERMISSION_WORDS, permission: stri
 
 /** What follows a permission's first colon (`network:api.example.com` → the site): the `{target}` its meaning names. */
 export const permissionTarget = (permission: string): string => { const at = permission.indexOf(":"); return at >= 0 ? permission.slice(at + 1) : ""; };
-
-/** The table and its lookups as the settings page's program declares them (`PERMISSION_WORDS`, `permissionWords`, `permissionTarget`). */
-export const PERMISSION_WORDS_SOURCE = `const PERMISSION_WORDS = (${permissionTable.toString()})();\nconst permissionWords = ${permissionWords.toString()};\nconst permissionTarget = ${permissionTarget.toString()};`;

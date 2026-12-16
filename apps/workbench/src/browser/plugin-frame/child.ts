@@ -284,6 +284,13 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     event.preventDefault();
     send({ type: "page-message", message: { ...(event as CustomEvent<Record<string, unknown>>).detail, type: "molis:side-open" } });
   });
+  // The layout menu takes browser focus before moving an opaque page. Only
+  // this page can restore the editor, and only for the same tab.
+  let lastEditor: HTMLElement | null = null;
+  if (!config.side) scope.listen(document, "focusin", event => {
+    const node = event.target;
+    lastEditor = node instanceof HTMLElement && (node.isContentEditable || node.matches("textarea,input")) ? node : null;
+  });
   let blurs = 0;
   scope.listen(window, "blur", () => { blurs++; });
   port.addEventListener("message", (event: MessageEvent<FrameDown>) => {
@@ -300,9 +307,13 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     else if (message.type === "focus") {
       // The handoff lands a frame later; a focus the person moved elsewhere in between (this window blurred) is not taken back.
       const asked = blurs;
-      scope.frame(() => { if (scope.visible && blurs === asked) dispatchEvent(new Event("focus")); });
+      scope.frame(() => {
+        if (!scope.visible || blurs !== asked) return;
+        if (config.side) dispatchEvent(new Event("focus"));
+        else if (document.hasFocus() && document.activeElement === document.body && lastEditor?.isConnected) lastEditor.focus({ preventScroll: true });
+      });
     }
-    else if (message.type === "select") { itemTab = message.itemTab; placeKey = message.placeKey; void select(message.detail); }
+    else if (message.type === "select") { if (placeKey !== message.placeKey) lastEditor = null; itemTab = message.itemTab; placeKey = message.placeKey; void select(message.detail); }
     else if (message.type === "open-record") records.receive(message);
     else if (message.type === "open-record-cancel") records.cancel(message);
     else if (message.type === "locate-text") records.locate(message);

@@ -3,14 +3,14 @@ import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { shippedPagePack } from "../../../../tests/fixtures/page-text-packs.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { codingManifest, createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
-import { codingLibrary, noEffect } from "../../../../tests/fixtures/coding-sessions.js";
+import { codingLibrary, noEffect } from "./fixtures/coding-sessions.js";
 
 test("Coding lists unarchived sessions by activity and marks only running rounds and human waits", async t => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("coding", "en")] }));

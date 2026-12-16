@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { memoryPluginDatabase } from "../../../../tests/fixtures/plugin-database.js";
-import { emptyFixedVersions } from "../../../../tests/fixtures/published-object.js";
-import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, ownCogniaStores } from "../dist/index.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { COGNIA_DATABASE, CogniaStore, cogniaActions, cogniaManifest, createCogniaActionHandlers, ownCogniaStores } from "../plugins/native/cognia/dist/index.js";
 
 test("the directory groups materials by domain in list order and keeps unfiled materials last", async t => {
   const db = memoryPluginDatabase(COGNIA_DATABASE.schema);

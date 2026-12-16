@@ -9,7 +9,7 @@ export function frameDocumentMarkup(root: HTMLElement): string | null {
 
 /** Match the actual surface and producer already bound to this root in either representation of the same shell. */
 export function renderedFrameText(page: ParentNode, root: HTMLElement): string | null {
-  const selectors = root.dataset.pluginContribution ? "[data-plugin-contribution]" : "[data-work-surface], [data-directory-panel]";
+  const selectors = root.dataset.pluginContribution ? "[data-plugin-contribution]" : "[data-work-surface]";
   const keys = root.dataset.pluginContribution
     ? ["pluginOwner", "pluginContribution", "pluginSurface", "pluginSlot", "pluginProducer"] as const
     : ["workSurface", "directoryPanel"] as const;

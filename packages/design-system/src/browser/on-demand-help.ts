@@ -319,7 +319,7 @@ if (!globalThis.__molisOnDemandHelpInstalled) {
   const canMoveToSide = (): boolean => {
     if (document.body?.hasAttribute("data-standalone-help")) return false;
     if (window.parent !== window && document.body?.dataset.sideHelpAvailable !== undefined) return document.body.dataset.sideHelpAvailable === "1";
-    return Boolean(document.querySelector('[data-side-tab="help"], [data-help-specimen-side]'));
+    return Boolean(document.querySelector('[data-side-tool="help"], [data-help-specimen-side]'));
   };
 
   const syncSideButtonPlacement = (card: HTMLDivElement): void => {

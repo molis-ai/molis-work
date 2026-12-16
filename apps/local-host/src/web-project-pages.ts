@@ -4,7 +4,6 @@ import { hostLog } from "./host-log.js";
 import { projectSettingForms } from "./web-catalog-settings.js";
 import { installedPluginStages } from "./project-plugin-http.js";
 import { directoryEntryEnabled } from "@molis-ai/molis-work-ui-host";
-import { renderPluginFrameSurface } from "@molis-ai/molis-work-app-workbench";
 import type { StagePageModel } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { artifactProducerSources, declaredArtifactTypes } from "./artifact-type-registry.js";
@@ -59,16 +58,6 @@ function renderOwnedPageSurface(owner: RuntimeStageOwner, surface: string, stage
   return html;
 }
 
-/** A package's directory is inert in the shell. Opening its frame checks the same producer that drew it. */
-export function renderPackageDirectoryPanels(owner: RuntimeStageOwner, surfaces: readonly string[], stage: StagePageModel, data: unknown) {
-  const { manifest } = owner.entry, id = manifest.plugin_uuid;
-  return surfaces.map(surface => {
-    const html = renderOwnedPageSurface(owner, surface, stage, data, stage.request ?? {});
-    const mount = { contribution_id: owner.view.descriptor.contribution_id, surface, target_slot_id: "workbench.directory" };
-    return html.trim() ? renderPluginFrameSurface(html, id, manifest.name, false, false, id, mount, manifest.plugin_uuid, owner.producer, true) : "";
-  }).join("");
-}
-
 function redirectProjectRules(response: ServerResponse, projectId: string): true {
   const query = new URLSearchParams({ view: "project-rules", project: projectId });
   response.writeHead(302, { location: `/settings/authorizations?${query}`, "cache-control": "no-store" });
@@ -89,7 +78,7 @@ async function projectPluginStages(ports: ProjectPluginSurfacePorts, view: Molis
   const runtime = renderProjectRuntimeStages(record, ports.store, { routePrefix: view.route_prefix, shown: view.shown_plugins ?? [...configuration.plugins],
     drawn: view.plugin_stage_surfaces ?? [], views: view.plugin_stage_views, page_owner: view.page_owner, model: projectPluginId => model(projectPluginId, stageView),
     ...(ports.homeDirectory ? { homeDirectory: ports.homeDirectory } : {}) });
-  return { html: runtime.html, panels: runtime.panels, overlays: runtime.overlays, surfaces: runtime.surfaces, unavailable: runtime.unavailable, page: runtime.page,
+  return { html: runtime.html, overlays: runtime.overlays, surfaces: runtime.surfaces, unavailable: runtime.unavailable, page: runtime.page,
     directory };
 }
 
@@ -105,7 +94,7 @@ async function withProjectPluginSurfaces(view: MolisWorkWebView, input: {
     translate: (value: string) => value, routePrefix: view.route_prefix };
   const builtin = await projectPluginStages(surfacePorts, view, input.configuration, input.stageModel);
   view = { ...view, plugin_stages: [...(view.plugin_stages ?? []), ...builtin.html], plugin_stage_surfaces: [...(view.plugin_stage_surfaces ?? []), ...builtin.surfaces],
-    plugin_panels: { ...view.plugin_panels, ...builtin.panels }, plugin_overlays: [...(view.plugin_overlays ?? []), ...builtin.overlays],
+    plugin_overlays: [...(view.plugin_overlays ?? []), ...builtin.overlays],
     ...(builtin.page ? { page_stage: builtin.page } : {}),
     unavailable_plugin_stages: [...(view.unavailable_plugin_stages ?? []), ...builtin.unavailable] };
   const installed = await installedPluginStages({ store, projectId: input.projectId, homeDirectory, routePrefix: view.route_prefix,

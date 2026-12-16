@@ -64,9 +64,7 @@ export function bindBrowserReviews({ routePrefix, approval, tool, visible, curre
     watchReview();
   };
   const focusBrowserTab = () => {
-    const tab = document.querySelector<HTMLElement>("[data-side-tab=browser][aria-selected=true]");
-    const target = tab?.getClientRects().length ? tab : document.querySelector<HTMLElement>("[data-side-ear=browser]");
-    if (visible() && target?.getClientRects().length) target.focus({ preventScroll: true });
+    if (visible()) document.querySelector<HTMLElement>("[data-side-block=browser] [data-side-fold]")?.focus({ preventScroll: true });
   };
   const paintApprovalBusy = () => {
     const busy = reviewing && deciding.has(reviewing) ? "true" : null;

@@ -3,17 +3,17 @@ import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { shippedPagePack } from "../../../../tests/fixtures/page-text-packs.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { readFileSync } from "node:fs";
 import { buildGoalCollectionModel, GOAL_DISPLAY_STATUSES, goalsManifest, type GoalsTreeItem } from "@molis-ai/molis-work-plugin-goals";
 import type { GoalRecord, GoalRelationRecord } from "@molis-ai/molis-work-plugin-goals/contract";
 import { createGoalsRendererFactories } from "@molis-ai/molis-work-plugin-goals/page";
-import { createGoalsPresentationHandlers } from "../dist/presentation.js";
-import type { GoalCollectionStateRow } from "../dist/module/presentation-read.js";
+import { createGoalsPresentationHandlers } from "../plugins/native/goals/dist/presentation.js";
+import type { GoalCollectionStateRow } from "../plugins/native/goals/dist/module/presentation-read.js";
 
 test("Goals visits current work in tree order and keeps unfinished children of completed goals", async t => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("goals", "en")] }));
-  const seed: GoalRecord = JSON.parse(readFileSync(new URL("../../../../tests/fixtures/goals-page-golden/view.json", import.meta.url), "utf8")).goals[0].goal;
+  const seed: GoalRecord = JSON.parse(readFileSync(new URL("./fixtures/goals-page-golden/view.json", import.meta.url), "utf8")).goals[0].goal;
   const goal = (goal_id: string, priority = 1, fields: Partial<GoalRecord> = {}): GoalRecord => ({
     ...seed, goal_id, title: "Plan " + goal_id, fulfillment_state: "unmet", archived_at: null, trashed_at: null, priority, ...fields,
   });

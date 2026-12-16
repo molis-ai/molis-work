@@ -349,7 +349,7 @@ interface StackItem { readonly id: string; draw(more: number): string }
  * of what is under way, next and done — at once when nothing waits, else behind one line. A card the person is on is not swapped
  * under them (POLISH-42).
  */
-function installStack({ line, state, stack, pop, overview }: FootParts & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { waiting(): StackItem[]; counted(): void; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
+function installStack({ state, stack, pop, overview }: Pick<FootParts, "state"> & { readonly stack: HTMLElement; readonly pop: HTMLElement; readonly overview: HTMLElement }, read: { waiting(): StackItem[]; counted(): void; running(): number; groups(): Parameters<typeof renderWorkOverview>[0]; issues(): string }) {
   let front = "", all = false;
   const close = (give = false) => {
     if (pop.hidden) return;
@@ -550,7 +550,7 @@ export function installWorkBar(host: WorkBarHost): WorkBarHandle | undefined {
       ...(other ? [{ id: "other-items", draw: (more: number) => renderStackOtherItems({ n: other, more }) }] : []),
     ];
   };
-  const cardStack = installStack({ line, state, stack, pop, overview }, { waiting: waitingItems, counted: () => paintWaiting(waitingCount()), running: () => wing("now").length,
+  const cardStack = installStack({ state, stack, pop, overview }, { waiting: waitingItems, counted: () => paintWaiting(waitingCount()), running: () => wing("now").length,
     groups: () => (["now", "next", "done"] as const).map(id => ({ id, n: wing(id).length, rows: list.rows(id) })), issues: () => [...new Set(issues.map(issue => issue.title))].map(renderLineUnreadable).join("") });
   // The key that opens the conversation: a dot when a reply came while it was closed. A conversation that waits on the person is an
   // event on the line with its own card, like any other (there is no main conversation).

@@ -13,7 +13,11 @@ import { createGlobalSearch } from "./global-search.js";
 import { createHomeOffers } from "./home-offers.js";
 import { createPlacement } from "./placement.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
-import { bindNavigation, mountDock } from "./navigation-presentation.js";
+import { bindNavigation } from "./navigation-presentation.js";
+import { createBarMenus } from "./bar-menus.js";
+import { mountPluginPanel } from "./plugin-panel.js";
+import { createBarTools } from "./bar-tools.js";
+import { mountDirectory } from "./directory-entry.js";
 import { mount as mountContext } from "../contextual/entry.js";
 import { sideFrameFrom } from "./pane-messages.js";
 import { createAssistant } from "../assistant/island.js";
@@ -49,7 +53,6 @@ export interface Shell {
   readonly route: Route;
   readonly workspace: HTMLElement;
   readonly treePane: HTMLElement;
-  desktopDirectoryOrigin: HTMLElement | null;
   readonly toast: HTMLElement;
   navigatorView: string;
   readonly materialsStage: ReturnType<typeof mountMaterialsStage> | null;
@@ -174,7 +177,6 @@ export function mountShell(ui: ShellUi) {
     projectMenus,
     activeDesktopSurface: document.body.dataset.desktopSurface || "home",
     desktopSurfaceScroll: {},
-    desktopDirectoryOrigin: null,
     navigatorView: "list",
     get navigation() {
       return navigation;
@@ -226,14 +228,9 @@ export function mountShell(ui: ShellUi) {
     treePane,
     canonicalSurface: navigation.canonicalSurface,
     getSurface: () => page.activeDesktopSurface,
-    translate: readText,
-    setDirectory: (...args) => navigation.setDesktopDirectory(...args),
-    setWorkSurface: (...args) => navigation.setDesktopWorkSurface(...args),
-    setDirectoryCollapsed: (...args) => documents.setDirectoryCollapsed(...args),
-    setWorkspaceMode: (...args) => editing.setWorkspaceMode(...args),
     setMobileView: (...args) => editing.setMobileView(...args),
-    queueSave,
     saveUiState: () => saveUiState(),
+    directoryShown: () => directory?.refresh(true),
   });
   // Adding a plugin to the project or taking it away changes the page in place (the switcher's buttons and the market's both).
   const pluginMembership = createMembership({
@@ -275,19 +272,14 @@ export function mountShell(ui: ShellUi) {
     executors: () => assistantIsland?.executors?.() ?? null,
   });
   bindNavigation();
-  mountDock(project.project_id, {
+  const barMenus = createBarMenus(document.querySelector<HTMLElement>("[data-work-bar]")!);
+  mountPluginPanel(barMenus, {
     membership: pluginMembership,
-    setExclusive: (surface) => page.tabWorkspace?.setExclusive(surface),
-    setDirectory: (...args) => navigation.setDesktopDirectory(...args),
-    open: (plugin, origin) => navigation.openSurfaceEntry(plugin, origin),
-    shownPlugin: () => page.tabWorkspace?.shownPlugin?.() || null,
-    pagePlugin: () => page.tabWorkspace?.pagePlugin?.() || null,
-    tabsReady: () => Boolean(page.tabWorkspace),
-    startPage: () => page.tabWorkspace?.startPage,
     openBeside: (plugin) => page.tabWorkspace?.openBeside(plugin),
     startEntries: () => projectStarts,
-    registerCover: (kind, open) => page.tabWorkspace?.registerCover?.(kind, open),
   });
+  createBarTools();
+  const directory = mountDirectory(page);
   // An object named by reference (an address written by objectLink, a result named on a card): its owner's reader says where it opens (the object-open action).
   const openObject = (subject: { kind: string; id: string }) =>
     molisWorkRequest<{ target?: { kind: string; surface: string; id?: string; title: string } }>(route("/api/mainline/open"), {
@@ -384,22 +376,19 @@ export function mountShell(ui: ShellUi) {
     setMobileView: (...args) => editing.setMobileView(...args),
     noteSearchActivity: (...args) => documents.noteSearchActivity(...args),
     openTabItem: (plugin, id, title, mode) => page.tabWorkspace?.openItem(plugin, id, title!, undefined, mode),
-    expandDirectory: (id) => navigation.setPluginSectionExpanded(id),
   });
   const positionOffers = createHomeOffers;
   // What each plugin lets a person begin, on its row of the start page (specs/screen-polish §八之二): the home's own read and click.
-  const startPopover = document.querySelector<HTMLElement>("[data-plugin-picker-popover]"),
-    startToggle = document.querySelector<HTMLElement>("[data-plugin-picker-toggle]");
+  const pluginPanel = document.querySelector<HTMLElement>("[data-plugin-panel]"),
+    pluginCircle = document.querySelector<HTMLElement>('[data-bar-menu="plugins"]');
   projectStarts =
-    project.project_id && startPopover && startToggle
+    project.project_id && pluginPanel && pluginCircle
       ? globalThis.molisWorkHomeView?.mountStartEntries({
-          root: startPopover,
+          root: pluginPanel,
           read: (suffix, body, signal) => molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
-          navigationFrom: () => page.tabWorkspace?.positionNavigationFrom!(startToggle) ?? (() => false),
+          navigationFrom: () => page.tabWorkspace?.positionNavigationFrom!(pluginCircle) ?? (() => false),
           receipt: editing.showToast,
-          close: () => {
-            if (!startPopover.hidden) startToggle.click();
-          },
+          close: () => barMenus.close(),
         })
       : null;
   projectHome = globalThis.molisWorkHomeView?.mountHome({
@@ -407,13 +396,7 @@ export function mountShell(ui: ShellUi) {
     read: (suffix, body, signal) => molisWorkRequest(route("/api/host/surface-home" + suffix), { method: "POST", body, signal }),
     navigationFrom: (source) => page.tabWorkspace?.homeNavigationFrom(source) ?? (() => false),
     market: () => page.tabWorkspace?.setExclusive("market"),
-    picker: () => {
-      const toggle = document.querySelector<HTMLElement>("[data-plugin-picker-toggle]");
-      const popover = document.querySelector<HTMLElement>("[data-plugin-picker-popover]");
-      if (toggle) {
-        if (popover?.hidden !== false) toggle.click();
-      } else page.tabWorkspace?.setExclusive("market");
-    },
+    picker: () => setTimeout(() => barMenus.open("plugins")),
     write: () => assistantIsland?.toNow(),
     settingsHref: (section) => route("/settings/" + section),
     offers: (offerHost) => positionOffers({ ...offerHost, records: workRecords }),
@@ -590,6 +573,7 @@ export function mountShell(ui: ShellUi) {
       route,
       showToast: editing.showToast,
       openHome: () => navigation.openSurfaceEntry("home"),
+      menus: barMenus,
       openObject,
     });
   }

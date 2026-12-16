@@ -90,32 +90,39 @@ export interface DirectoryHost {
   returns: ReturnType<typeof createSettingsReturn>;
   coverKind(): string | null;
 }
+/** Where a directory place leads, and how it is named and marked there. */
+export interface DirectoryPlace {
+  surface: string;
+  name: string;
+  icon?: string;
+  hue?: string | null;
+}
+export interface DirectoryListHost {
+  route: Route;
+  /** The list shows (its pane is open on it, not on the settings' own). */
+  open(): boolean;
+  places(): { home: DirectoryPlace; personal: DirectoryPlace[]; groups: DirectoryPlace[] };
+  /** The page and the object in the focused pane. */
+  front(): { plugin: string | null; item: string | null };
+  openPlace(surface: string, beside: boolean): void;
+  openRow(plugin: string, row: { id: string; title: string; collection: boolean }, how: "here" | "behind" | "beside"): void;
+  /** Something was chosen: where the list floats over the page it steps aside. */
+  chosen(): void;
+}
 export interface ImmersiveHost {
   workspace: HTMLElement;
   treePane: HTMLElement;
   canonicalSurface(surface: string): string;
   getSurface(): string;
-  translate: ReadText;
-  setDirectory: SetDirectory;
-  setWorkSurface: SetSurface;
-  setDirectoryCollapsed(collapsed: boolean, persist?: boolean): void;
-  setWorkspaceMode: SetMode;
   setMobileView(view: string): void;
-  queueSave(): void;
   saveUiState(): void;
+  /** The directory came into sight: what it lists is read now. */
+  directoryShown(): void;
 }
-export interface DockHost {
+export interface PluginPanelHost {
   membership: MarketHost["membership"];
-  setExclusive(surface: string | null): void;
-  setDirectory: SetDirectory;
-  open(plugin: string, origin?: HTMLElement | null): void;
-  shownPlugin(): string | null;
-  pagePlugin(): string | null;
-  tabsReady(): boolean;
-  startPage(): ReturnType<typeof import("./tab-workspace-menus.js").createMenus>["startPage"] | undefined;
   openBeside(plugin: string): void;
   startEntries(): ReturnType<typeof import("../project-home.js").mountStartEntries> | null;
-  registerCover: DirectoryHost["registerCover"];
 }
 export interface TabHost {
   prepareSurface(surface: HTMLElement | null | undefined, intent: PrepareIntent): Promise<boolean | FrameScope> | undefined;

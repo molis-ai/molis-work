@@ -196,7 +196,7 @@ export function createOpenings(
     let node = body.querySelector<HTMLElement>(":scope > [data-work-surface]");
     const gone = workspace.goneRecord(tab),
       removed = workspace.removedPlugin(tab.plugin);
-    workspace.showGone(body, (gone ? tab : null)!, () => workspace.sidePane!.close(tab.id));
+    workspace.showGone(body, (gone ? tab : null)!, () => workspace.sidePane!.close(tab.itemId!));
     workspace.showRemoved(body, (!gone && removed ? tab.plugin : null)!);
     if (gone || removed) {
       workspace.clones.disposeClone(node!);

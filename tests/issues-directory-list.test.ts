@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { issueActionHandlers, issuesActions as actions, issuesManifest as manifest } from "@molis-ai/molis-work-plugin-issues";
-import { openIssuesSyncStore } from "../../../../tests/fixtures/plugin-sync-stores.js";
+import { openIssuesSyncStore } from "./fixtures/plugin-sync-stores.js";
 
 test("the directory follows creation order across issue pages and leaves out deleted records", async t => {
   const home = await mkdtemp(join(tmpdir(), "issues-directory-"));

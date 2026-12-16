@@ -48,10 +48,7 @@ export function bindComputerReviews({ state, visible, sayError, routePrefix, app
     const focused = approval.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     if (!row) {
       if (focused) {
-        const tab = document.querySelector<HTMLElement>("[data-side-tab=computer][aria-selected=true]");
-        (tab?.getClientRects().length ? tab : document.querySelector<HTMLElement>("[data-side-ear=computer]"))?.focus({
-          preventScroll: true,
-        });
+        document.querySelector<HTMLElement>("[data-side-block=computer] [data-side-fold]")?.focus({ preventScroll: true });
       }
       approval.hidden = true;
       approval.innerHTML = "";

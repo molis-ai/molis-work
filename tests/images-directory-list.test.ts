@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { memoryPluginDatabase } from "../../../../tests/fixtures/plugin-database.js";
-import { IMAGES_DATABASE, ImagesService, createImagesActionHandlers, imagesActions, imagesManifest, type ImageJob } from "../dist/index.js";
-import { ImagesStore } from "../dist/store.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { IMAGES_DATABASE, ImagesService, createImagesActionHandlers, imagesActions, imagesManifest, type ImageJob } from "../plugins/native/images/dist/index.js";
+import { ImagesStore } from "../plugins/native/images/dist/store.js";
 
 test("the directory opens jobs newest first and marks only a live generation as running", async t => {
   const database = memoryPluginDatabase(IMAGES_DATABASE.schema);

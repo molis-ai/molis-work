@@ -2,12 +2,12 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { memoryPluginDatabase } from "../../../../tests/fixtures/plugin-database.js";
-import { shippedPack } from "../../../../tests/fixtures/shipped-language-file.js";
-import { PPT_DATABASE, PptStore, createPptActionHandlers, pptActions, pptManifest, ownPptStores } from "../dist/index.js";
+import { memoryPluginDatabase } from "./fixtures/plugin-database.js";
+import { shippedPack } from "./fixtures/shipped-language-file.js";
+import { PPT_DATABASE, PptStore, createPptActionHandlers, pptActions, pptManifest, ownPptStores } from "../plugins/native/ppt/dist/index.js";
 
 test("the directory lists presentations by last edit", async t => {
-  t.after(installTextForTest({ locale: "zh", packs: [shippedPack(new URL("../locales/zh.json", import.meta.url))] }));
+  t.after(installTextForTest({ locale: "zh", packs: [shippedPack(new URL("../plugins/native/ppt/locales/zh.json", import.meta.url))] }));
   const db = memoryPluginDatabase(PPT_DATABASE.schema);
   t.after(() => db.close());
   const store = new PptStore({ ...db, run: (sql, args = []) => db.raw.prepare(sql).run(...args) }, "project");

@@ -202,7 +202,7 @@ export function renderPluginRail(
  */
 export function renderPickerExtend(_primitives: ImmersiveShellPrimitives, enabled: readonly string[], hostSurfaces = false, directory = builtinPluginDirectory()): string {
   const row = (plugin: { id: string; surface: string; label: string; glyph: PluginIconName }, suffix = "") =>
-    renderMenuItem({ label: plugin.label, iconName: plugin.glyph, className: "plugin-panel-row", attrs: { "data-plugin-id": plugin.id, "data-work-surface-open": plugin.surface, role: false } })
+    renderMenuItem({ label: plugin.label, iconName: plugin.glyph, attrs: { "data-plugin-id": plugin.id, "data-work-surface-open": plugin.surface, role: false } })
       .replace(/<\/button>$/, `${suffix}</button>`);
   // The platform's own surfaces with an extend place (the plugin studio, 47-1 C) are in every project, beside the market, read from
   // their declarations like a plugin's; nobody turns them on.

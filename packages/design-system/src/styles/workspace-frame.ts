@@ -16,6 +16,13 @@ export const WORKSPACE_FRAME_STYLES = `
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }
   .mw-text-dir .mw-text-dir__group { gap: 7px; min-height: 28px; font-weight: var(--weight-title, 600); svg { flex: none; width: 14px; height: 14px; color: var(--group); } }
 
+  .mw-text-dir :is(.mw-text-dir__heading, .mw-text-dir__note) { max-width: 100%; margin: 0; overflow: hidden; color: var(--muted); font-size: 12px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+  .mw-text-dir__heading { padding-top: 4px; color: var(--ink-soft) !important; font-weight: var(--weight-control, 500); }
+  /* Amber: it waits for the person. A still arc: work is under way. */
+  .mw-text-dir__state { flex: none; box-sizing: border-box; width: 9px; height: 9px; border-radius: 50%; }
+  .mw-text-dir__state[data-state="waiting"] { width: 6px; height: 6px; background: color-mix(in srgb, var(--hue-orange-fill) 62%, var(--amber)); }
+  .mw-text-dir__state[data-state="running"] { border: 1.5px solid color-mix(in srgb, var(--accent) 24%, transparent); border-top-color: var(--accent); border-right-color: var(--accent); }
+
   .mw-side-column { display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; }
   .mw-side-block {
     display: flex; flex-direction: column; flex: 0 1 auto; min-height: 46px; min-width: 0; overflow: hidden; border-radius: 16px; background: var(--paper); color: var(--ink); box-shadow: var(--sheet-shadow);

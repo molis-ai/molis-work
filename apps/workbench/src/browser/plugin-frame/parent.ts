@@ -81,14 +81,6 @@ function stored(prefix: string): FrameConfig["storage"] {
   return storage;
 }
 
-/** An isolated directory has no in-flow owner content to give its Host column height. */
-function directoryLayout(root: HTMLElement): void {
-  if (root.dataset.pluginSlot !== "workbench.directory" || document.querySelector("style[data-plugin-directory-layout]")) return;
-  const style = document.createElement("style"); style.dataset.pluginDirectoryLayout = "";
-  style.textContent = '.plugin-section:has(>.plugin-section-body>[data-plugin-slot="workbench.directory"]:not([hidden])),.plugin-section-body:has(>[data-plugin-slot="workbench.directory"]:not([hidden])){flex:1;min-height:0}';
-  document.head.append(style);
-}
-
 /**
  * Another project's home, and nothing else of it: the bare `/projects/<id>/`, no query, no fragment (user decision 2026-11-14, S-47).
  * Whether the person may enter it is the server's answer to that address, as for an address they typed.
@@ -446,10 +438,10 @@ function codeClientModule(page: unknown): string | undefined {
 /**
  * The trusted shell binds a real frame, channel and server authorization; child-supplied identity never selects them.
  */
-function createPluginFrame(root: HTMLElement, pack: FramePack, directory: string | undefined, settingsSlot = false): HTMLIFrameElement {
+function createPluginFrame(root: HTMLElement, pack: FramePack, settingsSlot = false): HTMLIFrameElement {
   const frame = document.createElement("iframe");
   frame.setAttribute("sandbox", "allow-scripts allow-forms"); frame.setAttribute("referrerpolicy", "no-referrer");
-  frame.title = root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin"); frame.dataset.pluginFrame = directory ? pack.id + ":" + directory : settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
+  frame.title = root.dataset.workSurfaceLabel || uiText.text("workbench.immersive-shell.plugin"); frame.dataset.pluginFrame = settingsSlot ? pack.id + ":settings" : root.dataset.workSurface || pack.id;
   const hasToolbar = Boolean(pack.toolbarActions?.length);
   frame.style.cssText = hasToolbar
     ? "position:absolute;top:var(--mw-plugin-toolbar-h,40px);right:0;bottom:0;left:0;width:100%;height:calc(100% - var(--mw-plugin-toolbar-h,40px));border:0;padding:0;background:transparent"
@@ -496,7 +488,6 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     if (mount) return `${mount.target_slot_id}:${mount.contribution_id}/${mount.surface}`;
     return `surface:${pack.id}`;
   };
-  directoryLayout(root);
   const staticFrame = Boolean(pack.static || root.dataset.pluginStatic === "true");
   const effectivePack: FramePack = staticFrame ? { ...pack, static: true } : pack;
   let closing: Extract<FrameUp, {type: "on-closing"}>["action"] = null;
@@ -513,7 +504,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
   if (accountTransition().preparing) throw new Error("Account is switching");
   if (grant.page_id) root.dataset.pluginPage = grant.page_id;
   const storagePrefix = "molis-plugin-page:" + grant.storage_scope + ":", storage = staticFrame ? { localStorage: {}, sessionStorage: {} } : stored(storagePrefix);
-  const frame = createPluginFrame(root, effectivePack, mount?.target_slot_id === "workbench.directory" ? mount.surface : undefined, settingsSlot), channel = new MessageChannel();
+  const frame = createPluginFrame(root, effectivePack, settingsSlot), channel = new MessageChannel();
   const transition = accountTransition();
   const businessScope = new Proxy(scope, {get(target, key) {
     if (key === "assertCurrent") return () => { target.assertCurrent(); if (transition.preparing) throw new Error("Account is switching"); };
@@ -975,7 +966,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     // Never steal focus from an open popover/dialog or active shell chrome (tab strip, tab menu, directory pane, assistant, side panel) when a deferred frame finishes mounting.
     const busyShell = Boolean(document.querySelector(":popover-open, dialog[open]"))
       || Boolean(active && active !== document.body && active !== document.documentElement && !root.contains(active)
-        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], [data-plugin-picker-popover], #shell-directory-pane, [data-directory-panel], [data-assistant-island], [data-side-panel]"));
+        && active.closest(".tab-item, [data-tab-strip], [data-titlebar-tabs], [data-workspace-tab-menu], #shell-directory-pane, [data-work-bar], [data-side-panel]"));
     const ownPane = root.closest<HTMLElement>("[data-tab-pane]");
     if ((detail?.intent === "open" || detail?.panel) && visible() && frame.isConnected && !busyShell && (!ownPane || ownPane.classList.contains("is-focused"))) {
       frame.focus({ preventScroll: true });
@@ -994,13 +985,13 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     search: slot ? "" : location.search, origin: location.origin,
     pluginId: pack.plugin_id, bundle: pack.bundle, assets: pack.assets, surface: pack.id, ...(clientModule ? { module: clientModule } : {}),
     searchRow: pack.searchRow, recordRow: pack.recordRow,
-    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side), mount?.target_slot_id), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
+    nativeFiles: Boolean(nativeFileInvoke()), shortcuts: navigation.shortcuts, bar: task || settingsSlot || slot ? false : barTakes(Boolean(host.side)), ...(task ? { task: task.input() } : {}), appearance: environment.initial, text: staticFrame
       ? { language: displayedLanguage(), owner: pack.plugin_id, packs: [] }
       : await openingFrameLanguage(route(""), grant, pack.plugin_id, businessScope),
     itemTab: ownItemTab(root, pack), placeKey: placeKey(), stage: frameStageWords(root, pack.id),
     projectId: host.projectId?.() ?? "", projectTitle: host.projectTitle?.() ?? "", routePrefix: route(""), side: Boolean(host.side),
     ownPathname: ownLocalPath(), ownHash: ownLocalPath() ? location.hash : "",
-    sideHelp: !host.side && !settingsSlot && Boolean(document.querySelector('[data-side-tab="help"]')),
+    sideHelp: !host.side && !settingsSlot && Boolean(document.querySelector('[data-side-tool="help"]')),
     page: page ?? host.page?.() ?? null,
     storage,
   }), fail, () => { childConnected = true; });

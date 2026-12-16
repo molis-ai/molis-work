@@ -354,7 +354,7 @@ export function createComposer({
   }, true);
   // What opens from the island besides the composer's own menus, and the button focus returns to.
   type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];
-  const popovers = (): Popover[] => [[workNav, setWorks, worksToggle], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger || notifications.noticeBtn, notifications.noticeBtn, notifications.barNotices]];
+  const popovers = (): Popover[] => [[workNav, setWorks, worksToggle], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
   document.addEventListener("pointerdown", (event) => {
     const t = event.target as Node;
     if (!island.isConnected || t?.nodeType !== 1) return;
@@ -362,7 +362,7 @@ export function createComposer({
   });
   document.addEventListener("keydown", (event) => {
     if (!island.isConnected || event.key !== "Escape" || event.defaultPrevented || (event.target as Element)?.closest?.("dialog[data-position-dialog][open], .mw-presentation__more[open]")) return;
-    const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : materials.visible(notifications.noticeBtn) ? notifications.noticeBtn : input)?.focus(), true);
+    const stop = () => { event.preventDefault(); event.stopPropagation(); }, put = ([pop, close, btnEl]: Popover) => pop && !pop.hidden && (stop(), close(false), (materials.visible(btnEl) ? btnEl : input)?.focus(), true);
     const [worksOpen, notices] = popovers();
     if (put(worksOpen)) return;
     if (island.contains(event.target as Node) && panel && !panel.hidden && !layout.spacious() && display.drawerOpen) { stop(); display.drawerOpen = false; layout.paintLayout(); sideToggle?.focus(); return; }

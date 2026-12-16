@@ -60,49 +60,13 @@ ${REST_COMPOSER}{
   ${REST_COMPOSER}{
     &>.mw-composer[data-rest]{
       & .mw-composer__to{anchor-name:--assistant-receiver}
-      &~.assistant-attention{position:absolute;position-anchor:--assistant-receiver;top:anchor(center);right:auto;left:calc(anchor(right) + 6px);translate:0 -50%}
     }
-    &:has(>.mw-composer[data-rest]~.assistant-attention:not([hidden])){display:block}
-    &:has(>.mw-composer[data-rest]~.assistant-attention:not([hidden]))>.mw-composer[data-rest]>.mw-composer__box{grid-template-columns:auto minmax(44px,max-content) minmax(72px,1fr) auto auto}
   }
 }
 /* The words stop before the counts; anchoring the counts to the text row keeps notices and files uncovered. */
 ${SHELL} .work-line-slot .mw-composer__text{padding-inline-end:var(--counts-room,176px)}
 @supports (anchor-name:--x){${SHELL} .work-line-slot .mw-composer__text{anchor-name:--work-text}}
-/* The account bar: who you are (sync is a dot on the avatar), then 通知, 插件 and 设置 as round keys; no ink-blue solid here. */
-.bar-account{grid-column:1;grid-row:1;justify-self:end;display:flex;align-items:center;gap:8px;width:100%;max-width:400px;height:74px;min-width:0;box-sizing:border-box;padding:0 14px 0 10px;border-radius:var(--r-composer);background:var(--popover);box-shadow:var(--lift-1)}
-.bar-account-me{flex:1 1 auto;display:flex;align-items:center;gap:11px;min-width:0;height:54px;padding:0 12px 0 6px;border:0;border-radius:14px;background:none;color:var(--ink);font:inherit;text-align:start;cursor:pointer;transition:background-color ${HOVER}}
-.bar-account-me:hover,.bar-account-me[aria-expanded="true"]{background:color-mix(in srgb,var(--ink) 6%,transparent)}
-.bar-account-avatar{position:relative;flex:none;display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft)}
-.bar-account-avatar>svg{width:18px;height:18px}
-.bar-account-sync{position:absolute;right:0;bottom:0;width:10px;height:10px;border-radius:50%;background:var(--muted);box-shadow:0 0 0 2px var(--popover)}
-.bar-account-sync:is([hidden],[data-sync-phase="idle"]){display:none}
-.bar-account-sync[data-sync-phase="complete"]{background:var(--green)}
-.bar-account-sync:is([data-sync-phase="syncing"],[data-sync-phase="pending"],[data-sync-phase="waiting"]){background:var(--accent)}
-.bar-account-sync:is([data-sync-phase="conflict"],[data-sync-phase="failed"]){background:var(--red)}
-.bar-account-copy{display:flex;flex-direction:column;gap:1px;min-width:0}
-.bar-account-copy>strong{${ELLIPSIS};font-size:13px;font-weight:600;line-height:19px}
-.bar-account-copy>small{${ELLIPSIS};color:var(--muted);font-size:11px;line-height:16px}
-.bar-account-key{position:relative;flex:none;display:grid;place-items:center;width:38px;height:38px;padding:0;border:0;border-radius:50%;background:var(--surface-soft);color:var(--ink-soft);text-decoration:none;cursor:pointer;transition:background-color ${HOVER},color ${HOVER}}
-.bar-account-key:hover,.bar-account-key[aria-current]{background:color-mix(in srgb,var(--ink) 12%,transparent);color:var(--ink)}
-.bar-account-key>svg{width:17px;height:17px}
-.bar-account-key>b{position:absolute;top:-2px;right:-2px;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--amber);color:var(--paper);font-size:11px;line-height:16px;text-align:center}
-.bar-account-key>b[hidden]{display:none}
-:is(.bar-account-me,.bar-account-key,.work-count,.work-expand,.work-stack-more,.work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
-/* 办完, 在办, 接下来 inside the input's top right while the dialog is closed (POLISH-67, POLISH-74), then a hairline and the key that
-   opens the conversation. While it is open the three are the information column's tabs and only the key stays (POLISH-16). */
-/* The row is drawn 24px high (§4「底栏第十三版」第 3 条) but its keys are the bar's 28px floor on a fine pointer (DESIGN.md, the desktop
-   chrome's exception) and 44px for a finger, so the row stands 6px from the top and centres on the same line. */
-.work-counts{position:absolute;z-index:3;top:calc(var(--counts-top,0px) + 6px);right:10px;display:inline-flex;align-items:center;gap:2px;height:28px}
-.work-counts>[data-work-line-checking]{height:100%}
-@supports (anchor-name:--x){.work-counts{position-anchor:--work-text;top:calc(anchor(top,0px) + 6px)}}
-.work-count{display:inline-flex;align-items:center;gap:3px;height:28px;padding:0 6px;border:0;border-radius:8px;background:none;color:var(--ink-soft);font:inherit;font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer;transition:background-color ${HOVER},color ${HOVER}}
-.work-count>svg{flex:none;width:14px;height:14px}
-.work-count[data-zero]{color:var(--faint)}
-.work-count:hover,.work-count[aria-expanded="true"]{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink)}
-.work-count[hidden]{display:none}
-.work-your-turn{color:var(--amber)}
-.work-count[data-arrived]{animation:craft-done ${MOVE}}
+:is(.work-expand, .work-stack-more, .work-stack-open):focus-visible{outline:var(--focus-stroke);outline-offset:2px}
 .work-expand{position:relative;flex:none;display:inline-grid;place-items:center;width:28px;height:28px;margin-left:7px;padding:0;border:0;border-radius:8px;background:none;color:var(--ink-soft);cursor:pointer;transition:background-color ${HOVER},color ${HOVER}}
 .work-expand::before{content:"";position:absolute;left:-4px;top:8px;bottom:8px;width:1px;background:var(--line-strong)}
 .work-expand>svg{width:14px;height:14px;transition:rotate ${MOVE}}
@@ -112,12 +76,7 @@ ${SHELL} .work-line-slot .mw-composer__text{padding-inline-end:var(--counts-room
 .work-expand-dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 1.5px var(--popover)}
 
 .work-expand-dot[hidden]{display:none}
-@media (min-width:541px){.work-line[data-dialog-open] .work-count[data-work-list]{display:none}}
-/* The right column: the card stack; the information column stands right above it and as wide (§4「底栏第十三版」第 4 条). */
-.work-side{grid-column:3;grid-row:1;justify-self:start;position:relative;width:100%;max-width:400px;min-width:0}
 .work-stack{position:relative;isolation:isolate;height:74px;min-width:0}
-.work-stack-empty{display:flex;align-items:center;gap:8px;height:100%;margin:0;padding:0 16px;box-sizing:border-box;color:var(--muted);font-size:12px}
-.work-stack-empty>svg{flex:none;width:14px;height:14px;color:var(--green)}
 .work-stack-card{position:relative;display:flex;flex-direction:column;justify-content:center;gap:5px;height:100%;padding:0 12px 0 14px;box-sizing:border-box;border-radius:var(--r-composer);background:var(--popover);box-shadow:var(--lift-2);cursor:pointer;transition:box-shadow ${HOVER},background-color ${HOVER}}
 .work-stack-card:hover{box-shadow:var(--lift-3)}
 .work-stack-card[data-behind]::before,.work-stack-card[data-behind="2"]::after{content:"";position:absolute;z-index:-1;top:-5px;left:14px;right:14px;height:12px;border-radius:12px 12px 0 0;background:color-mix(in srgb,var(--popover) 74%,var(--desk));box-shadow:var(--lift-1)}
@@ -189,12 +148,7 @@ button.work-stack-more:hover{background:var(--amber-soft)}
 @media (max-width:959px){
   .work-line-row{grid-template-columns:minmax(0,1fr)}
   .work-line-slot{grid-column:1;justify-self:center;width:min(100%,640px)}
-  .bar-account{display:none}
-  .work-side{position:absolute;z-index:40;grid-column:auto;right:max(0px,calc((100% - 640px)/2));bottom:calc(100% - 4px);width:min(400px,100%);display:none}
-  .work-line[data-stack-open] .work-side{display:block}
-  .work-your-turn:not([hidden]){display:inline-flex}
 }
-@media (min-width:960px){.work-your-turn{display:none}}
 /* 541–959: the conversation keeps the input's width and the information column is 232px inside it, at its right. */
 @media (min-width:541px) and (max-width:959px){
   ${SHELL} .work-line-slot .assistant-panel{position:absolute;left:0;right:0;bottom:calc(100% - 1px);width:auto;height:auto;border-radius:16px 16px 0 0;box-shadow:0 0 0 1px var(--line),var(--lift-3)}
@@ -206,23 +160,17 @@ button.work-stack-more:hover{background:var(--amber-soft)}
   ${SHELL} .work-line-slot .assistant-panel{position:fixed;top:calc(var(--desktop-titlebar-height,0px) + var(--tab-strip-h,0px) + 8px);left:8px;right:8px;bottom:calc(var(--dock-h) + var(--line-rise,0px) + 6px + var(--next-row,0px) + var(--context-row,0px));width:auto;height:auto;min-height:0;max-height:none}
 }
 @media (max-width:760px),(pointer:coarse){
-  :is(.work-count,.work-stack-more,.work-stack-open,button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
+  :is(.work-stack-more, .work-stack-open, button.work-place-n){min-height:44px;min-width:44px;justify-content:center}
   .work-stack,.work-stack-card{height:auto;min-height:74px}
   .work-stack-card{padding:6px 12px 6px 14px}
-  .work-counts{top:calc(var(--counts-top,0px) + 4px);height:44px}
-  @supports (anchor-name:--x){.work-counts{top:calc(anchor(top,0px) + 4px)}}
   .work-expand{width:44px;height:44px}
   .work-expand::before{top:12px;bottom:12px}
-  .bar-account-key{width:44px;height:44px}
   .work-list .work-event,.work-lists-earlier,.work-task-row-main,.work-task-row-key{min-height:44px}
 }
 /* 540px and under the three keys and the expand key, 44px each, take most of the input's width: they stand in a row of their own
    above the words, which keep the input's whole width (a 320px window left the words 32px beside them). */
 @media (max-width:540px){
   ${SHELL} .work-line-slot .mw-composer__text,${REST_COMPOSER}>.mw-composer[data-rest] .mw-composer__text{padding:48px 8px 0}
-  .work-counts{left:calc(var(--counts-left,0px) + 10px);justify-content:flex-end;pointer-events:none}
-  .work-counts>*{pointer-events:auto}
-  .work-counts>[data-work-line-checking]{flex:0 1 auto;min-width:0;max-width:100%;overflow:hidden}
 }
 ${SHELL} [data-line-yield]{margin-bottom:var(--line-rise,0px)}
 ${PRESSABLE}{position:relative;flex:none;display:inline-flex;align-items:center;font:inherit;white-space:nowrap;cursor:pointer;transition:background-color ${HOVER},box-shadow ${HOVER},border-color ${HOVER}}

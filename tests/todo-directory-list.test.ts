@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createTodoActionHandlers, ownTodoStores, todoActions as actions, todoManifest as manifest } from "@molis-ai/molis-work-plugin-todo";
-import { openTodoStore } from "../../../../tests/fixtures/plugin-home-stores.js";
+import { openTodoStore } from "./fixtures/plugin-home-stores.js";
 
 test("the directory lists active to-dos in the all view's order and never asks the person to act on someone else's turn", async t => {
   const home = await mkdtemp(join(tmpdir(), "todo-directory-"));

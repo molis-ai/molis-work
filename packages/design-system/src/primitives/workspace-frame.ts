@@ -6,11 +6,13 @@ import { type AttrValue, cx, escapeHtml, icon, renderAttrs, type PluginIconName 
 
 type Attrs = Record<string, AttrValue>;
 
-export type TextDirectoryRow = { label: string; /** Something is going on in it: the words are darker. */ live?: boolean; current?: boolean; mark?: string; attrs?: Attrs };
+export type TextDirectoryRow = { label: string; /** Something is going on in it: the words are darker. */ live?: boolean; current?: boolean; mark?: string; attrs?: Attrs;
+  /** Not a place to go: the name of the rows under it (a folder, a source), or a line that says there are none. */
+  as?: "heading" | "note" };
 export type TextDirectoryGroup = { label: string; icon: PluginIconName; hue?: string; attrs?: Attrs; rows: readonly TextDirectoryRow[] };
 
-const directoryRow = (row: TextDirectoryRow): string =>
-  `<button type="button" class="mw-text-dir__row"${row.live ? " data-live" : ""}${row.current ? ' aria-current="page"' : ""}${renderAttrs({ title: row.label, ...row.attrs })}><span>${escapeHtml(row.label)}</span>${row.mark ?? ""}</button>`;
+const directoryRow = (row: TextDirectoryRow): string => row.as ? `<p class="mw-text-dir__${row.as}">${escapeHtml(row.label)}</p>`
+  : `<button type="button" class="mw-text-dir__row"${row.live ? " data-live" : ""}${row.current ? ' aria-current="page"' : ""}${renderAttrs({ title: row.label, ...row.attrs })}><span>${escapeHtml(row.label)}</span>${row.mark ?? ""}</button>`;
 
 /** One list of words: no frame, no ground, no bar under the current row. A group is its plugin's small coloured glyph and name; opening the name lays that plugin's whole list on the sheet. */
 export function renderTextDirectory(options: { label: string; top: readonly TextDirectoryRow[]; groups: readonly TextDirectoryGroup[]; className?: string; attrs?: Attrs }): string {

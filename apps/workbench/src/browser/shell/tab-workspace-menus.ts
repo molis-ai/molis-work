@@ -324,24 +324,6 @@ export function createMenus(
           ? globalThis.t.text("workbench.tab-workspace-menus.pane")
           : globalThis.t.text("workbench.tab-workspace-menus.pane-n", { n: workspace.ops.paneNumber(workspace.state, at.paneId) });
   };
-  /* The plugin panel (the bottom bar's third circle) says where an open plugin is too, seen from the focused pane. */
-  const startPage = {
-    placeOf: (plugin: string) => placeText(plugin, workspace.state.focusedPaneId),
-    recent: () =>
-      workspace.pluginGroups
-        .recent()
-        .map((entry) => ({
-          plugin: entry.record.plugin,
-          title: entry.record.tab ? entry.record.title : workspace.ops.pluginTitle(entry.record.plugin),
-        })),
-    reopen: (index: number) => {
-      const entry = workspace.pluginGroups.recent()[index];
-      if (entry) {
-        workspace.column = "main";
-        workspace.pluginGroups.reopen(entry);
-      }
-    },
-  };
   const openPlusMenu = (paneId: string, anchor: HTMLElement) => {
     if (plusMenu.matches(":popover-open")) {
       closePlus(true);
@@ -735,5 +717,5 @@ export function createMenus(
     placeMenu(layoutMenu, anchor, false);
     layoutMenu.querySelector<HTMLElement>("[role^=menuitem]:not(:disabled)")?.focus();
   };
-  return { toggleSolo, openTabMenu, openAllTabs, openPlusMenu, openLayoutMenu, openGroupMenu, startPage };
+  return { toggleSolo, openTabMenu, openAllTabs, openPlusMenu, openLayoutMenu, openGroupMenu };
 }

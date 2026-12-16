@@ -58,6 +58,9 @@ function createAccountMenu() {
   }
   // The Molis account (its own dialog, account.ts) was in the project's menu; the foot's account bar is where it is reached now.
   requiredElement(menu, '[data-unified-account-name]').textContent = uiText.text("workbench.account-menu.molis-account");
+  // The workbench's own rows (通知, 记忆, 能力, 设置), where the page gives them: this menu is the bottom bar's first circle there.
+  const rows = document.querySelector<HTMLTemplateElement>('template[data-account-menu-rows]');
+  if (rows) requiredElement(menu, '.mw-account-summary').after(rows.content);
   document.body.append(menu);
   const notice = document.createElement('div');
   notice.className = 'mw-account-popover'; notice.dataset.accountTransitionNotice = ''; notice.hidden = true;
@@ -109,7 +112,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
       if (expired) el.title = uiText.text("workbench.account-menu.login-expired-toast"); else el.removeAttribute('title');
     });
     document.querySelectorAll('[data-account-compact-label]').forEach(el => { el.textContent = uiText.text(identity ? "workbench.account-menu.account" : "workbench.account-menu.sign"); });
-    links.forEach(a => { a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute('aria-label', a.title); });
+    links.forEach(a => { if (a.hasAttribute('data-bar-you')) return; a.title = identity ? uiText.text("workbench.account-menu.manage-identity", { name }) : uiText.text("workbench.account-menu.sign-sign-up-molis-ai"); a.setAttribute('aria-label', a.title); });
     const menuName = requiredElement(menu,'[data-menu-name]'); menuName.textContent = name; menuName.translate = !identity;
     requiredElement(menu,'[data-menu-email]').textContent = identity?.email || uiText.text("workbench.account-menu.sign-manage-molis-account");
     const note = requiredElement(menu,'[data-account-expired-note]');
@@ -149,6 +152,7 @@ export function createAccountMenuController(state: () => AccountMenuState, refre
   requiredElement(menu, '[data-unified-account-link]').addEventListener('click', () => close(true));
   // Sync details open in the SPA settings cover without reloading: close the menu so it does not float over the cover.
   requiredElement(menu, '.mw-account-sync').addEventListener('click', () => close());
+  menu.addEventListener('click', event => { if ((event.target as Element).closest('.mw-menu__item')) close(); });
   document.addEventListener('pointerdown', e => { const target = e.target; if (target instanceof Node && !menu.contains(target) && !links.some(a => a.contains(target))) close(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !menu.hidden) { e.preventDefault(); close(true); } });
   document.addEventListener('molis-work:place-changed', () => close());

@@ -169,7 +169,10 @@ export const createSidePane = ({
         const body = views.block(tab.itemId!)?.querySelector<HTMLElement>("[data-side-pane-tab]");
         if (body) showObject(body, tab, seen.has(tab.itemId!));
       }
-    for (const tool of views.all()) tool.setAttribute("aria-pressed", String(blocks.some((tab) => tab.itemId === tool.dataset.sideTool)));
+    for (const tool of views.all()) {
+      const on = String(blocks.some((tab) => tab.itemId === tool.dataset.sideTool));
+      if (tool.getAttribute("aria-pressed") !== on) tool.setAttribute("aria-pressed", on);
+    }
     for (const key of before) if (!seen.has(key)) say(key, false);
     for (const key of seen) {
       if (!before.has(key)) load(key);
@@ -384,7 +387,9 @@ export const createSidePane = ({
     save();
   });
   // A view comes or goes with its tool: one that follows what is in front, the parked cards, the work item's contents.
-  new MutationObserver(() => draw()).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
+  new MutationObserver((records) => {
+    if (records.some(({ target }) => (target as HTMLElement).dataset.sideTool)) draw();
+  }).observe(tools, { subtree: true, attributes: true, attributeFilter: ["hidden"] });
   let height = 0;
   new ResizeObserver(() => {
     if (Math.abs(panel.clientHeight - height) < 2) return;
@@ -401,6 +406,7 @@ export const createSidePane = ({
   restore();
   return {
     open: (key: string, target?: unknown) => open(key, target),
+    close,
     restore,
     shows: (id: string) => side().blocks.some((block) => block.id === id && shows(block.itemId!)),
     isOpen: () => !panel.hidden,

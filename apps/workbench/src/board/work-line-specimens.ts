@@ -1,6 +1,6 @@
 import { catalogBoardSay } from "./board-text.js";
 import { escapeHtml, icon, renderButton, renderComposer, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { assistantComposerLabels, type WebLocale, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackEmpty, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { assistantComposerLabels, type WebLocale, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
 
 const KIND_WORD = {
   change: "workbench.work-line-specimens.kind-change",
@@ -79,19 +79,14 @@ function composer(to: { readonly name: string; readonly character?: boolean }): 
 
 const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant") });
 
-/** The foot as the page draws it before its script runs (specs/screen-polish §4「底栏第十三版」), with the counts and the stack a read would give it. */
+/** The input with the circle that says how things stand (decision 101), as a read leaves it; while something waits, with what the circle opens. */
 function line(kind: "ok" | "wait" | "empty"): string {
-  const e = events();
-  const foot = renderWorkLine({ slot: composer(assistant()) }).replaceAll('aria-controls="work-lists"', 'aria-controls="wl-dialog-1"').replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"');
-  if (kind === "empty") return foot.replaceAll(" data-zero ", " data-zero disabled ");
-  const filled = WORK_LIST_IDS.reduce((html, id) => {
-    const count = (n: number) => escapeHtml(uiText.text("workbench.work-line.list-count", { name: listName(id), n }));
-    return html.replace(`data-work-list="${id}" data-zero`, `data-work-list="${id}"`)
-      .replace(`aria-label="${count(0)}"`, `aria-label="${count(LIST_COUNTS[id])}"`)
-      .replace(new RegExp(`(data-work-list="${id}"[^>]*>.*?<span data-n>)0`), (_, start: string) => start + LIST_COUNTS[id]);
-  }, foot);
-  if (kind === "wait") return filled.replace(renderStackEmpty(), renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel }));
-  return filled;
+  const e = events(), now = workState(kind === "wait" ? 3 : 0, kind === "empty" ? 0 : 2);
+  const foot = renderWorkLine({ slot: composer(assistant()) }).replace('aria-controls="assistant-panel"', 'aria-controls="wl-dialog-0"')
+    .replace('data-state="idle"', `data-state="${now.state}"`).replace(icon("clock"), icon(now.glyph));
+  if (kind !== "wait") return foot;
+  return foot.replace(/(data-work-pop[^>]*) hidden>/, "$1>").replace('aria-live="polite"></div>',
+    `aria-live="polite">${renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel })}</div>`);
 }
 const WORK_LIST_IDS = ["done", "now", "next"] as const;
 const LIST_COUNTS = { done: 3, now: 2, next: 4 } as const;
@@ -271,7 +266,6 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     [text("workbench.catalog-board.line.single"), pile(decisionCard)],
     [text("workbench.catalog-board.line.multiple"), pile(renderStackCard({ id: e.talk.id, title: e.talk.title, owner: e.talk.owner, more: 2, ask: e.talk.note || e.talk.stateLabel }))],
     [text("workbench.catalog-board.line.review"), pile(renderStackLook({ n: 3, more: 0 }))],
-    [text("workbench.catalog-board.line.empty"), pile(renderStackEmpty())],
   ]);
   const lists = specimen("wl-lists", text("workbench.catalog-board.line.lists"), text("workbench.catalog-board.line.list-note"), WORK_LIST_IDS.map(id => [
     listName(id), `<section class="work-lists"><div class="work-lists-body"><div class="work-list" data-wl-list="${id}">${listRows(id)}</div></div></section>`,

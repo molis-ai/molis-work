@@ -38,9 +38,8 @@ function watch(): void {
 
 globalThis.molisBarReceivers = { front };
 
-/** The bar takes a page's AI composer only for a page shown under it: not a side view, a directory, or a pane of its own document. */
-export const barTakes = (side: boolean, slot: string | undefined): boolean =>
-  typeof globalThis.molisBarReceiverChanged === "function" && !side && slot !== "workbench.directory";
+/** The bar takes a page's AI composer only for a page shown under it: not a side view, or a pane of its own document. */
+export const barTakes = (side: boolean): boolean => typeof globalThis.molisBarReceiverChanged === "function" && !side;
 
 /* ─── One framed page's receiver ─── */
 

@@ -17,9 +17,6 @@ const BASE_SHELL_STYLES = `
   .project-context small { color: var(--muted); }
   .project-context a { color: var(--blue-dark); font-size: 12px; font-weight: 400; text-decoration: none; }
   .project-context a:hover { text-decoration: underline; }
-  .navigator-project { min-width: 0; padding: 12px 12px 8px; border-bottom: 1px solid var(--line-strong); background: color-mix(in srgb, var(--paper) 62%, var(--rail)); display: grid; gap: 8px; }
-  .navigator-project-primary { min-width: 0; display: flex; align-items: center; gap: 8px; }
-  .navigator-project-primary > strong { min-width: 0; flex: 1; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
   .top-spacer { min-width: 0; flex: 1; }
   .top-action { height: 34px; margin-right: 12px; padding: 0 12px; border: 0; border-radius: 5px; background: transparent; color: var(--ink-soft); display: inline-flex; align-items: center; gap: 8px; font-weight: 400; cursor: pointer; white-space: nowrap; }
   a.top-action { color: var(--ink-soft); text-decoration: none; }
@@ -27,7 +24,6 @@ const BASE_SHELL_STYLES = `
   .top-action.is-current, a.top-action.is-current { color: var(--ink); background: var(--nav-active); }
   .top-action svg { font-size: 17px; }
   .workspace { position: relative; min-width: 0; min-height: 0; width: 100%; height: 100%; overflow: hidden; display: grid; grid-template-columns: var(--tree-width, clamp(280px, 22vw, 360px)) 5px minmax(0, 1fr); }
-  .tree-pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; display: grid; grid-template-rows: auto auto minmax(0, 1fr) 48px; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); border-right: 1px solid var(--line-strong); container-type: inline-size; }
   .tree-resizer { position: relative; z-index: 3; cursor: col-resize; background: color-mix(in srgb, var(--rail) 36%, var(--paper)); touch-action: none; }
   .tree-resizer::before { content: ""; position: absolute; inset: 0 -5px; }
   .tree-resizer::after { content: ""; position: absolute; inset: 0 auto 0 2px; width: 1px; background: var(--line-strong); }
@@ -188,5 +184,4 @@ export const TREE_DOCUMENT_STYLES = `
 `;
 
 export const STYLES = BASE_SHELL_STYLES + TREE_DOCUMENT_STYLES;
-
 

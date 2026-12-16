@@ -6,9 +6,7 @@ export const WORKSPACE_PANES_STYLES = `
   .document-section { padding: 16px 0; border-bottom-color: var(--line); }
   .document-section h2, .document-subsection h3 { letter-spacing: -.015em; }
 
-
   html[data-resolved-theme="dark"] .topbar,
-  html[data-resolved-theme="dark"] .tree-pane,
   html[data-resolved-theme="dark"] .tree-chrome,
   html[data-resolved-theme="dark"] .tree-footer,
   html[data-resolved-theme="dark"] .settings-navigation { background: var(--rail); }
@@ -53,16 +51,11 @@ export const WORKSPACE_PANES_STYLES = `
     }
   }
 
-
   @media (min-width: 761px) {
     .workspace,
     .workspace.is-graph-view {
       grid-template-columns: var(--tree-width, clamp(300px, 27vw, 400px)) 5px minmax(0, 1fr) !important;
       grid-template-rows: 50px minmax(0, 1fr);
-    }
-    .workspace > .tree-pane {
-      grid-column: 1;
-      grid-row: 1 / -1;
     }
     .workspace > .tree-resizer {
       grid-column: 2;
@@ -117,7 +110,6 @@ export const WORKSPACE_PANES_STYLES = `
     .workspace[data-workspace-mode="runtime"] > .document-pane { display: none !important; }
     .workspace[data-workspace-mode="focus"] > .document-pane { display: block; }
     .workspace[data-workspace-mode="graph"] > .workbench-header { display: none; }
-    .tree-pane[data-navigator-view="graph"] .tree-scroll { padding: 8px 12px 16px; overflow: auto; }
     .navigator-view-switch { display: grid; }
     html[data-resolved-theme="dark"] .workbench-switch { background: var(--rail); }
     html[data-resolved-theme="dark"] .workbench-switch button.is-active { background: var(--paper); box-shadow: none; }
@@ -139,10 +131,8 @@ export const WORKSPACE_PANES_STYLES = `
     .theme-menu { right: 0; }
     .workspace { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
     .workspace.is-graph-view { grid-template-columns: minmax(0, 1fr); }
-    .tree-pane { border-right: 0; }
     body[data-desktop-shell="true"] .desktop-pane-header { display: none; }
     .workbench-header { display: none; }
-    body[data-desktop-shell="true"] .tree-pane { grid-template-rows: auto auto minmax(0, 1fr) 42px; }
     .navigator-view-switch { width: 100%; grid-template-columns: repeat(2, 1fr); }
   }
 `;

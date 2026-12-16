@@ -16,106 +16,13 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     grid-template-rows: var(--desktop-titlebar-height) minmax(0, 1fr); height: 100dvh; min-height: 0; min-width: 0;
     padding: 0; margin: 0; gap: 0; border: 0; border-radius: 0; overflow: hidden;
   }
-  body.immersive-workbench .immersive-workspace.is-directory-collapsed,
-  body.immersive-workbench .immersive-workspace.is-plugin-directory-empty {
-    grid-template-columns: var(--plugin-rail-width) 0 minmax(0, 1fr);
-  }
-  body.immersive-workbench .immersive-workspace.is-directory-collapsed > .tree-pane,
-  body.immersive-workbench .immersive-workspace.is-plugin-directory-empty > .tree-pane { display: none; }
   body.immersive-workbench .plugin-stack {
     grid-column: 1; grid-row: 2; min-width: 0; min-height: 0;
     display: flex; flex-direction: column; align-items: stretch; gap: var(--plugin-rail-gap);
     padding: 0 0 var(--plugin-rail-gap); overflow: visible; background: var(--nav-bg); border-right: 1px solid var(--line); z-index: 8;
   }
   body.immersive-workbench .plugin-stack:has([data-project-menu][open]) { z-index: 50; }
-  body.immersive-workbench .plugin-rail {
-    flex: 1; min-width: 0; min-height: 0; width: auto;
-    display: flex; flex-direction: column; align-items: stretch; overflow: hidden; gap: var(--plugin-rail-gap);
-    padding: 0; background: transparent; border: 0; z-index: 0;
-  }
-  body.immersive-workbench .plugin-rail-items,
-  body.immersive-workbench .plugin-rail .personal-sidebar-footer {
-    box-sizing: border-box; width: 100%; padding: 4px; border: 0;
-    border-radius: var(--radius-surface, 12px); background: var(--nav-raised);
-    box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline, var(--line));
-  }
-  body.immersive-workbench .plugin-rail-items {
-    display: flex; flex: 1; flex-direction: column; align-items: center; gap: 4px; min-height: 0;
-    overflow: auto;
-  }
-  body.immersive-workbench .plugin-rail-update-count { position: absolute; top: 0; right: -1px; min-width: 14px; height: 14px; box-sizing: border-box; padding: 0 4px; border-radius: 8px; background: var(--accent); color: var(--on-accent); font-size: 11px; line-height: 14px; text-align: center; font-weight: 600; }
-  body.immersive-workbench .plugin-rail-rule {
-    flex: none; width: 16px; height: 1px; margin: 4px 0; border: 0; border-radius: 1px; background: var(--line);
-  }
-  body.immersive-workbench .plugin-rail .plugin-rail-item {
-    width: 36px; height: 32px; min-height: 32px; padding: 0; flex: none; justify-content: center; gap: 0; border-radius: 8px;
-  }
-  body.immersive-workbench .plugin-rail .plugin-rail-item > span {
-    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-  }
-  body.immersive-workbench .plugin-rail .plugin-rail-item svg { width: 20px; height: 20px; stroke-width: 1.6; }
-  body.immersive-workbench .plugin-rail .personal-sidebar-footer {
-    flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; margin: 0; min-height: 0;
-  }
-  body.immersive-workbench .plugin-rail .personal-account {
-    width: 36px; height: 32px; min-height: 32px; padding: 0; gap: 0; justify-content: center; border: 0; background: transparent; cursor: pointer; font: inherit;
-  }
-  body.immersive-workbench .plugin-rail .personal-account-copy,
-  body.immersive-workbench .plugin-rail .personal-account-settings { display: none; }
-  body.immersive-workbench .plugin-rail .personal-account-avatar { width: 28px; height: 28px; }
-  body.immersive-workbench .immersive-workspace > .tree-pane {
-    grid-column: 2; grid-row: 2; position: relative; inset: auto; width: auto; min-width: 0; min-height: 0;
-    padding: 0 !important; display: flex; flex-direction: column; overflow: hidden;
-    background: var(--nav-bg); border: 0; border-right: 1px solid var(--line); border-radius: 0;
-  }
-  body.immersive-workbench .workspace-chrome.project-island {
-    flex: none; position: relative; z-index: 12; min-width: 0; overflow: visible;
-    display: flex; flex-direction: row; align-items: stretch;
-    width: 100%; max-width: none; height: auto; min-height: 0; margin: 0; padding: 0; gap: 0; box-sizing: border-box;
-    background: transparent; border: 0; pointer-events: none;
-  }
-  body.immersive-workbench .workspace-chrome.project-island > * { pointer-events: auto; }
-  body.immersive-workbench .workspace-chrome.project-island:has([data-project-menu][open]) { z-index: 50; }
   body.immersive-workbench .desktop-titlebar-drag { align-self: stretch; height: auto; min-height: 0; min-width: 12px; }
-  body.immersive-workbench .titlebar-chrome .desktop-titlebar-drag--left { display: none; }
-  body.immersive-workbench .workspace-chrome .navigator-project-primary {
-    display: flex; flex: none; width: 100%; max-width: 100%; min-width: 0; align-items: center; gap: 4px;
-    height: auto; min-height: 0; margin: 0; padding: 4px; border: 0; box-sizing: border-box;
-    flex-direction: column;
-    border-radius: var(--radius-surface, 12px); background: var(--nav-raised);
-    box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline, var(--line));
-    grid-template-columns: none !important; pointer-events: auto;
-  }
-  body.immersive-workbench .workspace-chrome .navigator-project-menu {
-    flex: none; width: auto; max-width: none; min-width: 0; position: relative;
-    padding-right: 0; margin-right: 0; box-shadow: none;
-  }
-  body.immersive-workbench .workspace-chrome .navigator-project-search { margin-left: 0; }
-  body.immersive-workbench .immersive-workspace .navigator-project-selector {
-    flex: none; position: relative; overflow: hidden; width: 36px; height: 32px; min-height: 32px; padding: 0; display: flex; align-items: center;
-    justify-content: center; gap: 0; border: 0; border-radius: 8px; color: var(--ink); background: transparent;
-  }
-  body.immersive-workbench .navigator-project-selector > svg:first-child { height: 16px; width: 16px; padding: 4px; border-radius: 4px; background: var(--action); color: var(--action-ink); flex: none; }
-  body.immersive-workbench .navigator-project-selector > svg:last-child { width: 12px; height: 12px; margin-left: 4px; flex: none; }
-  body.immersive-workbench .navigator-project-selector strong { font-size: 13px; font-weight: var(--weight-control, 500); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-  body.immersive-workbench .navigator-project-selector strong,
-  body.immersive-workbench .navigator-project-selector > svg:last-child {
-    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0;
-  }
-  body.immersive-workbench .workspace-chrome :is(.navigator-project-settings, .navigator-project-search) {
-    width: 36px; height: 32px; min-height: 32px; border: 0; border-radius: 8px; background: none; flex: none; color: var(--muted); display: grid; place-items: center; padding: 0;
-  }
-  body.immersive-workbench .navigator-project-settings svg, body.immersive-workbench .navigator-project-search svg, body.immersive-workbench .navigator-project-notifications svg,
-  body.immersive-workbench .project-island .navigator-directory-toggle svg,
-  body.immersive-workbench .project-island .immersive-show-directory svg { width: 16px; height: 16px; }
-  body.immersive-workbench .navigator-project-menu-popover { position: absolute; top: 0; left: calc(100% + 8px); right: auto; width: min(280px, calc(100vw - 24px)); max-height: min(500px, calc(100dvh - 100px)); overflow: auto; padding: 8px; background: var(--paper); color: var(--ink); border: 0; border-radius: 9px; box-shadow: var(--lift-3); z-index: 30; }
-  body.immersive-workbench .navigator-project-option { padding: 8px 8px; border-radius: 5px; color: var(--ink); }
-  body.immersive-workbench .navigator-project-option strong { font-size: 12px; font-weight: var(--weight-control, 500); }
-  body.immersive-workbench .navigator-project-menu-popover > span { padding: 8px 8px; font-size: 11px; color: var(--muted); }
-  body.immersive-workbench .navigator-project-manage { font-size: 11px; color: var(--muted); }
-  html[data-resolved-theme="dark"] body.immersive-workbench :is(.workspace-chrome .navigator-project-primary, .plugin-rail-items, .plugin-rail .personal-sidebar-footer) {
-    box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline, var(--line)), inset 0 1px 0 var(--edge-highlight, transparent);
-  }
   body.immersive-workbench .immersive-directory-heading { display: none; }
   body.immersive-workbench .plugin-section { position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 0; min-width: 0; }
   body.immersive-workbench .plugin-section.is-expanded { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
@@ -128,18 +35,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-section[data-plugin-section="settings"].is-expanded > .plugin-section-body > .desktop-directory-panel:not([hidden]),
   body.immersive-workbench .plugin-section[data-plugin-section="project-settings"].is-expanded > .plugin-section-body > .desktop-directory-panel:not([hidden]) { gap: 8px; padding: 0 8px 12px; }
   body.immersive-workbench .plugin-section-market { display: none; }
-  body.immersive-workbench .tree-pane .immersive-plugin-link { flex: none; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 28px; padding: 0 8px 0 8px; font: inherit; font-size: 13px; font-weight: 400; white-space: nowrap; border: 0; border-radius: 6px; background: transparent; color: var(--ink); cursor: default; text-align: left; }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link { flex: none; display: flex; align-items: center; font: inherit; font-size: 13px; font-weight: 400; white-space: nowrap; border: 0; background: transparent; color: var(--muted); cursor: pointer; text-align: left; transition: color 130ms var(--ease-quint), background-color 130ms var(--ease-quint); }
   body.immersive-workbench .immersive-plugin-link svg { width: 16px; height: 16px; color: var(--faint); flex: none; }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link:hover { background: var(--nav-hover); color: var(--ink); }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link[aria-current] { background: var(--nav-active); color: var(--ink); font-weight: 400; box-shadow: none; }
-  body.immersive-workbench .plugin-rail .immersive-plugin-link[aria-current]:hover { background: var(--nav-hover); }
-  @media (prefers-reduced-motion: reduce) {
-    body.immersive-workbench .project-island .navigator-directory-toggle svg { transition: none; }
-  }
-  body.immersive-workbench .directory-content-scroll {
-    display: flex; flex: 1; flex-direction: column; min-height: 0; overflow: auto; overscroll-behavior: contain; padding-right: 4px;
-  }
   body.immersive-workbench[data-desktop-shell="true"] .plugin-section.is-expanded .desktop-tree-directory:not([hidden]),
   body.immersive-workbench .plugin-section.is-expanded > .plugin-section-body > .desktop-directory-panel:not([hidden]) { display: flex; flex-direction: column; }
   body.immersive-workbench .immersive-workspace .desktop-directory-heading { display: none !important; }
@@ -161,8 +57,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .tree-search svg { position: static; flex: none; width: 14px; height: 14px; color: var(--muted); }
   body.immersive-workbench .tree-search kbd { position: static; flex: none; font-family: inherit; font-size: 11px; line-height: 1.5; color: var(--muted); border: 0; padding: 0; background: transparent; }
   body.immersive-workbench .tree-search:focus-within { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench .tree-tools,
-  body.immersive-workbench[data-desktop-shell="true"] .tree-pane .tree-tools { gap: 4px; padding: 0; margin: 0; border: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; width: 100%; min-width: 0; }
+  body.immersive-workbench .tree-tools{ gap: 4px; padding: 0; margin: 0; border: 0; display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-start; width: 100%; min-width: 0; }
   body.immersive-workbench .tree-create { flex: 1; min-width: 0; height: var(--control-h, 28px); min-height: var(--control-h, 28px); padding: 0 var(--control-pad-x, 12px); border: 1px solid var(--line); border-radius: var(--radius-control, 8px); background: var(--paper); color: var(--ink); display: inline-flex; align-items: center; justify-content: center; gap: 8px; font: inherit; font-size: 13px; font-weight: var(--weight-control, 500); cursor: pointer; }
   body.immersive-workbench .tree-create span { display: inline; font: inherit; color: inherit; }
   body.immersive-workbench .tree-create svg { width: 14px; height: 14px; flex: none; color: inherit; }
@@ -188,30 +83,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .tree-toggle, body.immersive-workbench .tree-guide { flex: none; width: 17px; height: 31px; min-height: 31px; padding: 0; display: grid; place-items: center; border: 0; background: transparent; color: var(--muted); }
   body.immersive-workbench .tree-toggle svg { width: 12px; height: 12px; }
   body.immersive-workbench .tree-children { padding-left: 8px; margin: 0 0 0 8px; border-left: 1px solid var(--line); }
-  body.immersive-workbench .tree-pane .tree-footer,
-  body.immersive-workbench .tree-pane [data-tree-footer] { display: none !important; }
-  body.immersive-workbench .immersive-workspace .personal-sidebar-footer { flex: none; height: auto; min-height: 0; margin: 0; padding: 4px 8px; border: 0; border-top: 0; background: transparent; display: block; }
-  body.immersive-workbench .immersive-workspace .personal-account { display: flex; align-items: center; min-width: 0; min-height: 36px; gap: 8px; padding: 4px 8px; border: 0; border-radius: 6px; color: var(--ink); text-decoration: none; }
-  body.immersive-workbench .immersive-workspace .personal-account-avatar { display: grid; place-items: center; flex: none; width: 22px; height: 22px; border-radius: 50%; color: var(--muted); background: transparent; border: 1px solid var(--line); }
-  body.immersive-workbench .immersive-workspace .personal-account-avatar svg { width: 12px; height: 12px; }
-  body.immersive-workbench .immersive-workspace .personal-account-copy { flex: 1; min-width: 0; display: grid; gap: 0; }
-  body.immersive-workbench .immersive-workspace .personal-account-copy strong, body.immersive-workbench .immersive-workspace .personal-account-copy small { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.immersive-workbench .immersive-workspace .personal-account-copy strong { font-size: 11px; font-weight: var(--weight-control, 500); line-height: 16px; }
-  body.immersive-workbench .immersive-workspace .personal-account-copy small { display: block; font-size: 11px; line-height: 14px; color: var(--muted); }
-  body.immersive-workbench .immersive-workspace .personal-account-settings { display: grid; place-items: center; flex: none; width: 22px; height: 22px; color: var(--muted); }
-  body.immersive-workbench .immersive-workspace .personal-account-settings svg { width: 14px; height: 14px; }
-  body.immersive-workbench .plugin-rail .personal-sidebar-footer {
-    box-sizing: border-box; width: 100%; height: auto; min-height: 0; padding: 4px; border: 0; border-top: 0;
-    border-radius: var(--radius-surface, 12px); background: var(--nav-raised);
-    box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline, var(--line));
-    flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center;
-    gap: 4px; margin: 0;
-  }
-  body.immersive-workbench .plugin-rail .personal-account { width: 36px; min-width: 36px; height: 32px; min-height: 32px; padding: 0; gap: 0; justify-content: center; }
-  body.immersive-workbench .plugin-rail .personal-account-copy,
-  body.immersive-workbench .plugin-rail .personal-account-settings { display: none; }
-  body.immersive-workbench .plugin-rail .personal-account-avatar { width: 28px; height: 28px; }
-  body.immersive-workbench .plugin-rail .personal-account:hover { background: var(--nav-hover); }
   body.immersive-workbench .immersive-titlebar {
     grid-column:1 / -1;grid-row:1;display:flex;align-items:center;gap:8px;
     height: var(--desktop-titlebar-height); min-height: var(--desktop-titlebar-height);
@@ -222,12 +93,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     order: 1; flex: none; display: flex; align-items: center; gap: 0; height: var(--desktop-titlebar-height);
     position: relative; z-index: 3; isolation: isolate; background: var(--nav-bg); padding-right: 4px;
   }
-  body.immersive-workbench .workspace-history-button {
-    width: 26px; height: 26px; min-height: 26px; padding: 0; flex: none; display: inline-grid; place-items: center;
-    border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer;
-  }
-  body.immersive-workbench .workspace-history-button svg { width: 16px; height: 16px; }
-  body.immersive-workbench .workspace-history-button:hover:not(:disabled) { background: var(--nav-active); color: var(--ink); }
   body.immersive-workbench .immersive-titlebar [data-titlebar-tabs] { order: 2; flex: 1; min-width: 0; z-index: 0; overflow: hidden; }
   body.immersive-workbench .immersive-titlebar .desktop-titlebar-drag { order: 3; }
   body.immersive-workbench .immersive-titlebar [data-titlebar-tabs]:not([hidden]) ~ .desktop-titlebar-drag { flex: 0 0 0; min-width: 0; width: 0; overflow: hidden; }
@@ -250,7 +115,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .container-tab-close svg { width: 12px; height: 12px; }
   body.immersive-workbench .immersive-icon-button { width: 28px; height: 28px; padding: 0; flex: none; display: inline-grid; place-items: center; border: 0; border-radius: 5px; background: transparent; color: var(--muted); cursor: pointer; }
   body.immersive-workbench .immersive-icon-button svg { height: 16px; width: 16px; }
-  body.immersive-workbench .workspace-chrome.project-island :is(.navigator-directory-toggle, .immersive-show-directory) { display: none; }
   body.immersive-workbench .immersive-plugin-stage { grid-column: 3; grid-row: 2 / -1; position: relative; z-index: 0; min-width: 0; min-height: 0; overflow: hidden; container: plugin-stage / inline-size; }
   body.immersive-workbench .immersive-plugin-stage > * { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   body.immersive-workbench .desktop-work-surface { min-height: 0; }
@@ -347,7 +211,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .immersive-artifact-surface .plugin-stage-workspace .artifact-empty { max-width: none; margin: 0; }
   body.immersive-workbench .artifact-reference-label input, body.immersive-workbench .artifact-content-reference input { width: 100%; padding: 12px; font: inherit; color: var(--ink); background: var(--rail); border: 1px solid var(--line); border-radius: 6px; }
   body.immersive-workbench .artifact-export { color: var(--ink); }
-  body.immersive-workbench :is(.immersive-icon-button, .navigator-directory-toggle, .navigator-project-selector, .navigator-project-search, .navigator-project-settings, .tree-tool, .workspace-history-button):hover { background: var(--nav-active); color: var(--ink); }
+  body.immersive-workbench :is(.immersive-icon-button, .tree-tool):hover { background: var(--nav-active); color: var(--ink); }
   body.immersive-workbench .global-search-dialog {
     width: min(520px, calc(100vw - 24px)); max-height: min(640px, calc(100dvh - 48px)); margin: auto;
     padding: 0; border: 0; border-radius: 16px; background: var(--paper); color: var(--ink);
@@ -397,63 +261,21 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   html[data-resolved-theme="dark"] body.immersive-workbench .global-search-dialog { box-shadow: var(--lift-3); }
   html[data-resolved-theme="dark"] body.immersive-workbench .global-search-dialog::backdrop { background: var(--scrim); }
   body.immersive-workbench :focus-visible { outline: var(--focus-stroke); outline-offset: var(--focus-stroke-inset); }
-  body.immersive-workbench :is(.immersive-titlebar button, .navigator-native-row button, .immersive-plugin-link, .navigator-project-search):focus-visible { outline-offset: var(--focus-stroke-inset); }
+  body.immersive-workbench :is(.immersive-titlebar button, .navigator-native-row button, .immersive-plugin-link):focus-visible { outline-offset: var(--focus-stroke-inset); }
   body.immersive-workbench ::selection { color: var(--ink); background: var(--blue-soft); }
   body.immersive-workbench :is(input, textarea) { caret-color: var(--blue); }
   body.immersive-workbench button:disabled { cursor: default; opacity: .45; }
   @media (max-width: 1050px) { body.immersive-workbench { --immersive-sidebar-width: 220px; } }
   @media (max-width: 600px) {
     body.immersive-workbench { --desktop-titlebar-height: 44px; --workspace-chrome-height: 44px; --tab-strip-h: 44px; --assistant-island-row: 44px; }
-    body.immersive-workbench .immersive-workspace,
-    body.immersive-workbench .immersive-workspace.is-directory-collapsed,
-    body.immersive-workbench .immersive-workspace.is-plugin-directory-empty {
+    body.immersive-workbench .immersive-workspace{
       grid-template-columns: 0 0 minmax(0, 1fr);
       grid-template-rows: auto auto auto minmax(0, 1fr);
     }
     body.immersive-workbench .plugin-stack { display: contents; }
-    body.immersive-workbench .plugin-rail {
-      display: none; position: fixed; top: calc(var(--desktop-titlebar-height) + var(--tab-strip-h) + var(--assistant-island-row) + var(--workspace-chrome-height)); left: 0; bottom: 0; width: var(--plugin-rail-width);
-      z-index: 40; background: var(--nav-bg); border-right: 1px solid var(--line); box-shadow: none; padding: 8px 0 8px;
-    }
-    body.immersive-workbench .immersive-workspace > .tree-pane {
-      display: none; position: fixed; top: calc(var(--desktop-titlebar-height) + var(--tab-strip-h) + var(--assistant-island-row) + var(--workspace-chrome-height)); left: var(--plugin-rail-width); bottom: 0; width: 216px;
-      z-index: 40; box-shadow: var(--lift-1); padding: 0 !important;
-    }
-    body.immersive-workbench .immersive-workspace.is-directory-drawer-open .plugin-rail { display: flex; }
-    body.immersive-workbench .immersive-workspace.is-directory-drawer-open > .tree-pane { display: flex; }
-    body.immersive-workbench .immersive-workspace.is-directory-drawer-open.is-plugin-directory-empty > .tree-pane { display: none; }
     body.immersive-workbench .immersive-sidebar-scrim:not([hidden]) { display: block; position: fixed; inset: calc(var(--desktop-titlebar-height) + var(--tab-strip-h) + var(--assistant-island-row) + var(--workspace-chrome-height)) 0 0; z-index: 35; border: 0; padding: 0; background: var(--scrim); }
     body.immersive-workbench .immersive-titlebar {height:auto;min-height:calc(var(--desktop-titlebar-height) + var(--tab-strip-h));padding:0 12px;gap:8px;flex-wrap:wrap}
-    body.immersive-workbench .workspace-chrome.project-island {
-      grid-column: 1 / -1; grid-row: 3; justify-self: stretch; width: auto; max-width: none; margin: 0;
-      padding: 8px 12px; height: auto; min-height: var(--workspace-chrome-height); border: 0; background: var(--nav-bg); pointer-events: auto;
-    }
-    body.immersive-workbench .workspace-chrome .navigator-project-primary {
-      flex-direction: row; height: 36px; min-height: 36px; width: auto; flex: 1; max-width: none; padding: 4px 4px 4px 4px;
-    }
-    body.immersive-workbench .navigator-project-selector {
-      flex: 1; width: auto; height: 28px; min-height: 28px; padding: 0 4px; justify-content: flex-start; gap: 8px;
-    }
-    body.immersive-workbench .navigator-project-selector strong,
-    body.immersive-workbench .navigator-project-selector > svg:last-child {
-      position: static; width: auto; height: auto; margin: 0; clip: unset; overflow: hidden;
-    }
-    /* width:auto returns the label to its text, but hands an SVG its 300x150 intrinsic size. */
-    body.immersive-workbench .navigator-project-selector > svg:last-child { width: 12px; height: 12px; flex: none; }
-    body.immersive-workbench .workspace-chrome :is(.navigator-project-settings, .navigator-project-search) {
-      width: 28px; height: 28px; min-height: 28px;
-    }
-    body.immersive-workbench .navigator-project-menu-popover { top: calc(100% + 4px); left: 0; right: auto; }
     body.immersive-workbench .immersive-plugin-stage { grid-column: 3; grid-row: 4 !important; }
-    body.immersive-workbench .workspace-history-button { width: 44px; height: 44px; min-height: 44px; }
-    body.immersive-workbench .workspace-chrome.project-island .immersive-show-directory { display: inline-grid; }
-    body.immersive-workbench .workspace-chrome.project-island .navigator-directory-toggle { display: none; }
-    body.immersive-workbench .is-directory-drawer-open .workspace-chrome.project-island .navigator-directory-toggle { display: grid; }
-    body.immersive-workbench .is-directory-drawer-open .workspace-chrome.project-island .immersive-show-directory { display: none; }
-    body.immersive-workbench .plugin-rail .plugin-rail-item,
-    body.immersive-workbench .plugin-rail .personal-account,
-    body.immersive-workbench .plugin-rail .personal-settings { width: 40px; height: 44px; min-height: 44px; }
-    body.immersive-workbench .tree-pane .immersive-plugin-link { min-height: 44px; }
     body.immersive-workbench .tree-search input, body.immersive-workbench .plugin-market-search input,
     body.immersive-workbench .global-search-field input { font-size: 16px; }
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
@@ -481,23 +303,9 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   .navigation-labels-toggle > span { display: none; }
   .global-search-scope { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
   @media (min-width: 761px) {
-    body.immersive-workbench:not([data-navigation-labels="false"]) { --plugin-rail-width: 160px; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .navigation-labels-toggle { justify-content: flex-start; gap: 8px; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .navigation-labels-toggle > span { display: inline; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .plugin-rail .plugin-rail-item {
-      width: 100%; justify-content: flex-start; gap: 12px; padding: 0 12px; height: 34px; min-height: 34px;
-    }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .plugin-rail .plugin-rail-item > span {
-      position: static; width: auto; height: auto; margin: 0; clip: auto; overflow: hidden; text-overflow: ellipsis; font-size: 12px;
-    }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .plugin-rail .personal-sidebar-footer { align-items: stretch; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .workspace-chrome .navigator-project-primary { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .workspace-chrome .navigator-project-menu { width: 100%; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .immersive-workspace .navigator-project-selector { width: 100%; justify-content: flex-start; gap: 8px; padding: 0 12px; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .navigator-project-selector strong { position: static; width: auto; height: auto; margin: 0; clip: auto; flex: 1; text-align: left; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .navigator-project-selector > svg:last-child { position: static; width: 12px; height: 12px; margin: 0; clip: auto; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .plugin-rail .personal-account { width: 100%; justify-content: flex-start; gap: 12px; padding: 0 12px; }
-    body.immersive-workbench:not([data-navigation-labels="false"]) .plugin-rail .personal-account-copy { display: block; min-width: 0; overflow: hidden; text-align: left; }
+    body.immersive-workbench { --plugin-rail-width: 160px; }
+    body.immersive-workbench .navigation-labels-toggle { justify-content: flex-start; gap: 8px; }
+    body.immersive-workbench .navigation-labels-toggle > span { display: inline; }
 
   }
   @media (max-width: 760px) { body.immersive-workbench .navigation-labels-toggle { display: none; } }

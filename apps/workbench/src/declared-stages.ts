@@ -30,7 +30,7 @@ export function stageObjectAction(manifest: PluginManifest): ActionDefinition | 
   return declared ? manifest.actions?.find(item => item.capability_id === declared) : undefined;
 }
 
-/** Finite automatic mounts: explicit main surfaces, then directory/overlay surfaces in descriptor order. */
+/** Finite automatic mounts: explicit main surfaces, then overlay surfaces in descriptor order. */
 export function stageSurfaceDescriptors(manifest: PluginManifest, contribution: UiContribution): readonly UiSurfaceDescriptor[] {
   const names = stageOpeningView(manifest)?.stage_surfaces ?? ["workbench"];
   const declared = contribution.descriptor.surfaces ?? [];
@@ -40,7 +40,7 @@ export function stageSurfaceDescriptors(manifest: PluginManifest, contribution: 
     return found;
   });
   const seen = new Set(main.map(surface => surface.surface_id));
-  return [...main, ...declared.filter(surface => ["workbench.directory", "workbench.overlay"].includes(surface.target_slot_id)
+  return [...main, ...declared.filter(surface => surface.target_slot_id === "workbench.overlay"
     && surface.format === "declarative-html" && !seen.has(surface.surface_id))];
 }
 
@@ -128,18 +128,17 @@ export function renderStagePage(contribution: UiContribution, model: unknown, ow
       const descriptor = contribution.descriptor.surfaces?.find(item => item.surface_id === surface);
       const surfaceMount = Boolean(client?.clientMounts === "surfaces" && client.hasClient);
       const frameMain = Boolean(descriptor?.target_slot_id === "workbench.main" && (options?.producer || client?.hasClient));
-      const externalPanel = options?.producer && !client && descriptor?.target_slot_id === "workbench.directory";
-      if (html.trim() && descriptor && (surfaceMount || frameMain || externalPanel)) {
-        const id = externalPanel ? owner : html.match(/\bdata-(?:work-surface|directory-panel)="([^"]+)"/)?.[1] ?? owner;
+      if (html.trim() && descriptor && (surfaceMount || frameMain)) {
+        const id = html.match(/\bdata-work-surface="([^"]+)"/)?.[1] ?? owner;
         const manifest = options?.manifest;
         const title = html.match(/\bdata-work-surface-label="([^"]+)"/)?.[1]
           ?? (manifest ? drawCatalogText(manifest, resolve => pluginNameWords(manifest, resolve).name) : contribution.descriptor.label);
         const mount = surfaceMount || options?.producer
           ? { contribution_id, surface, target_slot_id: descriptor.target_slot_id }
           : undefined;
-        return renderPluginFrameSurface(html, id, title, descriptor.target_slot_id !== "workbench.directory", false, owner,
+        return renderPluginFrameSurface(html, id, title, true, false, owner,
           mount, options?.manifest?.plugin_uuid, options?.producer, !surfaceMount && Boolean(options?.producer), undefined,
-          descriptor.target_slot_id === "workbench.directory" ? undefined : options?.manifest?.ui.help);
+          options?.manifest?.ui.help);
       }
       return html;
     } finally { active = false; }

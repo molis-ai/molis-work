@@ -35,16 +35,10 @@ export const RESPONSIVE_STYLES = `
     .tree-search input { padding-right: 12px; }
     .workspace { grid-row: 3; grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr); }
     .tree-resizer { display: none; }
-    .workspace > .tree-pane,
     .workspace > .document-pane { grid-column: 1; grid-row: 1; min-width: 0; min-height: 0; }
     .workspace[data-mobile-view="tree"] .document-pane { display: none; }
-    .workspace[data-mobile-view="tree"] .tree-pane { height: 100%; min-height: 0; }
-    .workspace[data-mobile-view="document"] .tree-pane { display: none; }
-    .workspace[data-mobile-view="tui"] .tree-pane,
     .workspace[data-mobile-view="tui"] .document-pane { display: none; }
-    .workspace[data-workspace-mode="graph"] > .tree-pane,
     .workspace[data-workspace-mode="graph"] > .document-pane { display: none; }
-    .tree-pane { border-right: 0; }
     .history-list li { grid-template-columns: 1fr; gap: 4px; }
     .decision-receipt { grid-template-columns: 1fr; }
     .field-row--split { grid-template-columns: 1fr; }

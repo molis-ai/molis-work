@@ -1,0 +1,243 @@
+/**
+ * The workbench's frame in the page (decisions 101 and 104; docs/design/whole-product): where the parts of the design system's
+ * frame (packages/design-system/src/styles/workspace-frame.ts) stand, and the sheet between them.
+ *
+ * The window is one white ground. The top strip says how pages are laid out; the bottom bar holds what is at hand. The work is a
+ * sheet lifted off the ground by its shadow alone; the edge it shares with the bar has none — the sheet, its shadow and the words
+ * on it fade in one narrow strip just above the bar, and nothing a plugin draws has to know. A split gives each pane a sheet of its
+ * own; one that does not reach the bar keeps all its edges. The right column's blocks stand beside the sheet and the work gives way.
+ *
+ * These rules come after every other sheet of the shell (page-assets.ts) and are the last word on where its parts stand.
+ */
+const PAGE = "html body.immersive-workbench:not(.arrival-page)";
+const TOP = `${PAGE} .workbench-header.immersive-titlebar`;
+const BAR = "html body.immersive-workbench .workbench-bar[data-work-bar]";
+const STAGE = `${PAGE} .immersive-workspace[data-workspace]>.immersive-plugin-stage`;
+/** What carries a page: a pane's body, or the cover over the panes. */
+const SHEET_BODY = ":is(.tab-pane-body,.tab-workspace-exclusive)";
+const HOVER = "var(--dur-hover) var(--ease-quint)";
+const ELLIPSIS = "overflow:hidden;text-overflow:ellipsis;white-space:nowrap";
+const PHONE = "(max-width:760px)";
+
+const SHEET = `
+${PAGE}{--frame-gap:10px;--desktop-titlebar-height:52px;--bar-h:88px;--bar-row:56px;--side-top:var(--desktop-titlebar-height);--side-bottom:var(--bar-h);--tab-strip-h:0px;--foot-fade:20px;background:var(--page)}
+@media ${PHONE}{${PAGE}{--desktop-titlebar-height:48px;--bar-h:124px;--side-sheet-h:min(52dvh,max(calc((100dvh - 172px)*.5),calc(100dvh - 332px)));--side-top:auto}}
+
+${PAGE} .immersive-workspace[data-workspace]{position:relative;display:grid;grid-template-columns:auto minmax(0,1fr);grid-template-rows:var(--desktop-titlebar-height) minmax(0,1fr);width:100%;height:100dvh;overflow:hidden;background:var(--page)}
+${TOP}{grid-column:1/-1;grid-row:1;position:relative;z-index:30;display:flex;align-items:center;gap:2px;width:auto;height:auto;min-width:0;padding:0 14px;border:0;background:none;box-shadow:none}
+${STAGE}{grid-column:2;grid-row:2;position:relative;min-width:0;min-height:0;margin:0 var(--frame-gap);border:0;border-radius:0;background:none;box-shadow:none;overflow:visible;transition:margin var(--dur-move) var(--ease-quint)}
+html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-right:calc(var(--side-panel-width,320px) + var(--frame-gap)*2)}
+body.is-side-resizing .immersive-plugin-stage{transition:none!important}
+
+/* The top strip: the directory's switch and the way back, the tabs, ＋, and the split at the far end. */
+${TOP}{
+  & .titlebar-start,& .workspace-history{display:flex;align-items:center;gap:0;flex:none;padding:0}
+  & .workspace-history{margin:0 8px 0 4px}
+  & :is(.titlebar-start,.titlebar-layout) .mw-btn{width:31px;min-width:31px;height:31px;min-height:31px;border-radius:9px;color:var(--muted)}
+  & :is(.titlebar-start,.titlebar-layout) .mw-btn:is(:hover,[aria-expanded="true"]):not(:disabled){background:var(--nav-hover);color:var(--ink)}
+  & :is(.titlebar-start,.titlebar-layout) .mw-btn:disabled{opacity:.35}
+  & .titlebar-start .mw-btn>svg,& .titlebar-layout .mw-btn>svg{width:16px;height:16px}
+  &>.desktop-titlebar-drag{flex:1 1 0;align-self:stretch;width:auto;min-width:24px}
+  &>.titlebar-layout{flex:none;display:flex}
+  &>.tab-strip{flex:0 1 auto;align-self:stretch;min-width:0;height:auto;padding:0;gap:2px;overflow:visible;background:none;border:0}
+}
+/* A tab is quiet words; the current one, in the pane that has the focus, is a small pill of paper. */
+${PAGE} .tab-strip{
+  &>.tab-scroll{align-self:stretch;align-items:center;box-sizing:border-box;height:auto;min-width:0;gap:3px;padding:0 2px}
+  & :is(.tab-group,.tab-group>.tab-group-pages){align-self:stretch;align-items:center;height:auto;min-height:0;padding:0;gap:3px;border-radius:0;background:none;box-shadow:none}
+  & .tab-group .tab-group-sep{display:none}
+  & .tab-item{height:33px;padding:0 11px;border-radius:9px;background:none;box-shadow:none;color:var(--muted);font-size:13px}
+  & .tab-item:hover{background:none;color:var(--ink)}
+  & .tab-item .tab-item-icon{width:15px;height:15px;color:currentColor}
+  & .tab-item .tab-item-trigger{gap:7px}
+  & .tab-home{flex:none}
+  & .tab-item[data-ear]{background:var(--paper);box-shadow:var(--lift-1);color:var(--ink);font-weight:560}
+  & .tab-item[data-ear]::after{display:none}
+  &[data-unfocused] .tab-item[data-ear]{background:none;box-shadow:none;font-weight:500}
+  & .tab-item .tab-item-close{width:17px;height:17px;margin-right:-5px;border-radius:5px}
+  & .tab-add-button{flex:none;width:31px;height:31px;border-radius:9px;color:var(--muted)}
+  & .tab-add-button:is(:hover,[aria-expanded="true"]){background:var(--nav-hover);color:var(--ink)}
+  /* A cover (settings, the market) is a tab after the others, with its whole name and its close (POLISH-06). */
+  &>.tab-view-chip.is-exclusive{flex:none;display:inline-flex;align-items:center;gap:7px;height:33px;padding:0 6px 0 11px;border-radius:9px;background:var(--paper);box-shadow:var(--lift-1);color:var(--ink);font-size:13px;font-weight:560;cursor:default}
+  &>.tab-view-chip.is-exclusive>svg{width:15px;height:15px}
+  &>.tab-view-chip .tab-view-chip-close{display:grid;place-items:center;width:20px;height:20px;padding:0;border:0;border-radius:6px;background:none;color:var(--muted);cursor:pointer}
+  &>.tab-view-chip .tab-view-chip-close:hover{background:var(--nav-active);color:var(--ink)}
+  &>.tab-view-chip .tab-view-chip-close svg{width:12px;height:12px}
+  &>.tab-strip-spacer{display:none}
+}
+
+/* The sheet. Its ground is drawn behind the page, so the page stops above the bar and the ground can go on fading past it. */
+${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
+${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:none;box-shadow:none}
+${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
+${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
+${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--bar-h) - var(--foot-fade)),transparent calc(100% - var(--bar-h) + 8px));mask-clip:no-clip}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
+/* Split: each pane's own strip stands on the ground and its body is the sheet; the space between two is the divider's. */
+${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane>.tab-strip{height:33px;min-height:33px;margin:0 0 8px;padding:0;border:0;background:none}
+${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}
+${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
+${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:44px;height:4px}
+${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
+${STAGE} .tab-workspace[data-split] .tab-sash:is(:hover,:focus-visible,.is-dragging)>.tab-sash-handle{opacity:1}
+${STAGE} .tab-workspace[data-split] .tab-sash.is-dragging>.tab-sash-handle{background:var(--accent)}
+.tab-menu-hint{margin:0;padding:6px 12px 8px;color:var(--muted);font-size:12px}
+
+/* The directory: words in the margin, no ground and no edge of their own. */
+${PAGE} .workbench-directory{grid-column:1;grid-row:2;z-index:5;display:none;flex-direction:column;box-sizing:border-box;width:var(--tree-width,228px);min-width:0;min-height:0;margin-bottom:calc(var(--bar-h) - 20px);background:none}
+${PAGE} .workbench-directory>*{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-width:none;mask-image:linear-gradient(transparent,#000 12px,#000 calc(100% - 40px),transparent)}
+${PAGE} .workbench-directory>[hidden]{display:none}
+${PAGE} [data-directory="open"]>.workbench-directory{display:flex}
+${PAGE} [data-directory="open"]>.immersive-plugin-stage{margin-left:0}
+${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;width:10px;margin:0 -5px calc(var(--bar-h) - 20px) 0;z-index:6;background:none;cursor:col-resize}
+${PAGE} [data-directory="open"]>.tree-resizer{display:block}
+${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
+${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
+/* Where it does not fit it floats over the page, which blurs and waits; its lines come clear one after another. */
+${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;z-index:24;top:var(--desktop-titlebar-height);bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
+${PAGE} [data-directory="over"] ${SHEET_BODY}>*{filter:blur(14px);opacity:.22;pointer-events:none;transition:filter var(--dur-move) ease-out,opacity var(--dur-move) ease-out}
+${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-clear var(--dur-arrive) var(--ease-quint) backwards}
+@keyframes directory-clear{from{filter:blur(6px);opacity:0;transform:translateY(5px)}}
+${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:23;inset:var(--desktop-titlebar-height) 0 0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
+${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
+
+/* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
+${BAR}{position:fixed;z-index:40;inset:auto 0 0;display:block;width:auto;height:auto;min-height:0;margin:0;padding:0;border:0;background:none;box-shadow:none;pointer-events:none}
+${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-events:auto}
+${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
+${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
+${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
+${BAR} .mw-bar-tool:is([hidden],[data-tucked]){display:none}
+.mw-bar-tool__count{position:absolute;top:0;right:0;min-width:15px;height:15px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:10px;font-weight:600;line-height:15px;text-align:center}
+.mw-bar-tool__count[hidden]{display:none}
+.side-tools-menu{position:fixed;inset:auto;margin:0}
+/* The one input: the circle that says how things stand at its start, the words, what to bring, send. */
+${BAR} .work-line-slot{grid-column:2;grid-row:1;position:relative;min-width:0}
+${BAR} .assistant-composer{position:relative;padding:0}
+${BAR} .assistant-composer>.mw-composer{width:100%}
+${BAR} .mw-composer__box{box-sizing:border-box;min-height:56px;padding:9px;border-radius:22px;background:var(--paper);box-shadow:var(--lift-2)}
+${BAR} .mw-composer__box:focus-within{box-shadow:0 0 0 1.35px color-mix(in srgb,var(--accent) 50%,transparent),var(--lift-2)}
+${BAR} .mw-composer[data-state="failed"] .mw-composer__box{box-shadow:0 0 0 1.35px color-mix(in srgb,var(--red) 55%,transparent),var(--lift-2)}
+${BAR} .mw-capsule__state{position:absolute;z-index:2;left:9px;bottom:9px}
+${BAR} .mw-composer .mw-composer__text{padding:4px 8px 0}
+${BAR} .mw-composer .mw-composer__text>.mw-composer__input:not(#mw-composer){min-height:24px;max-height:min(40dvh,320px);padding:0;font-size:15px;line-height:24px}
+${BAR} .mw-composer__foot{min-height:38px;margin-top:9px;padding:0 0 0 47px;gap:1px}
+${BAR} .mw-composer__start{gap:1px}
+${BAR} .mw-composer__start>.mw-compose__anchor{order:3;margin-inline-start:34px;anchor-name:--composer-add}
+${BAR} .mw-composer__start>:is(.mw-composer__more,.mw-composer__controls){order:2}
+${BAR} .mw-composer__start>.mw-compose__anchor:only-child,${BAR} .mw-composer__to+.mw-compose__anchor:last-child{margin-inline-start:auto}
+${BAR} .mw-composer__to:not(:has([data-tag-remove])){display:none}
+${BAR} .mw-composer__start:has(>.mw-composer__to)>:is(.mw-composer__more,.mw-composer__controls){margin-inline-start:auto}
+${BAR} .mw-composer :is(.mw-composer__start,.mw-composer__end) .mw-btn--icon-only{width:32px;min-width:32px;height:38px;min-height:38px;border-radius:10px;color:var(--muted)}
+${BAR} .mw-composer :is(.mw-composer__start,.mw-composer__end) .mw-btn--icon-only:hover:not(:disabled){color:var(--ink)}
+${BAR} .mw-composer .mw-composer__end [data-composer-send].mw-btn--icon-only{width:38px;min-width:38px;margin-inline-start:4px;border-radius:50%;background:var(--action);color:var(--action-ink)}
+${BAR} .mw-composer .mw-composer__end [data-composer-send].mw-btn--icon-only:disabled{background:var(--control-fill-hover);color:var(--muted);opacity:1}
+${BAR} .work-keys{position:absolute;z-index:2;right:112px;bottom:9px;display:flex;align-items:center;height:38px;gap:2px}
+@supports (anchor-name:--x){${BAR} .work-keys{position-anchor:--composer-add;right:calc(anchor(left,112px) + 2px);bottom:9px}}
+${BAR} .work-expand{position:relative;flex:none;display:grid;place-items:center;width:32px;height:38px;margin:0;padding:0;border:0;border-radius:10px;background:none;color:var(--muted);cursor:pointer;transition:color ${HOVER}}
+${BAR} .work-expand::before{content:none}
+${BAR} .work-expand:hover{color:var(--ink)}
+${BAR} .work-expand>svg{width:16px;height:16px}
+/* What the circle is about: the card that waits, and the list. */
+${BAR} .work-pop{position:absolute;z-index:45;left:0;bottom:calc(100% + 10px);display:flex;flex-direction:column;gap:2px;box-sizing:border-box;width:min(420px,100%);max-height:min(560px,calc(100dvh - var(--bar-h) - 72px));padding:8px;overflow:auto;border-radius:18px;background:var(--popover);box-shadow:var(--lift-3);pointer-events:auto;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
+${BAR} .work-pop[hidden]{display:none}
+${BAR} .work-pop .work-stack{height:auto}
+${BAR} .work-pop .work-stack[hidden]{display:none}
+${BAR} .work-pop .work-stack-card{height:auto;gap:8px;padding:10px 10px 12px;border-radius:12px;background:none;box-shadow:none}
+${BAR} .work-pop .work-stack-card:is([data-behind],[data-behind="2"])::before,${BAR} .work-pop .work-stack-card::after{content:none}
+${BAR} .work-pop .work-stack-body{flex-wrap:wrap}
+${BAR} .work-pop .work-stack-ask{flex:1 0 100%;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;white-space:normal;color:var(--ink);font-size:14px;line-height:1.6}
+.work-pop-all{display:flex;align-items:center;gap:4px;align-self:flex-start;min-height:30px;padding:0 10px;border:0;border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:12.5px;cursor:pointer}
+.work-pop-all:hover{background:var(--nav-hover);color:var(--ink)}
+.work-pop-all>svg{width:12px;height:12px}
+.work-pop-group>h3{display:flex;align-items:baseline;gap:6px;margin:8px 10px 2px;color:var(--muted);font-size:12px;font-weight:500}
+.work-pop-group>h3>small{font-size:11px;font-variant-numeric:tabular-nums}
+/* The circles' panels. */
+.bar-panel{position:absolute;z-index:50;box-sizing:border-box;width:310px;max-width:calc(100vw - 20px);padding:6px;overflow:auto;overscroll-behavior:contain;border-radius:15px;background:var(--popover);color:var(--ink);box-shadow:var(--lift-3);transform-origin:bottom left;animation:craft-rise-from-bar var(--dur-move) var(--ease-quint)}
+.bar-panel[hidden]{display:none}
+.bar-panel hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}
+.bar-panel__label{margin:5px 10px 3px;color:var(--muted);font-size:12px}
+:is(.bar-panel,.mw-account-popover) .mw-menu__item{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;text-align:start;text-decoration:none;cursor:pointer}
+:is(.bar-panel,.mw-account-popover) .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}
+:is(.bar-panel,.mw-account-popover) .mw-menu__item>span{flex:1;min-width:0;${ELLIPSIS}}
+:is(.bar-panel,.mw-account-popover) .mw-menu__item:is(:hover,:focus-visible,[aria-current]){background:var(--nav-hover)}
+.bar-panel .mw-menu__item>small{flex:none;color:var(--muted);font-size:12px;font-weight:400}
+.project-panel-waiting{color:var(--amber)!important}
+.project-panel-waiting[hidden]{display:none}
+.project-panel-matters{display:flex;flex-direction:column;padding-inline-start:18px}
+.mw-account-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--amber-soft);color:var(--amber);font-size:11px;font-weight:600;line-height:18px;text-align:center}
+.mw-account-count[hidden]{display:none}
+/* Plugins: tiles four across; a word turns them into rows, the ones not added yet among them. */
+.bar-panel--plugins{width:364px;padding:8px}
+.plugin-panel-find{position:relative;display:flex;align-items:center}
+.plugin-panel-find>svg{position:absolute;left:11px;width:15px;height:15px;color:var(--muted);pointer-events:none}
+.plugin-panel-find>.mw-input{width:100%;height:38px;padding-inline-start:34px;border-radius:10px}
+.plugin-panel-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin:13px 8px 5px;color:var(--muted);font-size:12px}
+.plugin-panel-head[hidden]{display:none}
+.plugin-panel-none{margin:16px 10px;color:var(--muted);font-size:13px}
+.bar-panel--plugins .plugin-rail{display:block;position:static;width:auto;height:auto;overflow:visible;background:none}
+.bar-panel--plugins .plugin-rail-items{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;padding:0;overflow:visible}
+.bar-panel--plugins .plugin-rail-items::before{content:none}
+.bar-panel--plugins .plugin-rail-tile{position:relative;min-width:0}
+.bar-panel--plugins .plugin-rail-tile[hidden]{display:none}
+.bar-panel--plugins .plugin-rail-item{position:relative;display:flex;flex-direction:column;align-items:center;gap:7px;width:100%;height:auto;min-width:0;padding:11px 4px 9px;border:0;border-radius:12px;background:none;color:var(--ink-soft);font:inherit;cursor:pointer}
+.bar-panel--plugins .plugin-rail-item>:is(svg,img){box-sizing:border-box;flex:none;width:40px;height:40px;padding:10.5px;border-radius:11px;background:var(--control-fill);color:var(--ink);box-shadow:inset 0 0 0 1px var(--line)}
+.bar-panel--plugins .plugin-rail-item>img{padding:0;object-fit:cover}
+.bar-panel--plugins .plugin-rail-item>span:not(.nav-warn-dot){max-width:100%;${ELLIPSIS};font-size:12.5px;font-weight:500}
+.bar-panel--plugins .plugin-rail-item:is(:hover,:focus-visible){background:var(--nav-hover);color:var(--ink)}
+.bar-panel--plugins .plugin-rail-item .nav-warn-dot{position:absolute;top:9px;right:calc(50% - 22px)}
+.bar-panel--plugins :is(.plugin-rail-ops,.plugin-rail-hint,.plugin-rail-confirm){display:none}
+.bar-panel--plugins[data-finding] .plugin-rail-items{grid-template-columns:minmax(0,1fr);margin-top:8px}
+.bar-panel--plugins[data-finding] .plugin-rail-tile{display:flex;align-items:center;gap:6px;padding-inline-end:6px;border-radius:10px}
+.bar-panel--plugins[data-finding] .plugin-rail-tile[hidden]{display:none}
+.bar-panel--plugins[data-finding] .plugin-rail-tile:is(:hover,:focus-within){background:var(--nav-hover)}
+.bar-panel--plugins[data-finding] .plugin-rail-item{flex:1 1 auto;display:grid;grid-template-columns:34px minmax(0,1fr);grid-template-rows:auto auto;justify-items:start;column-gap:10px;row-gap:1px;padding:7px 8px;background:none;text-align:start}
+.bar-panel--plugins[data-finding] .plugin-rail-item>:is(svg,img){grid-row:1/-1;align-self:center;width:34px;height:34px;padding:9px;border-radius:10px}
+.bar-panel--plugins[data-finding] .plugin-rail-item>img{padding:0}
+.bar-panel--plugins[data-finding] .plugin-rail-hint{display:block;max-width:100%;${ELLIPSIS};color:var(--muted);font-size:12px}
+.bar-panel--plugins[data-finding] .plugin-rail-tile.is-confirming .plugin-rail-hint{display:none}
+.bar-panel--plugins[data-finding] .plugin-rail-tile.is-confirming .plugin-rail-confirm{display:block;grid-column:2;max-width:100%;${ELLIPSIS};color:var(--red);font-size:12px}
+.bar-panel--plugins[data-finding] .plugin-rail-ops{display:flex;flex:none;gap:4px}
+.bar-panel--plugins .plugin-rail-ops>.mw-btn{width:30px;min-width:30px;height:30px;min-height:30px}
+.bar-panel--plugins .plugin-rail-tile.is-available .rail-beside,.bar-panel--plugins .plugin-rail-tile.is-available .plugin-toggle-remove,.bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle-add{display:none}
+.bar-panel--plugins .plugin-rail-tile:not(.is-available) .plugin-toggle{color:var(--red)}
+.bar-panel--plugins .plugin-rail-tile.is-busy{opacity:.6;pointer-events:none}
+.plugin-panel-extend{display:flex;flex-direction:column;margin-top:6px;padding-top:6px;box-shadow:inset 0 1px 0 var(--line)}
+.plugin-rail-update-count{flex:none;min-width:18px;height:18px;padding:0 5px;box-sizing:border-box;border-radius:9px;background:var(--accent-soft);color:var(--accent);font-size:11px;line-height:18px;text-align:center}
+.plugin-rail-update-count[hidden]{display:none}
+
+/* Narrower: the circles and the tools give the input their room; under 900 the tools take two lines. */
+@media (min-width:761px) and (max-width:899px){
+  ${BAR} .work-line-row{grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 316px)) minmax(0,1fr)}
+}
+/* A phone: the circles and one tool over the input, the block beneath the sheet, one page in front. */
+@media ${PHONE}{
+  ${TOP}{padding:0 8px}
+  ${TOP} :is(.workspace-history,.titlebar-layout){display:none}
+  ${TOP}>.tab-strip{flex:1 1 0}
+  ${TOP} .tab-scroll>:not([data-ear],:has([data-ear])),${TOP} .tab-group .tab-item:not([data-ear]){display:none}
+  ${STAGE}{margin:0 8px}
+  html body[data-side-open=true].immersive-workbench:not(.arrival-page) .immersive-workspace[data-workspace]>.immersive-plugin-stage{margin-right:8px;margin-bottom:calc(var(--bar-h) + var(--side-sheet-h) + 8px)}
+  html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}>*{bottom:0!important;border-radius:18px!important;mask-image:none!important}
+  html body[data-side-open=true] .immersive-plugin-stage ${SHEET_BODY}::before{border-radius:18px!important;mask-image:none!important}
+  ${BAR} .work-line-row{grid-template-columns:auto minmax(0,1fr);padding:6px 11px 12px}
+  ${BAR} .mw-bar-circles{justify-self:start;margin:0 0 8px 4px}
+  ${BAR} .mw-bar-tools{grid-column:2;padding:0 4px 8px}
+  ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
+  ${BAR} .mw-bar-tool[data-side-more]{width:38px;height:38px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
+  .bar-panel{width:calc(100vw - 22px)}
+  .bar-panel :is(.mw-menu__item,button,input),.mw-account-popover .mw-menu__item{min-height:44px}
+}
+@media (pointer:coarse){
+  ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
+  ${TOP} .mw-btn{min-width:44px}
+}
+@media (prefers-reduced-motion:reduce){
+  ${STAGE}{transition:none}
+  :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
+}
+`;
+/** The sheet as the page gets it: comments and source indentation stay in source. */
+export const WORKBENCH_FRAME_PAGE_STYLES = SHEET.replace(/\/\*[\s\S]*?\*\/\s*/g, "").replace(/\n\s*/g, "");

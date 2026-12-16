@@ -238,8 +238,7 @@ export const SETTINGS_STYLES = `
     .settings-shell { min-height: 0; height: 100%; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
     .settings-navigation { overflow-x: auto; overflow-y: hidden; padding: 8px 8px; border-right: 0; border-bottom: 1px solid var(--line-strong); flex-direction: row; }
     .settings-desktop-project,
-    .settings-desktop-heading,
-    .settings-navigation > .personal-sidebar-footer { display: none !important; }
+    .settings-desktop-heading{ display: none !important; }
     .settings-nav-body { display: contents; }
     .settings-nav-group { display: contents; }
     .settings-nav-label { display: none; }

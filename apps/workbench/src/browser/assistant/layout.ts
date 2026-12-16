@@ -32,11 +32,5 @@ export function createLayout({ paintStrip, syncComposer, side, sideToggle, displ
   });
   wide.addEventListener?.("change", () => { display.drawerOpen = false; paintLayout(); });
   island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("pointerdown", (event) => { if (!spacious() && display.drawerOpen && !sideToggle?.contains(event.target as Node)) { display.drawerOpen = false; paintLayout(); } });
-  const sideP = document.querySelector<HTMLElement>("[data-side-panel]"), sideB = sideP?.querySelector<HTMLElement>(":scope>[data-side-browser]"), root = document.body;
-  const markShared = () => root.toggleAttribute("data-side-shared", root.dataset.sideOpen == "true" && !root.hasAttribute("data-side-solo") && !!sideB
-    && !sideP!.hidden && !sideP!.inert && !sideB.hidden && !island.closest<HTMLElement>(".workbench-bar")!.hasAttribute("data-dock-hidden") && !!panel && !panel.hidden);
-  if ("MutationObserver" in window) { const o = new MutationObserver(markShared); for (const n of [root, sideP, sideB, island.closest<HTMLElement>(".workbench-bar"), panel]) if (n) o.observe(n, { attributes: true, attributeFilter: ["data-side-open", "data-side-solo", "hidden", "inert", "data-dock-hidden"] }); }
-  markShared();
-
   return { spacious, paintLayout, sideOpen };
 }

@@ -3,10 +3,10 @@ import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { shippedPagePack } from "../../../../tests/fixtures/page-text-packs.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { createInboxPlugin, inboxManifest } from "@molis-ai/molis-work-plugin-inbox";
-import { FEED_PLUGIN_ID } from "../dist/identity.js";
+import { FEED_PLUGIN_ID } from "../plugins/native/inbox/dist/identity.js";
 
 test("Inbox names open and in-progress entries across pages in time order, without priority or activity marks", async t => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("inbox", "en")] }));

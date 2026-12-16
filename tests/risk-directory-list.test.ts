@@ -5,9 +5,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createRiskPlugin, riskActions as actions } from "@molis-ai/molis-work-plugin-risk";
-import { createRiskActionHandlers } from "../dist/actions.js";
-import { RiskStore } from "../dist/store.js";
-import { ownerSyncFixture } from "../../../../tests/fixtures/plugin-sync-stores.js";
+import { createRiskActionHandlers } from "../plugins/native/risk/dist/actions.js";
+import { RiskStore } from "../plugins/native/risk/dist/store.js";
+import { ownerSyncFixture } from "./fixtures/plugin-sync-stores.js";
 
 test("the directory includes accepted and mitigating risks in list order without closed risks", async t => {
   const home = await mkdtemp(join(tmpdir(), "risk-directory-"));

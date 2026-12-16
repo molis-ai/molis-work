@@ -6,8 +6,8 @@ import { join } from "node:path";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { directHandoffLink, holdInstance, manualLink, newStation, workflowsActions, workflowsManifest as manifest,
   type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
-import { createWorkflowsSearchHandlers } from "../dist/search.js";
-import { openWorkflowsStore } from "../../../../tests/fixtures/plugin-home-stores.js";
+import { createWorkflowsSearchHandlers } from "../plugins/native/workflows/dist/search.js";
+import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 
 test("the directory follows workflow edits and prioritizes a request for review over another active run", async t => {
   const home = await mkdtemp(join(tmpdir(), "workflows-directory-"));

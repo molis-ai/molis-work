@@ -265,7 +265,7 @@ export const artifactBrowserUiContribution: UiContribution<ArtifactBrowserUiMode
     },
     slots: [],
     surfaces: [
-      { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
+      { surface_id: "directory", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "embed", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "frame-block", target_slot_id: "workbench.main", format: "declarative-html" },

@@ -109,7 +109,7 @@ export const bindSideContext = ({ panel, tools }: { panel: HTMLElement; tools: H
     epoch++;
     if (next?.object_ref.id !== target?.value?.page_id) target = null;
     // The column is drawn again by the tool coming or going (side-panel.ts).
-    for (const entry of entries) entry.hidden = entry.dataset.sideContextOwner !== context?.plugin_id;
+    for (const entry of entries) entry.toggleAttribute("hidden", entry.dataset.sideContextOwner !== context?.plugin_id);
     send();
   };
   function schedule() {

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { createJellyActionHandlers, jellyManifest as manifest, jellySearchActions } from "@molis-ai/molis-work-plugin-jelly";
-import { openJellyStore } from "../../../../tests/fixtures/plugin-home-stores.js";
+import { openJellyStore } from "./fixtures/plugin-home-stores.js";
 
 test("the directory shows only notes by last edit with the same Markdown title as the notes tab", async t => {
   const home = await mkdtemp(join(tmpdir(), "jelly-directory-"));

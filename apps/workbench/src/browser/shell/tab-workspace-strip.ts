@@ -348,6 +348,8 @@ export function createStrip(
     scrollArea.className = "tab-scroll";
     scrollArea.dataset.tabScroll = scrollArea.dataset.overflowFade = "";
     fragment.append(scrollArea);
+    // The project's home is the first tab of the first pane, there for good: it has no × and does not move (decision 101).
+    if (workspace.ops.paneNumber(workspace.state, pane.id) === 1) scrollArea.append(homeTab(pane));
     for (let index = 0; index < pane.tabs.length; ) {
       const tab = pane.tabs[index];
       if (tab.pinned) {
@@ -515,6 +517,20 @@ export function createStrip(
         scrollTabIntoStrip(strip.querySelector<HTMLElement>("[data-tab-id][aria-current]")!);
       });
   };
+  const homeTab = (pane: Pane) => {
+    const tab = document.createElement("div"),
+      on = !workspace.state.exclusive && workspace.ops.shownPlugin(pane) === "home";
+    tab.className = "tab-item tab-home";
+    tab.dataset.tabHome = pane.id;
+    if (on) {
+      tab.classList.add("is-active");
+      tab.setAttribute("aria-current", "page");
+    }
+    const name = globalThis.t.text("workbench.immersive-navigation.project-home");
+    tab.innerHTML = '<button class="tab-item-trigger" type="button"><svg class="tab-item-icon" aria-hidden="true"><use href="#icon-home"></use></svg><span class="tab-item-name"></span></button>';
+    tab.querySelector<HTMLElement>(".tab-item-name")!.textContent = tab.title = name;
+    return tab;
+  };
   const activate = (paneId: string, tabId?: string) => {
     if (tabId) workspace.ops.activate(workspace.state, paneId, tabId);
     else {
@@ -617,6 +633,11 @@ export function createStrip(
       focusActiveTab();
       return true;
     }
+    if ((event.target as HTMLElement).closest<HTMLElement>("[data-tab-home]")) {
+      workspace.state.focusedPaneId = paneId;
+      workspace.host.openEntry?.("home");
+      return true;
+    }
     const toggle = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-group-toggle]");
     if (toggle) {
       const strip = toggle.closest<HTMLElement>(".tab-strip");
@@ -644,7 +665,7 @@ export function createStrip(
       }
       workspace.state.focusedPaneId = paneId;
       const railButton = document.querySelector<HTMLElement>(
-        '[data-dock] [data-work-surface-open="' + CSS.escape(pluginTab.dataset.plugin!) + '"]',
+        '[data-plugin-strip] [data-work-surface-open="' + CSS.escape(pluginTab.dataset.plugin!) + '"]',
       );
       if (railButton && workspace.ops.shownPlugin(pane) !== pluginTab.dataset.plugin)
         workspace.host.openEntry?.(pluginTab.dataset.plugin!, railButton);

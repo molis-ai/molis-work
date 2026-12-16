@@ -2,9 +2,9 @@ import { readFileSync } from "node:fs";
 import { studio } from "./board-skin.js";
 import { catalogBoardSay, catalogInlinePageText } from "./board-text.js";
 import { CATALOG_FRAME_SCROLL } from "./frame-styles.js";
-import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderWorkspaceChrome, renderPersonalMenuItems, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
+import { WORKBENCH_LANGUAGES, DEFAULT_WEB_LOCALE, type WebLocale, PLATFORM_AREA_STYLES, renderInlinePageText, renderLanguageHead, NO_FAVICON_LINK, renderImmersiveHeader, renderPluginRail, renderWorkbenchBar, renderPersonalMenuItems, createWorkbenchSettingsNavigation, builtinPluginDirectory, manifestFor, hostSurfaceDirectory, railEntries, clientPluginDirectory, appearanceHead, type WorkbenchAppearance } from "@molis-ai/molis-work-app-workbench/board-parts";
 import { escapeHtml, icon, t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderProjectMonogram, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
+import { ARRIVAL_MOTION_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT, THEME_BOOTSTRAP_SCRIPT, VISUAL_FOUNDATION_CLIENT_SCRIPT, renderIconSprite, renderToggleGroup, SUBTASK_CONVERSATION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderPrimitiveCatalog, type CatalogChapterId, type CatalogHostSections, type CatalogOptions, type CatalogPage, type CatalogPluginIcon, type CatalogSay } from "@molis-ai/molis-work-design-board";
 import { FOUNDATION_SPECIMEN_STYLES, renderFoundationSection } from "./foundation-specimens.js";
 import { CONDITIONS_SECTION_STYLES, renderConditionsSection } from "./condition-specimens.js";
@@ -59,30 +59,17 @@ function iconInventoryPlugins(say: CatalogSay): CatalogPluginIcon[] {
 }
 
 /**
- * The top strip and the bottom line exactly as the workbench composes them, on a strip of desk: the first place
- * (「项目 › 项目主页」), the tabs' place and the start page's ＋ with the project at the top; the work line with the one input
- * at the bottom. The start page opens with the same popover.
+ * The top strip and the bottom bar exactly as the workbench composes them (decision 101): the directory's switch, the way back, the
+ * tabs' place and the split above; the three circles, the one input and the tools below. Their panels open as in the product.
  */
 function renderBarSpecimen(lang: WebLocale = DEFAULT_WEB_LOCALE): string {
   const say = catalogBoardSay(lang), htmlLang = htmlLangFor(lang);
-  const primitives = { readText: say, escapeHtml, icon, htmlLang: () => htmlLang };
+  const primitives = { readText: say, escapeHtml, icon, htmlLang: () => htmlLang }, enabled = sampleProjectPlugins(), directory = builtinPluginDirectory();
   const project = { project_id: "project-demo", display_name: say("workbench.catalog-board.core.bar-demo-project") };
-  const monogram = renderProjectMonogram(project.display_name, project.project_id, escapeHtml);
-  const switchLabel = escapeHtml(say("workbench.catalog-board.core.bar-switch-project"));
-  const manageLabel = escapeHtml(say("workbench.catalog-board.core.bar-manage-projects"));
-  const homeLabel = escapeHtml(say("workbench.catalog-board.core.bar-project-home"));
-  const projectName = escapeHtml(project.display_name);
-  const projectMenu = `<div class="navigator-project-primary"><details class="navigator-project-menu" data-project-menu><summary class="navigator-project-selector" aria-label="${switchLabel}">${monogram}<strong>${projectName}</strong>${icon("chevron-down")}</summary><div class="navigator-project-menu-popover"><span>${switchLabel}</span><nav><a class="navigator-project-option is-current" href="#bar" aria-current="page"><span>${monogram}<strong>${projectName}</strong></span>${icon("check")}</a></nav><a class="navigator-project-manage" href="#bar">${icon("database")}<span>${manageLabel}</span></a>${renderPersonalMenuItems(primitives)}</div></details></div>`;
-  // The first place, 「项目 › 项目主页」 with ⌂ in it, as the project home's tab (§4「底栏第十三版」第 1 条).
-  const corner = `<div class="top-corner" data-top-corner><button type="button" class="top-corner-cell" aria-current="page" aria-expanded="false" aria-label="${projectName} › ${homeLabel}">${icon("home")}<span class="top-corner-project-name">${projectName}</span>${icon("chevron-right")}<span class="top-corner-page-name">${homeLabel}</span>${icon("chevron-down")}</button></div>`;
-  const strip = renderImmersiveHeader(primitives, [], {
-    corner,
-    enabled: sampleProjectPlugins(),
-    rail: renderPluginRail(primitives, sampleProjectPlugins(), builtinPluginDirectory()),
-    projectChrome: renderWorkspaceChrome(primitives, projectMenu), hostSurfaces: true,
-  });
-  const bar = renderWorkbenchBar(primitives);
-  return `<div class="mw-catalog-bar-stage" data-catalog-bar>${strip}${bar}</div>`;
+  const { renderProjectPanel } = createWorkbenchSettingsNavigation(primitives);
+  const bar = renderWorkbenchBar(primitives, { nav: { enabled, directory, hostSurfaces: true, rail: renderPluginRail(primitives, enabled, directory),
+    projects: renderProjectPanel(project, [project], "#bar"), personal: renderPersonalMenuItems(primitives) } });
+  return `<div class="mw-catalog-bar-stage" data-catalog-bar>${renderImmersiveHeader()}${bar}</div>`;
 }
 
 /** The board shows the bar in its own workbench context: the page the iframe below loads. */

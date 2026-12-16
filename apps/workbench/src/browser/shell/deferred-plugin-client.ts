@@ -293,7 +293,6 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
   };
   [
     document.querySelector<HTMLElement>("[data-tab-panes]"),
-    document.querySelector<HTMLElement>(".directory-content-scroll") || document.querySelector<HTMLElement>("[data-directory-panel]"),
     document.getElementById("side-panel"),
   ].forEach(addWatchTarget);
   document.querySelectorAll<HTMLElement>("[data-deferred-surface]").forEach((root) => {

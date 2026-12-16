@@ -7,15 +7,13 @@ export interface SwitcherRenderState {
   readonly query: string;
   readonly collapsedGroups: ReadonlySet<string>;
   readonly completedExpanded: boolean;
-  readonly exampleDismissed: boolean;
   readonly selectedKind: string;
-  readonly settingsHref: string;
 }
 
 function itemDot(resolved: MainlineResolvedItem | undefined, waiting: number): string {
   const state = resolved?.state ?? "ok";
   if (resolved?.presentation?.done) return icon("check");
-  return `<span class="top-corner-item-dot" data-waiting="${waiting > 0}" data-state="${state}" aria-hidden="true"></span>`;
+  return `<span class="ml-dot" data-waiting="${waiting > 0}" data-state="${state}" aria-hidden="true"></span>`;
 }
 
 function renderItemRow(
@@ -57,20 +55,6 @@ function renderItemRow(
   return `<div class="ml-item-row" data-ml-row="${e(itemId)}" data-current="${current}" data-state="${state}">`
     + `<button class="ml-item-pick" type="button" data-ml-pick="${e(itemId)}" data-state="${state}"${current ? ' aria-current="page"' : ""}>${itemDot(res, count.waiting)}<span class="ml-item-title" title="${e(title)}">${res?.presentation?.markup || e(title)}</span>${pinGlyph}${sub}${badge}</button>`
     + `<span class="ml-item-acts">${acts.join("")}</span></div>`;
-}
-
-function renderEmptyState(dismissed: boolean): string {
-  const example = dismissed ? "" : `<div class="ml-example-card" data-mainline-example>`
-    + `<div class="ml-example-head"><span class="ml-example-tag">${e(uiText.text("workbench.mainline.example-tag"))}</span><span>${e(uiText.text("workbench.mainline.example-name"))}</span></div>`
-    + `<div class="ml-example-acts">`
-    + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.example-create"), attrs: { "data-ml-example-create": "" } })
-    + renderButton({ variant: "ghost", size: "sm", label: uiText.text("workbench.mainline.example-dismiss"), attrs: { "data-ml-example-dismiss": "" } })
-    + `</div></div>`;
-  return `<div class="ml-empty" data-mainline-empty>`
-    + `<strong>${e(uiText.text("workbench.mainline.empty-title"))}</strong>`
-    + `<p>${e(uiText.text("workbench.mainline.empty-body"))}</p>`
-    + `<div class="ml-empty-actions">${renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.new-item"), attrs: { "data-ml-focus-create": "" } })}</div>`
-    + `${example}</div>`;
 }
 
 function renderGroupSection(group: MainlineGroup, state: SwitcherRenderState, needle: string): string {
@@ -119,10 +103,6 @@ export function renderMainlineSourceChips(state: Pick<SwitcherRenderState, "view
 
 export function renderMainlineSwitcherBody(state: SwitcherRenderState): string {
   const needle = state.query.trim().toLowerCase();
-  const hasItems = state.view.mainline.items.length > 0;
-  if (!hasItems && !needle) {
-    return renderEmptyState(state.exampleDismissed);
-  }
   const doneSet = new Set(state.view.mainline.completed);
   const recentIds = needle ? [] : state.view.mainline.recent.filter((id) => !doneSet.has(id)).slice(0, 3);
   const recentHtml = recentIds.length
@@ -137,20 +117,20 @@ export function renderMainlineSwitcherBody(state: SwitcherRenderState): string {
   return recentHtml + groupsHtml + doneHtml;
 }
 
-/** Permanent switcher frame mounted once per locale so search, 「项目主页」, create input, and 「项目设置」 never shift or detach on refresh. */
+/** How many matters are too many to find by eye. */
+const SEARCH_FROM = 8;
+
+/** The frame under the current project's row, mounted once so what is being written stays while the matters above it are read again. */
 export function renderMainlineSwitcherShell(state: SwitcherRenderState): string {
-  const isHome = state.view.mainline.current === null;
-  const search = `<div class="ml-search-wrap">${icon("search")}<input class="mw-input ml-search-input" type="search" data-mainline-search value="${e(state.query)}" placeholder="${e(uiText.text("workbench.mainline.search-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.search-placeholder"))}" autocomplete="off"></div>`;
-  const homeRow = `<button class="top-corner-page" type="button" data-corner-home data-ml-pick-home${isHome ? ' aria-current="page"' : ""}>${icon("home")}<span>${e(uiText.text("workbench.settings-navigation.project-home"))}</span></button>`;
-  const chips = renderMainlineSourceChips(state);
-  const createBox = `<div class="ml-create-box" data-ml-create-box>`
-    + `<form class="ml-create-form" data-ml-create-form>`
-    + `<input class="mw-input ml-create-input" type="text" data-mainline-create-input placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${e(uiText.text("workbench.mainline.new-item"))}" autocomplete="off">`
+  const placeholder = e(uiText.text("workbench.mainline.search-placeholder"));
+  const search = `<label class="ml-search-wrap" data-ml-search${mainlineSearchShown(state) ? "" : " hidden"}>${icon("search")}<input class="mw-input ml-search-input" type="search" data-mainline-search value="${e(state.query)}" placeholder="${placeholder}" aria-label="${placeholder}" autocomplete="off"></label>`;
+  const chips = renderMainlineSourceChips(state), name = e(uiText.text("workbench.mainline.new-item"));
+  const create = `<details class="ml-create" data-ml-create-box><summary class="mw-menu__item">${icon("plus")}<span>${name}</span></summary>`
+    + `<form class="ml-create-form" data-ml-create-form><input class="mw-input ml-create-input" type="text" data-mainline-create-input placeholder="${e(uiText.text("workbench.mainline.new-item-placeholder"))}" aria-label="${name}" autocomplete="off">`
     + renderButton({ variant: "secondary", size: "sm", label: uiText.text("workbench.mainline.create"), attrs: { type: "submit", "data-ml-create-submit": "" } })
-    + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></div>`;
-  const foot = `<div class="ml-foot-links">`
-    + `<button class="ml-foot-btn" type="button" data-mainline-organize-open>${icon("list")}<span>${e(uiText.text("workbench.mainline.organize"))}</span></button>`
-    + `<a class="ml-foot-btn" href="${e(state.settingsHref)}" data-directory-open="project-settings">${icon("tune")}<span>${e(uiText.text("workbench.settings-navigation.project-settings"))}</span></a>`
-    + `</div>`;
-  return `${search}${homeRow}<div class="ml-scroll" data-ml-scroll>${renderMainlineSwitcherBody(state)}</div>${createBox}${foot}`;
+    + `</form><div class="ml-source-chips" data-ml-source-chips${chips ? "" : " hidden"}>${chips}</div></details>`;
+  return `${search}<div class="ml-scroll" data-ml-scroll>${renderMainlineSwitcherBody(state)}</div>${create}`
+    + `<button class="mw-menu__item" type="button" data-mainline-organize-open>${icon("list")}<span>${e(uiText.text("workbench.mainline.organize"))}</span></button>`;
 }
+
+export const mainlineSearchShown = (state: Pick<SwitcherRenderState, "view" | "query">): boolean => Boolean(state.query) || state.view.mainline.items.length > SEARCH_FROM;

@@ -54,7 +54,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
   const { molisWorkRequest: request } = globalThis as typeof globalThis & { molisWorkRequest?: UiRequest };
   const live = new Set<() => void>(), baseKey = `molis.work-line.parked:${document.body.dataset.projectId ?? ""}`;
   let key = baseKey;
-  const side = document.querySelector<HTMLElement>("[data-side-parked]"), tab = document.querySelector<HTMLElement>('[data-side-tab="conversation"]');
+  const side = document.querySelector<HTMLElement>("[data-side-parked]"), tab = document.querySelector<HTMLElement>('[data-side-tool="conversation"]');
   const draw = (slot: HTMLElement, card: EventCardOpen, parked: boolean, page = false): EventCardHandle => {
     // (`park` is declared below: a card in a tab is parked by its own button.)
     slot.innerHTML = page ? renderEventPage({ id: line.keyOf(card.subject), place: host.placeName?.() ?? "" }) : renderEventCard({ id: line.keyOf(card.subject), facts: "", parked, ...(parked ? { title: card.title, mark: card.mark } : {}),
@@ -225,15 +225,17 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
   let parked: Array<{ card: EventCardOpen; slot: HTMLElement; handle: EventCardHandle }> = [];
   // Only which events were parked is kept, never their names: after a reload a card is named once the line shows its event again (WLN-28).
   const keep = () => { try { localStorage.setItem(key, JSON.stringify(parked.map(one => ({ subject: one.card.subject, composed: one.card.composed })))); } catch { /* this viewer's convenience only */ } };
-  // The page is offered while a card is parked, and until the person leaves it once it is empty.
+  // The block's tool stands in the bar while a card is parked.
   // (Lists parked there are the lists' own: they stand in the same page, so the page counts what stands in it.)
   const showSide = () => {
     const none = !side?.querySelector(":scope > .side-parked-card");
-    if (tab) tab.hidden = none && tab.getAttribute("aria-selected") !== "true";
+    if (tab) tab.hidden = none;
     if (side) side.dataset.empty = String(none);
+    // The last one left: the block has nothing to say.
+    if (none) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "conversation", close: true }, cancelable: true }));
   };
   // A composed display is read while it can be seen: the cards read theirs when the page they stand on is shown.
-  document.addEventListener("molis:side-shown", event => { showSide(); if ((event as CustomEvent<{ tab?: string }>).detail?.tab === "conversation") for (const one of parked) one.handle.update(); });
+  document.addEventListener("molis:side-shown", event => { if ((event as CustomEvent<{ tab?: string }>).detail?.tab === "conversation") for (const one of parked) one.handle.update(); });
   const park = (card: EventCardOpen, open = true) => {
     if (!side || !tab) return;
     const at = line.keyOf(card.subject);

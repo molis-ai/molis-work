@@ -115,7 +115,7 @@ async function stagePageSelection(context: WebRequestContext, project: LocalHost
   const reader = stageObjectAction(owner.entry.manifest);
   const manifestViews = owner.entry.manifest.ui.views ?? [];
   const opening = stageOpeningView(owner.entry.manifest);
-  const slot = target_slot_id === "workbench.directory" ? "navigator" : target_slot_id === "workbench.side" ? "side" : undefined;
+  const slot = target_slot_id === "workbench.side" ? "side" : undefined;
   const candidates = manifestViews.filter(view => view.slot === slot && (view.contribution_id ?? owner.entry.manifest.plugin_uuid + "." + view.view_id) === contribution_id);
   const mountedView = target_slot_id === "workbench.main" || target_slot_id === "workbench.overlay" ? opening
     : candidates.find(view => view.view_id === surface) ?? (candidates.length === 1 ? candidates[0] : undefined);

@@ -145,40 +145,19 @@ export const createMembership = (host: MembershipHost) => {
     const container = rail(),
       incoming = rail(next);
     if (!container || !incoming) return;
-    const isRailItem = (node: Element): node is HTMLElement =>
-      Boolean(node?.classList?.contains("plugin-rail-tile") || node?.classList?.contains("plugin-rail-subgroup"));
-    const liveTiles = new Map(tiles().map((tile) => [tile.dataset.pluginTile, tile]));
-    const liveSubgroups = [...container.querySelectorAll<HTMLElement>(":scope > .plugin-rail-subgroup")];
-    const desired = [...incoming.children].filter(isRailItem).map((mate) => {
-      if (mate.classList.contains("plugin-rail-tile")) {
-        const id = mate.dataset.pluginTile;
-        const live = liveTiles.get(id);
-        if (live) {
-          liveTiles.delete(id);
-          patchTile(live, mate);
-          return live;
-        }
-        return document.importNode(mate, true);
-      }
-      const matchIndex = liveSubgroups.findIndex((node) => node.textContent === mate.textContent);
-      if (matchIndex >= 0) {
-        const [live] = liveSubgroups.splice(matchIndex, 1);
-        attrs(live, mate);
-        return live;
-      }
-      return document.importNode(mate, true);
+    const live = new Map(tiles().map((tile) => [tile.dataset.pluginTile, tile]));
+    const desired = [...incoming.children].map((mate) => {
+      const tile = live.get((mate as HTMLElement).dataset.pluginTile);
+      if (!tile) return document.importNode(mate, true);
+      live.delete(tile.dataset.pluginTile);
+      patchTile(tile, mate as HTMLElement);
+      return tile;
     });
-    for (const stale of liveTiles.values()) stale.remove();
-    for (const stale of liveSubgroups) stale.remove();
-    const anchor = container.querySelector<HTMLElement>(":scope > [data-rail-tools-toggle]") || null;
-    let cursor = container.querySelector<HTMLElement>(":scope > .plugin-rail-group")?.nextElementSibling || container.firstElementChild;
+    for (const stale of live.values()) stale.remove();
+    let cursor = container.firstElementChild;
     for (const node of desired) {
-      while (cursor && cursor !== anchor && !isRailItem(cursor as HTMLElement)) cursor = cursor.nextElementSibling;
-      if (cursor === node) {
-        cursor = cursor.nextElementSibling;
-        continue;
-      }
-      container.insertBefore(node, cursor && cursor !== anchor ? cursor : anchor);
+      if (cursor === node) cursor = cursor.nextElementSibling;
+      else container.insertBefore(node, cursor);
     }
   };
   // The stage pages that came with a plugin are put in the pool (they load their client when first shown, as every deferred

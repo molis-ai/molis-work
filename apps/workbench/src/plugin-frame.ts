@@ -18,7 +18,6 @@ function sheetLinks(bundle: string): string {
 
 /** HTML from a plugin remains inert data until placed in its opaque frame, including closing-script sequences. */
 export function renderPluginFrameSurface(html: string, id: string, title: string, hidden = true, settings = false, bundle = id, mount?: UiClientMount, pluginId?: string, producer?: string, integrated = false, installed?: { readonly owner: string; readonly page: string }, help?: UiHelpDeclaration, settingsFrame?: { readonly routePrefix?: string; readonly styleFeatures?: readonly string[]; readonly static?: boolean }): string {
-  const directory = mount?.target_slot_id === "workbench.directory";
   const settingsSlot = mount?.target_slot_id === "workbench.settings";
   const metadata = mount
     ? ` data-plugin-client="${escapeHtml(bundle)}" data-plugin-owner="${escapeHtml(pluginId ?? "")}" data-plugin-contribution="${escapeHtml(mount.contribution_id)}" data-plugin-surface="${escapeHtml(mount.surface)}" data-plugin-slot="${escapeHtml(mount.target_slot_id)}"${producer ? ` data-plugin-producer="${escapeHtml(producer)}"` : ""}`
@@ -29,13 +28,12 @@ export function renderPluginFrameSurface(html: string, id: string, title: string
   const settingsAttrs = settingsSlot
     ? `${settingsFrame?.routePrefix !== undefined ? ` data-settings-route-prefix="${escapeHtml(settingsFrame.routePrefix)}"` : ""}${settingsFrame?.static ? ' data-plugin-static="true"' : ""}`
     : "";
-  const resolvedHelp = help ?? (!directory && !settingsSlot && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
+  const resolvedHelp = help ?? (!settingsSlot && !installed ? WORKBENCH_SURFACE_CATALOG.find(entry => entry.manifest.plugin_uuid === pluginId)?.manifest.ui.help : undefined);
   const helpNode = resolvedHelp ? `<script type="application/json" data-plugin-help>${JSON.stringify(resolvedHelp).replaceAll("<", "\\u003c")}</script>` : "";
   const features = (settingsFrame?.styleFeatures ?? []).map(feature => `<link rel="stylesheet" href="/assets/molis-work-plugins/feature-${encodeURIComponent(feature)}.css">`).join("");
   const content = mount && !integrated ? html.replace(/^(\s*<[a-z][a-z0-9-]*)\b/u, "$1 data-ui-client-root") : html;
-  const surfaceAttr = directory ? `data-directory-panel="${escapeHtml(id)}"` : settingsSlot ? `data-settings-surface="${escapeHtml(id)}"` : `data-work-surface="${escapeHtml(id)}"`;
-  const styleAttr = directory ? ' style="position:relative;height:100%;overflow:hidden"' : "";
-  return `<section class="${directory ? "desktop-directory-panel" : "desktop-work-surface"} plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${integrated ? " data-plugin-integrated" : ""}${styleAttr}${!settingsSlot && settings ? ` data-settings-page="${escapeHtml(id)}"` : ""}${settingsSlot ? "" : " data-deferred-surface"}${hidden ? " hidden" : ""}><script type="application/json" data-plugin-document>${JSON.stringify(features + sheetLinks(bundle) + content).replaceAll("<", "\\u003c")}</script>${helpNode}</section>`;
+  const surfaceAttr = settingsSlot ? `data-settings-surface="${escapeHtml(id)}"` : `data-work-surface="${escapeHtml(id)}"`;
+  return `<section class="desktop-work-surface plugin-stage-shell" ${surfaceAttr} data-work-surface-label="${escapeHtml(title)}"${metadata}${installedSource}${settingsAttrs}${integrated ? " data-plugin-integrated" : ""}${!settingsSlot && settings ? ` data-settings-page="${escapeHtml(id)}"` : ""}${settingsSlot ? "" : " data-deferred-surface"}${hidden ? " hidden" : ""}><script type="application/json" data-plugin-document>${JSON.stringify(features + sheetLinks(bundle) + content).replaceAll("<", "\\u003c")}</script>${helpNode}</section>`;
 }
 
 let client: string | undefined;

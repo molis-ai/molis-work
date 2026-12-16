@@ -63,7 +63,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
   .mw-navigation-loading { position: fixed; z-index: 1000; top: 8px; right: 12px; display: inline-flex; padding: 4px; border-radius: 50%; background: var(--paper); color: var(--muted); pointer-events: none; }
   body[data-navigation-pending="true"] a[aria-busy="true"] { color: var(--blue-dark); }
 
-
   .app { grid-template-rows: 48px minmax(0, 1fr); }
   .topbar {
     border-bottom-color: var(--line);
@@ -83,13 +82,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
   .project-context { padding: 0 12px 0 16px; color: var(--ink-soft); }
   .project-context strong, .project-context span { overflow: hidden; text-overflow: ellipsis; }
   .project-context a { color: var(--blue-dark); }
-  .navigator-project {
-    padding: 8px 12px 8px;
-    border-bottom-color: var(--line);
-    background: color-mix(in srgb, var(--paper) 58%, var(--rail));
-    gap: 4px;
-  }
-  .navigator-project-primary > strong { color: var(--ink); font-size: 12px; font-weight: var(--weight-control, 500); letter-spacing: -.01em; }
   .top-action {
     height: 30px;
     margin-right: 8px;
@@ -166,7 +158,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
   }
   body[data-desktop-shell="true"] .desktop-pane-header--navigator { min-height: 34px; padding-inline: 12px; }
   body[data-desktop-shell="true"] .desktop-pane-header--navigator strong { color: var(--muted); font-size: 11px; font-weight: var(--weight-control, 500); letter-spacing: .02em; }
-  body[data-desktop-shell="true"] .tree-pane { grid-template-rows: auto 34px auto minmax(0, 1fr) 46px; }
   body[data-desktop-shell="true"] .document-pane { position: relative; }
   body[data-desktop-shell="true"] .document-pane > .desktop-pane-header {
     position: sticky;
@@ -269,11 +260,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
     color: var(--ink);
     background: var(--paper);
     box-shadow: var(--lift-1);
-  }
-  .tree-pane {
-    grid-template-rows: auto auto minmax(0, 1fr) 42px;
-    border-right-color: var(--line);
-    background: var(--rail);
   }
   .tree-chrome, .tree-footer {
     border-color: var(--line);
@@ -441,8 +427,6 @@ export const FOUNDATION_STYLES = `${renderSkinScope(BASELINE_SKIN, true)}${FOUND
   .navigator-group--waiting > header i { color: var(--faint); }
   .navigator-group--blocked > header i { color: var(--red); background: var(--red); border-color: var(--red); }
   .navigator-group--done > header i { color: var(--faint); background: var(--faint); border-color: var(--faint); }
-
-  .tree-pane[data-navigator-view="graph"] .tree-scroll { padding: 0; overflow: hidden; }
 
   /* Form fields and floating surfaces: one border, corner and ground. */
   .tree-search input,

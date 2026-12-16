@@ -3,13 +3,13 @@ import test from "node:test";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { shippedPagePack } from "../../../../tests/fixtures/page-text-packs.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DEMO_PROJECT_ID, LocalProjectDatabase, seedDemoBoard } from "@molis-ai/molis-work-app-local-host";
 import { createFeedContentHandlers, feedManifest, type FeedSourceRecord } from "@molis-ai/molis-work-plugin-feed";
-import { createDemoFeedApplication } from "../../../../tests/fixtures/feed-assembly.js";
+import { createDemoFeedApplication } from "./fixtures/feed-assembly.js";
 
 test("Feed lists the five newest active articles per source, in source order, and counts only offered rows", async t => {
   t.after(installTextForTest({ locale: "en", packs: [shippedPagePack("workbench", "en"), shippedPagePack("feed", "en")] }));

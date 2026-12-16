@@ -171,14 +171,14 @@ interface PlacedPluginDeclarations {
   readonly workbench?: { readonly contributions: readonly { readonly descriptor: { readonly surfaces?: readonly { readonly target_slot_id: string }[] } }[] };
 }
 /**
- * Whether a plugin has a place in the work area: its Manifest declares a `navigator` or `stage` view (every built-in with a main or
- * directory surface does, and a plugin installed at run time has only its Manifest), or a built-in's client registration has such a
+ * Whether a plugin has a place in the work area: its Manifest declares a `navigator` or `stage` view (every built-in with a main
+ * surface does, and a plugin installed at run time has only its Manifest), or a built-in's client registration has such a
  * surface.
  */
 function hasWorkAreaPlace(entry: PlacedPluginDeclarations): boolean {
   return entry.manifest.ui.views?.some((view) => view.slot === "navigator" || view.slot === "stage") === true
     || (entry.workbench?.contributions ?? []).flatMap((contribution) => contribution.descriptor.surfaces ?? [])
-      .some((surface) => surface.target_slot_id === "workbench.main" || surface.target_slot_id === "workbench.directory");
+      .some((surface) => surface.target_slot_id === "workbench.main");
 }
 
 export function sideOpenedPlugins(entries: readonly PlacedPluginDeclarations[] = SHIPPED_WORKBENCH_PARTS): Record<string, string> {

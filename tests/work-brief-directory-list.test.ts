@@ -6,10 +6,10 @@ import { join } from "node:path";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
 import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createWorkBriefPlugin, workBriefActions } from "@molis-ai/molis-work-plugin-work-brief";
-import { createPresentationHandlers } from "../dist/presentation.js";
-import { BriefStore } from "../dist/store.js";
-import { ownerSyncFixture } from "../../../../tests/fixtures/plugin-sync-stores.js";
-import { chinesePagePacks } from "../../../../tests/fixtures/page-text-packs.js";
+import { createPresentationHandlers } from "../plugins/native/work-brief/dist/presentation.js";
+import { BriefStore } from "../plugins/native/work-brief/dist/store.js";
+import { ownerSyncFixture } from "./fixtures/plugin-sync-stores.js";
+import { chinesePagePacks } from "./fixtures/page-text-packs.js";
 
 test("the directory places the home brief among dated topics and marks attention on the current version", async t => {
   const home = await mkdtemp(join(tmpdir(), "work-brief-directory-"));

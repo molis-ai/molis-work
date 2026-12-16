@@ -239,12 +239,16 @@ export function createPanes(
   phoneWidth.addEventListener("change", onPhoneWidth);
   const layoutSplits = () => {
     syncSplitSizes(
-      (workspace.state.solo && !workspace.ops.soloSide(workspace.state)
+      (workspace.state.solo
         ? { paneId: workspace.state.solo.paneId }
         : workspace.state.layout.tree)!,
     );
     markNarrow();
     markHiddenPanes();
+    // A sheet that reaches the bottom bar shares that edge with it (styles/workbench-frame.ts).
+    const foot = workspace.panesEl.getBoundingClientRect().bottom - 2;
+    for (const pane of workspace.panesEl.querySelectorAll<HTMLElement>(":scope > [data-tab-pane]"))
+      pane.toggleAttribute("data-at-foot", pane.getBoundingClientRect().bottom >= foot);
   };
   const paneFrameKey = (pane: Pane) => {
     // A plugin's own page has a saved tab too, even though activeTabId is null.

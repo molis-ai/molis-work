@@ -178,6 +178,8 @@ export function createTabWorkspace(host: TabHost) {
       goHistory() {
         return false;
       },
+      shownPlugins: () => [],
+      front: () => ({ plugin: null, item: null }),
       shownPlugin() {
         return null;
       },
@@ -706,7 +708,6 @@ export function createTabWorkspace(host: TabHost) {
     // Only the plugin asked for: open its page, if this project offers it (its menu lists the plugins it has on).
     if (requestedPlugin && !requestedItem && !requestedRecord && placeOf(requestedPlugin)) {
       if (requestedPlugin === "home" || offeredPlugin(requestedPlugin)) {
-        if (ops.soloSide(state)) ops.toggleSolo(state);
         column = "main";
         ops.setExclusive(state, null);
         const opened = !plugins.recall(requestedPlugin) && ops.openPlugin(state, requestedPlugin);
@@ -1589,7 +1590,6 @@ export function createTabWorkspace(host: TabHost) {
     matchFileHandlers,
     openFileWithHandler,
     pluginTitle: ops.pluginTitle,
-    startPage: menus.startPage,
     leavePlugin: places.leavePlugin,
     closeCover: places.closeCover,
     openCover: places.openCover,
@@ -1598,8 +1598,16 @@ export function createTabWorkspace(host: TabHost) {
     coverPlace: places.restoredCoverPlace,
     goHistory: places.goHistory,
     shownPlugin: () => (state.exclusive ? null : ops.shownPlugin(ops.focused(state))),
-    // The plugin whose own page the focused pane shows: none while a tab or a cover is what shows.
-    pagePlugin: () => (state.exclusive || ops.focused(state)?.activeTabId ? null : ops.shownPlugin(ops.focused(state))),
+    /** Every plugin a pane in sight shows, the left one first: what the directory lists. */
+    shownPlugins: () => {
+      const inSight = panes.narrow() || state.solo ? [ops.focused(state)] : [...state.panes].sort((a, b) => ops.paneNumber(state, a.id) - ops.paneNumber(state, b.id));
+      return [...new Set(inSight.map((pane) => ops.shownPlugin(pane)))];
+    },
+    front: () => {
+      const tab = ops.activeTab(state),
+        plugin = state.exclusive ? null : ops.shownPlugin(ops.focused(state));
+      return { plugin, item: (tab?.kind === "item" ? tab.itemId : plugin && openRecords[plugin]) || null };
+    },
     exclusive: () => state.exclusive,
     isExclusive: () => Boolean(state.exclusive),
     state: () => state,

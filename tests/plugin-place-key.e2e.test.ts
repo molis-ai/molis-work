@@ -483,14 +483,16 @@ test("91B-0b a live item moves both ways, keeps editing and ignores a late start
   // An editing probe in the real opaque document, including a composition and a non-empty scroll range.
   await frame.evaluate(`(() => {
     window.editor = document.body.appendChild(document.createElement('textarea'));
-    editor.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px';
+    editor.style.cssText = 'position:fixed;top:10px;left:10px;width:150px;height:60px;z-index:2147483647';
     editor.value = '草稿\\n'.repeat(30);
-    editor.focus(); editor.setSelectionRange(0,0);
     window.compositions = [];
     editor.addEventListener("compositionstart", () => compositions.push("start"));
     editor.addEventListener("compositionend", event => compositions.push(event.data));
     window.savedHost = pageHost;
   })()`);
+  // A real press puts the focus in the frame: a cross-origin frame cannot take it with focus() alone.
+  await frame.click("textarea");
+  await frame.evaluate("editor.setSelectionRange(0,0)");
   const compose = async () => {
     await frame.frameCommand("Input.imeSetComposition", { text: "wen", selectionStart: 3, selectionEnd: 3 });
     await frame.frameCommand("Input.insertText", { text: "文" });

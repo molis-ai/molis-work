@@ -19,7 +19,7 @@ export const mountDirectory = (page: Pick<Shell, "route" | "treePane" | "workspa
     route: page.route,
     open: () => page.workspace.dataset.directory !== "closed" && page.treePane.dataset.desktopDirectory === "root",
     places: () => ({
-      home: { surface: "home", name: globalThis.t.text("workbench.immersive-navigation.project-home") },
+      home: { surface: "home", name: page.tabWorkspace?.homeName() ?? "" },
       personal: personal(),
       groups: (page.tabWorkspace?.shownPlugins() ?? []).filter((surface) => surface !== "home").map(place),
     }),

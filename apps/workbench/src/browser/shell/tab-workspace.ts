@@ -179,6 +179,7 @@ export function createTabWorkspace(host: TabHost) {
         return false;
       },
       shownPlugins: () => [],
+      homeName: () => "",
       front: () => ({ plugin: null, item: null }),
       shownPlugin() {
         return null;
@@ -227,7 +228,9 @@ export function createTabWorkspace(host: TabHost) {
   const PLUGIN_TAB_TITLES: Record<string, string> = Object.create(null);
   const refreshPluginTitles = () => {
     for (const id of Object.keys(PLUGIN_TAB_TITLES)) delete PLUGIN_TAB_TITLES[id];
-    PLUGIN_TAB_TITLES.home = globalThis.t.text("workbench.immersive-navigation.project-home");
+    PLUGIN_TAB_TITLES.home = globalThis.t.text(
+      getProjectId() === "personal" ? "workbench.placement.personal-home" : "workbench.immersive-navigation.project-home",
+    );
     PLUGIN_TAB_TITLES.market = globalThis.t.text("workbench.tab-workspace.plugin-market");
     document.querySelectorAll<HTMLElement>("[data-work-surface]").forEach((surface) => {
       const id = surface.dataset.workSurface;
@@ -1595,6 +1598,7 @@ export function createTabWorkspace(host: TabHost) {
       const inSight = panes.narrow() || state.solo ? [ops.focused(state)] : [...state.panes].sort((a, b) => ops.paneNumber(state, a.id) - ops.paneNumber(state, b.id));
       return [...new Set(inSight.map((pane) => ops.shownPlugin(pane)))];
     },
+    homeName: () => ops.pluginTitle("home")!,
     front: () => {
       const tab = ops.activeTab(state),
         plugin = state.exclusive ? null : ops.shownPlugin(ops.focused(state));

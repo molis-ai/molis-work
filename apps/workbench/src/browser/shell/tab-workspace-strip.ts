@@ -494,9 +494,10 @@ export function createStrip(
       tab.classList.add("is-active");
       tab.setAttribute("aria-current", "page");
     }
-    const name = globalThis.t.text("workbench.immersive-navigation.project-home");
-    tab.innerHTML = '<button class="tab-item-trigger" type="button"><svg class="tab-item-icon" aria-hidden="true"><use href="#icon-home"></use></svg><span class="tab-item-name"></span></button>';
+    const name = workspace.ops.pluginTitle("home")!;
+    tab.innerHTML = '<button class="tab-item-trigger" type="button" role="tab" aria-selected="' + String(on) + '"><svg class="tab-item-icon" aria-hidden="true"><use href="#icon-home"></use></svg><span class="tab-item-name"></span></button>';
     tab.querySelector<HTMLElement>(".tab-item-name")!.textContent = tab.title = name;
+    tab.querySelector<HTMLElement>(".tab-item-trigger")!.tabIndex = on ? 0 : -1;
     return tab;
   };
   const activate = (paneId: string, tabId?: string) => {
@@ -531,22 +532,25 @@ export function createStrip(
     )?.querySelector<HTMLElement>('.tab-item-trigger[aria-selected="true"]');
     if (selected) {
       selected.focus({ preventScroll: true });
-      scrollTabIntoStrip(selected.closest<HTMLElement>("[data-tab-id]")!);
+      scrollTabIntoStrip(selected.closest<HTMLElement>(".tab-item")!);
       return;
     }
   };
+  const openHome = (paneId: string) => {
+    workspace.state.focusedPaneId = paneId;
+    workspace.host.openEntry?.("home");
+  };
   const handleStripKey = (paneId: string, event: KeyboardEvent) => {
-    if (!paneId || (event.target as HTMLElement).closest<HTMLElement>("[data-tab-close], [data-tab-group-toggle], [data-tab-pane-close]"))
-      return;
-    const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-id]");
+    if (!paneId || (event.target as HTMLElement).closest<HTMLElement>("[data-tab-close], [data-tab-group-toggle]")) return;
+    const tab = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-id], [data-tab-home]");
     if (!tab) return;
     const strip = tab.closest<HTMLElement>(".tab-strip")!;
-    const tabs = [...strip.querySelectorAll<HTMLElement>("[data-tab-id]")].filter((node) => node.getClientRects().length);
+    const tabs = [...strip.querySelectorAll<HTMLElement>("[data-tab-id], [data-tab-home]")].filter((node) => node.getClientRects().length);
     const index = tabs.indexOf(tab);
     let target = null;
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       event.preventDefault();
-      workspace.menus.openTabMenu(paneId, tab, tab.dataset.tabId);
+      if (tab.dataset.tabId) workspace.menus.openTabMenu(paneId, tab, tab.dataset.tabId);
       return;
     }
     if (event.key === "ArrowRight") target = tabs[(index + 1) % tabs.length];
@@ -556,11 +560,13 @@ export function createStrip(
     if (event.key === "Enter" || event.key === " ") target = tab;
     if (event.key === "Delete") {
       event.preventDefault();
+      if (!tab.dataset.tabId) return;
       workspace.places.closeTabBack(paneId, tab.dataset.tabId);
       focusActiveTab();
     } else if (target) {
       event.preventDefault();
-      activate(paneId, target.dataset.tabId);
+      if (target.dataset.tabId) activate(paneId, target.dataset.tabId);
+      else openHome(paneId);
       focusActiveTab();
     }
   };
@@ -602,8 +608,7 @@ export function createStrip(
       return true;
     }
     if ((event.target as HTMLElement).closest<HTMLElement>("[data-tab-home]")) {
-      workspace.state.focusedPaneId = paneId;
-      workspace.host.openEntry?.("home");
+      openHome(paneId);
       return true;
     }
     const toggle = (event.target as HTMLElement).closest<HTMLElement>("[data-tab-group-toggle]");

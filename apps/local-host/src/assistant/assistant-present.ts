@@ -1,12 +1,18 @@
+import { personalInputText } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantTokenUsage } from "./assistant-usage-ledger.js";
-import { workPartition } from "./assistant-service-shared.js";
+import { workPartition, type AssistantServicePorts } from "./assistant-service-shared.js";
+import { actionKey, actionReference } from "./assistant-round-actions.js";
+import { hostLog } from "../host-log.js";
+import { activeLocale } from "../web-locale.js";
+import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { directoryKey, roundMaterialId } from "./assistant-method-materials.js";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { AGENT_TOOLS } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, ROUND_TEXT_READER } from "@molis-ai/molis-work-service-agent-host";
+import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity, AgentTurnView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import type { AgentRecoveryReport, AgentRunView, AgentStopCategory, AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { failedStep } from "./activity-failure.js";
-import type { AssistantActivity, AssistantRecovery, AssistantWorkState, AssistantWorkObject, AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantMaterialVersion, type AssistantActivity, type AssistantRecovery, type AssistantWorkState, type AssistantWorkObject, type AssistantRoundDiagnostics } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { StoredRound, StoredWork } from "./assistant-store.js";
 import { desktopVerb } from "./desktop-activity.js";
 import { readWorkbenchText } from "../ui-error-words.js";
@@ -30,19 +36,39 @@ export function stateOf(phase: AgentRunView["phase"] | null | undefined, recover
 
 /** Titles of the capabilities a scope offered at its latest round start, to name them in the activity. */
 export type CapabilityTitles = Map<string, { title: string; provider: string }>;
+export const activityLocale = (work: StoredWork) => JSON.stringify([workPartition(work), activeLocale()]);
 
-/**
- * After the runtime compacts a long work, earlier replies reach the model labelled “[retained assistant …]” or
- * “[historical … run:…]”, and it sometimes opens its answer with them. They are the runtime's bookkeeping, not
- * something said to the person: labels at the very start of a reply are dropped, and a reply that was only labels goes.
- * 兜底（决定 90）：SDK 的历史整理标签只有文本；这里只清理显示副本，不从标签推断状态或权限。
- */
-const RUNTIME_LABELS = /^(?:[^\S\n]*\[(?:retained|historical) [^\]\n]*\][^\S\n]*\n?)+/;
-export function spokenTurns<T extends { kind: string; text: string }>(turns: readonly T[]): T[] {
-  return turns.flatMap(turn => {
-    if (turn.kind !== "assistant" || !RUNTIME_LABELS.test(turn.text)) return [turn];
-    const text = turn.text.replace(RUNTIME_LABELS, "");
-    return text.trim() ? [{ ...turn, text }] : [];
+/** Scope display names to this language and exact installation. A plain id is sufficient only if unambiguous. */
+export async function activityTitles(ports: AssistantServicePorts, work: StoredWork, views: readonly ActionView[]): Promise<CapabilityTitles> {
+  // A broken locale pack must not prevent the work from starting. The
+  // owner's declared names remain available when its translation cannot load.
+  let labels;
+  try { labels = await ports.activityWords?.(work, views); }
+  catch (error) { hostLog.warn("assistant", "activity_words_unavailable", error); }
+  const titles: CapabilityTitles = new Map(), seen = new Set<string>();
+  for (const view of views) {
+    const words = { title: labels?.titles.get(view) ?? view.action.title, provider: labels?.providers.get(view) ?? view.provider.title };
+    titles.set(actionKey(actionReference(view)), words);
+    if (seen.has(view.capability_id)) titles.delete(view.capability_id);
+    else titles.set(view.capability_id, words);
+    seen.add(view.capability_id);
+  }
+  return titles;
+}
+
+/** The Host knows its own opening and the runtime identifies empty self-notices.
+ * The words of a person, report or model can quote any protocol verbatim. */
+export function spokenTurns(turns: readonly AgentTurnView[], round: Pick<StoredRound, "opening" | "written_by" | "handover">, opening: string): AgentTurnView[] {
+  const first = round.handover || round.opening || round.written_by === "host"
+    ? turns.findIndex(turn => turn.kind === "user" && !turn.steer) : -1;
+  return turns.flatMap((turn, index) => {
+    if (round.opening?.kind === "subtask-update" && turn.kind === "notice" && turn.self_update && !turn.text) return [];
+    if (turn.steer && (turn.kind === "user" || turn.kind === "notice")) {
+      const text = personalInputText(turn.text, turn.steer);
+      if (text !== undefined) return [{ ...turn, kind: "user" as const, text }];
+    }
+    // The HTTP renderer adds localized HTML without mutating the frozen events.
+    return [index === first ? { ...turn, text: opening } : { ...turn }];
   });
 }
 
@@ -187,30 +213,52 @@ const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERB
 /** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */
 const PLAN_STEP_TOOLS: ReadonlySet<string> = new Set(AGENT_TOOLS.filter(entry => entry.origin === "plan-step").flatMap(entry => [entry.name, entry.runtime_name ?? entry.name]));
 
+function readTarget(id: string | undefined, materials?: StoredRound["materials"]) {
+  if (!id) return "";
+  const key = directoryKey(id);
+  if (key) return readWorkbenchText(key);
+  const index = materials?.findIndex(entry => roundMaterialId("material", entry.material_id) === id);
+  if (!materials || index === undefined || index < 0) return "";
+  const item = materials[index]!;
+  if (!materials.some(other => other !== item && other.title === item.title)) return item.title;
+  const edition = assistantMaterialVersion(materials, index);
+  const label = edition !== undefined
+    ? readWorkbenchText("workbench.assistant-source.version", undefined, [{ name:"version", kind:"text", text:edition }])
+    : readWorkbenchText("workbench.assistant-source.attachment", undefined, [{ name:"n", kind:"number", number:index + 1, style:"decimal" }]);
+  return `${item.title} · ${label}`;
+}
+
 /** Activity in the person's terms: what was looked up, read or changed — not the tool log. */
-export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false): AssistantActivity[] {
+export function presentActivity(activity: readonly AgentToolActivity[], titles: CapabilityTitles | undefined, ended = false, materials?: StoredRound["materials"]): AssistantActivity[] {
   return activity.flatMap(item => {
     if (item.name === "reasoning" || item.name === "context-remaining") return [];
     // Sub-task traffic, messages to other sessions and task-board steps are not the assistant's own steps: the panel gets
     // their words with the subagent / board surface (43-1), not as raw tool names.
     if (item.name === "dispatch-subagent" || item.name === "await-subagents" || item.name === "steer-subagent"
       || item.name === "session-send" || item.name.startsWith("board-") || PLAN_STEP_TOOLS.has(item.name)) return [];
-    const verb = desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
-    const isCapability = verb === "read" || verb === "change" || verb === "suggest";
-    const named = isCapability ? titles?.get(item.target) : undefined;
-    const target = isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
+    const source = item.name === ROUND_TEXT_READER;
+    const verb = item.skill ? "skill" : source ? "read" : desktopVerb(item, ACTIVITY_VERBS[item.name] ?? item.name);
+    const isCapability = !source && (verb === "read" || verb === "change" || verb === "suggest");
+    const named = isCapability ? titles?.get(item.provider_id ? actionKey({ capability_id: item.target, provider_id: item.provider_id }) : item.target) : undefined;
+    const target = item.skill ? item.skill.name ?? "" : source ? readTarget(item.read_material_id, materials) : isCapability ? (named ? `${named.provider} · ${named.title}` : "") : item.target;
     // Sent and not finished: it may have happened, so it is neither done nor a failure to retry.
     const uncertain = item.state === "failed" && (item.error_code === "EFFECT_RECONCILE_REQUIRED" || item.error_code === "actions.outcome_unknown");
     const reason = item.state === "failed" && !uncertain ? (item.failure_reason ?? failureReason(item)) : undefined;
-    // A round that is over has nothing still going on: a step it never closed is one whose outcome nobody recorded.
+    // A step without a receipt is unknown when its round ends. Background child
+    // receipts arrive independently, joined by attempt in assistantChildActivity.
     const state = uncertain || (ended && item.state === "started") ? "unknown" as const : item.state;
-    const { detail, failure } = failedStep(item);
+    // invoke-skill can return the inline method body even when the invocation
+    // itself failed. Only an actual tool error is a diagnostic in that case.
+    const { detail, failure } = item.skill && !item.error_code ? {} : failedStep(item);
     const capability = isCapability && item.target ? { capability_id: item.target } : {};
-    const answer = verb === "ask" && item.state === "completed" ? answerOf(item.output) : "";
+    const answer = verb === "ask" && item.state === "completed"
+      ? item.answers?.map(group => group.length === 1 ? group[0] : format.list.text([...group])).filter(Boolean).join("\n")
+      : undefined;
     const code = state === "failed" && item.error_code ? { error_code: item.error_code } : {};
-    return [{ call_id: item.call_id, verb, target, state, ...capability, ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
+    return [{ call_id: item.call_id, verb, ...(item.child_run ? { child_run: item.child_run, target: "" } : { target }), state, ...capability, ...(named ? { provider: named.provider } : {}),
+      ...(item.skill ? { skill: item.skill } : {}), ...(item.read_material_id ? { read_material_id: item.read_material_id } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}), ...(failure ? { failure } : {}), ...code, ...(answer ? { answer } : {}),
       ...memoryActivityResult(item),
-      ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
+      ...(item.at ? { at: item.at } : {}), ...(item.sequence !== undefined ? { sequence: item.sequence } : {}) }];
   });
 }
 
@@ -227,18 +275,6 @@ function failureReason(item: AgentToolActivity): AssistantActivity["reason"] {
   if (item.error_code && WITHDRAWN.has(item.error_code)) return "unavailable";
   // Anything else, an input refused before anyone was asked among it, is a plain failure the round can correct.
   return undefined;
-}
-
-/** What the person answered a question with, from the runtime's receipt: what they wrote, or the options they picked. */
-function answerOf(output: string | undefined): string {
-  let parsed: { kind?: unknown; value?: unknown; picked?: unknown };
-  try { parsed = JSON.parse(output ?? ""); } catch { return ""; }
-  if (parsed.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return String(parsed.value);
-  if (parsed.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return "";
-  return parsed.picked.map(pick => {
-    const one = pick as { labels?: unknown; other?: unknown };
-    return format.list.text([...(Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : []), ...(typeof one.other === "string" && one.other ? [one.other] : [])]);
-  }).filter(Boolean).join("\n");
 }
 
 export function recoveryView(report: AgentRecoveryReport): AssistantRecovery {

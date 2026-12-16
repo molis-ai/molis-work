@@ -397,17 +397,14 @@ export class AssistantWorkReads {
     labels?: ReadonlyMap<string, string | undefined>): AssistantRound {
     const character = storedCharacter(round.character);
     const text = openingText(round);
-    const turns = spokenTurns(view?.turns ?? []);
-    // Keep the opening separate from SDK envelopes. Later supplements and receipts retain their own authors.
-    const first = turns.findIndex(turn => turn.kind === "user" && !turn.steer);
-    if (first >= 0 && (round.handover || round.opening || round.written_by === "host")) turns[first] = { ...turns[first]!, text };
+    const turns = spokenTurns(view?.turns ?? [], round, text);
     return { run_id: round.run_id, text, context: round.context, started_at: round.started_at, ...(character ? { character } : {}), ...(round.written_by === "host" ? { written_by: "host" as const } : {}),
       materials: round.materials.map(({ text: _text, ...rest }) => {
         if (rest.kind === "image" && rest.image && !this.link.holdsImage(rest.image)) return { ...rest, expired: true };
         const name = rest.method && labels?.get(methodKey(rest.method));
         return rest.method && name ? { ...rest, title: name, method: { ...rest.method, name } } : rest;
       }),
-      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false), awaiting_input: view?.awaiting_input ?? [],
+      phase: view?.phase ?? "unknown", turns, activity: presentActivity(view?.activity ?? [], titles, view ? isTerminalOrReconcilingAgentPhase(view.phase) : false, round.materials), awaiting_input: view?.awaiting_input ?? [],
       ...(view?.usage ? { usage: view.usage } : {}), ...roundModel(view), ...(view?.stop_reason ? { stop_reason: stopInWords(view, view.frozen?.budget?.max_turns) } : {}),
       ...(view?.stop_reason_code ? { stop_reason_code: view.stop_reason_code } : {}),
       ...(view?.todo?.length ? { steps: view.todo.map(({ id, text, state }) => ({ id, text, state })) } : {}), ...(view?.retry_wait ? { retry_wait: { ...view.retry_wait } } : {}), ended_at: view?.ended_at ?? null,
@@ -423,12 +420,23 @@ export class AssistantWorkReads {
 
 /**
  * The Skills one round used (SKL-11): those the person named for it (its materials, as stored), then those the round read of its own
- * choice (the runtime's record of its catalog reads). A named one the round read again is listed once, as named.
+ * choice or invoked successfully. A method that was only offered is not a pick. A named one is listed once, as named.
  */
-export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pick<AgentRunView, "skill_reads">): SkillPick[] {
-  const named = new Map(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
+export function roundSkillPicks(round: Pick<StoredRound, "materials">, view: Pick<AgentRunView, "skill_reads"> & Partial<Pick<AgentRunView, "frozen" | "activity">>): SkillPick[] {
+  const picks = new Map<string, SkillPick>(round.materials.flatMap(item => item.kind === "method" && item.method?.kind === "skill"
     ? [[skillSelectionKey(item.method.ref), { ref: item.method.ref, name: (item.method as { name?: string }).name ?? item.title, picked: "named" as const }] as const] : []));
-  return [...named.values(), ...(view.skill_reads ?? []).filter(read => !named.has(skillSelectionKey(read.ref))).map(read => ({ ...read, picked: "auto" as const }))];
+  for (const read of view.skill_reads ?? []) {
+    const key = skillSelectionKey(read.ref);
+    if (!picks.has(key)) picks.set(key, { ...read, picked: "auto" });
+  }
+  for (const { skill, call_id } of view.activity ?? []) {
+    if (skill?.status !== "succeeded") continue;
+    const method = view.frozen?.skills.find(item => item.runtime_ref?.id === skill.id && item.runtime_ref.revision === skill.revision);
+    if (!method) continue;
+    const key = skillSelectionKey(method.ref);
+    if (!picks.has(key)) picks.set(key, { ref: method.ref, name: method.name, call_id, picked: method.named ? "named" : "auto" });
+  }
+  return [...picks.values()];
 }
 
 /** Render a historical opening in the viewer's locale without changing the stored task or re-reading a caption. */
@@ -439,6 +447,7 @@ function openingText(round: StoredRound): string {
     case "report": return event.tasks.map(task => [readWorkbenchRef(reportedTask(task)), task.detail].filter(Boolean).join("\n")).join("\n");
     case "handback": return event.results.map(from => readWorkbenchRef(assistantWords("workbench.assistant-notice.result", { from, title: event.title }))).join("\n");
     case "parked-answer": return readWorkbenchText("workbench.assistant-parked-answer.resume");
+    case "subtask-update": return readWorkbenchText("workbench.assistant-notice.subtask-update");
     case "reask": return readWorkbenchText("workbench.agent-question-card.ask-again");
     default: return round.text;
   }

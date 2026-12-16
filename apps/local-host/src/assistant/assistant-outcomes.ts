@@ -18,7 +18,7 @@ import { exactRevision } from "./assistant-inputs.js";
 import { ownerOf } from "./assistant-round-start.js";
 import { afterParkedAnswer, answerablePhase, roundAfterParkedAnswer } from "./assistant-parked-answer.js";
 import { workPartition, RUNTIME, sessionRef, type AssistantServicePorts, type AssistantCaller, type AssistantRoundControl } from "./assistant-service-shared.js";
-import { titleIn, type CapabilityTitles } from "./assistant-present.js";
+import { activityLocale, activityTitles, titleIn, type CapabilityTitles } from "./assistant-present.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
 import type { AssistantDispatch } from "./assistant-dispatch.js";
 import { assistantEndControl, holdAssistantWorkLifetime, inAssistantWorkEffect } from "./assistant-work-permissions.js";
@@ -153,14 +153,14 @@ export class AssistantOutcomes {
    * restart it is read again from the current catalog rather than showing internal identifiers.
    */
   async capabilityTitles(work: StoredWork): Promise<CapabilityTitles | undefined> {
-    const known = this.titles.get(ownerOf(work));
+    const known = this.titles.get(activityLocale(work));
     if (known) return known;
     try {
       const authority = await this.ports.authority(work);
       if (!authority.actions) return undefined;
       const views = await (await authority.actions(RUNTIME)).discover();
-      const titles: CapabilityTitles = new Map(views.map(view => [view.capability_id, { title: view.action.title, provider: view.provider.title }]));
-      this.titles.set(ownerOf(work), titles);
+      const titles = await activityTitles(this.ports, work, views);
+      this.titles.set(activityLocale(work), titles);
       return titles;
     } catch { return undefined; }
   }

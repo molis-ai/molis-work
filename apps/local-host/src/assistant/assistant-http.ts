@@ -1,3 +1,5 @@
+import { resolveActionLibraryWords } from "../action-words.js";
+import { projectActionLocaleReaders } from "../web-capabilities.js";
 import { hostWorkTitler } from "./assistant-work-title.js";
 import { ASSISTANT_ATTACHMENT_OWNER, assistantAttachmentImage, assistantAttachments } from "./assistant-attachments.js";
 import type { AgentStartAuthority } from "@molis-ai/molis-work-service-agent-host";
@@ -263,6 +265,9 @@ export function assistantServiceFor(ports: AssistantHttpPorts): { service: Assis
     // The person's Home, for the reminders they set in Plugins.
     homeActions: async () => personClient(undefined),
     // Reading related objects back from their owners, as the person (in the work's partition), and a material they handed in.
+    activityWords: async (work, views) => resolveActionLibraryWords(views, {
+      host: ports.localHost, projectReaders: await projectActionLocaleReaders(ports.localHost, work.project_ref),
+    }),
     scopeActions: async (work, decision) => personClient(work.project_ref, decision, work.work_id), readMaterial: personMaterialReader(ports.localHost),
     prepareConnectionAnswer: (work, questions, answers) => prepareWorkConnectionAnswer(ports.homeDirectory, store, work, questions, answers),
     // A landing's object, read again from its owner as the person before a round hears of it (H3's reader).

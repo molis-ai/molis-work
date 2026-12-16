@@ -6,10 +6,12 @@ import { runWithLocale } from "../apps/local-host/src/web-locale.js";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
+import { runStreamState } from "../horizontal/agent-host/dist/adapters/prologue-stream.js";
 import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/announce-guard.js";
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
-import { roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
+import { activityTitles, roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
+import { roundDirectory, roundMaterialId } from "../apps/local-host/src/assistant/assistant-method-materials.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // The panel translates a tool name or leaves it out.
@@ -414,6 +416,60 @@ function createProcessDom() {
   });
   return { makeNode, textOf, placer, process };
 }
+
+test("CUI-10: a directory and two same-name originals keep distinct, translated targets", () => {
+  const materials = ["first", "second"].map(material_id => ({ material_id, title: "Summary", kind: "text" as const, explicit: true }));
+  const catalog = (["capabilities", "readers", "methods", "roles"] as const).map(id => roundDirectory(id, "[]").material_id!);
+  const ids = [...catalog, ...materials.map(item => roundMaterialId("material", item.material_id)), "unavailable", "constructor"];
+  const labels = new Set<string>();
+  for (const language of ["zh", "en", "ja"] as const) runWithLocale(language, () => {
+    const state = runStreamState(false, {}, { text_materials: ids.map(material_id => ({ material_id, title: "Summary" })) } as never);
+    ids.forEach((id, i) => {
+      const call = { id: String(i), name: "read-round-text", input: { id, offset: 0 } };
+      applyRunEvent(state, { type: "tool-call", call }, null);
+      assert.equal(state.activity.at(-1)?.read_material_id, undefined, "a request is not evidence of a read");
+      applyRunEvent(state, { type: "tool-result", name: call.name, callId: call.id, outcome: "returned", text: "[]" }, null);
+    });
+    const rows = presentActivity(state.activity, undefined, false, materials);
+    assert.deepEqual(rows.map(row => row.read_material_id), ids);
+    const targets = rows.map(row => row.target);
+    assert.equal(new Set(targets.slice(0, 6)).size, 6);
+    assert.ok(targets.slice(0, 4).every(title => title && !ids.includes(title)));
+    assert.deepEqual(targets.slice(6), ["", ""]);
+    assert.ok(targets[4]!.includes("Summary") && targets[5]!.includes("Summary"));
+    const named = (versions: (string | number)[]) => presentActivity(state.activity, undefined, false,
+      materials.map((item, i) => ({ ...item, object: { kind: "note", id: item.material_id, version: versions[i] } })))
+      .slice(4, 6).map(row => row.target);
+    assert.deepEqual(named([1, "1"]), targets.slice(4, 6), "identical visible editions use the attachment number");
+    assert.notDeepEqual(named([1, "2"]), targets.slice(4, 6), "different editions retain the version");
+    labels.add(targets.join(" "));
+  });
+  assert.equal(labels.size, 3);
+});
+
+test("CUI-16: concurrent same-id reads keep the material of each call in SDK receipt order", () => {
+  const materials = ["old", "current"].map(material_id => ({ material_id, title: "Summary" }));
+  const state = runStreamState(false, {}, { text_materials: materials } as never);
+  for (const material of materials) applyRunEvent(state, { type: "tool-call",
+    call: { name: "read-round-text", id: "same", input: { id: material.material_id, offset: 0 } } }, null);
+  for (const item of materials) applyRunEvent(state, { type: "tool-result", callId: "same", name: "read-round-text",
+    text: item.title, outcome: "returned" }, null);
+  assert.deepEqual(state.activity.map(step => step.read_material_id), ["old", "current"]);
+});
+
+test("CUI-10: the exact selected provider owns a step's display name, ambiguous and unavailable providers do not borrow it", async () => {
+  const views = ["one", "two"].map(provider_id => ({ capability_id: "shared.read", action: { title: "Technical name" }, provider: { provider_id, title: "Same label" } }));
+  const titles = await activityTitles({ activityWords: async () => ({
+    titles: new Map([[views[0], "读取初稿"], [views[1], "读取终稿"]]), providers: new Map([[views[0], "甲"], [views[1], "乙"]]),
+  }) } as never, {} as never, views as never);
+  const state = emptyPrologueStreamState();
+  for (const provider_id of ["two", "one", undefined, "removed"]) applyRunEvent(state, {
+    type: "tool-call", call: { id: "same-id", name: "read-capability", input: { capability_id: "shared.read", provider_id } },
+  }, null);
+  const rows = presentActivity(state.activity, titles);
+  assert.deepEqual(rows.map(item => item.target), ["乙 · 读取终稿", "甲 · 读取初稿", "", ""]);
+  assert.ok(rows.every(item => item.capability_id === "shared.read"));
+});
 
 test("BL-batch27-audit-followups 3a: missing capability titles hide internal capability_id from main lines while keeping capability_id in details and diagnostics", () => {
   const rawReadId = "notes.secret.internal_read_v2";

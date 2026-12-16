@@ -3,11 +3,13 @@ import type http from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type RawData, type WebSocket } from "ws";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
 import { BROWSER_SOCKET_PATH, type BrowserClientMessage, type BrowserServerMessage } from "@molis-ai/molis-work-contracts/services/browser";
-import { localizeWebErrorMessage, readErrorWord } from "../ui-error-words.js";
+import { localizeWebErrorMessage } from "../ui-error-words.js";
 import { resolveWebLocale } from "../web-locale.js";
 import type { BrowserHost, BrowserListener, BrowserPage } from "./browser-host.js";
+import { browserErrors } from "./errors.js";
 
 /**
  * The side panel's browser channel: screencast frames down, the person's input up. Authenticated like the terminal
@@ -39,6 +41,7 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
 
   wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
     const socketLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
+    const fail = (error: unknown) => send(ws, { type: "error", message: localizeWebErrorMessage(error, "common.error.internal", socketLocale) });
     let authed = false;
     let authority: ReturnType<typeof bindWebSocketAuthority>;
     const bindAuthority = (proof: unknown) => {
@@ -82,7 +85,10 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
     let bound: Promise<void> = Promise.resolve();
     let inputTail: Promise<void> = Promise.resolve();
     const bind = async (message: Extract<BrowserClientMessage, { type: "watch" | "attach" }>) => {
-      if (typeof message.project_id !== "string" || !await options.projectExists(message.project_id)) { send(ws, { type: "error", message: readErrorWord("common.error.not-found", socketLocale) }); return; }
+      if (typeof message.project_id !== "string" || !await options.projectExists(message.project_id)) {
+        fail(browserErrors.project_missing("Browser project not found", { key: "common.error.not-found" }));
+        return;
+      }
       // The panel closed while the project was being checked: its close already released what it held, and a binding that
       // finishes now must not hang a listener on the page that nothing will ever release.
       if (closed) return;
@@ -104,7 +110,11 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
       try { message = JSON.parse(String(raw)) as BrowserClientMessage; } catch { return; }
       try {
         if (!authed) {
-          if (message.type !== "auth" || !bindAuthority(message.token)) { send(ws, { type: "error", message: readErrorWord("common.error.browser-auth-failed", socketLocale) }); ws.close(); return; }
+          if (message.type !== "auth" || !bindAuthority(message.token)) {
+            fail(new ActionError("actions.unauthenticated", "Browser socket authentication failed", { text_key: "common.error.browser-auth-failed" }));
+            ws.close();
+            return;
+          }
           authed = true; send(ws, { type: "ready" }); return;
         }
         if (message.type === "watch" || message.type === "attach") {
@@ -207,7 +217,7 @@ export function attachMolisWorkBrowserSocket(server: http.Server, controlToken: 
             return;
         }
       } catch (error) {
-        send(ws, { type: "error", message: localizeWebErrorMessage(error, "common.error.internal", socketLocale) });
+        fail(error);
       }
     });
   });

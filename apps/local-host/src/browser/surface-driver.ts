@@ -20,8 +20,8 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
     requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
     await Promise.all([...retiring].map(round => round.drainInputs()));
     requireSynchronous(expected?.assertCurrent()); requireSynchronous(context.assertCurrent());
-    if (closed || released.has(context)) throw browserErrors.load_failed("原轮次的浏览器已释放");
-    if (active && active.context !== context) throw browserErrors.load_failed("另一个轮次正在使用这个浏览器");
+    if (closed || released.has(context)) throw browserErrors.load_failed("Browser round released", { key: "workbench.prologue.error.surface-released" });
+    if (active && active.context !== context) throw browserErrors.load_failed("Another round holds the browser", { key: "workbench.prologue.error.surface-busy" });
     const round = active ??= new BrowserSurfaceRound(page, context, enabled, blocked);
     await round.ready(); requireSynchronous(expected?.assertCurrent()); round.assertCurrent(); return round;
   };
@@ -41,13 +41,17 @@ export function createBrowserSurfaceDriver(page: BrowserPage, blocked: (origin: 
       const round = await roundFor(context), session = await round.session(); session.assertCurrent();
       return round.identity(session.targetId);
     },
-    async scope(context) { const round = await roundFor(context); round.assertCurrent(); if (!page.sourceKnown) throw browserErrors.load_failed("原页面来源尚未确认"); return page.snapshot().origin || "about:blank"; },
+    async scope(context) {
+      const round = await roundFor(context); round.assertCurrent();
+      if (!page.sourceKnown) throw browserErrors.load_failed("Page origin not confirmed", { key: "workbench.browser.error.site-unconfirmed" });
+      return page.snapshot().origin || "about:blank";
+    },
     async observe(kind, context, expected) {
       const round = await forExpected(context, expected), bytes = await observeBrowserSurface(round, kind, expected); requireSynchronous(expected.assertCurrent()); round.assertCurrent(); return bytes;
     },
     async readObservationText(id, offset, length, context) {
       const round = active;
-      if (round?.context !== context) throw browserErrors.load_failed("That browser observation is unavailable. Observe the page again.");
+      if (round?.context !== context) throw browserErrors.load_failed("Browser observation belongs to another round", { key: "workbench.computer.error.observation-expired" });
       await round.ready();
       return round.readObservationText(id, offset, length);
     },

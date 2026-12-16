@@ -3,7 +3,7 @@ import { browserErrors } from "./errors.js";
 import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { randomUUID } from "node:crypto";
-import type { BrowserClientMessage, BrowserDownload, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
+import type { BrowserClientMessage, BrowserDownload, BrowserLoadFailureDetail, BrowserPageCapture, BrowserPageProblem, BrowserPageState, BrowserViewport, BrowserAssistantActivity, BrowserControlMode } from "@molis-ai/molis-work-contracts/services/browser";
 import { CdpConnection, CdpError, type CdpParams } from "./cdp.js";
 import type { BrowserHost } from "./browser-host.js";
 import { hostLog } from "../host-log.js";
@@ -18,7 +18,7 @@ const DEFAULT_VIEWPORT: BrowserViewport = { width: 1024, height: 720, dpr: 1 };
 
 function inputFailure(error: unknown, method: string): never {
   hostLog.warn("browser", "input_dispatch_failed", error, { method });
-  throw browserErrors.load_failed("无法确认这次输入是否完成，请检查页面。");
+  throw browserErrors.load_failed("Browser input dispatch unconfirmed", { key: "workbench.browser.error.check-result" });
 }
 
 /** What the person typed into the address bar → where to go. Only web addresses load; other schemes are refused. */
@@ -48,6 +48,7 @@ const originOf = (url: string): string => {
 };
 
 interface Layer { readonly targetId: string; readonly sessionId: string }
+type LoadProblem = BrowserPageProblem & { readonly detail: BrowserLoadFailureDetail };
 
 /** One project's page: a stack of the page and any sign-in or other windows it opened, the top one shown. */
 export class BrowserPage {
@@ -437,7 +438,7 @@ export class BrowserPage {
   }
 
   /** Go where the person or Assistant asked; an original caller fence is checked after startup and before changing the destination. */
-  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ errorText?: string; query?: string } | void> {
+  async navigate(input: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem; query?: string } | void> {
     requireSynchronous(assertCurrent?.());
     const address = this.resolveAddress(input);
     if ("query" in address) return address;
@@ -450,12 +451,11 @@ export class BrowserPage {
     return this.navigateTo(address.url, assertCurrent, onDispatch, afterResponse);
   }
 
-  private async navigateTo(url: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ errorText?: string }> {
+  private async navigateTo(url: string, assertCurrent?: () => void, onDispatch?: () => void, afterResponse?: () => void): Promise<{ problem?: LoadProblem }> {
     requireSynchronous(assertCurrent?.());
     const top = this.top!, connection = this.connection!;
     let navigation = this.navigation, sent = false;
-    let transportProblem: BrowserPageProblem | null = null;
-    const result = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
+    const problem = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
       requireSynchronous(assertCurrent?.());
       if (this.top !== top || this.connection !== connection) {
         throw browserErrors.load_failed("Original page is no longer available.", { key: "common.error.unavailable" });
@@ -463,21 +463,18 @@ export class BrowserPage {
       requireSynchronous(onDispatch?.());
       navigation = ++this.navigation; sent = true;
       this.problem = null; this.resumeUrl = ""; this.loading = true; this.url = url; this.emit();
-    }).catch(error => {
+    }).then(result => typeof result.errorText === "string" && result.errorText ? loadFailureProblem(result.errorText) : undefined, (error): LoadProblem => {
       if (!sent || assertCurrent) throw error;
-      // Map CDP transport/timeout rejections directly to structured details so internal CdpError strings never leak into UI text.
-      transportProblem = error instanceof CdpError && error.kind === "timeout"
-        ? { code: "browser.load_failed", detail: "timed_out" }
-        : { code: "browser.load_failed", detail: "unreachable" };
-      return { errorText: error instanceof Error ? error.message : String(error) };
-    }) as { errorText?: string };
-    if ((result.errorText || transportProblem) && this.connection === connection && this.top === top && this.navigation === navigation) {
-      try { requireSynchronous(afterResponse?.()); } catch { return result; /* Known CDP refusal stays known; stale callers cannot update the page. */ }
+      return { code: "browser.load_failed", detail: error instanceof CdpError && error.kind === "timeout" ? "timed_out" : "unreachable" };
+    });
+    if (!problem) return {};
+    if (this.connection === connection && this.top === top && this.navigation === navigation) {
+      try { requireSynchronous(afterResponse?.()); } catch { return { problem }; /* Known CDP refusal stays known; stale callers cannot update the page. */ }
       this.loading = false;
-      this.problem = transportProblem ?? loadFailureProblem(result.errorText!);
+      this.problem = problem;
       this.emit();
     }
-    return result;
+    return { problem };
   }
 
   async history(delta: -1 | 1): Promise<void> {
@@ -542,10 +539,10 @@ export class BrowserPage {
   /** The caller fence runs before consuming the chooser or handing files to CDP; rejection leaves the chooser available. */
   async chooseFiles(id: string, files: readonly string[], assertCurrent?: () => void, onDispatch?: () => void): Promise<void> {
     const chooser = this.fileChooser, connection = this.connection;
-    if (!chooser || chooser.id !== id || !connection) throw browserErrors.load_failed("页面已经不再等待选择文件");
+    if (!chooser || chooser.id !== id || !connection) throw browserErrors.load_failed("File chooser unavailable", { key: "workbench.browser.error.file-chooser" });
     await connection.send("DOM.setFileInputFiles", { files: [...files], backendNodeId: chooser.backendNodeId }, chooser.sessionId, undefined, () => {
       requireSynchronous(assertCurrent?.());
-      if (this.fileChooser !== chooser || this.connection !== connection || (assertCurrent && this.top?.sessionId !== chooser.sessionId)) throw browserErrors.load_failed("原页面已经不再等待选择文件");
+      if (this.fileChooser !== chooser || this.connection !== connection || (assertCurrent && this.top?.sessionId !== chooser.sessionId)) throw browserErrors.load_failed("File chooser changed before upload", { key: "workbench.browser.error.file-chooser" });
       requireSynchronous(onDispatch?.());
       this.fileChooser = null; this.emit();
     });
@@ -591,7 +588,7 @@ export class BrowserPage {
     const result = (session ? await session.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, current)
       : await this.connection!.send("Runtime.evaluate", { expression, returnByValue: true, awaitPromise: true }, top!.sessionId)) as { result?: { value?: unknown }; exceptionDetails?: unknown };
     current?.();
-    if (result.exceptionDetails) throw browserErrors.load_failed("页面脚本出错");
+    if (result.exceptionDetails) throw browserErrors.load_failed("Page script evaluation failed", { key: "common.error.invalid" });
     return result.result?.value;
   }
 
@@ -600,7 +597,10 @@ export class BrowserPage {
     const top = await this.ensureTarget(assertCurrent);
     const connection = this.connection!;
     const generation = this.navigation;
-    const current = () => { if (this.connection !== connection || this.top !== top || this.navigation !== generation || !this.knownSource) throw browserErrors.load_failed("原页面文档已不可用"); };
+    const current = () => {
+      if (this.connection !== connection || this.top !== top || this.navigation !== generation || !this.knownSource)
+        throw browserErrors.load_failed("Original page document unavailable", { key: "workbench.browser.error.page-unavailable" });
+    };
     requireSynchronous(assertCurrent?.()); current();
     return { targetId: top.targetId, assertCurrent: current, send: (method, params = {}, beforeSend) => connection.send(method, params, top.sessionId, undefined, beforeSend) };
   }
@@ -671,7 +671,7 @@ export function shortcutCommands(code: string, modifiers: number, commandMask: n
 
 // Decision 90: Chromium CDP Page.navigate returns an unstructured errorText string (e.g. net::ERR_NAME_NOT_RESOLVED);
 // classify third-party Chromium error text into a structured detail for the UI dictionary.
-export function loadFailureProblem(errorText: string): BrowserPageProblem {
+export function loadFailureProblem(errorText: string): LoadProblem {
   if (/NAME_NOT_RESOLVED/u.test(errorText)) return { code: "browser.load_failed", detail: "name_not_resolved" };
   if (/INTERNET_DISCONNECTED|NETWORK_CHANGED/u.test(errorText)) return { code: "browser.load_failed", detail: "network_disconnected" };
   if (/CONNECTION_REFUSED/u.test(errorText)) return { code: "browser.load_failed", detail: "connection_refused" };

@@ -445,8 +445,8 @@ export function gatewayActionErrorResponse(
   return response;
 }
 
-/** Only the original refusal carries its trusted owner. A plugin's diagnostic message is never page text,
- * even if it is in the page language. Unkeyed Host errors keep the transition rules below until 104-2. */
+/** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's refusal with no key
+ * of its own reads as its sync reason or its code's sentence; any other failure goes on to the body's words (`bodyWords`). */
 function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
   const keyed = resolveActionErrorText(error, locale);
   if (keyed !== null || !refusingActivation(error)) return keyed;

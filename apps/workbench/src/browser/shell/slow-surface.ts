@@ -1,3 +1,23 @@
+/** Keep the workbench's loading state visible until the frame finishes its first render. */
+export function setSurfaceState(root: HTMLElement, state: "loading" | "ready" | "idle" | "failed"): void {
+  const pending = root.querySelector<HTMLElement>(":scope > [data-ui-client-loading]");
+  root.dataset.uiClientState = state;
+  root.inert = state === "loading";
+  if (state !== "loading") {
+    root.removeAttribute("aria-busy");
+    pending?.remove();
+    return;
+  }
+  root.setAttribute("aria-busy", "true");
+  if (pending) return;
+  const ring = root.ownerDocument.createElement("span");
+  ring.className = "mw-spinner";
+  ring.dataset.uiClientLoading = "";
+  ring.setAttribute("aria-hidden", "true");
+  ring.style.cssText = "position:absolute;inset:0;margin:auto;width:24px;height:24px;pointer-events:none;color:var(--muted)";
+  root.append(ring);
+}
+
 /**
  * A surface that is still loading after its wait says so, and nothing about the load ends (decision 70: no tiny limit
  * marks a healthy but slow view failed). The note is the only reachable node: the loading guard moves from the inert root

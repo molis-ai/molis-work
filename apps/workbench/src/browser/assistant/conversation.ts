@@ -1,3 +1,4 @@
+import { questionEditors } from "./question-editors.js";
 import { pendingMessages } from "./pending.js";
 import type { RecordElement } from "./step-row.js";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -15,11 +16,11 @@ import type { createReview } from "./review.js";
 import { materialKindLabel } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el, keyed, placer, setText } from "./stage.js";
-import type { ReadText, Host, Session, Question, Round, View, Api, Problem, Review, Card, Put } from "./types.js";
+import type { ReadText, Host, Session, Question, Round, View, Api, Review, Card, Put } from "./types.js";
 
 interface Options {
   paintJump: (state: "following" | "detached") => void;
-  reaskQuestion: (work: AssistantWork, round: Round, question: Question) => void;
+  reaskQuestion: (work: AssistantWork, round: Round, question: Question) => Promise<void>;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
   adoptView: (id: string, view: View) => boolean;
@@ -92,32 +93,16 @@ export function createConversation({
 
   /* Questions, action cards and next steps come drawn by the Host (in the person's language); the page binds them with the
      shared client. A node is redrawn only when its key changes, so what the person is typing stays put. */
-  const ixClient = host.interaction, fills = new Map<string, (field: string, text: string, revision?: number) => Promise<void>>(); // fills: words from the composer into a card's draft (R4, assistant-send.ts)
   const drawn = (node: RecordElement, html: string, handlers: InteractionClientHost, key = html) => {
     if (node.ixKey === key) return node.ix!;
     node.ix?.destroy(); node.innerHTML = html || ""; node.ixKey = key;
-    node.ix = ixClient(node, handlers); node.ixBase = JSON.stringify(node.ix.read());
+    node.ix = host.interaction(node, handlers); node.ixBase = JSON.stringify(node.ix.read());
     return node.ix!;
   };
-  const renderQuestion = (card: HTMLElement, work: AssistantWork, round: Round, question: Question) => {
-    const path = "/works/" + encodeURIComponent(work.work_id), held = () => ({ pending_id: question.pending_id, values: client.read() }); let saving = 0;
-    const client = drawn(card, question.html, {
-      onAction: () => reaskQuestion(work, round, question),
-      // A half-written answer is kept with the work, so a reload or another tab finds it.
-      onChange: () => { clearTimeout(saving); saving = window.setTimeout(() => api(path + "/question-draft", "POST", held()).catch(error => { if (session.curId === work.work_id && card.isConnected) showError(error); }), 600); },
-      onSubmit: async () => {
-        const button = card.querySelector<HTMLButtonElement>("[type=submit]"); if (!button || button.dataset.loading !== undefined) return;
-        clearTimeout(saving); button.disabled = true; button.dataset.loading = ""; button.prepend(Object.assign(el("span", "mw-spinner"), { ariaHidden: "true" }));
-        try { const next = await api(path + "/answer", "POST", { ...held(), run_id: round.run_id, pending_revision: question.pending_revision }); if (adoptView(work.work_id, next)) poll(); }
-        catch (cause) { const error = cause as Problem; if (session.curId !== work.work_id) return; if (error.body?.details?.errors) client.showErrors(error.body.details.errors, { focus: true }); else showError(error); }
-        finally { button.disabled = false; delete button.dataset.loading; button.querySelector<HTMLElement>(".mw-spinner")?.remove(); }
-      },
-    }, question.pending_id + question.pending_revision + question.answerable);
-    fills.set(question.pending_id, (field, text, draft_revision) => { const now = client.read()[field]; client.write({ [field]: now ? now + " " + text : text }); clearTimeout(saving); return api<Pick<AssistantWork, "draft" | "draft_revision">>(path + "/question-draft", "POST", { ...held(), draft_revision }).then(saved => {
-      const cached = session.works.find(one => one.work_id === work.work_id);
-      if (cached && cached.draft_revision === draft_revision) { cached.draft = saved.draft; cached.draft_revision = saved.draft_revision; }
-    }); });
-  };
+  const { flushQuestions, saveRound, releaseQuestions, renderQuestion, fillFor, forgetQuestions } = questionEditors({
+    session, api, host, readText, drawn, reaskQuestion, showError, adoptView, poll,
+  });
+
   const removeReview = (card: Element) => {
     if (card.contains(document.activeElement) && input.getClientRects().length && !input.closest<HTMLElement>("[inert]")) input.focus({ preventScroll: true });
     card.remove();
@@ -422,9 +407,9 @@ export function createConversation({
       : phase === "unknown" ? globalThis.t.text("workbench.assistant-conversation.turn-s-record-cannot-be-read-its-outcome") : "");
     status.hidden = !statusText.textContent;
     put(status);
-    const questions = round.awaiting_input || [];
-    [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !questions.some((q) => q.pending_id === card.dataset.question)) card.remove(); });
-    questions.forEach((question) => {
+    const pendingQuestions = round.awaiting_input || [];
+    [...node.children as HTMLCollectionOf<HTMLElement>].forEach((card) => { if (card.dataset.question && !pendingQuestions.some((q) => q.pending_id === card.dataset.question)) { releaseQuestions(card); card.remove(); } });
+    pendingQuestions.forEach((question) => {
       const card = keyed(node, "data-question", question.pending_id, () => el("div"));
       renderQuestion(card, work, round, question);
       put(card);
@@ -433,7 +418,11 @@ export function createConversation({
     return node;
   };
 
-  const reset = () => { connection.reset(); sources.reset(); lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
+  const reset = () => {
+    if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
+    releaseQuestions();
+    connection.reset(); sources.reset(); lastBubble = undefined; folds.reset(); session.justSent = undefined;
+  };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
-  return { reset, dispose, refreshSources: sources.refresh, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
+  return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fillFor, releaseQuestions, drawn, bindText };
 }

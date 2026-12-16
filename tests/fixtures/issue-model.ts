@@ -29,8 +29,8 @@ export interface IssueModelBehavior {
   unusable?: boolean;
   /** Issue's naming call is held until resolved: the capture stays "organizing" meanwhile. */
   firstReply?: Promise<void>;
-  /** Issue's naming call: too little to go on, so the one question comes back. In the Assistant: one free-text question. */
-  question?: "free-text";
+  /** Issue's naming call: too little to go on, so the one question comes back. The Assistant can also ask a multi-field question. */
+  question?: "free-text" | { why: string; questions: readonly object[] };
   unavailable?: boolean;
   title?: string;
   type?: "bug" | "experience" | "feature";
@@ -73,10 +73,10 @@ export async function issueModel(t: TestContext, home: string, behavior: IssueMo
     }
     await behavior.held;
     requests.push(body);
-    const ask = { name: "ask-user", input: { why: ISSUE_ASK } };
+    const ask = { name: "ask-user", input: typeof behavior.question === "object" ? behavior.question : { why: ISSUE_ASK } };
     // One planned tool call per model turn; after the plan, the round ends in words.
     const plan = behavior.replyText ? [] : behavior.remember ? [{ name: "remember", input: { ...behavior.remember, scope: "personal" } }]
-      : behavior.question === "free-text" ? [ask] : [];
+      : behavior.question ? [ask] : [];
     response.writeHead(200, { "content-type": "text/event-stream" }); response.end(reply(plan[turn++], behavior.replyText));
   });
   await new Promise<void>(resolve => model.listen(0, "127.0.0.1", resolve));

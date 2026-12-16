@@ -3,6 +3,10 @@ import type { InputReceipts, InputReceiptTurn } from "@molis-ai/molis-work-desig
 import type { Draft } from "./drafts.js";
 import type { Api, Problem, Put, ReadText, Round, View } from "./types.js";
 
+/** Bound to the exact question seen, even when two ids contain colons. */
+export const questionKey = (run: string, question: { pending_id: string; pending_revision?: number }) =>
+  JSON.stringify([run, question.pending_id, question.pending_revision]);
+
 export const createReceipts = ({
   readText, shared, chip, api, work, reload,
 }: { readText: ReadText; shared: InputReceipts; chip: HTMLElement; api: Api; work(): string | null; reload(): void }) => {
@@ -77,7 +81,7 @@ export const createReceipts = ({
     expired,
     /** Reads the round's question the composer can answer or fill. */
     paint(round?: Round | null) {
-      ask = question(round); const id = ask ? ask!.run_id + ":" + ask!.pending_id + ":" + ask!.pending_revision : "";
+      ask = question(round); const id = ask ? questionKey(ask.run_id, ask) : "";
       if (id !== asked) { asked = id; select(); }
       else if (!ask && !expired()) chip.hidden = true;
     },

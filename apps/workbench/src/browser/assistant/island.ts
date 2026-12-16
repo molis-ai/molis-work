@@ -1,4 +1,3 @@
-import { workRoute } from "./work-stream.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -9,6 +8,7 @@ import { createComposer } from "./composer.js";
 import { createConnection } from "./connection.js";
 import { createConversation } from "./conversation.js";
 import { createDrafts } from "./drafts.js";
+import { workRoute } from "./work-stream.js";
 import { followWork } from "./follow-work.js";
 import { createHead } from "./head.js";
 import { createInfo } from "./info.js";
@@ -80,7 +80,16 @@ export function createAssistant(host: Host) {
   const scoped = (name: string) => "molis.assistant." + name + (session.project ? ":" + session.project.id : "") + (session.currentWorkItem ? ":item:" + session.currentWorkItem.id : "");
   session.curId = store.get(scoped("current"));
 
-  const request: Api = (path,method,body,route=host.route("/api/assistant"+path),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
+  const inPartition = (id: string, path: string) => workRoute(id, session, host.route, path);
+  const workAddress = (path: string, body?: unknown) => {
+    const full = "/api/assistant" + path;
+    const id = path.startsWith("/works/") ? decodeURIComponent(path.slice("/works/".length).split(/[/?]/, 1)[0]!)
+      : path === "/send" ? (body as { work_id?: string })?.work_id : undefined;
+    if (!id) return host.route(full);
+    const work = session.view?.work.work_id === id ? session.view.work : session.works.find(item => item.work_id === id);
+    return work ? inPartition(work.scope.project_id, full) : host.route(full);
+  };
+  const request: Api = (path,method,body,route=workAddress(path, body),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
     ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
     fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
   const api: Api = (path, method, body, route, signal) => request(path, method, body, route,
@@ -202,6 +211,7 @@ export function createAssistant(host: Host) {
   offline.append(retry);
   const release = (id: string) => {
     drafts.draftAdapters.delete(id);
+    conversation.forgetQuestions(id);
     sender.release(id);
     // The related strip may still hold this work or an in-flight read of it.
     materials.forgetRelated();
@@ -298,7 +308,6 @@ export function createAssistant(host: Host) {
   };
   page.root.hidden = true;
   thread.after(page.root); compose.after(page.input);
-  const inPartition = (id: string, path: string) => workRoute(id, session, host.route, path);
   const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page,
     base() { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const stripPanel = createStrip({

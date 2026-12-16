@@ -352,10 +352,17 @@ export function createComposer({
     return isActionRecovery(recovery) ? { recovery } : {};
   };
   async function submit(sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> {
-    const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fills.get(into.pending_id);
-    if (into && !fill) return { state: "failed", message: readText("workbench.assistant-send.review-target") };
+    const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fillFor(into);
+    if (into && !fill) return { state: "failed", feedback: "page", message: readText("workbench.assistant-send.review-target") };
     if (fill && sent.materials.length) return { state: "failed", message: readText("workbench.assistant-composer.this-questionnaire-field-accepts-text-only-remove-the") };
-    if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(() => { host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press")); return { state: "sent" }; }, (error) => ({ state: "failed", message: error.message }));
+    if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(saved => {
+      if (saved) host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press"));
+      return { state: "sent" };
+    }, error => ({
+      state: "failed", message: error.message,
+      // A closed question cannot be retried. The target chip offers an explicit change of recipient.
+      ...(error.code === "assistant.stale" ? { feedback: "page" as const } : {}),
+    }));
     const { materials, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     const asked = { projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };

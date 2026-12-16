@@ -147,7 +147,7 @@ export function createRender({
     heading.paintEmpty(); receipts.paint(work && session.view!.rounds[session.view!.rounds.length - 1]);
     const rounds = work ? session.view!.rounds : [];
     if (work) announceEffects(work, rounds);
-    [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((node) => { if (node.dataset.round && !rounds.some((round) => round.run_id === node.dataset.round)) node.remove(); });
+    [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((node) => { if (node.dataset.round && !rounds.some((round) => round.run_id === node.dataset.round)) { conversation.releaseQuestions(node); node.remove(); } });
     const put = placer(thread);
     heading.eventSurface();
     if (empty) put(empty);
@@ -192,6 +192,7 @@ export function createRender({
     rounds.forEach((round, at) => { putPageCards(round.started_at); put(conversation.renderRound(work!, round)); heading.placedRows(work, rounds, at, put); heading.waitingRows(work, rounds, at, put); });
     putPageCards(null);
     conversation.refreshSources();
+    if (work) conversation.forgetQuestions(work.work_id, true);
     conversationSurface(work, rounds, put);
     receipts.after(thread, put, work && session.view);
     const reviews = work ? session.view!.reviews : [];
@@ -225,8 +226,14 @@ export function createRender({
                 const close = el("button", "mw-btn mw-btn--primary mw-btn--sm", readText("workbench.assistant-island.checked-close-turn")); close.type = "button";
                 close.addEventListener("click", async () => {
                   close.disabled = true;
-                  try { const next = await api("/works/" + encodeURIComponent(work.work_id) + "/recovery", "POST", { run_id: round.run_id, version: round.version }); adoptView(work.work_id, next); }
-                  catch (error) { showWorkError(work.work_id, error); if (close.isConnected) close.disabled = false; }
+                  try {
+                    if (!await conversation.saveRound(round.run_id) || session.curId !== work.work_id || !close.isConnected) {
+                      close.disabled = false;
+                      return;
+                    }
+                    const next = await api("/works/" + encodeURIComponent(work.work_id) + "/recovery", "POST", { run_id: round.run_id, version: round.version });
+                    adoptView(work.work_id, next);
+                  } catch (error) { showWorkError(work.work_id, error); if (close.isConnected) close.disabled = false; }
                 });
                 closes.push(close);
               }

@@ -1,6 +1,5 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import vm from "node:vm";
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPageText } from "./fixtures/page-text.js";
 import { applyRunEvent, applyToolFailures, emptyPrologueStreamState, type PrologueApprovalBridge, type PrologueEvent, type PrologueRunPort, type PrologueRuntimePort } from "@molis-ai/molis-work-service-agent-host";
@@ -8,16 +7,17 @@ import { GUARDED_TOOL_NAMES } from "../horizontal/agent-host/dist/adapters/annou
 import { PrologueRunStore, type RunRecord } from "../horizontal/agent-host/dist/adapters/prologue-run-store.js";
 import { roundDiagnostics, type CapabilityTitles } from "../apps/local-host/src/assistant/assistant-present.js";
 import { presentActivity } from "../apps/local-host/src/assistant/assistant-service.js";
-import { ASSISTANT_PROCESS_FACTORY_SCRIPT } from "../apps/workbench/dist/scripts/client/assistant-process.js";
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 
 // A tool added to business rounds (the side panel's browser was the last) must not reach the panel under its own name.
 test("every tool a business round can be given reads in the person's words in the panel, or is left out", () => {
+  const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
   for (const name of GUARDED_TOOL_NAMES) {
     const [shown] = presentActivity([{ call_id: "c", name, target: "", state: "completed", summary: "", at: null }], undefined);
     if (!shown) continue;
     assert.notEqual(shown.verb, name, `${name} reaches the panel under its own name`);
-    const key = shown.verb.includes("-") ? `"${shown.verb}"` : shown.verb;
-    assert.ok(new RegExp(`[\\s{,]${key}:`).test(ASSISTANT_PROCESS_FACTORY_SCRIPT), `the panel has no words for ${shown.verb} (${name})`);
+    const line = process.activityLine(shown);
+    assert.ok(line.toLowerCase().includes("workbench.assistant-process." + shown.verb + "."), `the panel has no words for ${shown.verb} (${name})`);
   }
 });
 
@@ -100,8 +100,12 @@ test("a successful desktop action reads as operating an app, and the same browse
   ]);
   assert.equal(browser.find(item => item.call_id === "act")?.verb, "browser-act");
   // Each verb is written whole in its three forms (as said, under way, done; specs/visual-ui-experience slice 67).
-  assert.match(ASSISTANT_PROCESS_FACTORY_SCRIPT, /"computer-act": \["workbench\.assistant-process\.computer-act\.bare", "workbench\.assistant-process\.computer-act\.started", "workbench\.assistant-process\.computer-act\.completed"\]/);
-  assert.match(ASSISTANT_PROCESS_FACTORY_SCRIPT, /"browser-act": \["workbench\.assistant-process\.browser-act\.bare", "workbench\.assistant-process\.browser-act\.started", "workbench\.assistant-process\.browser-act\.completed"\]/);
+  const process = assistantModule("process", { t: { text: (key: string) => key } }).createProcess({});
+  for (const verb of ["computer-act", "browser-act"]) {
+    for (const [state, form] of [["started", "started"], ["completed", "completed"], ["failed", "bare"]]) {
+      assert.ok(process.activityLine({ verb, state }).toLowerCase().includes(`workbench.assistant-process.${verb}.${form}`));
+    }
+  }
 });
 
 // User 2026-10-23 ⑤: a refused step carries what sort of failure it was and which fields broke which rule, never values.
@@ -219,7 +223,7 @@ const STEP_WORDS = [
 ] as const;
 
 test("FSS-36 FSS-39: each Assistant verb keeps its bare, started and completed meaning in both languages", () => {
-  const factory = vm.runInNewContext(`(${ASSISTANT_PROCESS_FACTORY_SCRIPT})`, { t: uiText }) as (input: object) => { activityLine(item: object): string };
+  const factory = assistantModule("process", { t: uiText }).createProcess as (input: object) => { activityLine(item: object): string };
   const process = factory({});
   for (const locale of ["zh", "en"] as const) withPageText(locale, [], () => {
     for (const [verb, zh, en] of STEP_WORDS) {
@@ -326,11 +330,11 @@ function createProcessDom() {
     if (!found) { found = create(); found.setAttribute(attr, val); parent.append(found); }
     return found;
   };
-  const factory = vm.runInNewContext(`(${ASSISTANT_PROCESS_FACTORY_SCRIPT})`, {
+  const factory = assistantModule("process", {
     t: uiText,
     listArg: (items: readonly string[]) => format.list.text([...items]),
     document: { activeElement: null },
-  }) as (input: object) => {
+  }).createProcess as (input: object) => {
     activityLine(item: object): string;
     place(round: MockNode, run: object[], put: (node: MockNode) => void, anchor: string): void;
   };

@@ -1318,8 +1318,8 @@ const ASSEMBLY = [
   "apps/local-host/src/system-agent-service.ts", "apps/local-host/src/home-side.ts", "apps/local-host/src/workbench-renderer.ts",
   "apps/workbench/src/builtin-plugins.ts", "apps/workbench/src/browser-assets.ts", "apps/workbench/src/document-shell.ts", "apps/workbench/src/shell-page-renderer.ts",
   "apps/workbench/src/immersive-shell.ts", "apps/workbench/src/page-assets.ts", "apps/workbench/src/plugin-catalog.ts", "apps/workbench/src/plugin-workbench.ts",
-  "apps/workbench/src/renderer.ts", "apps/workbench/src/ui-composition.ts", "apps/workbench/src/scripts/client/initialization.ts",
-  "apps/workbench/src/scripts/client/plugin-workbench.ts",
+  "apps/workbench/src/renderer.ts", "apps/workbench/src/ui-composition.ts", "apps/workbench/src/browser/shell/initialization.ts",
+  "apps/workbench/src/browser/shell/plugin-workbench.ts",
   "apps/local-host/src/host-surfaces.ts", "apps/workbench/src/host-surfaces.ts",
 ];
 let realCache: { packages: unknown[]; index: ReturnType<typeof buildTestIndex> } | null = null;

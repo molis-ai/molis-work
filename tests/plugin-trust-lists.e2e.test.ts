@@ -10,7 +10,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
   if (!browser) return;
   const url = browser.origin + "/projects/" + browser.projectId + "/settings/plugins";
   await browser.navigate(() => browser.command("Page.navigate", { url }, browser.sessionId));
-  await browser.waitFor("Boolean(document.querySelector('[data-plugin-trust-settings]'))");
+  await browser.waitFor("document.querySelector('[data-plugin-trust-settings]')?.dataset.pluginTrustBound === '1'");
   // Bind the shipping page in the document so a redraw of the other list really does lose keyboard focus.
   // Only its requests are controlled. Replies arrive in the order chosen here, without timers.
   const observed = await browser.evaluate(`(async () => {
@@ -47,6 +47,7 @@ test("BL-1026 plugin lists load and retry independently, keeping focus and ignor
       if (path.endsWith("/grant-default-source")) { grants++; return Promise.resolve({}); }
       return previous(path, options);
     }, previous);
+    globalThis.molisWorkBindPluginTrustSettings(root);
     globalThis.molisWorkBindPluginTrustSettings(root);
     const counts = () => [projects.length, homes.length];
     const error = list => list.querySelector("[role=alert]")?.textContent;

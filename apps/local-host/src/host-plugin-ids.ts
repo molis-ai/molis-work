@@ -12,7 +12,7 @@ import { systemSkillPacks } from "./agent-definitions/system-skill-packs.js";
 export const HOST_PLUGIN_IDS: ReadonlySet<string> = new Set([
   ...PLATFORM_PLUGIN_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
   ...HOST_SURFACE_REGISTRATIONS.map(entry => entry.manifest.plugin_uuid),
-  ...PLATFORM_SURFACES.map(surface => surface.provider_id),
+  ...PLATFORM_SURFACES.filter(surface => surface.mount !== "frame").map(surface => surface.provider_id),
   ...systemSkillPacks().map(pack => pack.manifest.plugin_uuid),
 ]);
 

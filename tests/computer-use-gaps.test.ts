@@ -10,6 +10,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
+import { runInNewContext } from "node:vm";
 import { pageText } from "./fixtures/page-text.js";
 
 import { AgentHost, surfaceRules } from "@molis-ai/molis-work-service-agent-host";
@@ -43,7 +44,7 @@ import {
 } from "@molis-ai/molis-work-app-local-host";
 
 import { createUiRequest } from "@molis-ai/molis-work-ui-host";
-import type { UiRequestCall } from "@molis-ai/molis-work-contracts/platform/ui";
+import { SIDE_COMPUTER_SCRIPT } from "../apps/workbench/dist/side-panel-computer.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 import { createSingleHomeTestWebServer } from "./fixtures/local-web-core.js";
 
@@ -480,17 +481,8 @@ test("a refused picture is not saved or exposed after a confirmed action", async
 });
 
 test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host, which puts them and the latest screenshot on the Shelf", async () => {
-  const source = readFileSync(new URL("../apps/workbench/src/side-panel-computer.ts", import.meta.url), "utf8");
-  const start = source.indexOf("const putComputerRecordOnShelf=async(env)=>{");
-  const end = source.indexOf("const putOnShelf=");
-  assert.ok(start > 0 && end > start);
-  // PG-057: the panel reaches only the Host's routes; the Host puts the record on the Shelf through Shelf's public actions.
+  // PG-057: feed a record to the shipped panel and use its Shelf button. Only the Host can put the record on the Shelf.
   const readText = pageText("zh");
-  const put = new Function("globalThis", `${source.slice(start, end)} return putComputerRecordOnShelf;`)({ t: { text: readText } }) as (env: {
-    request: UiRequestCall;
-    routePrefix: string; say: (text: string) => void; sayError: (error: unknown, fallback?: string) => void;
-    readText: typeof readText; state: { record_id?: string };
-  }) => Promise<void>;
   // 决定 91: a goal the person wrote at length goes whole into the text; the title is a label of its own, never a cut of the goal.
   const goal = "算一笔" + "很长的目标".repeat(2000);
   const record = { outcome: "completed", goal, started_at: "2026-10-11T00:00:00.000Z", steps: [{ summary: "打开", shot: "001.png", app: { name: "TextEdit" } }] };
@@ -501,14 +493,30 @@ test("W3-10-4-01 RAC-910: the computer tab hands the record's words to the Host,
       origin: "http://127.0.0.1:4173", token: () => "page-token", newKey: () => "computer-shelf-request-key", readText: (text) => text,
       fetch: async (input, init) => {
         const url = new URL(input).pathname;
+        if (url === "/projects/p1/api/agent/reviews" && init.method === "GET") return Response.json({ reviews: [] });
         calls.push({ url, method: init.method, ...(init.body ? { body: init.body } : {}) });
         const body = url.endsWith("/api/computer/records/rec-1") ? { record } : shelved.body;
         return new Response(JSON.stringify(body), { status: url.endsWith("/receive") ? shelved.status : 200, headers: { "content-type": "application/json" } });
       },
     }, UI_HOST_CLIENT_CODES);
-    await put({ request, routePrefix: "/projects/p1", say: (text) => { said.push(text); },
-      sayError: (error, fallback) => { said.push(error instanceof Error ? error.message : fallback ?? ""); },
-      readText, state: { record_id: "rec-1" } });
+    const done = Promise.withResolvers<void>();
+    const live = { set textContent(text: string) { said.push(text); done.resolve(); } };
+    const button = { dataset: { computerAction: "shelf" }, hidden: true };
+    const panel = Object.assign(new EventTarget(), {
+      querySelector: (selector: string) => selector === "[data-computer-live]" ? live : { contains: () => false, getContext: () => null },
+      querySelectorAll: () => [button],
+      closest: (selector: string) => selector === "[data-computer-action]" ? button : null,
+    });
+    const socket = new EventTarget();
+    runInNewContext(SIDE_COMPUTER_SCRIPT, {
+      document: Object.assign(new EventTarget(), { body: { dataset: { projectId: "p1" } }, querySelector: () => panel }),
+      WebSocket: function () { return socket; }, location: {}, clearTimeout, t: { text: readText },
+      molisWorkRequest: Object.assign(request, { show(node: typeof live, error: Error) { node.textContent = error.message; } }),
+    });
+    socket.dispatchEvent(new MessageEvent("message", { data: JSON.stringify({ type: "state", state: { enabled: true, record_id: "rec-1" } }) }));
+    assert.equal(button.hidden, false);
+    panel.dispatchEvent(new Event("click"));
+    await done.promise;
     return { calls, said };
   };
   const stored = await run({ ok: true, status: 200, body: { item_id: "shelf-1", shot: true } });

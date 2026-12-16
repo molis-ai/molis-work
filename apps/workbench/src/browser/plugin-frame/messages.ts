@@ -11,20 +11,18 @@ export function childMessages(port: MessagePort): UiPageMessages {
   };
 }
 
-/** Only the outer shell's parent can deliver side context; a plugin cannot choose another frame's channel. */
-export function pageMessages(port: MessagePort, scope: FrameScope, pluginId: string, side: boolean, root?: HTMLElement) {
+/** A side tool receives context from its parent. The command goes to the inspected root alone. */
+export function pageMessages(port: MessagePort, scope: FrameScope, pluginId: string, side: boolean, root: HTMLElement) {
   const send = (message: UiPageMessage) => port.postMessage({ type: "page-message", message } satisfies FrameDown);
-  scope.listen(window, "message", event => {
+  if (side) scope.listen(window, "message", event => {
     const received = event as MessageEvent<UiPageMessage>;
-    if (received.source !== parent || received.origin !== location.origin) return;
-    if (side && ["molis:side-context", "molis:side-shown", "molis:side-context-result"].includes(received.data?.type)) send(received.data);
-    else if (!side && received.data?.type === "molis:side-context-command"
-      && (received.data.context as { plugin_id?: string } | undefined)?.plugin_id === pluginId) send(received.data);
+    if (parent === window || received.source !== parent || received.origin !== location.origin) return;
+    if (["molis:side-context", "molis:side-shown", "molis:side-context-result"].includes(received.data?.type)) send(received.data);
   });
-  scope.listen(document, "molis:side-context-command", event => {
+  else scope.listen(root, "molis:side-context-command", event => {
     const detail = (event as CustomEvent<{ context?: { plugin_id?: string; pane_id?: string } }>).detail;
-    const ownPane = root?.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
-    if (!side && detail?.context?.plugin_id === pluginId && (!detail.context.pane_id || !ownPane || detail.context.pane_id === ownPane))
+    const ownPane = root.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane;
+    if (event.target === root && scope.visible && detail?.context?.plugin_id === pluginId && ownPane && detail.context.pane_id === ownPane)
       send({ ...detail, type: "molis:side-context-command" });
   });
   return (message: UiPageMessage): void => {
@@ -32,11 +30,10 @@ export function pageMessages(port: MessagePort, scope: FrameScope, pluginId: str
     if (side && ["molis:side-ready", "molis:side-context-command"].includes(message.type)) {
       if (parent !== window) parent.postMessage(message, location.origin);
     } else if (message.type === "molis:side-open") {
-      if (parent !== window) parent.postMessage(message, location.origin);
-      else document.dispatchEvent(new CustomEvent("molis:side-open", { detail: message }));
+      if (side && parent !== window) parent.postMessage(message, location.origin);
+      else if (scope.visible) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: message }));
     } else if (!side && message.type === "molis:side-context-result") {
-      if (parent !== window) parent.postMessage(message, location.origin);
-      else document.dispatchEvent(new CustomEvent("molis:side-context-result", { detail: message }));
+      if (scope.visible) root.dispatchEvent(new CustomEvent("molis:side-context-result", { bubbles: true, detail: message }));
     }
   };
 }

@@ -1,6 +1,6 @@
 import { stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
-import { platformSurface, type DirectoryView, type DirectoryViewToolbarAction, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
 import { isValidFileHandlerExtension, isValidFileHandlerMimeType } from "@molis-ai/molis-work-plugin-sdk";
 import { sanitizeSvgDataUri, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -245,14 +245,11 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
   return [
     { id: "home", icon: "home", keep_alive_views: [], accepts_objects: false, hue: null, ...place("home") },
     { id: "market", icon: "grid", keep_alive_views: [], accepts_objects: false, hue: null, ...place("market") },
-    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue }): ClientDirectoryEntry => {
-      const row = platformSurface(id)?.search_row;
-      return {
-        id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
-        ...(row ? { search_row: { selector: row.selector, id_dataset: row.attribute } } : {}),
-        ...place(id),
-      };
-    }),
+    ...PLATFORM_NAVIGATION.map(({ id, glyph, accepts_objects, hue, search_row }): ClientDirectoryEntry => ({
+      id, icon: glyph, keep_alive_views: [], accepts_objects, hue,
+      ...(search_row ? { search_row: { selector: search_row.selector, id_dataset: search_row.attribute } } : {}),
+      ...place(id),
+    })),
     ...directory.map((entry): ClientDirectoryEntry => {
       const views = entry.ui.views;
       const openingId = stageOpeningView(entry)?.view_id;
@@ -296,30 +293,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
   ];
 }
 
-/** Frame presentation comes from the directory entry for the mounted owner. Serializable for the deferred client. */
-export function pluginFrameDeclarations(ui?: Pick<ClientDirectoryEntry, "page_routes" | "search_row" | "record_row" | "style_features">) {
-  const routes = ui?.page_routes ?? [];
-  const pageRoutes = routes.filter(route => !route.kind || route.kind === "page").map(route => route.path);
-  const fragmentRoutes = routes.filter(route => route.kind === "fragment" || route.kind === "refresh_document").map(route => route.path);
-  const row = (spec: UiRecordRowDeclaration) => ({ selector: spec.selector, idDataset: spec.id_dataset });
-  return {
-    ...(ui?.search_row ? { searchRow: row(ui.search_row) } : {}),
-    ...(ui?.record_row ? { recordRow: row(ui.record_row) } : {}),
-    ...(ui?.style_features?.length ? { styleFeatures: ui.style_features } : {}),
-    ...(pageRoutes.length ? { pageRoutes } : {}),
-    ...(fragmentRoutes.length ? { fragmentRoutes } : {}),
-  };
-}
-
-/** Resolve an offered surface from this page. An exact identity takes precedence over an alias. */
-export function directorySurface(entries: readonly ClientDirectoryEntry[], surface: string): string {
-  const exact = entries.find(entry => entry.id === surface);
-  if (exact) return exact.id;
-  // R8, directory data: the shell owns its root and settings panels even without a plugin entry.
-  if (surface === "root" || surface === "settings" || surface === "project-settings") return surface;
-  const owners = entries.filter(entry => entry.order !== undefined && entry.deep_link_aliases?.includes(surface));
-  return owners.length === 1 ? owners[0]!.id : surface;
-}
+export { pluginFrameDeclarations, directorySurface, readClientPluginDirectory, readClientPluginTitles } from "./client-directory.js";
 
 /** Placement facts are separate from the publisher's display words. */
 export function renderPluginDirectoryData(directory: PluginDirectory, offered: readonly string[] = [], places?: ClientSidePlaces): string {
@@ -329,15 +303,4 @@ export function renderPluginDirectoryData(directory: PluginDirectory, offered: r
 /** The shell's selected display words are data, never executable script or a reader selector. */
 export function renderPluginTabTitlesData(titles: Readonly<Record<string, string>>): string {
   return `<script type="application/json" id="workbench-plugin-titles" data-ui-language-model>${scriptJson(titles)}</script>`;
-}
-
-type ScriptDocument = { querySelector(selector: string): { textContent: string | null } | null };
-
-/** Deliberately serializable with the browser script factories. */
-export function readClientPluginDirectory(doc: ScriptDocument | null): ClientDirectoryEntry[] {
-  return JSON.parse(doc?.querySelector("script[data-plugin-directory]")?.textContent || "[]");
-}
-
-export function readClientPluginTitles(doc: ScriptDocument): Record<string, string> {
-  return JSON.parse(doc.querySelector("#workbench-plugin-titles")?.textContent || "{}");
 }

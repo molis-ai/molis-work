@@ -1,14 +1,24 @@
+import { browserExport, settingsModule } from "./fixtures/workbench-browser-module.js";
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { runInNewContext } from 'node:vm';
+import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { setImmediate as settle } from 'node:timers/promises';
-import { renderMolisWorkKnowledgeClientScript, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
+import { renderMolisWorkKnowledgeClientScript, settingsClientAsset, SYNC_SETTINGS_CLIENT_SCRIPT } from '@molis-ai/molis-work-app-workbench';
 import { numberArg } from '@molis-ai/molis-work-plugin-sdk/ui';
-import { ASSISTANT_NOTICES_PART } from '../apps/workbench/dist/scripts/client/assistant-notices.js';
-import { PLUGIN_MEMBERSHIP_FACTORY_SCRIPT } from '../apps/workbench/dist/scripts/client/plugin-membership.js';
-import { PERSONAL_CROSS_SPACE_CLIENT_SCRIPT } from '../apps/workbench/dist/settings-personal-cross-space.js';
+import { assistantModule } from "./fixtures/assistant-browser-module.js";
 import { SYNC_INDICATOR_SCRIPT } from '../apps/workbench/dist/sync-indicator.js';
 import { pageText } from './fixtures/page-text.js';
+
+const PLUGIN_MEMBERSHIP_FACTORY_SCRIPT = browserExport("shell/plugin-membership", "createMembership");
+
+// Run the served sync module against the page double. settings-modules.e2e exercises the real import and repeat bind.
+function startSync(context: {document: object; [key:string]:unknown}) {
+  const program = settingsClientAsset("/assets/molis-work-settings-sync.js");
+  assert.ok(program);
+  const page = createContext(context);
+  const { mount } = runInContext(settingsModule(program), page);
+  mount(runInContext("document.querySelector('[data-sync-settings]')", page));
+}
 
 class Element {
   dataset = {}; style = {}; classList = { remove() {} };
@@ -34,7 +44,9 @@ test('D-13 unchecking a project reports its effective access under the all-proje
   for (const [allProjects, initiallySelected] of [[true, true], [true, false], [false, true]] as const) {
     const root = new Element(), requests: unknown[] = [];
     let selected: boolean = initiallySelected;
-    runInNewContext(PERSONAL_CROSS_SPACE_CLIENT_SCRIPT, {
+    const crossSpace = settingsClientAsset("/assets/molis-work-settings-crossSpace.js");
+    assert.ok(crossSpace);
+    runInNewContext(settingsModule(crossSpace) + ".mount(document.querySelector('[data-personal-cross-space]'));", {
       document: { querySelector: () => root, createElement: () => new Element() },
       window: new EventTarget(), CustomEvent,
       t: { text: (key: string, args?: { name?: string }) => [key, args?.name].filter(Boolean).join(' ') },
@@ -79,7 +91,7 @@ test('T6 a count-only shell sync event keeps the inputs and history without poll
   let closed = false;
   let intervals = 0;
   const docListeners = new Map<string, Set<() => void>>();
-  runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT,{
+  startSync({
     document:{
       hidden: false,
       querySelector:(s:string)=>s==='[data-sync-settings]'?root:null,
@@ -145,7 +157,7 @@ test('sync progress, sizes and counts are whole sentences with the language\'s o
     ['ja', /^同期中… 1\.2 \/ 5 MB · アップロード待ち 2 件 · 競合 1 件 · 対応が必要な項目 1,234 件 · 前回完了 .*2026/u, 'クラウド容量 1.23 / 1,000 MB'],
   ] as const) {
     const root = new Element();
-    runInNewContext(SYNC_SETTINGS_CLIENT_SCRIPT, {
+    startSync( {
       document:{ hidden:false, querySelector:(s:string)=>s==='[data-sync-settings]'?root:null, createElement:()=>new Element(), addEventListener(){} },
       t:{text:pageText(locale)}, numberArg, URLSearchParams,
       async molisWorkRequest(){ return structuredClone(state); },
@@ -169,8 +181,18 @@ test('the sync indicator says the running transfer as one sentence', async () =>
 });
 
 test('workbench client scripts avoid fixed polling loops and membership shell reloads', () => {
-  assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT, /\bsetInterval\s*\(/);
-  assert.doesNotMatch(ASSISTANT_NOTICES_PART, /\bsetInterval\s*\(/);
+  assert.doesNotMatch(SYNC_SETTINGS_CLIENT_SCRIPT + settingsClientAsset("/assets/molis-work-settings-sync.js"), /\bsetInterval\s*\(/);
+  const document = Object.assign(new EventTarget(), {
+    querySelector: () => null, createElement: () => ({ dataset: {} }),
+  });
+  const neverPoll = () => assert.fail("the assistant must not schedule interval polling");
+  const { createNotices } = assistantModule("notices", {
+    document, window: { setInterval: neverPoll }, setInterval: neverPoll, MutationObserver: class { observe() {} },
+  });
+  let paints = 0;
+  createNotices({ island: document, host: {}, session: {}, heading: { drawHead() {} }, paintList: () => paints++ });
+  document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: { notices: [] } }));
+  assert.equal(paints, 1);
   assert.doesNotMatch(PLUGIN_MEMBERSHIP_FACTORY_SCRIPT, /\blocation\.reload\s*\(/);
   assert.doesNotMatch(renderMolisWorkKnowledgeClientScript(), /\bsetInterval\s*\(/);
 });

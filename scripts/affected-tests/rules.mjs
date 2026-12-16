@@ -32,12 +32,12 @@ export const FULL_REGRESSION = {
    *  - 17 that the two packages' READMEs name by file name. By table ("从哪里读代码"): local-host's project-host, shelf-part, local-host,
    *    project-capabilities, web-server, mcp-server, system-agent-service, home-side (binds a Host to its Home and its Agent service,
    *    W3-06 D0), and workbench's ui-composition,
-   *    shell-page-renderer, home-plugin-page, scripts/client/initialization, browser-assets. By prose: the workbench README's invariants name
+   *    shell-page-renderer, home-plugin-page, browser/shell/initialization, browser-assets. By prose: the workbench README's invariants name
    *    src/builtin-plugins.ts, src/plugin-catalog.ts and src/plugin-workbench.ts (the projections derived from BUILTIN_PLUGIN_CATALOG),
    *    and its "阅读装配方式" line points to apps/local-host/src/workbench-renderer.ts, the 12 lines that bind the renderer to the host.
    *  - 7 from the hub table of PARALLEL-DEVELOPMENT section 2 (and, for project-plugins, the AGENTS.md pointer to it), which neither
    *    README names by file name: web-request (route dispatch), web-catalog, project-plugins, and workbench's renderer, immersive-shell,
-   *    page-assets and the client program scripts/client/plugin-workbench.ts (not src/plugin-workbench.ts, which the README names).
+   *    page-assets and the client program browser/shell/plugin-workbench.ts (not src/plugin-workbench.ts, which the README names).
    *  - 1 added on judgment, which no README and no hub table names: document-shell.ts, which renders the shell document and holds
    *    the five workbench slots.
    * Not on it: the barrels (`index.ts`); apps/desktop/src/web-host.ts, which the local-host README points to in the same
@@ -75,8 +75,8 @@ export const FULL_REGRESSION = {
     "apps/workbench/src/plugin-workbench.ts",
     "apps/workbench/src/renderer.ts",
     "apps/workbench/src/ui-composition.ts",
-    "apps/workbench/src/scripts/client/initialization.ts",
-    "apps/workbench/src/scripts/client/plugin-workbench.ts",
+    "apps/workbench/src/browser/shell/initialization.ts",
+    "apps/workbench/src/browser/shell/plugin-workbench.ts",
     "apps/local-host/src/host-surfaces.ts",
     "apps/workbench/src/host-surfaces.ts",
   ],

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { TAB_WORKSPACE_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/tab-workspace.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/linear-density.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
 import { createTabWorkspaceOps } from "../apps/workbench/src/tab-workspace-ops.js";
@@ -40,14 +40,29 @@ test("strip reorder preview is a slot that opens and closes by width, not a pane
   assert.match(TAB_WORKSPACE_STYLES, /\[data-tab-reorder-slot\]/);
   // The dragged tab, or a plugin's whole group, leaves the flow while its slot holds the place.
   assert.match(TAB_WORKSPACE_STYLES, /:is\(\.tab-item, \.tab-group\)\.is-tab-drag-source/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintTabReorder/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tabIdsAfterMove/);
+  let reduced = false, removed = false;
+  const frames: string[][] = [];
+  const {createDragSlot} = browserModule("shell/tab-drag-slot", {
+    matchMedia: () => ({ matches: reduced }), getComputedStyle: () => ({columnGap: "4px"}),
+  });
+  const slot = createDragSlot({ms: TAB_REORDER_MS, ease: "ease-out"});
+  const node = {
+    dataset: {}, style: {}, isConnected: true, getAnimations: () => [], remove: () => { removed = true; },
+    getBoundingClientRect: () => ({width: 76, height: 26}),
+    animate(steps: {width:string}[], options: {duration:number; easing:string}) {
+      assert.equal(options.duration, 190);
+      assert.equal(options.easing, "ease-out");
+      frames.push(Array.from(steps, step => step.width));
+      return {};
+    },
+  };
+  slot.open(node);
+  slot.close(node);
+  assert.deepEqual(frames, [["0px","76px"], ["76px","0px"]]);
+  reduced = true;
+  slot.close(node);
+  assert.ok(removed);
+  assert.equal(frames.length, 2);
   // PTG-03 the new slot opens and the old one, and the dragged tab's place, close by width, so the tabs around slide.
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /dragSlot\.vacate\(sourceEl\)/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /dragSlot\.close\(previous\);\s*shareTabStrip\([^)]*\)\);\s*dragSlot\.open\(slot\)/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /\{ width: from \+ "px"[^}]*\}, \{ width: to \+ "px"/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /\(\{ ms: TAB_REORDER_MS, ease: TAB_REORDER_EASE \}\)/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /prefers-reduced-motion: reduce/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /if \(reduce\(\)\) \{ done\?\.\(\); return; \}/);
   assert.match(LINEAR_DENSITY_STYLES, /\[data-tab-reorder-slot\] \{ height: 26px/);
 });

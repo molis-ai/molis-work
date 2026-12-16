@@ -147,3 +147,76 @@ for (const laterEdit of [false, true]) test(laterEdit
     assert.equal(raw[0]!.meta.expires_at_ms, Date.parse(expiry)); assert.ok(raw[0]!.disabled); assert.equal(raw[0]!.origin, saved.origin);
   } finally { await served?.close(); await reopened.close(); }
 });
+
+test("D-16 memory settings save on submit, read back after reopening and allow undo, delete, batch forget and clear directly", async t => {
+  const executable = locateTestChrome(); assert.ok(executable);
+  const browser = await getRenewalChrome(executable), context = await browser.context();
+  t.after(() => context.close());
+  const env = await openTestHome(t), project = await env.createProject("记忆设置");
+  const client = bindActionClient(env.host.actionClient(project.reference), () => person(MEMORY_PERMISSIONS, project.project_id));
+  const stored = async () => (await client.invoke(memoryActions.page, { scope: "project" })).items;
+  const page = await context.page(), url = env.origin + "/projects/" + project.project_id + "/settings/memory";
+  await page.viewport(1440, 1000);
+  const list = "[data-memory-list]", row = list + " [data-memory-id]";
+  const ready = `document.querySelector('${list}')?.getAttribute('aria-busy') === 'false' && !document.querySelector('${list}').inert`;
+  const waitForText = (text: string) => page.wait(`${ready} && document.querySelector('${row} .memory-text')?.textContent === ${JSON.stringify(text)}`);
+  const expectEmpty = async () => {
+    await page.wait(`${ready} && document.querySelector('${list} .memory-empty')`);
+    assert.deepEqual(await stored(), []);
+  };
+  const add = async (text: string) => {
+    await page.evaluate("document.querySelector('[data-memory-add]').focus()");
+    await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
+    await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+    assert.ok(await page.evaluate("document.activeElement.matches('[data-memory-new] textarea')"));
+    await page.command("Input.insertText", { text });
+    await page.click("[data-memory-new] button[type=submit]");
+    await waitForText(text);
+  };
+  await page.command("Page.navigate", { url });
+  await expectEmpty();
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-classes], [data-memory-class-form]') === null"), true);
+  await add("每次交付附复验步骤");
+  await page.click(".is-visible [data-toast-action]");
+  await expectEmpty();
+
+  const original = "项目文档写明变更原因", edited = "变更原因和复验步骤都写进 <说明> 文档";
+  await add(original);
+  const [before] = await stored();
+  const change = MemoryService.prototype.change;
+  let refuseUpdate = true;
+  t.mock.method(MemoryService.prototype, "change", async function(this: MemoryService, ...args: Parameters<MemoryService["change"]>) {
+    if (args[1].action === "update" && refuseUpdate) {
+      refuseUpdate = false;
+      throw new Error("Update unavailable");
+    }
+    return change.apply(this, args);
+  });
+  await page.click(row + " .memory-actions > button");
+  assert.equal(await page.evaluate("document.activeElement.value"), original);
+  await page.fill(row + " textarea", edited);
+  await page.click(row + " button[type=submit]");
+  await page.wait("document.querySelector('[data-memory-error]')?.checkVisibility() && document.querySelector('[data-memory-retry]')");
+  assert.equal(await page.evaluate(`document.querySelector('${row} textarea').value`), edited);
+  assert.deepEqual(await stored(), [before]);
+  await page.click(row + " button[type=submit]");
+  await waitForText(edited);
+  assert.equal(await page.evaluate("document.querySelector('[data-memory-retry]') === null"), true);
+  assert.deepEqual((await stored()).map(item => [item.memory_id, item.version, item.text]), [[before!.memory_id, before!.version + 1, edited]]);
+  await page.command("Page.navigate", { url: "about:blank" });
+  await page.wait("location.href === 'about:blank'");
+  await page.command("Page.navigate", { url });
+  await waitForText(edited);
+  await page.click(row + " .memory-more summary");
+  await page.click(row + " .mw-menu__item--danger");
+  await expectEmpty();
+  assert.ok(await page.evaluate("document.activeElement.matches('[data-memory-add]')"));
+
+  await add("项目里用统一的日期格式");
+  await page.click(row + " [data-memory-select]");
+  await page.click("[data-memory-batch-action=remove]");
+  await expectEmpty();
+  await add("周一整理本周需求");
+  await page.click("[data-memory-clear]");
+  await expectEmpty();
+});

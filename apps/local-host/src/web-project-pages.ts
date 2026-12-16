@@ -293,8 +293,7 @@ export function createLocalProjectPagesHttp(ports: {
       view = await withProjectPluginSurfaces(view, { store, projectId: options.projectId, homeDirectory, configuration: projectConfiguration ?? { plugins: view.shown_plugins ?? [] }, pluginServices, match, stageModel: declaredStageModel });
     }
     if (!isRoot && match && !view.page_stage) view = { ...view, initial_plugin: match.owner.entry.manifest.plugin_uuid };
-    if (url.searchParams.has("workbenchPane")) view = { ...view, pane_plugin: url.searchParams.get("panePlugin") || "home" };
-    else if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
+    if (url.searchParams.has("openPlugin")) view = { ...view, initial_plugin: url.searchParams.get("openPlugin") || undefined };
     match?.owner.assertCurrent();
     if (homeDirectory && view.project && view.project.project_id !== PERSONAL_SPACE_PROJECT_ID && readStorageSpace(homeDirectory)?.kind === "team")
       view = { ...view, team_composer_drafts: true };

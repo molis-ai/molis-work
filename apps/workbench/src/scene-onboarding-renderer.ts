@@ -1,9 +1,6 @@
 import { renderRadioGroup, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { SHIPPED_WORKBENCH_PARTS } from "./host-surfaces.js";
-import { readEventStream } from "./browser/event-stream.js";
-import { SCENE_WORD, sceneReviewPage, renderSceneReview } from "./browser/scene-review-view.js";
-import { sceneSettingValues } from "./browser/scene-setting-values.js";
-import { sceneOnboarding } from "./browser/scene-onboarding.js";
+import { readFileSync } from "node:fs";
 import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives, SceneSettingOwner } from "./onboarding-renderer.js";
 import { CONTROL_CLIENT_SCRIPT } from "./scripts/control.js";
 
@@ -23,12 +20,8 @@ function sceneSettingText(owners: readonly SceneSettingOwner[]) {
   });
 }
 
-/**
- * The scene page's program: its functions are sent as their source, so the table of words they read by state goes with them.
- */
-export const SCENE_ONBOARDING_CLIENT = CONTROL_CLIENT_SCRIPT + ";{const SCENE_WORD=" + JSON.stringify(SCENE_WORD) + ";(" + sceneOnboarding.toString()
-  + ")(globalThis.molisWorkRequest," + readEventStream.toString() + ",(key,args)=>globalThis.t.text(key,args),ref=>globalThis.say.text(ref),"
-  + sceneReviewPage.toString() + "," + renderSceneReview.toString() + "," + sceneSettingValues.toString() + ");}";
+export const SCENE_ONBOARDING_CLIENT = CONTROL_CLIENT_SCRIPT +
+  readFileSync(new URL("../dist/scene-onboarding.js", import.meta.url), "utf8");
 
 export function renderSceneOnboardingContent(options: MolisWorkOnboardingRenderOptions, p: OnboardingRenderPrimitives) {
   const title = t.text("workbench.scene.title");

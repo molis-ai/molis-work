@@ -12,7 +12,7 @@ import { agentDefinitionsFor } from "./agent-definitions/agent-definitions.js";
 import { builtinRegistrations } from "./agent-definitions/builtin-agents.js";
 import { modelRoundLocale } from "./reply-language.js";
 import { handleAgentDefinitionsHttp } from "./agent-definitions/agent-definitions-http.js";
-import { PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
+import { HOSTED_PART_ROUTES, PLATFORM_SURFACE_ROUTES } from "./platform-surface-routes.js";
 import { bindLocalWebAction, bindLocalWebActions, bindWebEntryActions, localPersonCaller, localWebActionContext } from "./local-web-actions.js";
 import { arriveAtProjectPage } from "./web-settings-arrival.js";
 import { ARTIFACT_ACTION_PERMISSIONS } from "@molis-ai/molis-work-module-artifacts";
@@ -48,12 +48,11 @@ import { handleAutomationRecommendationsHttp } from "./automation-recommendation
 import { isCatalogIndexPath, resolveWebRequest } from "./web-routing.js";
 import { catalogErrors } from "./project-catalog-contract.js";
 import { projectOrNull } from "./catalog-lookup.js";
-import { handleShelfHttp } from "./shelf-part-http.js";
 import { effectivePageDirectory } from "./plugin-directory.js";
 import { defaultNavigationPinSeed, readNavigationPins } from "./navigation-pins-store.js";
 import { dispatchWebRoutes, type WebRequestContext, type WebRoute } from "./web-route-table.js";
 import { assistantPortsFor, CATALOG_INDEX_ROUTES } from "./web-catalog-index-routes.js";
-import { homeRouteProjectPlugins, projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
+import { projectPluginServices, projectRequestContext, projectRoutePrefix, readProjectUi, type ProjectRequestContext, type ProjectRuntimeContext } from "./web-project-context.js";
 import type { MolisWorkProjectRuntime } from "./project-host.js";
 import type { ProjectPluginSurfacePorts } from "./project-plugin-stages.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
@@ -95,7 +94,7 @@ export async function handleMolisWorkWebRequest(
         serverOptions.assertAccountCurrent);
       return;
     }
-    if (await homePluginsRoute.handle(context)) return;
+    if (await dispatchWebRoutes(HOSTED_PART_ROUTES, context)) return;
     const resolved = await resolveOrChooser(context);
     if (!resolved) return;
     // Every registered prompt and role, and the person's edits of them: one register per Home, whichever page asks.
@@ -183,10 +182,6 @@ async function resolveOrChooser(context: WebRequestContext): Promise<ResolvedWeb
   }
 }
 
-/** Shelf HTTP keeps its fixed Home identity; under a project's prefix its routes run in that project, checked here. */
-const homePluginsRoute: WebRoute<WebRequestContext> = { id: "home-plugins", handle: context =>
-  handleShelfHttp(context.request, context.response, context.url, context.localHost, context.controlToken, context.composition.PAGE_CSP, homeRouteProjectPlugins(context), context.composition.accountRegistration, context.composition.appearance) };
-
 /** A project request before its runtime opens; the last entry opens it and runs PROJECT_RUNTIME_ROUTES there. */
 const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "automation-recommendations", handle: handleAutomationRecommendationsHttp },
@@ -205,7 +200,7 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
     }
     return true;
   } },
-  homePluginsRoute,
+  ...HOSTED_PART_ROUTES,
   { id: "surface-home", handle: handleSurfaceHomeHttp },
   { id: "surface-attention", handle: handleSurfaceAttentionHttp },
   { id: "surface-slot", handle: handleSurfaceSlotHttp },

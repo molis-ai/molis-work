@@ -16,6 +16,7 @@
   2. **平台不持有插件内部组装对象**：`apps/`、`packages/`、`horizontal/`、`modules/`、`server/` 读插件事实只能调该插件登记在动作目录里的公开动作，绝不通过注册返回值或私有引用持有插件内部协调器、查询器或表读取器（如旧 `coordinator`、`goalsQuery`）。
   3. **工作台共享样式零插件私名（`UXP-19`）**：`apps/workbench/src/styles/` 与 `packages/design-system/src/styles/` 中严禁残留 `.goal-*`、`.inbox-*`、`.coding-*`、`[data-work-surface="<plugin_uuid>"]` 等具体插件选择器（通用 HTML `.form-actions`/`.form-error`/`.form-disclosure` 除外）。
   4. **工作台是唯一整页外壳**：插件只能在工作台槽位内提供内容，不得自行产出 `<!doctype html>` 整页或劫持浏览器新开标签页（所有合法整页入口必须在 `specs/shell-page-exceptions/spec.md` 有登记）。
+     - 换一个只使用公开 SDK 的外装插件，检查同一声明能否在支持的位置打开。留意为了换位置而另建整套外壳、复制权限或按插件名选实现。平台页面按声明选挂载方式、独立工具使用自己的文档、插件按任务选择布局都可接受。
 - **权限、连接器与异常态 100% 零特权（平权看异常态，决定 92 ①②）**：
   - 平权不只核正常挂载，必须同步核验异常与停用态：崩溃重开重试、停用后从全部发现/搜索/模型与 MCP 工具面隐去并统一返回 `actions.plugin_disabled`、以及外装连接器自带安装期钉死的 OAuth / 远端 MCP 授权（升级重问，凭据仍留宿主密钥库代发）均须与自带插件同权；插件自有权限不得混挂进平台服务表。
   - 同分区 `via: "scope_default"` 默认放行下，严查是否有插件绕过 **`U-01` 红线**（经本人已连接外部私密账号拉回的 Feed 条目，同分区插件**绝不得**凭 `scope_default` 静默读取，必须显式声明并获授 `feed:read`）或 **`U-03` 红线**（非人类插件严禁创建新的外部付费生图服务配置）。

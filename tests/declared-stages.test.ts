@@ -109,7 +109,7 @@ test("MEM-V0-A4-L the noncurrent Feed directory frame stays inside its hidden ow
   assert.match(section[0], /\shidden(?:\s|>)/, "a noncurrent outer owner remains hidden and deferred clients do not load below hidden ancestors");
 });
 
-test("T405-FULL-15: the shell applies the same project's saved directory width before CSS, with collection isolation and embedded exclusion", () => {
+test("T405-FULL-15: the shell applies the same project's saved directory width before CSS, with collection isolation", () => {
   const key = "molis-work-ui:" + PROJECT;
   for (const scope of [undefined, "account/scope"] as const) {
   const prefix = scope ? "molis-account-cache:" + encodeURIComponent(scope) + ":" : "";
@@ -126,8 +126,13 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
   ] as const) {
     const page = { owner: "home", html: "", parts: { body_attributes: { "data-board-view": collection } }, before_global_search: "", after_global_search: "" };
     const html = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [], page_stage: page });
-    const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map(match => match[1]!).find(source => source.includes(key));
-    assert.ok(script); assert.ok(html.indexOf(script) < html.indexOf('rel="stylesheet"'), "the preference runs before stylesheet/layout");
+    // The pre-paint script receives the project and collection separately and builds its key at runtime.
+    const stylesheet = html.indexOf('rel="stylesheet"');
+    const start = html.lastIndexOf("<script>", stylesheet);
+    const end = html.indexOf("</script>", start);
+    assert.ok(start >= 0 && end > start && end < stylesheet, "the preference runs before stylesheet/layout");
+    const script = html.slice(start + "<script>".length, end);
+    assert.ok(script);
     const styles: Array<{ textContent?: string }> = [], reads: string[] = [], localReads: string[] = [];
     const matchMedia = (query: string) => ({ matches: query === "(max-width:600px)" && width <= 600 });
     const window: { parent?: object; top?: object; matchMedia: typeof matchMedia } = { matchMedia };
@@ -144,8 +149,6 @@ test("T405-FULL-15: the shell applies the same project's saved directory width b
     assert.ok(reads.every(name => name === prefix + key + ":" + collection || collection === "current" && name === prefix + key));
   }
   }
-  const embedded = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [], pane_plugin: "home" });
-  assert.ok(![...embedded.matchAll(/<script>([\s\S]*?)<\/script>/g)].some(match => match[1]!.includes(key)), "embedded panes do not read the outer project's directory preference");
 });
 
 /** Stage pages in the owner document (a framed stage's own document travels inert, so it is not counted). */

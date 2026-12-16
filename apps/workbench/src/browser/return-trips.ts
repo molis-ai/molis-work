@@ -150,15 +150,12 @@ export interface ReturnPlaceRoot {
   readonly ownerDocument: { readonly defaultView: { readonly frameElement: { getAttribute(name: string): string | null } | null } | null } | null;
 }
 
-/**
- * The pane a page is in (§2.3), computed each time it is asked: the pane frame around this document first (a pane document holds
- * `[data-tab-pane]` elements of its own, with random ids), then the pane element around the page in the outer document. A page in
- * neither (the side panel's frame) has no place.
- */
+/** An object keeps its host-assigned tab id when it changes columns. A tool in
+ * its own document cannot claim a place by drawing a pane or tab inside it. */
 export function placeOf(root: ReturnPlaceRoot, surface: string): ReturnPlace | null {
-  let frame: { getAttribute(name: string): string | null } | null = null;
-  try { frame = root.ownerDocument?.defaultView?.frameElement ?? null; } catch { return null; }
-  const pane = frame ? frame.getAttribute("data-pane-owner") : root.closest("[data-tab-pane]")?.getAttribute("data-tab-pane") ?? null;
+  try { if (root.ownerDocument?.defaultView?.frameElement) return null; } catch { return null; }
+  const pane = root.closest("[data-pane-tab]")?.getAttribute("data-pane-tab")
+    ?? root.closest("[data-tab-pane]")?.getAttribute("data-tab-pane");
   return pane && returnText(pane, 100) && RETURN_TRIP_RULES.surface.test(surface) ? { pane, surface } : null;
 }
 
@@ -183,23 +180,6 @@ export function needOfAddress(href: string, origin: string, prefix: string): Ret
   const service = url.searchParams.get("connector") ?? "";
   if ((path === "/settings/connectors" || path === "/settings/connections") && RETURN_TRIP_RULES.service.test(service)) return { kind: "connection", service_id: service };
   return { kind: "none" };
-}
-
-/**
- * A pane frame's `workbench-open-settings` as the outer document passes it on (§2.3, S-return-trip-source). The source is put on
- * `pane`, the pane the frame is (its `dataset`), never the one the message names; a source that is not a page's is a trip from
- * under the cover. The need may be a model or a connection with its slot, never `setup` (only the platform asks for that, in the
- * outer document). Every other name the message holds is left behind.
- */
-export function returnRelay(data: unknown, pane: string, surface: string): { href: string; from: Record<string, unknown>; return_id?: string; need?: ReturnNeed; carry?: unknown } {
-  const asked = (data && typeof data === "object" ? data : {}) as Record<string, unknown>, from = asked.from as Record<string, unknown> | null | undefined;
-  const place = !pane ? null : from && typeof from.place === "object" && from.place ? { ...from.place, pane } : surface ? { pane, surface } : null;
-  const need = returnNeed(asked.need);
-  return { href: typeof asked.href === "string" ? asked.href : "",
-    from: from && typeof from === "object" && from.kind === "page" ? { ...from, place } : { kind: "under-cover", place },
-    ...(typeof asked.return_id === "string" ? { return_id: asked.return_id } : {}),
-    ...(need?.kind === "model" || need?.kind === "connection" ? { need } : {}),
-    ...(asked.carry && typeof asked.carry === "object" ? { carry: asked.carry } : {}) };
 }
 
 /** A sign-in landing page: the boot address's `settingsPath` names the answer of an authorization (§2.2, a new window number at once). */

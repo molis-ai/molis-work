@@ -13,6 +13,7 @@ import type { frameAssets } from "./frame-assets.js";
 import type { AppearanceProjection } from "../appearance-view.js";
 import type { FrameLanguage } from "./language.js";
 import type { BarReceiver, ComposerDown, ComposerUp } from "./composer-bridge.js";
+import type { OpenRecordAsk } from "./open-record.js";
 
 export type Translate = UiClientTranslate;
 export interface FrameScope extends UiClientScope {
@@ -23,6 +24,12 @@ export interface FrameHost {
   root?: HTMLElement;
   scope?: FrameScope;
   mountPluginClient(root: HTMLElement): FrameScope | null;
+  /** Workbench only. The target gets its own grant and port. No source frame or plugin host crosses over. */
+  mountObject?(container: HTMLElement, target: {
+    plugin: string; surface: string; itemId?: string | null; view?: string; placeKey: string;
+    reason: "initial" | "open" | "restore";
+    record?: Omit<OpenRecordAsk, "root" | "surface">;
+  }): { root: HTMLElement; ready: Promise<boolean>; setVisible(shown: boolean): void; dispose(): void };
   route?(path: string): string;
   projectId?(): string;
   projectTitle?(): string;
@@ -286,7 +293,7 @@ declare global {
   var molisPageTerminal: UiPageTerminal;
   var molisWorkControlHeaders: UiRequest["headers"];
   var molisWorkbenchPluginFactories: Record<string, (host: UiPluginClientHost<HTMLElement, HTMLDialogElement, HTMLImageElement | HTMLIFrameElement>) => void>;
-  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
+  var molisPluginFrames: { assets: typeof frameAssets; mount(root: HTMLElement, host: FrameHost, pack: FramePack, options?: { scope: FrameScope }): Promise<{ frame: HTMLIFrameElement; scope: FrameScope }> };
   var molisFrameUi: () => {
     mountPluginClient(root: HTMLElement): FrameScope | null;
     interaction: typeof import("@molis-ai/molis-work-design-system").createInteractionClient;

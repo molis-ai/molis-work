@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { GOALS_PLUGIN_ID } from "@molis-ai/molis-work-plugin-goals";
 import { PAGES_PLUGIN_ID } from "@molis-ai/molis-work-plugin-pages";
-import { TAB_WORKSPACE_FACTORY_SCRIPT } from "../apps/workbench/src/scripts/client/tab-workspace.js";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import { LINEAR_DENSITY_STYLES } from "../apps/workbench/src/styles/linear-density.js";
 import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
 import { createTabWorkspaceOps } from "../apps/workbench/src/tab-workspace-ops.js";
@@ -41,7 +41,10 @@ test("split ratio clamp is shared by preview layout and sash resizing", () => {
 
 test("split preview uses the same half-pane ratio as the real split", () => {
   assert.equal(TAB_SPLIT_RATIO, 0.5);
-  assert.match(createTabWorkspaceOps.toString(), /ratio:\.5/);
+  const ops = createTabWorkspaceOps();
+  const state = ops.create();
+  ops.splitPane(state, state.focusedPaneId, "right", "copy");
+  assert.equal(state.layout.tree.ratio, TAB_SPLIT_RATIO);
   assert.match(TAB_WORKSPACE_STYLES, /\[data-split-drop-preview\]::after \{ content: ""; position: fixed/);
   // The shared 130ms step on --ease-quint (four durations, two curves), with the product's one fade (DESIGN「Motion」).
   assert.match(TAB_WORKSPACE_STYLES, /animation: craft-fade-in var\(--dur-hover\) var\(--ease-quint\)/);
@@ -52,25 +55,16 @@ test("split preview uses the same half-pane ratio as the real split", () => {
   assert.match(TAB_WORKSPACE_STYLES, new RegExp(`--tab-split-edge-x: ${TAB_SPLIT_EDGE_X_CSS.replace("%", "\\%")}`));
   assert.match(TAB_WORKSPACE_STYLES, /\[data-split\] \.tab-drop-edges \{ top: var\(--tab-strip-h\); \}/);
   assert.match(TAB_WORKSPACE_STYLES, /\[data-tab-edge="left"\], body\.immersive-workbench \.tab-drop-edges \[data-tab-edge="right"\] \{ top: 0; bottom: 0; width: var\(--tab-split-edge-x\); z-index: 5; \}/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, new RegExp(`const TAB_SPLIT_EDGE_X = ${TAB_SPLIT_EDGE_X}`));
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, new RegExp(`const TAB_SPLIT_EDGE_Y = ${TAB_SPLIT_EDGE_Y}`));
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /const clampSplitRatio/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintResultPreview/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintTabReorder/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /paintDropPreview/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /focusedPaneBoxAfterDrop/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tabDragCopy/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /querySelector\("\[data-tab-pane-body\]"\)/);
+  const drag = browserModule("shell/tab-workspace-drag").createDrag({});
+  assert.equal(typeof drag.paintDropPreview, "function");
+  assert.equal(typeof drag.dropTarget, "function");
+  assert.equal(typeof browserModule("shell/tab-sash").bindSash, "function");
   assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-gutter: 8px;/);
   assert.match(TAB_WORKSPACE_STYLES, /--tab-sash-hit: 12px;/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-sash-handle \{/);
   assert.match(TAB_WORKSPACE_STYLES, /\.tab-split\[data-direction="row"\] > \.tab-sash::before \{[\s\S]*width: 1px;/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\.tab-sash:hover, body\.immersive-workbench \.tab-sash:focus-visible \{ background: var\(--blue\)/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /\.tab-split\[data-direction="row"\] > \.tab-sash \{ width: 5px;/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /tab-sash-handle/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /#icon-grip/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /TAB_SASH_INSET/);
-  assert.match(TAB_WORKSPACE_FACTORY_SCRIPT, /is-dragging/);
   assert.doesNotMatch(COSS_CONTROL_STYLES, /tab-sash:is\(:hover,:active\) \{ background: var\(--blue\)/);
   assert.doesNotMatch(TAB_WORKSPACE_STYLES, /tab-pane\.is-focused > \.tab-strip \{ box-shadow: inset 0 2px var\(--line-strong\)/);
 });

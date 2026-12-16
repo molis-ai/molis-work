@@ -1,17 +1,15 @@
+import { readFileSync } from "node:fs";
 import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginFrameSurface } from "./plugin-frame.js";
 import type { ProjectPluginId } from "@molis-ai/molis-work-contracts/modules/projects";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT } from "@molis-ai/molis-work-ui-host";
-import { COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
+import { CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT, DEVICE_PREFERENCES_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, ROVING_FOCUS_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT, renderIconSprite } from "@molis-ai/molis-work-design-system";
 import { CONTROL_CLIENT_SCRIPT as UI_REQUEST_CLIENT_SCRIPT } from "./scripts/control.js";
 import { renderWorkbenchDocument, WORKBENCH_UI_SLOTS } from "./document-shell.js";
 import { pluginSurfaceClients } from "./plugin-workbench.js";
 import { pluginDirectoryFor, sideEntries } from "./plugin-catalog.js";
 import { createWorkbenchUiHost } from "./ui-composition.js";
-import { SIDE_LINKS_SCRIPT } from "./side-panel.js";
 import { homeToolKeysScript } from "./home-plugin-navigation.js";
-import { PANE_MESSAGES_SCRIPT, SIDE_FORWARD_SCRIPT } from "./scripts/client/pane-messages.js";
-import { CONTEXT_PANE_FACTORY_SCRIPT } from "./scripts/client/context-actions.js";
 import { knowledgeClientTag } from "./settings-knowledge.js";
 import { appearanceClientTag, appearanceHead, type WorkbenchAppearance } from "./appearance-document.js";
 import { renderAppearanceNotice } from "./settings-appearance.js";
@@ -20,19 +18,6 @@ import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platfo
 import type { UiClientMount } from "@molis-ai/molis-work-contracts/platform/ui";
 import { renderInstalledPluginBody } from "./installed-plugin/client-asset.js";
 
-
-/**
- * Where the person is beside this side view, as the side panel around it says (side-panel.ts): the place the work area names and
- * the project. A report for the record ("written on …"), never proof of what was on screen, so it never holds the view back: each
- * mount asks again and the view reads the latest answer when it needs one; with no panel around it there is no place.
- */
-export const SIDE_PLACE_SCRIPT = String.raw`(() => {
-  let place = null;
-  if (window.parent !== window) addEventListener('message', event => {
-    if (event.source === window.parent && event.origin === location.origin && event.data?.type === 'molis:side-place') place = event.data.place ?? null;
-  });
-  return { ask: () => { if (window.parent !== window) parent.postMessage({ type: 'molis:side-place?' }, location.origin); }, current: () => place };
-})()`;
 
 /**
  * One plugin tab of the side panel (specs/archive/side-panel D13): the Host serves the declared `side` view in its own
@@ -95,15 +80,6 @@ export function renderSideViewDocument(input: SideViewDocumentInput): string | n
     view.plugin_id, source?.producer, Boolean(source && !source.projection), source?.projection ? { owner: view.plugin_id, page: source.projection } : undefined);
   const sideConfig = { routePrefix: input.routePrefix, projectId: input.projectId, surfaceClient: { ...pluginFrameDeclarations(directory.find(entry => entry.plugin_id === view.plugin_id)?.ui), ...surfaceClient,
     placeKey: sideViewPlaceKey(view.plugin_id, view.view_id) } };
-  const client = `const __sideCfg = JSON.parse(document.querySelector('script[data-side-view-config]')?.textContent || '{}');
-      // The view's frame; when it cannot open, the reason and 「重试」 stand in its place, and 「重试」 opens the frame again here.
-      const sideRoot=document.querySelector('[data-side-view-root]'), sideSurface=document.querySelector('[data-deferred-surface]');
-      const sidePlace=${SIDE_PLACE_SCRIPT};
-      const mountSide=()=>{
-        sideRoot.querySelector('[data-side-view-failure]')?.remove();sideSurface.hidden=false;sideRoot.inert=true;sideRoot.setAttribute('aria-busy','true');
-        sidePlace.ask();void molisPluginFrames.mount(sideSurface, {mountPluginClient, projectId:()=>__sideCfg.projectId, projectTitle:()=>"", route:path=>__sideCfg.routePrefix+path, side:true, page:sidePlace.current, status:status=>parent.postMessage({type:'molis:side-status',status},location.origin), openItem:(plugin,itemId,title)=>parent.postMessage({type:'molis:side-main-open', plugin, itemId, title, from:__sideCfg.surfaceClient.id}, location.origin)}, __sideCfg.surfaceClient).then(()=>{if(sideRoot.isConnected){sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');}}).catch(error=>{if(!sideRoot.isConnected)return;sideRoot.inert=false;sideRoot.removeAttribute('aria-busy');sideSurface.hidden=true;const failure=document.createElement('div');failure.className='mw-empty mw-empty--error';failure.setAttribute('role','alert');failure.dataset.sideViewFailure='';const words=document.createElement('p');molisWorkRequest.show(words,error);const retry=document.createElement('button');retry.type='button';retry.className='mw-btn mw-btn--secondary';retry.textContent=globalThis.t.text("common.control.retry");retry.addEventListener('click',mountSide);failure.append(words,retry);sideRoot.append(failure);});
-      };
-      mountSide();`;
   return renderWorkbenchDocument({
     lang: input.lang,
     title: `${view.title} · Molis Work`,
@@ -130,14 +106,7 @@ ${REFLOW_CLIENT_SCRIPT}
 ${FEEDBACK_CLIENT_SCRIPT}
 </script>
     <script>${UI_REQUEST_CLIENT_SCRIPT}${input.appearance ? DEVICE_PREFERENCES_CLIENT_SCRIPT : ""}</script>${appearanceClientTag(input.appearance)}
-    <script>${SIDE_LINKS_SCRIPT}${homeToolKeysScript()}
-      // This document is the view's host: the work surface a plugin reuses here waits, hidden, for its host to show it
-      // (the workbench's surface manager does that on the stage), and its client only starts once it is visible.
-      for (const surface of document.querySelectorAll('[data-side-view-root] > [data-work-surface][hidden]')) surface.hidden = false;
-      const mountPluginClient = (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})();
-      ${client}
-      ${sideViewBridgeScript(input.routePrefix)}
-    </script>${knowledgeClientTag()}`,
+    <script>${SIDE_LINKS_SCRIPT}${homeToolKeysScript()}${SIDE_VIEW}((${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT})(), (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}));</script>${knowledgeClientTag()}`,
   });
 }
 
@@ -166,25 +135,7 @@ function renderSideEnableDocument(input: SideViewDocumentInput, directory: Plugi
       <div class="side-enable-actions"><button class="mw-btn mw-btn--primary" type="button" data-side-enable-confirm>${escapeHtml(input.translate("workbench.side-view.enable-confirm"))}</button></div>
       <p class="side-enable-error" role="alert" data-side-enable-error hidden></p></main>
     <script>${UI_REQUEST_CLIENT_SCRIPT}</script>
-    <script>${homeToolKeysScript()}
-      {
-        const button = document.querySelector('[data-side-enable-confirm]'), problem = document.querySelector('[data-side-enable-error]');
-        button.addEventListener('click', async () => {
-          button.disabled = true; problem.hidden = true;
-          try {
-            const { projects } = await molisWorkRequest('/api/settings/project-plugins');
-            const revision = projects.find(project => project.project_id === ${space})?.revision;
-            await molisWorkRequest('/api/settings/projects/' + encodeURIComponent(${space}) + '/plugins', { method: 'POST', body: { plugin_id: ${id}, expected_revision: revision },
-              fallback: globalThis.t.text("workbench.plugin-membership.could-not-add-plugin") });
-            location.replace(location.pathname + location.search);
-          } catch (error) {
-            problem.textContent = molisWorkRequest.text(error, globalThis.t.text("workbench.plugin-membership.could-not-add-plugin"));
-            problem.hidden = false; button.disabled = false;
-          }
-        });
-        addEventListener('keydown', event => { if (event.key === 'Escape' && !event.defaultPrevented) parent.postMessage({ type: 'molis:side-close' }, location.origin); });
-      }
-    </script>`,
+    <script>${homeToolKeysScript()}${SIDE_ENABLE}(${space}, ${id});</script>`,
   });
 }
 
@@ -199,53 +150,6 @@ html,body{margin:0;min-height:100%;background:var(--paper);color:var(--ink)}
 .side-view{box-sizing:border-box;height:100dvh;display:flex;font-size:13px;line-height:1.6}.side-view>[data-work-surface]{position:relative;display:flex;flex:1;min-width:0}
 `;
 
-/** The same parent protocol serves Runtime Home views and project side views. */
-export function sideViewBridgeScript(_routePrefix: string): string {
-  return `      // This document and the side panel around it (S-30, the same checks as a split pane): the page events the view may
-      // hand up (SIDE_FORWARD_SCRIPT) go to the page; an item the panel was asked to open here comes down as
-      // molis:side-target and is handed, as it is, to the view's surface: the view finds it, nobody else reads the id.
-      // What the person selects here is in hand as in a split pane (specs/context-program §21.4 W3-C): this document draws
-      // the toolbar the top document sends it and sends the choices back, through the same checks.
-      {
-        const messages = ${PANE_MESSAGES_SCRIPT}, forwarded = ${SIDE_FORWARD_SCRIPT}, bridgeRoute = document.body.dataset.routePrefix || "";
-        (${CONTEXT_PANE_FACTORY_SCRIPT})({ translate: globalThis.t.text, paneMessages: messages, route: path => bridgeRoute + path });
-        if (window.parent !== window) for (const name of forwarded.names) addEventListener(name, (event) => {
-          try { window.parent.postMessage({ type: "molis:side-forward", name, detail: event.detail }, location.origin); }
-          catch { /* a detail that cannot be copied stays in this document */ }
-        });
-        const surface = document.querySelector("[data-side-view-root] > [data-work-surface]");
-        let pendingItem;
-        const pendingShelf = [];
-        const dispatchShelf = (name, detail) => {
-          const init = detail !== null && detail !== undefined ? { detail } : undefined;
-          if (name === "molis:shelf-refresh") window.dispatchEvent(new CustomEvent("molis:shelf-refresh", init));
-          else if (name === "molis:shelf-notice") window.dispatchEvent(new CustomEvent("molis:shelf-notice", init));
-        };
-        const flush = () => {
-          if (!surface || surface.hasAttribute("data-deferred-surface")) return;
-          if (pendingItem) {
-            const itemId = pendingItem; pendingItem = null;
-            surface.dispatchEvent(new CustomEvent("molis-work:select-item", { detail: { itemId } }));
-          }
-          while (pendingShelf.length) {
-            const next = pendingShelf.shift();
-            dispatchShelf(next.name, next.detail);
-          }
-        };
-        if (surface) new MutationObserver(flush).observe(surface, {attributes:true, attributeFilter:["data-deferred-surface"]});
-        addEventListener("message", (event) => {
-          if (!messages.fromParent(event)) return;
-          if (event.data.type === "molis:side-target") {
-            const item = event.data.target && event.data.target.item;
-            if (typeof item === "string" && item) { pendingItem = item; flush(); }
-            return;
-          }
-          if (event.data.type === "molis:shelf-desktop-event") {
-            const name = event.data.name;
-            if (name !== "molis:shelf-refresh" && name !== "molis:shelf-notice") return;
-            if (surface && surface.hasAttribute("data-deferred-surface")) { pendingShelf.push({ name, detail: event.data.detail }); return; }
-            dispatchShelf(name, event.data.detail);
-          }
-        });
-      }`;
-}
+const SIDE_VIEW = readFileSync(new URL("./side-view.js", import.meta.url), "utf8").trim();
+const SIDE_ENABLE = readFileSync(new URL("./side-enable.js", import.meta.url), "utf8").trim();
+const SIDE_LINKS_SCRIPT = readFileSync(new URL("./side-links.js", import.meta.url), "utf8").trim();

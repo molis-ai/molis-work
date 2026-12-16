@@ -6,9 +6,13 @@ import type { FrameBox, FrameScope } from "./types.js";
  * height when `sized` is false. Says whether any of the box shows.
  */
 export function overFrame(root: HTMLElement, owner: DOMRectReadOnly, holder: HTMLElement, inner: HTMLElement, box: FrameBox, sized = true): boolean {
+  // Both absolute siblings already scroll with the containing block. Convert viewport coordinates
+  // back to its padding origin exactly once.
   const bounds = root.getBoundingClientRect();
+  const x = owner.left - bounds.left - root.clientLeft + root.scrollLeft;
+  const y = owner.top - bounds.top - root.clientTop + root.scrollTop;
   const left = Math.max(0, box.x), top = Math.max(0, box.y), right = Math.min(owner.width, box.x + box.width), bottom = Math.min(owner.height, box.y + box.height);
-  Object.assign(holder.style, { left: owner.left - bounds.left + left + "px", top: owner.top - bounds.top + top + "px",
+  Object.assign(holder.style, { left: x + left + "px", top: y + top + "px",
     width: Math.max(0, right - left) + "px", height: Math.max(0, bottom - top) + "px" });
   Object.assign(inner.style, { left: box.x - left + "px", top: box.y - top + "px", width: box.width + "px", ...sized ? { height: box.height + "px" } : {} });
   return right > left && bottom > top;
@@ -61,60 +65,167 @@ export function pageRoom(element: HTMLElement): number {
   return Math.max(0, Math.floor(tallest));
 }
 
-/**
- * The page's half of every such sibling: reports, every frame while it has places, where each empty element is, in the frame's
- * coordinates. A hidden document, an open dialog, an element that is not rendered or has no width reports `null`; an element
- * that left the document calls `gone`. Framed areas follow only intersecting slots. `resend` reports a place again
- * even if it has not moved (the shell has just drawn it).
- */
-export function childPlaces(scope: FrameScope, report: (id: number, box: FrameBox | null) => void, gone: (id: number) => void, kind?: "framed") {
-  const places = new Map<number, { element: HTMLElement; last: string }>();
-  const visible = new WeakSet<Element>(), changed = new WeakSet<Element>();
+// Colour, opacity and an unrelated spinner must not keep a layout alive. A sibling changing its size
+// can displace the anchor, but a transform only moves the element itself and its descendants.
+function affectsPosition(animation: Animation, path: Set<Element>) {
+  const effect = animation.effect;
+  if (animation.playState !== "running" || !(effect instanceof KeyframeEffect) || !effect.target) return false;
+  const ancestor = path.has(effect.target);
+  if (!ancestor && !(effect.target.parentElement && path.has(effect.target.parentElement))) return false;
+  return effect.getKeyframes().some(key => Object.keys(key).some(property =>
+    /^(margin|padding|width|height|minWidth|maxWidth|minHeight|maxHeight|flex|grid|gap|blockSize|inlineSize)/.test(property)
+    || ancestor && /^(transform|translate|scale|rotate|offsetPath|offsetDistance|top|bottom|left|right|inset)/.test(property)));
+}
+
+type Layout = {
+  anchors(): Element[];
+  measure(moving: boolean, resized: Set<Element>): void;
+  invalidatePage?(records?: MutationRecord[]): void;
+};
+const layouts = new WeakMap<FrameScope, ReturnType<typeof pageLayout>>();
+
+/** All sibling kinds in one document share the same visible lifetime, observers and scheduled frame. */
+export function frameLayout(scope: FrameScope, entries: { readonly size: number }, layout: Layout) {
+  let update = layouts.get(scope);
+  if (!update) { update = pageLayout(scope); layouts.set(scope, update); }
+  return () => update(layout, entries.size > 0);
+}
+
+function pageLayout(scope: FrameScope) {
+  let stop: (() => void) | undefined, scheduled = 0;
+  const active = new Set<Layout>(), watched = new Set<Element>(), resized = new Set<Element>();
+  const resize = new ResizeObserver(entries => {
+    for (const entry of entries) resized.add(entry.target);
+    changed();
+  });
+  const queue = () => {
+    if (!scheduled && active.size && scope.visible) scheduled = requestAnimationFrame(sample);
+  };
+  const changed = () => {
+    // Another slot may already have queued the frame. Each visible place still needs to disarm once.
+    for (const layout of active) layout.invalidatePage?.();
+    queue();
+  };
+  const nearby = (node: Node) => watched.has(node as Element) || node.parentElement && watched.has(node.parentElement);
+  const mutations = new MutationObserver(records => {
+    // Even distant content can reflow the page. Sample it once, but only disarm affected places.
+    const page = [...active].some(layout => layout.invalidatePage);
+    if (page) for (const layout of active) layout.invalidatePage?.(records);
+    if (page || records.some(({ target }) => nearby(target))) queue();
+  });
+  const sample = () => {
+    scheduled = 0;
+    if (!scope.visible) return;
+    const path = new Set<Element>();
+    for (const layout of active) for (const anchor of layout.anchors()) {
+      for (let node: Element | null = anchor; node && !path.has(node); node = node.parentElement) path.add(node);
+    }
+    for (const node of watched) if (!path.has(node)) { resize.unobserve(node); watched.delete(node); }
+    for (const node of path) if (!watched.has(node)) { watched.add(node); resize.observe(node); }
+    // Check live effects, so even removing the animated node or cancelling halfway leaves one final sample.
+    const moving = document.getAnimations().some(animation => affectsPosition(animation, path));
+    for (const layout of active) layout.measure(moving, resized);
+    resized.clear();
+    mutations.takeRecords(); // Ignore our own placement, mounting and readiness writes.
+    if (moving && stop) queue();
+  };
+  const watch = (signal: AbortSignal) => {
+    const options = { capture: true, signal };
+    for (const name of ["scroll", "scrollend", "resize", "load", "error", "toggle", "molis:side-shown", "molis-work:place-changed"])
+      window.addEventListener(name, changed, options);
+    for (const name of ["transitionrun", "transitionstart", "transitionend", "transitioncancel", "animationstart", "animationend", "animationcancel"])
+      window.addEventListener(name, event => { if (event.target instanceof Element && nearby(event.target)) changed(); }, options);
+    for (const name of ["resize", "scroll"]) window.visualViewport?.addEventListener(name, changed, options);
+    for (const name of ["loadingdone", "loadingerror"]) document.fonts.addEventListener(name, changed, options);
+    mutations.observe(document.documentElement, { subtree: true, childList: true, characterData: true, attributes: true });
+    queue();
+    return () => {
+      mutations.disconnect(); resize.disconnect(); watched.clear(); resized.clear();
+      cancelAnimationFrame(scheduled); scheduled = 0;
+    };
+  };
+  return (layout: Layout, enabled: boolean) => {
+    if (enabled) active.add(layout); else active.delete(layout);
+    if (!active.size) { stop?.(); stop = undefined; }
+    else if (!stop) stop = scope.whenVisible(watch);
+    else queue();
+  };
+}
+
+/** A pending measurement can only suspend a press. The shell still verifies the rectangle it actually draws. */
+export type PlaceBox = FrameBox & { pending?: "measure" | "motion" };
+
+// A change to the place, its ancestors or the flow before them can invalidate the last box immediately.
+// Text edits and status updates elsewhere go through the next sample's normal box comparison.
+function mayMove(place: Element, { type, target, attributeName, previousSibling }: MutationRecord) {
+  const before = (node: Node) => Boolean(node.compareDocumentPosition(place) & Node.DOCUMENT_POSITION_FOLLOWING);
+  if (type === "childList") return target.contains(place) && (!previousSibling || !previousSibling.contains(place) && before(previousSibling));
+  if (type !== "attributes" || !["class", "style", "hidden", "open", "width", "height"].includes(attributeName!)) return false;
+  return target.contains(place) || target.parentElement?.contains(place) && before(target);
+}
+
+/** The page's half of every sibling. Resend after mounting or becoming visible even if the box did not move. */
+export function childPlaces(scope: FrameScope, report: (id: number, box: PlaceBox | null) => void, gone: (id: number) => void, kind?: "framed") {
+  const places = new Map<number, { element: HTMLElement; last?: PlaceBox | null }>();
+  const visible = new WeakSet<Element>();
   // The browser includes clipping by scroll containers inside the opaque frame. A positive threshold distinguishes
-  // a visible sliver from edges that only touch. Offscreen slots still report their size on placement and resize.
+  // a visible sliver from edges that only touch. Offscreen slots still need their initial and resized height.
   const intersection = kind === "framed" ? new IntersectionObserver(entries => {
     for (const entry of entries) {
       if (entry.isIntersecting && entry.intersectionRatio > 0) visible.add(entry.target);
       else visible.delete(entry.target);
-      changed.add(entry.target);
     }
+    schedule();
   }, { threshold: Number.EPSILON }) : null;
-  const resize = intersection && new ResizeObserver(entries => { for (const entry of entries) changed.add(entry.target); });
   const untrack = (id: number) => {
     const place = places.get(id);
     if (!place) return;
-    intersection?.unobserve(place.element); resize?.unobserve(place.element);
+    intersection?.unobserve(place.element);
     visible.delete(place.element); places.delete(id);
+    schedule();
   };
-  let scheduled = 0;
-  const frame = () => {
-    scheduled = 0;
+  const schedule = frameLayout(scope, places, {
+    anchors: () => Array.from(places.values(), place => place.element),
+    measure(moving, resized) {
+      const covered = document.body.hidden || document.querySelector("dialog[open]");
+      for (const [id, place] of places) {
+        if (!place.element.isConnected) { untrack(id); gone(id); continue; }
+        const inView = !intersection || visible.has(place.element);
+        if (!inView && place.last?.inView === false && !resized.has(place.element)) continue;
+        const box = place.element.getBoundingClientRect();
+        const value: PlaceBox | null = covered || !place.element.checkVisibility({ visibilityProperty: true }) || !box.width ? null
+          : { x: box.x, y: box.y, width: box.width, height: box.height, room: pageRoom(place.element),
+            ...inView ? {} : { inView: false }, ...intersection && moving ? { pending: "motion" } : {} };
+        if (JSON.stringify(value) !== JSON.stringify(place.last)) { place.last = value; report(id, value); }
+      }
+    },
+    invalidatePage(records) {
+      // Do not leave the previous coordinates armed between a scroll/layout change and the next sample.
+      if (intersection) for (const [id, place] of places) {
+        if (!place.last || place.last.inView === false || place.last.pending) continue;
+        if (records && place.element.isConnected && !records.some(record => mayMove(place.element, record))) continue;
+        place.last = { ...place.last, pending: "measure" };
+        report(id, place.last);
+      }
+    },
+  });
+  scope.own(() => intersection?.disconnect());
+  scope.whenVisible(() => () => {
     for (const [id, place] of places) {
-      if (!place.element.isConnected) { untrack(id); gone(id); continue; }
-      const inView = !intersection || visible.has(place.element);
-      if (!inView && place.last && !changed.has(place.element)) continue;
-      changed.delete(place.element);
-      const box = place.element.getBoundingClientRect();
-      const value = document.body.hidden || document.querySelector("dialog[open]") || !place.element.checkVisibility() || !box.width ? null
-        : { x: box.x, y: box.y, width: box.width, height: box.height, room: pageRoom(place.element), ...(inView ? {} : { inView: false }) };
-      const text = JSON.stringify(value);
-      if (text !== place.last) { place.last = text; report(id, value); }
+      if (scope.alive && place.last) report(id, null);
+      place.last = undefined;
     }
-    if (places.size) scheduled = requestAnimationFrame(frame);
-  };
-  scope.own(() => { cancelAnimationFrame(scheduled); intersection?.disconnect(); resize?.disconnect(); });
-  // Back in view, every framed place is reported afresh: the shell forgot them while the frame was hidden and mounts only what is reported now.
-  if (intersection) scope.whenVisible(() => {
-    for (const place of places.values()) place.last = "";
-    if (places.size && !scheduled) scheduled = requestAnimationFrame(frame);
   });
   return {
     track(id: number, element: HTMLElement) {
-      places.set(id, { element, last: "" });
-      intersection?.observe(element); resize?.observe(element);
-      if (!scheduled) scheduled = requestAnimationFrame(frame);
+      places.set(id, { element });
+      intersection?.observe(element);
+      schedule();
     },
     untrack,
-    resend(id: number) { const place = places.get(id); if (place) place.last = ""; },
+    resend(id: number) {
+      const place = places.get(id);
+      if (place) { place.last = undefined; schedule(); }
+    },
   };
 }

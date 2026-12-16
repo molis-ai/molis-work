@@ -31,8 +31,8 @@
  * and below (`--reach`, 16px here) make it 44px tall and an equal negative margin takes the room back, so the line and the toast keep their
  * height. In a toast the same padding gives a fine pointer a 33px target (primitives.ts, .mw-toast, 10px). tests/request-failure-call-id.e2e.test.ts
  * measures it, with a finger's reach, in a toast and in an error area. */
-const SHELL = ":is(body.immersive-workbench:not([data-pane-embedded]), .mw-catalog-bar-stage)";
-const ASSIST = "body.immersive-workbench:not([data-pane-embedded])";
+const SHELL = ":is(body.immersive-workbench, .mw-catalog-bar-stage)";
+const ASSIST = "body.immersive-workbench";
 
 export const TOUCH_TARGET_STYLES = `
   @media (max-width: 600px), (pointer: coarse) {

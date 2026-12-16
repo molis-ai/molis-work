@@ -1,10 +1,12 @@
+import type { InteractionRequest, InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FormRecord } from "../contract.js";
 import type { FormClientHost, FormFailure, FormRequest, Translate } from "./types.js";
 
 const uiText = globalThis.t;
 
 /** What the model answered: either it needs a few things first, or the form with its new questions. */
-type DraftAnswer = { status: "needs_input"; interaction: { interaction_id: string; html?: string } } | { status: "done"; form: FormRecord; truncated?: true };
+type DraftAnswer = InteractionRequestResult | { status: "done"; form: FormRecord; truncated?: true };
 
 interface DraftPorts {
   readonly host: FormClientHost;
@@ -21,7 +23,7 @@ interface DraftPorts {
 
 /**
  * 「AI 生成题目」 in the Forms page (specs/ai-interaction-experience S1): sends the request; when the model first needs to know a
- * few things, shows the Host's shared question card under the prompt and binds it with the shared client the workbench gives
+ * few things, draws the shared question card under the prompt and binds it with the shared client the workbench gives
  * every plugin page (`host.interaction`), then sends the answer to go on. The first question takes focus once the page is no
  * longer busy, which brings the card into view, and an earlier try's error is taken back (QA-002). Field problems come back
  * beside their fields, worded by the Host; the person's picks stay in the card, which is inert while a request is out.
@@ -50,11 +52,12 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
       else note((failure as Error).message, true);
     }
   };
-  const show = (interaction: { interaction_id: string; html?: string }) => {
+  const show = (interaction: InteractionRequest) => {
     close();
-    const template = document.createElement("template"); template.innerHTML = interaction.html || "";
+    if (!interaction.view) { note(uiText.text("form.ai.cannot-draw"), true); return; }
+    const template = document.createElement("template"); template.innerHTML = renderInteractionQuestion(interaction.view);
     const card = template.content.firstElementChild;
-    if (!(card instanceof HTMLElement)) { note(uiText.text("form.ai.cannot-draw"), true); return; }
+    if (!(card instanceof HTMLElement)) return;
     ask.append(card); ask.hidden = false; note("", false);
     const client = host.interaction(card, { onSubmit: () => send({ interaction: { interaction_id: interaction.interaction_id, values: client.read() } }) });
     bound = client;

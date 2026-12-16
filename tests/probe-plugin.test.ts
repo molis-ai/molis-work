@@ -58,7 +58,7 @@ function checkLifecycle(walk: Walk, manifest: PluginManifest) {
   const expected = {
     enabled: 200, accountRead: { first: { title: "/first" }, second: { title: "/second" } }, service, serviceAgain: service, installation, discovered, stage: "/projects/:project/?openSurface=" + id, views: ["navigator", "stage", "side"],
     side: ["/projects/:project/side/" + id + "/aside", 200], label: "探针笔记",
-    style: [assets + id + ".css", 200], query: true,
+    style: ["/assets/molis-work-plugin-base.css", 200], query: true,
     locales: { zh: "探针笔记", en: "Probe notes", ja: "テスト用ノート" },
     settings_listed: { personal: false, project: true, page: 200 },
     settings: [{ source: "provider_default", value: "Notes" }, { source: "personal", value: "Mine" },

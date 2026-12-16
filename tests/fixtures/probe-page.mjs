@@ -29,9 +29,20 @@ export async function exercisePage(home, project, id, create, disable) {
     const aside = await pluginFrameBrowser(context, driver, id, owner);
     await aside.waitFor(rows + ".length === 2");
     for (const frame of [stage, aside]) {
+      assert.equal(await frame.evaluate("!!document.querySelector('link[href$=\"/molis-work-plugin-base.css\"]')?.sheet"), true);
       assert.equal(await frame.evaluate("(() => { try { return parent.document.title; } catch (error) { return error.name; } })()"), "SecurityError");
     }
     const side = await aside.evaluate(rows);
+    const third = "Third  line\n保留  空格";
+    await create(third);
+    for (const frame of [aside, stage]) {
+      const refresh = "[data-ui-client-root] button";
+      await frame.click(refresh);
+      await frame.waitFor(rows + ".length === 3");
+      assert.equal(await frame.evaluate("document.activeElement === document.querySelector('[data-ui-client-root] button')"), true);
+      assert.deepEqual(await frame.evaluate(rows), [...refreshed, third]);
+      assert.equal(await frame.evaluate("document.querySelector('.probe-notes li:last-child').innerText"), third);
+    }
     assert.equal((await disable()).status, 200);
     const frames = owner + ', [data-work-surface="' + id + '"] iframe';
     await page.wait("!document.querySelector(" + JSON.stringify(frames) + ")");

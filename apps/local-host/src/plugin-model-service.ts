@@ -106,6 +106,11 @@ export function createPluginModelPort(
         const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
         // Every Run of the call keeps its receipt (one per request it sent, 104-1): a retry after a context overflow is a second Run.
         const teamReceipts: HostTextReceipt[] = [];
+        const recordTeamUsage = () => {
+          signal.throwIfAborted();
+          team?.authority.assertCurrent();
+          for (const receipt of teamReceipts) observe?.(receipt);
+        };
         const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
@@ -131,6 +136,14 @@ export function createPluginModelPort(
         let result;
         try { result = await generate(text, options); }
         catch (error) {
+          // The normal final membership check runs only for a returned answer. A failed
+          // provider call still incurred usage. Release only its receipts to a current member.
+          if (team && teamReceipts.length && (error instanceof PrologueInferenceError ||
+              (error instanceof ActionError && isModelCallFailureCode(error.code)))) {
+            signal.throwIfAborted();
+            await beforeDispatch();
+            recordTeamUsage();
+          }
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
@@ -143,10 +156,8 @@ export function createPluginModelPort(
           throw failure;
         }
         if (team) {
-          signal.throwIfAborted();
-          team.authority.assertCurrent();
+          recordTeamUsage();
           accept?.();
-          for (const receipt of teamReceipts) observe?.(receipt);
           if (teamDeltas) for (const delta of teamDeltas) {
             // A callback can itself close the page or leave the account.
             signal.throwIfAborted();
@@ -166,7 +177,7 @@ export function createPluginModelPort(
         return {
           text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured),
           execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel,
-            reportedModels: result.reportedModels, usage: result.usage }),
+            reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts }),
           validateResult: () => { recipient?.assertCurrent(); validateResult(); },
           ...(recipient ? { recheckRecipient: async (signal: AbortSignal) => {
             recipient.assertCurrent();

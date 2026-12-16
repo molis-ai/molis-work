@@ -368,7 +368,7 @@ The person’s project page can collect a full `source_context` from each visibl
 
 跨模块读取当前项目目标目录、创建意图或补充便笺可引用 Goals 的 `goalsActions.list/create/note`。公共动作输入只有业务字段，项目与 actor 由可信调用上下文绑定；不要把内部 typed Capability 的 actor 字段复制进动作 JSON。权限分别为 `goals:read` / `goals:write`，写入重试保留原 idempotency key。Goals 的写入声明 `authorship: "session"`，审计作者由宿主写进 `caller.audit_actor_id`，它属于可信上下文，不是业务参数，不改变客户端授权，也不授予决策权限；外部客户端只看到被授予的动作工具。其他 Goals 事件能力仍按其现有接口和审批合同使用，见 Goals 包 README。
 
-已由当前项目 Runtime 注册的插件，HTTP 路由从 Manifest `routes` 与运行中的 `contribution.routes` 派生，挂在 `/projects/<project>/api/plugins/<plugin_id>/...`。不需要追加 Host 的插件 ID 正则名单；后续注册也不会移除先前插件的路由。路由适配器使用 SDK 的 `bindPluginActionRoute` 调用同一动作服务，输入和权限检查不会因 HTTP 入口而绕过；动作失败时路由按错误的 kind 答，响应体是 `{ error, code, details? }`（见「错误：码、kind 与状态」）。Web 写入仍须通过原控制令牌、origin 和一次性请求键检查，停用后不得靠请求或 restart 自动重新启用。
+已由当前项目 Runtime 注册的插件，HTTP 路由从 Manifest `routes` 与运行中的 `contribution.routes` 派生，挂在 `/projects/<project>/api/plugins/<plugin_id>/...`。不需要追加 Host 的插件 ID 正则名单；后续注册也不会移除先前插件的路由。路由适配器使用 SDK 的 `bindPluginActionRoute` 调用同一动作服务，输入和权限检查不会因 HTTP 入口而绕过。动作失败时，SDK 按 `kind` 选择 HTTP 状态，响应字段见[动作错误的响应体](#action-errors)。Web 写入仍须通过原控制令牌、origin 和一次性请求键检查，停用后不得靠请求或 restart 自动重新启用。
 
 原 `/restart`、`/release-quarantine`、`/upgrade` 是 Host 生命周期入口，插件业务路径需避开它们。内置插件继续遵守项目启用与关联插件规则；其他插件遵守当前项目的 Runtime 注册、授权及生命周期。新路由返回值不会按 Coding 的 report、runs 等字段擅自补充页面 HTML。此机制负责已注册实例的分发，发行物安装与启动仍走 Runtime 的原接入合同。
 
@@ -438,19 +438,34 @@ Host 的动作客户端和场景客户端共享项目运行时与执行队列。
 
 当前范围：Home、Inbox、Feed 的绑定与真实触发已进入共同场景；工作流交接保留原调用者并按交付键幂等。规则编辑器与 Agent 的可选能力都从动作目录派生；Manifest 不再有 `behaviors`、`function_scenes`、`judgment_subjects` 或 `mcp_exports`，对外只有按客户端授权的动作工具。
 
+<a id="action-errors"></a>
 ## 错误：码、kind 与状态
 
-一个错误是一个码、一句消息，可选一个 kind 和 details，用 `ActionError` 抛出（从 SDK 导出）。
+先查所属模块是否已经声明同一原因。需要新码时，用 SDK 的 `defineErrorCodes` 在模块内声明一次。下面的插件读取笔记，只有确认笔记不存在时才报告缺失。
 
-- **码**是 `<主人>.<原因>`，主人的名字开头：Todo 的是 `todo.not_found`、`todo.conflict`。`actions.` 是平台自己的，插件不能用来声明自己的码；一个码只属于一个主人，不借别人的开头。码是小写单词用点连起来，需要成组时主人后面再接一段（`goals.event.version_conflict`）。
-- **kind** 说这是哪一种失败，状态只由它推出：`invalid` 400、`forbidden` 403、`not_found` 404、`conflict` 409、`too_large` 413、`rate_limited` 429、`cancelled` 499、`internal` 500、`upstream` 502、`unavailable` 503、`timeout` 504。插件不写状态表，路由里也不要为某个码特判状态。
-- **声明**：插件用 `defineErrorCodes(prefix, { 原因: kind })` 把自己的码一次声明好，之后抛 `notesErrors.not_found("找不到这条笔记")`；需要带给调用者的数据放第二个参数 `details`，这是主人数据唯一的位置。声明时检查前缀写法合规且不是 `actions`、原因是单词、kind 是已知的，也不允许重新声明平台已有的码。前缀用自己包的名字（`plugins/native/<目录>/` 下就是目录名，连字符变下划线，Todo 的是 `todo`），码用小写点连接写法，不另写 `extends …Error` 的类；这些是写法约定，评审时看，`113-2` GB 起不再由健康门禁计数。
-- **平台的码**（`actions.missing`、`actions.plugin_disabled`、`actions.scope_mismatch` 等）在合同的 `ACTION_ERROR_KINDS` 里一码一行，已经有 kind，直接 `new ActionError("actions.missing", "…")`。
-- **抛 `ActionError`，不要自己造 Error 子类**：Host 里还有按 `instanceof ActionError` 认错误的入口（MCP 的错误文本、首页的动作回答、放置面板里「原对象已删除」与「暂时读不到」的区分等；它们还没有换成按形状读，SDK 的函数已经是按形状读的），只有 `ActionError` 才被当作带码的失败。Todo 原来的 `TodoError` 不是 `ActionError`，所以它的动作失败在这些入口里被当作未知失败，换成 `todoErrors` 后才各自回答成它本来的样子（Todo 读对象的那条路径本来就抛 `ActionError`，放置面板读到「原对象已删除」与首页准备对话的回答没有变）。
+```ts
+import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk"
+
+const notesErrors = defineErrorCodes("notes", { not_found: "not_found" })
+
+export function requireNote<T>(note: T | null): T {
+  if (note === null) {
+    throw notesErrors.not_found("Note was not found", undefined, { key: "common.error.not-found" })
+  }
+  return note
+}
+```
+
+这个错误的码是 `notes.not_found`，类别是 `not_found`，经过 SDK 的 HTTP 映射得到 404。公共词条的编号是 `common.error.not-found`。类别和词条的拼写可以不同，按[公共词条表](../../packages/contracts/src/platform/actions.ts)写完整编号，禁止用类别拼接。
+
+- **归属。** 码用小写的 `<主人>.<原因>`，前缀用自己的包名，内置插件目录名中的连字符换成下划线。可以在主人后加一段分组，如 `goals.event.version_conflict`。声明时校验前缀、原因和类别。`actions.*` 归平台，先查 [ACTION_ERROR_KINDS](../../packages/contracts/src/platform/action-errors.ts)，只能使用已有平台码。如需抛出平台错误，用 `new ActionError("actions.missing", "Action was not found", { text_key: "common.error.not-found" })`。
+- **抛出。** `defineErrorCodes` 返回的抛错函数用第一个参数传英文诊断说明。第二个参数 `details` 只放允许交给调用方的业务数据。第三个参数提供给人看的 `{ key, args }`。使用 SDK 返回的 `ActionError`，部分宿主入口靠它识别带码失败。自建错误子类可能丢掉具体原因。
+- **传递。** 转交已有错误时保留原错误。重新用译文构造错误会丢失词条、参数和原始归属。把 `kind` 到 HTTP 状态的转换留给 [SDK](../../packages/plugin-sdk/src/errors.ts)，插件和路由不另写映射表。
 - **没有 kind 的错误**：带我们格式的码（`<主人>.<原因>`）但没人给 kind，按调用者的错误处理，400；没有码、码不是我们的格式（例如系统错误码 `ENOENT`），或根本不是 Error，按内部失败处理，500，响应体的码是 `actions.execution_failed`。调用者写错了才会遇到的情形要先给它一个自己的码（kind `invalid`），别靠 500。动作的可用性对象（`{ available: false, code, reason, kind? }`）也可由主人给 kind；内核的动作与 typed 派发、SDK 的 owner 绑定在抛 `ActionError` 时保留它。Pages、PPT、Dataset、Form 的「当前环境不能发出成果」带 `conflict`，回答 409，原稿保留。没有 kind 的对象仍按主人码的默认 invalid（400）或平台表（例如 `actions.connection_required` 503）处理。
-- **响应体**统一是 `{ error, code, details? }`；`error` 是消息。**按 kind 答的入口**：宿主自身的 JSON 入口（如 `knowledge-http.ts`）通过 `dispatchNativePluginJsonHttp` 分发，默认按错误 kind 映射状态码；SDK 的 `bindPluginActionRoute`，Runtime 插件的路由用它兑现动作：动作抛出的错误按它自己的 kind 答，没有我们的码的错误答 500 `actions.execution_failed`，路由自己的请求映射函数拒绝了请求答 400 `actions.input_invalid`（带着映射函数的那句话）；不经它、自己写 `handle` 的路由，处理器抛出的带码错误由 Plugin Runtime 的路由派发按 kind 答（BL-404，不用自己写 catch），没有码的交给 Host 答通用句子，不带原消息；还有 Plugin Runtime 路由器自己的拒绝，用的是动作层已有的码和句子：没有路由要的权限 403 `actions.forbidden`，本项目没有启用该插件 403 `actions.plugin_disabled`（页面外层对「这个项目没有启用这个插件」答的也是它），插件未运行 503 `actions.plugin_unavailable`，声明了路由却没有处理器 500 `actions.execution_failed`。Host 自己的几个入口同样按 kind 答（成果入口还在这一个地方把消息翻成当前语言，`/api/project-references/`，设置页的项目插件开关），Host 对 Host、Origin、控制令牌检查的拒绝统一是 `host.request_refused`（403，不说哪一项没过）；读不出请求体也是同样的错误：`actions.input_invalid`（400）、`actions.input_too_large`（413）。
-- **出口给人看的话来自词典，说明只供开发者排错**：业务动作和插件代码用 `defineErrorCodes` 抛结构化 `ActionError`，带上给人看的词条（`text_key` / `text_args`）：自己前缀下的键，或共用拒绝句——每类失败一句 `common.error.<kind>`、`common.scene-mismatch.<code>` 与输入不合合同的 `common.input-mismatch.<rule>`，由 contracts 的 `pluginMayNameTextKey(key, textPrefix)` 判断。`message` 写英文，只供开发者排错（人和 MCP 客户端看到的是词条），业务层不写多语种分支或兜底中文。词条的参数只收文字和数字，列表先用 `format.list.text` 连好再传。Host 在 HTTP / SSE / WS 出口与 Prologue / 助理边界按当前请求的语言（`web-locale.ts`）给出人看的话：先用词条（插件的词条只认宿主实际调用的那个插件；误用宿主的 `workbench.*`、别家键或其他 `common.error.*` 时，运行时去掉键和参数），再按 `code` / `kind` 找 `common.error.*`，最后是通用句；原始 `PrologueErrorCode`（如 `MODEL_HTTP_ERROR`、`SYNC_*`）、AJV 字段路径与本机路径不给人看，`details`（如 `call_id`、`details.work`）不变。排错靠错误码与可复制的「诊断编号」（`call_id`，「设置 › 诊断」）；宿主日志只记键，不记原文。没有一句自己话的失败，SDK 写 `actions.execution_failed` 并带 `text_key: "common.error.internal"`；整体输入不合合同带 `common.error.invalid`。出口按键认出这两种失败，从不比对它们的原句（决定 90）。过渡：`104-2` 给存量报错补完词条之前，出口对没有词条的旧报错仍判断语言、可能原样显示；新写的报错一律带词条（[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)）。
-- **页面和调用方按 `code` 判断**（例如 `todo.conflict` 提示重新读取），不按 HTTP 状态，也不按译文字符串判断；`actionErrorFromResponse(status, body)` 把响应还原成同样的错误。读错误一律按形状（有 `code` 和 `message`），不用 `instanceof`：Runtime 包和创作台页面里可能有另一份 `ActionError`。
+- **响应体。** SDK 的 `ActionErrorBody` 保留 `error`、`code` 和可用的 `details`、`text_key`、`text_args`。可查到诊断记录时，宿主可以附上 `call_id`。**按 kind 答的入口**：宿主自身的 JSON 入口（如 `knowledge-http.ts`）通过 `dispatchNativePluginJsonHttp` 分发，默认按错误 kind 映射状态码；SDK 的 `bindPluginActionRoute`，Runtime 插件的路由用它兑现动作：动作抛出的错误按它自己的 kind 答，没有我们的码的错误答 500 `actions.execution_failed`，路由自己的请求映射函数拒绝了请求答 400 `actions.input_invalid`（带着映射函数的那句话）；不经它、自己写 `handle` 的路由，处理器抛出的带码错误由 Plugin Runtime 的路由派发按 kind 答（BL-404，不用自己写 catch），没有码的交给 Host 答通用句子，不带原消息；还有 Plugin Runtime 路由器自己的拒绝，用的是动作层已有的码和句子：没有路由要的权限 403 `actions.forbidden`，本项目没有启用该插件 403 `actions.plugin_disabled`（页面外层对「这个项目没有启用这个插件」答的也是它），插件未运行 503 `actions.plugin_unavailable`，声明了路由却没有处理器 500 `actions.execution_failed`。Host 自己的几个入口同样按 kind 答（成果入口还在这一个地方把消息翻成当前语言，`/api/project-references/`，设置页的项目插件开关），Host 对 Host、Origin、控制令牌检查的拒绝统一是 `host.request_refused`（403，不说哪一项没过）；读不出请求体也是同样的错误：`actions.input_invalid`（400）、`actions.input_too_large`（413）。
+- **词条。** 选择自己 `ui.locales.text_prefix` 下的词条，或合同中 `pluginMayNameTextKey` 接受的共享拒绝句，如每类错误的公共句、场景不匹配和输入不合合同的提示。参数只收文字和数字，列表先用 `format.list.text`。声明语言中的参数名必须一致，删除最后一处引用时同时删除各语言的词条。
+- **显示。** 宿主按实际调用的插件身份取词，不信错误体自报的归属。对人和 MCP 客户端，优先显示获准的词条，缺失时按错误码找公共句，再用通用句。排错用错误码与可查的诊断编号，不把原始异常、内部路径、密钥或用户原文写进诊断。旧报错在 104-2 完成前仍有按原句显示的过渡路径。新代码一律带词条，见[代码质量规范第 9 节](../system/CODE-QUALITY-AND-ANTICORRUPTION.md#9-界面文字归属决定-97)。
+- **调用方。** 按结构化的 `code` 和业务事实决定下一步。跨包时按字段读取，避免依赖同一份类定义。需要还原 HTTP 错误时用 `actionErrorFromResponse(status, body)`。读失败不能当作对象缺失，写入丢了回执要[先核对结果](UI-PLATFORM.md#浏览器请求)。用[动作错误测试](../../tests/action-error-model.test.ts)核对错误码、状态和词条归属，再换语言验证页面与 MCP 的实际显示。
 
 ## 连续工作：对象上下文、版本前提与助理
 

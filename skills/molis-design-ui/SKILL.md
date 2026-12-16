@@ -14,6 +14,7 @@ Open the current checkout's `docs/design/DESIGN.md` at the relevant section. Con
 - **A page feels like a form.** Read `Composition` and `Components`. Identify what people read, compare, decide or enter. Try a different arrangement of the same content before restyling controls.
 - **Buttons, tags, borders or themes.** Read `Appearance`. Compare rest, focus and selection. Remove a layer and check whether the object, input boundary and action are still clear.
 - **Editing, navigation, the work line or scrolling.** Read `Interaction` and `Surfaces`. Trace the trigger to the state change. Inspect where the person lands after failure and return. For a plugin, try the main task with the directory closed. Keep placement and layout local to the view.
+- **A write lost its reply.** Follow [Interaction](../../docs/design/DESIGN.md#interaction). Try a lost reply after a successful save. Verify the person can check the result without sending it twice or losing newer edits and attachments.
 - **New shared behavior.** Read `Verification`. Inspect a real caller and its catalog counterpart. Decide whether to compose existing parts, extend a shared behavior or keep a specialized interaction local.
 
 ## Match the method to the change

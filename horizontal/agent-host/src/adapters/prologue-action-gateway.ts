@@ -602,10 +602,10 @@ export function prologueActionGateway(
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
       JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
   }
-  // Dynamic tools belong to this session. Its read and change gateway tools still enforce their own role restrictions.
-  const all = tools.map(one => one.registration.name);
-  const names = all.filter(name => toolOffered(name, gateway));
-  const roundTools: readonly RoundTool[] = tools;
+  // Dynamic tools belong to this session and every bound one reaches the model, so only the offered ones are bound.
+  // Each executor still enforces its own role restrictions.
+  const roundTools: readonly RoundTool[] = tools.filter(one => toolOffered(one.registration.name, gateway));
+  const names = roundTools.map(one => one.registration.name);
   return { tools: roundTools, executors, names, known, offered, effects: declared.effects, declare: declared.note, parameterBranches: declared.parameterBranches };
 }
 

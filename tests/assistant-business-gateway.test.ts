@@ -670,10 +670,11 @@ test("the Assistant combines its folder reads with the gateway and still checks 
     const thread = await f.host.start("prologue", { ...base, role_id: "thread-reply", action_gateway: true }, authority);
     await until(async () => (await f.adapter.read(thread.ref)).phase === "completed", "read-only gateway");
     assert.ok(names().includes("read-capability"));
-    for (const tool of ["change-reversible", "read", "list", "search"]) assert.ok(!names().includes(tool), tool);
+    for (const tool of ["change-capability", "change-reversible", "read", "list", "search"]) assert.ok(!names().includes(tool), tool);
+    // A read-only round is never shown the change tool, so a call to it is refused by name and reaches no provider.
     const { activity } = await f.adapter.read(thread.ref);
     assert.deepEqual(activity.filter(step => step.name.endsWith("-capability")).map(step => [step.name, step.state, step.error_code]), [
-      ["read-capability", "completed", undefined], ["change-capability", "failed", "actions.forbidden"],
+      ["read-capability", "completed", undefined], ["change-capability", "failed", "AGENT_TOOL_NOT_ALLOWED"],
     ]);
     assert.equal(f.calls.length, 1);
     assert.deepEqual(f.seen, []);
@@ -2796,7 +2797,9 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
 test("PA-22: gateway tools say they read only when they change nothing; the Host-governed writers run without a new prompt", () => {
   const client = { discover: async () => [], invoke: async () => ({}), offer: async () => ({ offer_id: "o" }),
     delegate: { start: async () => ({}), status: async () => [], follow_up: async () => ({}), stop: async () => ({}) },
-    memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), propose: async () => ({}) } };
+    memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), erase: async () => ({}), propose: async () => ({}) },
+    deliver: { report: async () => ["open", 0] }, direct: () => true };
+  // Only what a round is offered is bound, so the client gives every tool something to call into.
   const { tools } = prologueActionGateway({ client, operate: true } as never);
   const kinds = Object.fromEntries(tools.map(tool => [tool.registration.name, tool.registration.effectKind]));
   assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "read").map(([name]) => name).sort(),
@@ -3024,7 +3027,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 // Seen 2026-11-13: with input allowed to be any JSON value, models sent a positional array (["kb36be7e"]); the refusal then read as
 // "not authorized", and the confirmation card showed the retry key and raw field names.
 test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
-  const { tools, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
+  const { tools, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }), direct: () => true }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
     const registered = tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
     assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);

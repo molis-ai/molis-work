@@ -343,9 +343,7 @@ test("ACC-10 A plugin's background reader can query the project but cannot execu
     const offered = names(request as Wire);
     assert.ok(offered.includes("find-capabilities") && offered.includes("read-capability"));
   }
-  await t.test("ACC-10 The background model is never offered a change tool",
-    { todo: "62-1A: the read-only gateway still advertises change-capability" }, () => {
-      assert.deepEqual(model.requests.map(request => names(request as Wire)
-        .filter(name => ["change-capability", "change-reversible"].includes(name))), [[], [], []]);
-    });
+  // The model is never offered a change tool; the call above is refused by name.
+  assert.deepEqual(model.requests.map(request => names(request as Wire)
+    .filter(name => ["change-capability", "change-reversible"].includes(name))), [[], [], []]);
 });

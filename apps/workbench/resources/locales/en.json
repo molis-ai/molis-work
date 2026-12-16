@@ -2,6 +2,9 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.composer.folder-turn": "{access} · This turn only",
+    "workbench.catalog-composer.folder": "Venue",
+    "workbench.catalog-composer.folder-task": "Check the seating plan for the evening show.",
     "workbench.authorization.candidate.scope-unavailable": "This action does not offer a choice of targets.",
     "workbench.authorization.candidate.incomplete-scope": "Include every target for this operation.",
     "workbench.authorization.candidate.invalid-target": "The selected targets are outside the scope of this operation.",

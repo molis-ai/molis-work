@@ -8,6 +8,12 @@ import { renderMenu, renderMenuGroup, renderMenuItem } from "./primitives/overla
  * the board's menu and upload rows; the board's specimens draw the same functions, so a specimen is what a page shows.
  */
 
+/** 62-1A. The folder and the project's access for this turn, never an editable path. */
+export function renderComposerFolderChip(name: string, scope: string, removeLabel: string): string {
+  const remove = renderButton({ label: removeLabel, icon: "x", iconOnly: true, variant: "ghost", size: "icon", attrs: { title: removeLabel, "data-command-remove": "" } });
+  return `<div class="mw-cmdchip mw-composer__folder" data-composer-chip><span class="mw-cmdchip__name" title="${escapeHtml(name)}">${icon("folder")}<span>${escapeHtml(name)}</span></span><span class="mw-cmdchip__source">${escapeHtml(scope)}</span>${remove}</div>`;
+}
+
 const MODES: readonly [AgentSteerMode, Parameters<typeof icon>[0]][] = [["next-boundary", "message"], ["interrupt", "zap"], ["after-run", "clock"]];
 
 /** The keys written beside a delivery: 补充 is the plain Enter that sends (user 2026-12-03), 下一轮再做 ⌘⇧↵ on a Mac and Ctrl+Shift+↵

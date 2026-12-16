@@ -2,6 +2,9 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.composer.folder-turn": "{access} · このターンのみ",
+    "workbench.catalog-composer.folder": "会場資料",
+    "workbench.catalog-composer.folder-task": "座席表で夜の回の空席を確認して。",
     "workbench.authorization.candidate.scope-unavailable": "この操作には選択可能な対象範囲がありません。",
     "workbench.authorization.candidate.incomplete-scope": "この操作の対象をすべて指定してください。",
     "workbench.authorization.candidate.invalid-target": "選択した対象にはこの操作を許可できません。",

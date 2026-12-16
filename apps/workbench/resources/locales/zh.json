@@ -2,6 +2,9 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.composer.folder-turn": "{access} · 仅本轮",
+    "workbench.catalog-composer.folder": "场地资料",
+    "workbench.catalog-composer.folder-task": "按座位图核对夜场余座。",
     "workbench.authorization.candidate.scope-unavailable": "这项操作没有可选的对象范围",
     "workbench.authorization.candidate.incomplete-scope": "范围必须完整列出这项操作的目标",
     "workbench.authorization.candidate.invalid-target": "这项操作不能授权给所选目标",

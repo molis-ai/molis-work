@@ -7,7 +7,7 @@
 // `renderComposer()` (K0c), the same first screen a plugin draws, and its menus are K2's own builders (composer-parts.ts), so the
 // board, the SDK and the client cannot drift (UIC-13).
 import { escapeHtml, icon, renderButton, renderComposer, renderProgress, type MwComposerAiLabels, type MwComposerStatus } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderMenu, renderMenuGroup, renderMenuItem, renderComposerCommands, renderComposerDeliveryMenu, renderComposerNotice, composerRestRules, composerRestTouch } from "@molis-ai/molis-work-design-system";
+import { renderComposerFolderChip, renderMenu, renderMenuGroup, renderMenuItem, renderComposerCommands, renderComposerDeliveryMenu, renderComposerNotice, composerRestRules, composerRestTouch } from "@molis-ai/molis-work-design-system";
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 export type Say = CatalogSay;
@@ -142,6 +142,8 @@ function files(say: Say): string {
 }
 
 export function composerSection(say: Say, add = say("workbench.composer.next-boundary")): string {
+  const folder = say("workbench.catalog-composer.folder");
+  const scope = say("workbench.composer.folder-turn", { access: say("workbench.project-directories-section.read-only") });
   const task = say("workbench.catalog-composer.add-the-tests-for-step-3");
   // A request well past the field's cap (about twice its 240px in either language), so the box plainly scrolls inside.
   const long = [
@@ -162,6 +164,7 @@ export function composerSection(say: Say, add = say("workbench.composer.next-bou
     ${specimen(escapeHtml(say("workbench.catalog-composer.plain-editor-layer-only")), renderComposer({ kind: "plain", labels: { ...composerLabelsIn(say, say("workbench.common.assistant"), add), input: say("workbench.catalog-composer.comment") }, placeholder: say("workbench.catalog-composer.write-a-comment"), add: false }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.focus")), shell(say, add, { focus: true, text: task }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.draft-restored-line")), shell(say, add, { restored: true, text: say("workbench.catalog-composer.add-the-tests-for-step-3-then-look") }))}
+    ${specimen(escapeHtml(scope), shell(say, add, { files: renderComposerFolderChip(folder, scope, say("workbench.composer.remove-name", { name: folder })), text: say("workbench.catalog-composer.folder-task") }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.attachments-grown-to-the-cap-scrolls-inside")), shell(say, add, { to: say("workbench.catalog-composer.coding-sign-up-endpoint"), files: files(say), text: long }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.working-sending")), shell(say, add, { state: "sending", text: task, status: { caption: say("workbench.composer.sending-2"), text: say("workbench.composer.sending") } }))}
     ${specimen(escapeHtml(say("workbench.catalog-composer.working-running-delivery-menu")), shell(say, add, { state: "running", menuRoom: true, text: say("workbench.catalog-composer.attach-the-failure-screenshots-too"), status: { caption: say("workbench.settings-plugins.running"), text: say("workbench.composer.working-on-this-turn-a-new-message") } }))}

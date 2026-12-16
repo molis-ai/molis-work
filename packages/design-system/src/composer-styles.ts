@@ -90,6 +90,11 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   /* The / menu's closing line (Coding A2): a plain note under the groups, kept apart by a hairline. */
   .mw-composer__menu-note { margin: 4px 0 0; padding: 8px 10px 4px; border-top: 1px solid var(--line); color: var(--muted); font-size: 12px; line-height: 18px; text-wrap: pretty; }
   /* The board's command chip (CODING_BASICS_STYLES) above the words, as wide as it says; its prompt folded under them, both on the box's gutter. */
+  /* Keep permission and duration legible as the folder name gives way in the narrow composer. */
+  .mw-composer__folder .mw-cmdchip__name { font-family: inherit; color: var(--ink); }
+  .mw-composer__folder .mw-cmdchip__name span { overflow: hidden; text-overflow: ellipsis; }
+  .mw-composer__folder .mw-cmdchip__source { flex: 0 1 auto; }
+  .mw-composer__folder .mw-btn { flex: none; }
   .mw-composer__box > .mw-cmdchip { justify-self: start; max-width: calc(100% - 24px); margin: 10px 12px 0; }
   .mw-composer__box > .mw-cmdprompt { margin: 0 12px; }
   /* The page's line above the box (\`notice\`): what holds for the next send. Read-only takes the box's outline too, focused or not; a failure's outline comes first. */

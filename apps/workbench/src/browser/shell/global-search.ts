@@ -121,9 +121,13 @@ export const createGlobalSearch = (host: SearchHost) => {
   });
   let selected = 0;
   // This opening of the palette as one interaction of the work records: what it showed, what was chosen, how finding it went.
+  // `listed`: the candidates already recorded as presented in this opening, so a page added below or a list put in another order
+  // records only what is new (OCL-10). `toPresent`: a read came back and what it draws is to be recorded once it is drawn.
   let interaction: ReturnType<NonNullable<SearchHost["records"]>["interaction"]> | null = null,
-    presented = false,
+    listed = new Set<string>(),
+    toPresent: { more: boolean } | null = null,
     chose = false;
+  const keyOf = (subject: { kind: string; id: string; version?: string }) => subject.kind + "\u0000" + subject.id + "\u0000" + (subject.version ?? "");
   const subjectOf = (item: PaletteItem) =>
     item.kind === "hit"
       ? records!.subject(item.hit.subject.kind, item.hit.subject.id, item.hit.revision)
@@ -409,6 +413,17 @@ export const createGlobalSearch = (host: SearchHost) => {
         ? '<p class="global-search-empty">' + escapeHtml(globalThis.t.text("workbench.global-search.no-content-matches")) + "</p>" + ask
         : "");
     paintSelection();
+    presentDrawn();
+  };
+  /** What a read brought is recorded as presented once it is on the screen, each candidate once in this opening. */
+  const presentDrawn = () => {
+    if (!interaction || !toPresent) return;
+    const fresh = hits.map(subjectOf).filter((subject) => !listed.has(keyOf(subject)));
+    const more = toPresent.more;
+    toPresent = null;
+    if (!fresh.length) return;
+    for (const subject of fresh) listed.add(keyOf(subject));
+    interaction.presented(fresh, { scope: scope!, more });
   };
   const releasePointer = (keepSelection = false) => {
     pointerOnHit = false;
@@ -454,11 +469,8 @@ export const createGlobalSearch = (host: SearchHost) => {
         next: result.next_cursor,
         error: "",
       };
+      if (interaction) toPresent = { more: append };
       render();
-      if (interaction) {
-        presented = true;
-        interaction.presented(hits.map(subjectOf), { scope: scope!, more: append });
-      }
       // The first index is still being built: ask again shortly, while the person is still looking.
       if (result.sources?.some((source) => source.state === "indexing") && retries < 12) {
         retries += 1;
@@ -672,9 +684,9 @@ export const createGlobalSearch = (host: SearchHost) => {
   };
   // The object's own space opens it the same way, on arrival: the page is addressed by project only, and the record and its words
   // wait in this tab's session for that page to take them.
-  const openElsewhere = (project: string, target: Destination, kind: string, title: string, text: string) => {
+  const openElsewhere = (project: string, target: Destination, kind: string, title: string, text: string, record?: { ref: string; subject: unknown }) => {
     try {
-      sessionStorage.setItem(LANDING, JSON.stringify({ project, target, kind, title, text, at: Date.now() }));
+      sessionStorage.setItem(LANDING, JSON.stringify({ project, target, kind, title, text, at: Date.now(), ...(record ? { record } : {}) }));
     } catch {
       /* Without the session the space opens at its start. */
     }
@@ -698,14 +710,20 @@ export const createGlobalSearch = (host: SearchHost) => {
       return null;
     }
   })();
-  if (landed)
+  if (landed) {
+    // The search that chose it was in the space it came from: its finding stages go on here under the same interaction.
+    const carried = landed.record && typeof landed.record.ref === "string" && records ? records.interaction("search", landed.record.ref) : null;
+    const subject = carried && landed.record.subject;
     setTimeout(
       () =>
         requestAnimationFrame(() =>
-          openHere(landed.target, String(landed.kind || ""), String(landed.title || ""), String(landed.text || ""), () => {}),
+          openHere(landed.target, String(landed.kind || ""), String(landed.title || ""), String(landed.text || ""), (stage) =>
+            carried?.locate(stage, subject, stage === "failed" ? "failed" : undefined, { surface: landed.target.surface }),
+          ),
         ),
       0,
     );
+  }
   const activate = async (item: PaletteItem) => {
     if (!item) return;
     const attempt = ++opening;
@@ -756,7 +774,7 @@ export const createGlobalSearch = (host: SearchHost) => {
       chosen?.locate("loading", subject!, undefined, { away: away(hit) });
       const text = hit.locator?.field !== "title" ? String(hit.locator?.text || "") : "";
       if (away(hit)) {
-        openElsewhere(spaceOf(hit), target, hit.subject.kind, opened.title || hit.title, text);
+        openElsewhere(spaceOf(hit), target, hit.subject.kind, opened.title || hit.title, text, chosen ? { ref: chosen.ref, subject } : undefined);
         return;
       }
       requestAnimationFrame(() =>
@@ -775,7 +793,8 @@ export const createGlobalSearch = (host: SearchHost) => {
     lastTrigger = trigger?.nodeType === 1 ? trigger : (document.activeElement as HTMLElement | null);
     if (!dialog.open) {
       interaction = records?.interaction("search") || null;
-      presented = false;
+      listed = new Set();
+      toPresent = null;
       chose = false;
     }
     input.value = "";
@@ -865,7 +884,7 @@ export const createGlobalSearch = (host: SearchHost) => {
   dialog.addEventListener("close", () => {
     // The close event is dispatched later; reopened in between (Esc then ⌘K), it belongs to the previous session.
     if (dialog.open) return;
-    if (presented && !chose) interaction?.dismissed();
+    if (listed.size && !chose) interaction?.dismissed();
     interaction = null;
     clearTimeout(retry);
     clearTimeout(debounce);

@@ -56,7 +56,7 @@
 - **外壳的界面阶段**：工作台页面脚本 `apps/workbench/src/browser/shell/work-records.ts` 是唯一的发送处（项目页发到 `/projects/<id>/api/observation/ui`，记在该项目下）；别的界面代码拿到它的 `record`、`subject`、`interaction(list)` 来记，不另开请求。高频的停留与滚动按对象每分钟汇总。
 - **宿主侧的记录器**：服务不在 Host 对象上时，用 `liveObservation(home)` 找到这个 Home 正在运行的采集层；没有运行层（命令行卸载）时，`recordGrantChanges` 直接开这个 Home 的库写同形记录。授权变化写在保存之后、从不抛错。
 - **单次文字模型用量**：`HostCompleteText` 和 `hostTextGeneration` 共用 `onReceipt`。技能起草、修订、回放和插件的 `services.model` 经同一个宿主记录器写 `agent.usage`（`stage: "inference"`）。一次调用里每个实际派出的请求各记一条（[104-1](../../specs/post-anticorruption-roadmap/reference/batches/104.md#receipts-104-1)）：带 Prologue 运行编号、请求句柄 `call_id`、顺序号 `attempt`、种类 `attempt_kind`（首次、重试或备用）、这次发给的模型、供应商报告的模型、失败码、用量来源与缓存口径；派发前被拒的不记。正文交付的末次复查仍单独进行。记录用原调用的项目、入口和调用编号。估算值标明来源，未知数字留空。技能回放与判定标为 `trial`。
-- **搜索候选。** [工作台记录器](../../apps/workbench/src/browser/shell/work-records.ts)按传入顺序记录候选，点选记录用同一 `work_ref` 关联列表。[项目回读测试](../../tests/observation-shell-stages.test.ts)覆盖一页 20 项并选中末项的情况。追加和重排时的去重仍由 [91B-1](../../specs/post-anticorruption-roadmap/reference/batches/91b.md#search-observation) 核对。列入结果、实际进入视口和点选分别判断。
+- **搜索候选。** [工作台记录器](../../apps/workbench/src/browser/shell/work-records.ts)按传入顺序记录候选，点选记录用同一 `work_ref` 关联列表。[项目回读测试](../../tests/observation-shell-stages.test.ts)覆盖一页 20 项并选中末项的情况。一次打开里每个候选只记一次：「显示更多」追加的下一页和换了顺序的列表只记新出现的（[界面测试](../../tests/global-search-candidates.e2e.test.ts)）。候选在真正画出来之后才记。从别的空间打开的结果，落地页接着用同一 `work_ref` 记定位阶段。列入结果、实际进入视口和点选分别判断。
 
 助理卡片的候选进入视口、本人最终确认时，工作台分别记 `ui.candidates` 的 `presented` 和 `chosen`。真正启用或按原回执撤销技能时，主人另记 `automation.adoption`。按同一项目及 `work_ref` 查询即可区分人看到了什么、选了什么、实际改了什么。
 

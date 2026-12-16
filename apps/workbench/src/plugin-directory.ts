@@ -1,4 +1,4 @@
-import { stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_MARKET_CATEGORIES, stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
@@ -81,6 +81,11 @@ function sanitizeFileHandlers(value: unknown): PluginFileHandlerDeclaration[] | 
   return handlers.length ? handlers : undefined;
 }
 
+function marketOf(entry: PluginDirectoryEntry): Pick<PluginDirectoryEntry, "market"> {
+  const category = entry.market?.category;
+  return category && PLUGIN_MARKET_CATEGORIES.includes(category) ? { market: { category } } : {};
+}
+
 function sanitizeBrowserSites(value: unknown): string[] | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   const clean: string[] = [];
@@ -146,6 +151,7 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
+      ...marketOf(entry),
       ...(file_handlers ? { file_handlers } : {}),
       ...(browser_sites ? { browser_sites } : {}),
       ...directoryMarks(entry),
@@ -198,6 +204,7 @@ export function scriptJson(value: unknown): string {
  */
 export interface ClientDirectoryEntry {
   readonly id: string;
+  readonly market?: PluginDirectoryEntry["market"];
   /** The icon for a tab opening this surface. */
   readonly icon: PluginIconName;
   /** Sanitized packaged SVG icon URI rendered ONLY via `<img src="data:image/svg+xml;charset=utf-8,...">` (S11, C-05). */
@@ -273,6 +280,7 @@ export function clientPluginDirectory(directory: PluginDirectory, offered: reado
       })();
       return {
         id: entry.plugin_id,
+        ...marketOf(entry),
         ...resolvedIcon,
         ...(opening ? { opening_view: opening.view_id } : {}),
         keep_alive_views: views.filter(view => view.keep_alive === true).map(view => view.view_id),

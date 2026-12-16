@@ -11,7 +11,7 @@ import { buildDraft } from "@molis-ai/molis-work-plugin-studio";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { IMPORTED_DOCUMENT_SCHEMA_VERSION, IMPORTED_DOCUMENT_TYPE } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { DOM_EVENTS, PAGE_STATE_OWNERS } from "@molis-ai/molis-work-contracts/platform/dom-events";
-import { PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_MARKET_CATEGORIES, PLUGIN_PACKAGE_FILES, type PluginManifest, type PluginPackageBundle, type PluginPackagePayload } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { OBSERVATION_PROVIDER_ID, observationActions, type ObservationCoverageGetOutput } from "@molis-ai/molis-work-contracts/services/observation";
 import type { ProjectPluginInstalledView } from "@molis-ai/molis-work-contracts/platform/plugin-trust";
 import {
@@ -107,6 +107,33 @@ function expectDeclarationRefusal(fn: () => unknown, detailPattern: RegExp): voi
     && detailPattern.test(JSON.stringify({ message: error.message, details: error.details })),
   );
 }
+
+test("UPP-04 the runtime and page directories carry each declared market category without inferring one from the plugin name", () => {
+  for (const category of [...PLUGIN_MARKET_CATEGORIES, undefined]) {
+    const manifest = parsePluginManifest(makeManifest(category ? { market: { category } } : {}));
+    const running = runningPluginDirectory({
+      enabledPluginIds: () => [manifest.plugin_uuid],
+      state: () => ({ status: "running" }),
+      manifest: () => manifest,
+    });
+    const [entry] = sanitizePluginDirectory(running);
+    assert.ok(entry);
+    assert.deepEqual(entry.market, category ? { category } : undefined);
+    const client = clientPluginDirectory([entry]).find(item => item.id === manifest.plugin_uuid);
+    assert.ok(client);
+    assert.deepEqual(client.market, entry.market);
+  }
+});
+
+test("UPP-04 an untrusted directory can supply only a known market category and cannot hide the plugin with an invalid one", () => {
+  const entry = { plugin_id: PLUGIN_UUID, ...projectDirectoryWords(makeManifest()) };
+  const market = { category: "data" as const, label: "publisher label" };
+  const [known] = sanitizePluginDirectory([{ ...entry, market }]);
+  assert.deepEqual(known?.market, { category: "data" });
+  const [unknown] = sanitizePluginDirectory([{ ...entry, market: { category: "unknown" as never } }]);
+  assert.equal(unknown?.plugin_id, PLUGIN_UUID);
+  assert.equal(unknown?.market, undefined);
+});
 
 // ============================================================================
 // 1. file_handlers (S07)

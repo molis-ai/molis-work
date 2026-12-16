@@ -212,6 +212,9 @@ test("D-22 a read-only agent reaches only trusted project reads through the real
     }
   };
   assert.deepEqual(await setting(), { enabled: false });
+  const untrusted = await local.web.post<import("@molis-ai/molis-work-contracts/services/connector-host").McpTrustDetails>(
+    "/api/settings/connectors/methods/mcp/trust", { server_id: saved.id, project_id: owner.project_id, details: true });
+  assert.ok(untrusted.ask.includes("delete_preview"), "a hint alone does not let the server skip approval");
   await check(false);
   assert.deepEqual(await setting(true), { enabled: true });
   await check(true);

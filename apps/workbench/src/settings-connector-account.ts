@@ -176,7 +176,7 @@ export function renderConnectionManage(connection: ConnectorSettingsConnection, 
 function mcpPermissions(connection: ConnectorSettingsConnection, e: Primitives["escapeHtml"]) {
   const title = uiText.text("workbench.mcp.trust");
   return `<details class="mw-collapsible" data-mcp-permissions data-project="${e(connection.project_id ?? "")}">
-    <summary>${uiText("workbench.mcp.permissions")}</summary>
+    <summary>${e(uiText.text("workbench.mcp.permissions", { name: connection.display_name }))}</summary>
     <div class="mw-collapsible__body mcp-permissions" hidden>
       ${renderSettingRow({ name: title, control: toggle({ attrs: { "aria-label": title, "data-mcp-trust": true } }) })}
       <div class="mw-well" data-mcp-confirm hidden>

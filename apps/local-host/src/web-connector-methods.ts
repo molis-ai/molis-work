@@ -186,7 +186,7 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
     const read = mcpToolEffect(annotations, true) === "read";
     if (read) result.reads.push(tool);
     if (matches.length && revoke !== tool) result.remembered.push({ tool, grants: matches.map(grant => grant.grantId) });
-    else if (!read) result.ask.push(tool);
+    else if (!read || !trusted) result.ask.push(tool);
   }
   if (revoke !== undefined && !revoked) throw new ActionError("actions.provider_changed", "MCP tool changed");
   check();

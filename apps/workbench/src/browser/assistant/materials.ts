@@ -30,7 +30,7 @@ interface Options {
   kit: ReturnType<typeof createSideKit>;
   usageBox: HTMLElement | null;
   panel: HTMLElement;
-  switchTo: (id: string | null) => Promise<void>;
+  openRelated(id: string): void;
   input: HTMLTextAreaElement;
   heading: ReturnType<typeof createHead>;
   island: HTMLElement;
@@ -41,7 +41,7 @@ interface Options {
 
 export function createMaterials({
   getWork, isLive, choices, externalMentions, addFiles, pickFile, conversation, stripPending, api, blocks, kit,
-  usageBox, panel, switchTo, input, heading, island, readText, session, tray,
+  usageBox, panel, openRelated, input, heading, island, readText, session, tray,
 }: Options) {
   /* ─── Sending ──────────────────────────────────────────────────────────── */
   /* ─── What the person is looking at, and what goes with this Send ──────── */
@@ -74,7 +74,10 @@ export function createMaterials({
   };
   const changeMaterialProject = () => {
     tray.materialRevision++;
-    tray.sel = null; lastSurface = null;
+    tray.sel = null; lastSurface = null; tray.background = null;
+    contextStrip?.resetPage();
+    forgetRelated();
+    loadKinds();
   };
 
   const visible = (node: HTMLElement | null) => Boolean(node && node.isConnected && node.getClientRects().length && !node.closest<HTMLElement>("[hidden]"));
@@ -102,8 +105,27 @@ export function createMaterials({
   }, { signal: session.signal });
   // Which object a surface's tab item is, and each kind's icon, as plugins declare their searchable objects (kind, the surface it
   // opens in, glyph; M8): the shell keeps no list of its own.
-  const declaredKinds: Record<string, string> = {};
-  api<{ kinds: Record<string, string>; glyphs: Record<string, string> }>("/surface-kinds").then((res) => { Object.assign(declaredKinds, res.kinds || {}); Object.assign(kit.kindGlyphs, res.glyphs || {}); }).catch(() => undefined);
+  let declaredKinds: Record<string, string> = {}, kindRequest: AbortController | undefined;
+  let kindIssue: "denied" | "failed" | undefined;
+  const loadKinds = () => {
+    kindRequest?.abort();
+    const read = kindRequest = new AbortController();
+    declaredKinds = {}; kindIssue = undefined;
+    for (const key of Object.keys(kit.kindGlyphs)) delete kit.kindGlyphs[key];
+    void api<{ kinds: Record<string, string>; glyphs: Record<string, string> }>("/surface-kinds", "GET", undefined, undefined, read.signal)
+      .then(result => {
+        if (read.signal.aborted) return;
+        declaredKinds = result.kinds;
+        Object.assign(kit.kindGlyphs, result.glyphs);
+        paintMats();
+      }, error => {
+        if (read.signal.aborted) return;
+        kindIssue = error?.status === 403 ? "denied" : "failed";
+        paintMats();
+      });
+  };
+  session.signal.addEventListener("abort", () => kindRequest?.abort(), { once: true });
+  loadKinds();
 
   const pageCtx = (): (AssistantSurfaceContext & { surface?: string }) | null => {
     const surf = visible(lastSurface) ? lastSurface : [...document.querySelectorAll<HTMLElement>("[data-assistant-context]")].find((node) => visible(node) && !island.contains(node));
@@ -118,7 +140,7 @@ export function createMaterials({
     // No declaration: the open tab still says which object the person is on.
     const tab = document.querySelector<HTMLElement>(".tab-item[aria-current='page'][data-item-id]");
     if (!tab) return null;
-    const kind = declaredKinds[tab.dataset.plugin!];
+    const kind = tab.dataset.plugin && Object.hasOwn(declaredKinds, tab.dataset.plugin) && declaredKinds[tab.dataset.plugin];
     const title = tab.getAttribute("title") || "";
     return { plugin_id: tab.dataset.tabOwner!, surface: tab.dataset.plugin, surface_title: title, ...(kind ? { object: { kind, id: tab.dataset.itemId!, title } } : {}) };
   };
@@ -156,8 +178,25 @@ export function createMaterials({
     else if (page && !tray.files.some((file) => file.object && objectKey(file.object) === objectKey(page.object))) items.push({ key: "object", label, optional: true,
       ...(page.externalSession && live ? { addDisabled: true, disabledReason: runningWhy } : {}) });
     if (page && page.included && !page.externalSession && ctx?.unsaved && ctx.draft_text && !tray.removed.has("draft")) items.push({ key: "draft", excerpt: ctx.draft_text, source: ctx.surface_title, label: readText("workbench.assistant-materials.unsaved-edits"), auto: true });
-    if (page && !page.externalSession) relatedWorks(page.object).filter((row) => row.work_id !== session.curId).slice(0, 2)
-      .forEach((row) => items.push({ key: "work:" + row.work_id, label: readText("workbench.assistant-materials.belongs-work-named", { title: row.title }), optional: true, work: row }));
+    if (page && !page.externalSession) {
+      const related = relatedWorks(page.object);
+      if (related.failed) items.push({ key: "related", infoOnly: true, issue: true,
+        label: readText(related.denied ? "workbench.assistant-materials.related-denied" : "workbench.assistant-materials.related-failed"),
+        retry: related.denied ? undefined : () => { forgetRelated(); paintMats(); } });
+      const seen = new Set([session.curId]);
+      for (const work of related.works) {
+        if (seen.has(work.work_id)) continue;
+        seen.add(work.work_id);
+        items.push({ key: "work:" + work.work_id, label: readText("workbench.assistant-materials.belongs-work-named", { title: work.title }), optional: true, work });
+      }
+    } else {
+      forgetRelated();
+      if (kindIssue && !ctx?.object && document.querySelector(".tab-item[aria-current='page'][data-item-id]")) {
+        items.push({ key: "kinds", infoOnly: true, issue: true,
+          label: readText(kindIssue === "denied" ? "workbench.assistant-materials.kinds-denied" : "workbench.assistant-materials.kinds-failed"),
+          retry: kindIssue === "denied" ? undefined : loadKinds });
+      }
+    }
     if (tray.sel && !tray.removed.has("selection")) {
       const selLabel = readText("workbench.assistant-materials.selection-named", { text: clip(tray.sel.text.replace(/\s+/g, " "), 28) });
       if (tray.sel.externalSession) {
@@ -208,10 +247,14 @@ export function createMaterials({
   contextStrip = stripNode && createContextStrip({ signal: session.signal, field: input, onReading: () => conversation.scrollOwner()?.release(), strip: stripNode, readText, el, items: materialsNow, open: () => Boolean(panel && !panel.hidden), focused: () => document.activeElement === input,
     add: (item) => { if (item && item.addDisabled) return; if (item && item.key === "selection") tray.joined.add("selection"); else { const page = pageObject(); if (page) tray.joined.add(objectKey(page.object)); } paintMats(); },
     drop: (item) => { dropMaterial(item); paintMats(); },
-    go: (work) => { void switchTo(work.work_id); input.focus(); } });
+    go: (work) => { openRelated(work.work_id); input.focus({ preventScroll: true }); } });
   function paintMats() { sideContext.paint(); heading.paintEmpty(); contextStrip?.paint(); }
-  island.addEventListener("focusin", () => contextStrip?.paint());
-  island.addEventListener("focusout", () => setTimeout(() => contextStrip?.paint(), 0));
+  island.addEventListener("focusin", () => contextStrip?.paint(), { signal: session.signal });
+  island.addEventListener("focusout", event => {
+    // focusin repaints once the next button or input has actually received focus.
+    if (event.relatedTarget instanceof Node && island.contains(event.relatedTarget)) return;
+    queueMicrotask(() => { if (!session.signal.aborted) contextStrip?.paint(); });
+  }, { signal: session.signal });
   const pageContext = () => {
     const ctx = pageCtx();
     const active = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]");

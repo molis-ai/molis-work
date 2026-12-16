@@ -7,15 +7,34 @@ export const createWorkObjects = ({
     const objectKey = (object: Subject) => object.kind + ":" + object.id;
     const belongsToWork = (object: Subject) => { const view = current(); return Boolean(view && (view.objects || []).some((item) => item.subject.kind === object.kind && item.subject.id === object.id)); };
     const holds = (object: Subject) => belongsToWork(object) || joined.has(objectKey(object));
-    // The works an object belongs to, kept for ten seconds; a change to the object forgets them.
-    const relatedCache = new Map<string, { at: number; works: AssistantRelatedWork[] }>();
+    // The strip shows one page object. A project change invalidates even
+    // the same kind and id. Ignore replies already in flight on the old page.
+    type Related = { key: string; request: AbortController; works: AssistantRelatedWork[]; failed: boolean; denied?: boolean };
+    let related: Related | undefined;
+    const forgetRelated = (object?: Subject) => {
+      if (!related || object && related.key !== objectKey(object)) return;
+      related.request.abort();
+      related = undefined;
+    };
+    signal.addEventListener("abort", () => forgetRelated(), { once: true });
     const relatedWorks = (object: Subject) => {
-      const key = objectKey(object), held = relatedCache.get(key);
-      if (held && Date.now() - held.at < 10000) return held.works;
-      relatedCache.set(key, { at: Date.now(), works: held ? held.works : [] });
-      api<{ works: AssistantRelatedWork[] }>("/related?kind=" + encodeURIComponent(object.kind) + "&id=" + encodeURIComponent(object.id))
-        .then((res) => { relatedCache.set(key, { at: Date.now(), works: res.works || [] }); repaint(); }).catch(() => {});
-      return held ? held.works : [];
+      const key = objectKey(object);
+      if (related?.key === key) return related;
+      forgetRelated();
+      const entry: Related = { key, request: new AbortController(), works: [], failed: false };
+      related = entry;
+      if (!signal.aborted) void api<{ works: AssistantRelatedWork[] }>("/related?kind=" + encodeURIComponent(object.kind) + "&id=" + encodeURIComponent(object.id),
+        "GET", undefined, undefined, entry.request.signal).then(result => {
+          if (entry !== related) return;
+          entry.works = result.works;
+          repaint();
+        }, error => {
+          if (entry !== related) return;
+          entry.failed = true;
+          entry.denied = error?.status === 403;
+          repaint();
+        });
+      return entry;
     };
     document.addEventListener("molis:assistant-card-target", (event) => {
       const detail = (event as CustomEvent<{ object: Subject; reply(id: string): void }>).detail, object = detail && detail.object, view = current();
@@ -49,5 +68,5 @@ export const createWorkObjects = ({
       });
       return node;
     };
-    return { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated: (object: Subject) => relatedCache.delete(objectKey(object)) };
+    return { objectKey, belongsToWork, holds, relatedWorks, pickable, forgetRelated };
   };

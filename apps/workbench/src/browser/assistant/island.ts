@@ -203,6 +203,9 @@ export function createAssistant(host: Host) {
   const release = (id: string) => {
     drafts.draftAdapters.delete(id);
     sender.release(id);
+    // The related strip may still hold this work or an in-flight read of it.
+    materials.forgetRelated();
+    if (!lifetime.signal.aborted) repaintMaterials();
   };
   const removed = (id: string) => {
     if (id !== session.curId || lifetime.signal.aborted) return;
@@ -358,7 +361,8 @@ export function createAssistant(host: Host) {
     externalMentions: (...args) => composer.externalMentions(...args),
     addFiles: (...args) => composer.addFiles(...args),
     pickFile: (...args) => composer.pickFile(...args), conversation,
-    stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, switchTo, input,
+    stripPending: (...args) => composer.stripPending(...args), api, blocks, kit, usageBox, panel, input,
+    openRelated: id => { composer.askAssistant(); void switchTo(id); setPanel(true); },
     heading, island, readText, session, tray,
   });
   const starters = createStarters({ signal: lifetime.signal, readText, tray, heading, materials, input });
@@ -556,7 +560,7 @@ export function createAssistant(host: Host) {
     setProject: (next: Project | null) => {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; paintAim(); info.paintSum(); return; }
-      subtasks.closeSubtask(); materials.changeMaterialProject(); session.project = chosen; session.eventTabs = []; targeting.nextChar = undefined; targeting.talkDraft = ""; targeting.nextScope = session.project ? "project" : "personal";
+      subtasks.closeSubtask(); session.project = chosen; materials.changeMaterialProject(); session.eventTabs = []; targeting.nextChar = undefined; targeting.talkDraft = ""; targeting.nextScope = session.project ? "project" : "personal";
       targeting.nextExec = "assistant"; targeting.nextMode = ""; choices.resetChoosers();
       catalog.resetCatalog();
 

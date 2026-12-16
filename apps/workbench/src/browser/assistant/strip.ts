@@ -38,7 +38,8 @@ export function createStrip({
     const reviews = session.view && session.view.work.work_id === work.work_id ? session.view.reviews : [];
     // The state above already says it waits on the person; this line says on what.
     if (reviews.length) return reviews[0].summary + (reviews.length > 1 ? " · +" + (reviews.length - 1) : "");
-    if (last && last.awaiting_input && last.awaiting_input.length) return clip(String(last.awaiting_input[0].prompt || ""), 80);
+    const question = last?.awaiting_input.find(item => item.answerable !== false);
+    if (question) return clip(question.prompt, 80);
     if (work.state === "running") { const live = last && [...last.activity].reverse().find((item) => item.state === "started"); return live ? kit.activityLine(live) : readText("workbench.assistant-strip.working"); }
     const ready = (session.view && session.view.cards ? session.view.cards : []).filter((card) => card.status === "ready" || card.status === "needs-input").length;
     if (ready) return ready + " " + readText("workbench.assistant-strip.actions-waiting");
@@ -75,9 +76,12 @@ export function createStrip({
     const liveChildren = work && session.view && session.view.delegated ? session.view.delegated.filter((child) => isLive(child.state)).length : 0;
     strip.hidden = !work || panel.hidden || layout.sideOpen() || !(next || state === "paused"
       || handback.browserHeld.has(work.work_id) || (liveChildren && !isLive(state)));
-    if (strip.hidden) return;
-    strip.dataset.tone = WAITING.has(state) ? "waiting" : state === "running" ? "running" : "";
     const stateNode = strip.querySelector<HTMLElement>("[data-assistant-strip-state]")!, nowNode = strip.querySelector<HTMLElement>("[data-assistant-strip-now]")!;
+    if (strip.hidden) {
+      if (nowNode.textContent) { nowNode.textContent = ""; nowNode.removeAttribute("title"); }
+      return;
+    }
+    strip.dataset.tone = WAITING.has(state) ? "waiting" : state === "running" ? "running" : "";
     stateNode.textContent = stateLabel(state); stateNode.dataset.state = state; stateNode.dataset.mwState = ringState(state);
     nowNode.textContent = nowLine(work); nowNode.title = nowNode.textContent;
   }

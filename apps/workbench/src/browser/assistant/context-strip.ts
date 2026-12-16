@@ -7,7 +7,7 @@ import type { ReadText } from "./types.js";
 
 export interface StripItem {
   key: string; label: string; work?: AssistantRelatedWork; object?: AssistantObjectRef; auto?: boolean;
-  source?: string; excerpt?: string;
+  source?: string; excerpt?: string; issue?: boolean; retry?: () => void;
   landing?: boolean; put?: boolean; note?: string; inlineNote?: string; optional?: boolean;
   addDisabled?: boolean; disabledReason?: string; infoOnly?: boolean;
 }
@@ -28,11 +28,16 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
     onReading: input.onReading,
   });
   input.signal.addEventListener("abort", previews.dispose, { once: true });
-  row.addEventListener("focusin", (event) => (event.target as Element).scrollIntoView({ block: "nearest", inline: "nearest" }));
+  row.addEventListener("focusin", (event) => (event.target as Element).scrollIntoView({ block: "nearest", inline: "nearest" }), { signal: input.signal });
+  // With the panel closed the field can be the only thing keeping this row visible.
+  // Do not let a pointer press blur it and remove the button before its click.
+  row.addEventListener("mousedown", event => {
+    if (!event.button && input.focused() && (event.target as Element).closest("button")) event.preventDefault();
+  }, { signal: input.signal });
   row.addEventListener("wheel", (event) => {
     if (row.scrollWidth <= row.clientWidth || Math.abs(event.deltaX) >= Math.abs(event.deltaY)) return;
     row.scrollLeft += event.deltaY; event.preventDefault();
-  }, { passive: false });
+  }, { passive: false, signal: input.signal });
   const act = (text: string, label: string, run: () => void) => {
     const button = el("button", "assistant-strip-act", text); button.type = "button";
     button.setAttribute("aria-label", label);
@@ -40,6 +45,13 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
     return button;
   };
   const chip = (item: StripItem) => {
+    if (item.issue) {
+      if (!item.retry) return el("span", "assistant-strip-chip", item.label);
+      const retry = el("button", "assistant-strip-chip", item.label);
+      retry.type = "button";
+      retry.addEventListener("click", item.retry);
+      return retry;
+    }
     if (item.work) {
       const go = el("button", "assistant-strip-chip is-work", "→ " + item.work.title); go.type = "button";
       go.title = item.label; go.setAttribute("aria-label", readText("workbench.assistant-context-strip.switch-work-title", { title: item.work.title }));
@@ -87,7 +99,7 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
   }, { signal: input.signal });
   const WHERE: Record<string, string> = { cursor: "workbench.assistant-context-strip.cursor", selection: "workbench.assistant-context-strip.selection", end: "workbench.assistant-context-strip.end" };
   const kept = (items: StripItem[]) => landing && WHERE[landing.position] && left !== landing.object.id
-    && items.some((item) => item.key === "object" && !item.optional && item.object && item.object.id === landing!.object.id) ? landing : null;
+    && items.some((item) => item.key === "object" && !item.optional && item.object && item.object.kind === landing!.object.kind && item.object.id === landing!.object.id) ? landing : null;
   const landingItem = (items: StripItem[]) => {
     const at = kept(items);
     if (!at) return null;
@@ -111,11 +123,9 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
     visible(shown, items.length > 0);
     if (!shown) {
       previews.dismiss();
-      if (!items.length) {
-        signature = "";
-        row.replaceChildren();
-        if (held) input.field.focus({ preventScroll: true });
-      }
+      signature = "";
+      if (row.childElementCount) row.replaceChildren();
+      if (held) input.field.focus({ preventScroll: true });
       return;
     }
     const look = (item: StripItem) => JSON.stringify([item.label, item.optional, item.note, item.inlineNote, item.addDisabled, item.disabledReason, item.infoOnly]);
@@ -147,5 +157,11 @@ export const createContextStrip = (input: { signal: AbortSignal; field: HTMLText
     }
   };
   strip.setAttribute("aria-label", readText("workbench.assistant-context-strip.going-send"));
-  return { paint, carried, dismiss: previews.dismiss };
+  const resetPage = () => {
+    landing = null; from = null; left = "";
+    previews.dismiss();
+    row.replaceChildren();
+    signature = "";
+  };
+  return { paint, carried, resetPage, dismiss: previews.dismiss };
 };

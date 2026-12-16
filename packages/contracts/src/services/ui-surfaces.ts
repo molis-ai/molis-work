@@ -101,8 +101,9 @@ export interface HostSurfaceDriver {
   scope(context: HostSurfaceContext): Promise<string>;
   /** Looks at the page under the original round's control; that round is shown as the one using the page. */
   observe(kind: HostSurfaceObservationKind, context: HostSurfaceContext, expected: HostSurfaceExpectedTarget): Promise<Uint8Array>;
-  /** Browser: reads a range of text retained by an observation in this exact round. */
-  readObservationText?(id: string, offset: number, length: number | undefined, context: HostSurfaceContext): Promise<TextRange>;
+  /** Read a reference issued by this browser. Return undefined for unrelated round text IDs.
+   * A stale observation or revoked access still fails at the original reader. */
+  readObservationText?(id: string, offset: number, length: number | undefined, context: HostSurfaceContext): Promise<TextRange | undefined>;
   /**
    * Performs one action. Refuses while the person has taken the page over.
    * A desktop step returns the accessibility tree from after it; a browser step returns nothing.

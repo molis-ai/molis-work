@@ -1071,8 +1071,8 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       runDone.signal.throwIfAborted();
       fence();
       if (page) return page;
-      if (readObservationText) return { ...await readObservationText(id, offset, length), source: "untrusted-browser-observation" };
-      return undefined;
+      const observation = await readObservationText?.(id, offset, length);
+      return observation && { ...observation, source: "untrusted-browser-observation" };
     }, index.ref.id, input.selectPrompt) : undefined;
     // A round the person queued and starts now anyway: its queue cell is settled by the person and its wait goes with it,
     // so nothing starts it a second time and the cell does not keep the conversation waiting on them. A start revoked or

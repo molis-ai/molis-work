@@ -149,6 +149,10 @@ export function viewPlacementProblems(view: UiViewDeclaration, readables: Readon
     if (view.slot !== "stage" && view.slot !== "navigator") problems.push(`视图 ${id} 的 stage_data 只用于打开舞台的视图（stage 或 navigator）`);
     if (!isRecord(stage) || !words(stage.action)) problems.push(`视图 ${id} 的 stage_data 必须写明 action`);
     else if (!readables.has(stage.action)) problems.push(`视图 ${id} 的 stage_data 指向 ${stage.action}，本 Manifest 没有这个只读、面向用户（audience user）的查询动作`);
+    if (isRecord(stage) && stage.context !== undefined && (!Array.isArray(stage.context) || !stage.context.length
+      || stage.context.some(key => key !== "creatable_kinds" && key !== "artifacts") || new Set(stage.context).size !== stage.context.length)) {
+      problems.push(`视图 ${id} 的 stage_data.context 只能选择 creatable_kinds 和 artifacts，各一次`);
+    }
     if (isRecord(stage) && stage.object_action !== undefined && (!words(stage.object_action) || !readables.has(stage.object_action))) {
       problems.push(`视图 ${id} 的 stage_data.object_action 必须指向本 Manifest 只读、面向用户（audience user）的查询动作`);
     }

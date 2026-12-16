@@ -7,7 +7,7 @@ import { imagesErrors } from "./error.js";
 export function imagesRoutes(context: PluginStartContext): PluginRouteBinding[] {
   context = routeContext(context);
   const body = (request: PluginRouteRequest): Record<string, unknown> => {
-    if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) throw imagesErrors.invalid("请求必须是 JSON 对象");
+    if (!request.body || typeof request.body !== "object" || Array.isArray(request.body)) throw imagesErrors.invalid("Image request body must be a JSON object", { key: "common.error.invalid" });
     return request.body as Record<string, unknown>;
   };
   const route = (action: ActionDefinition, input: (request: PluginRouteRequest) => unknown, routeId = action.capability_id) =>
@@ -50,7 +50,7 @@ function downloadName(request: PluginRouteRequest, stored: string): string {
   return name ? name.toLowerCase().endsWith(extension.toLowerCase()) ? name : name + extension : stored;
 }
 
-/** Keep the Images HTTP edge's existing generic message for unexpected driver/runtime failures. */
+/** Unexpected failures keep the Images code without exposing the original exception. */
 function routeContext(context: PluginStartContext): PluginStartContext {
   const actions = context.services?.actions;
   if (!actions) return context;
@@ -58,7 +58,7 @@ function routeContext(context: PluginStartContext): PluginStartContext {
     try { return await actions.invoke(definition, input, control, transport); }
     catch (error) {
       if (error && typeof error === "object" && "code" in error && typeof error.code === "string" && ACTION_ERROR_CODE.test(error.code)) throw error;
-      throw imagesErrors.internal("图片操作失败，请稍后重试");
+      throw imagesErrors.internal("Unexpected image action failure", { key: "common.error.internal" });
     }
   } } } };
 }

@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import test, { type TestContext } from "node:test";
 import ts from "typescript";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
+import { pagePack } from "./fixtures/page-text.js";
 
 import { PluginHostExecutor } from "@molis-ai/molis-work-app-local-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -30,7 +31,7 @@ import type { ShelfActionPorts } from "@molis-ai/molis-work-module-shelf/surface
 //   2. each owner code, raised through a real Host edge, answers that status with the one body { error, code, details? } (same reason);
 //   3. a platform code answers the same status at all four edges (FAILS on the merge-base: the mappers disagreed, and most gave 400);
 //   4. a body that is too large answers 413 and one that is not JSON 400, a failure with no code of ours 500 `actions.execution_failed`, except Images, whose
-//      edge keeps its own generic sentence for the unexpected (`images.internal`); Images used to answer its own codes for the body (FAILS there);
+//      edge keeps its own code (`images.internal`) with the shared generic sentence; Images used to answer its own codes for the body (FAILS there);
 //   5. the failed Shelf job still comes back with the shelf beside the error (Jelly's streamed model errors went with its model in batch 112-2)
 //      (a model download is asked for by code, its size from the details) with the status of the kind (FAILS there: 400);
 //   6. nothing of the old shape is left: no error class, no mapper, no `mapError`, no `readBody`, no owner code raised without its declaration, and no bare
@@ -251,12 +252,13 @@ test("Images reads its body with the shared reader: too large is 413 actions.inp
     assert.deepEqual([large.status, large.body.code, large.body.details], [413, "actions.input_too_large", { max_bytes: 160_000 }]);
     for (const text of ["[]", "null", "7"]) {
       const answer = await edge.rawBody(text);
-      assert.deepEqual([answer.status, answer.body.code, answer.body.error], [400, "images.invalid", "请求必须是 JSON 对象"], text);
+      assert.deepEqual([answer.status, answer.body.code, answer.body.text_key], [400, "images.invalid", "common.error.invalid"], text);
+      assert.equal(answer.body.error, pagePack("workbench", "zh").messages["common.error.invalid"], text);
     }
   } finally { await edge.close(); }
 });
 
-test("unknown failures keep each owner contract: Shelf uses the Host generic sentence and Images its own", async t => {
+test("unknown failures use the shared generic sentence and Images keeps its own code", async t => {
   for (const owner of ["shelf", "cognia"] as const) {
     const edge = await failingEdge(owner, t);
     try {
@@ -270,8 +272,11 @@ test("unknown failures keep each owner contract: Shelf uses the Host generic sen
   }
   const images = await failingEdge("images", t);
   try {
-    const answer = await images.fail(new Error("SQLITE_CORRUPT: /secret/path"));
-    assert.deepEqual([answer.status, answer.body.code, answer.body.error], [500, "images.internal", "图片操作失败，请稍后重试"], "the unexpected failure of Images does not show its message");
+    const failure = new Error("SQLITE_CORRUPT: /secret/path");
+    const answer = await images.fail(failure);
+    assert.deepEqual([answer.status, answer.body.code, answer.body.text_key], [500, "images.internal", "common.error.internal"]);
+    assert.equal(answer.body.error, pagePack("workbench", "zh").messages["common.error.internal"]);
+    assert.ok(!answer.text.includes(failure.message), "the unexpected failure of Images does not show its message");
   } finally { await images.close(); }
 });
 

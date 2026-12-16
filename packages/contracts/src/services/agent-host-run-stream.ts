@@ -3,6 +3,21 @@ import type { AgentRunView } from "./agent-host-run-view.js";
 type Turn = AgentRunView["turns"][number];
 type Step = AgentRunView["activity"][number];
 
+/**
+ * A published view and everything in it is read-only. Host and page subscribers share entries. Freeze only the new parts
+ * of each publication; an unchanged tail or field is already frozen.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value === null || typeof value !== "object" || Object.isFrozen(value)) return value;
+  Object.freeze(value);
+  for (const child of Object.values(value)) deepFreeze(child);
+  return value;
+}
+
+export function freezeAgentRunView(view: AgentRunView): AgentRunView {
+  return deepFreeze(view);
+}
+
 /** The tail of a list from its first entry that is not the same as before: everything before `from` is kept as it was. */
 export interface AgentRunListTail<T> {
   readonly from: number;

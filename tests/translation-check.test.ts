@@ -397,6 +397,7 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
     // No t() import at all — only error text_key and a defineErrorCodes raiser's words { key } after its message
     "src/errors.js": [
       'export const a = () => ({ text_key: "alpha.error.missing" });',
+      'const errs = defineErrorCodes("alpha", { bad: "invalid" });',
       'export const b = () => errs.bad("msg", { key: "alpha.error.typo" });',
       'export const c = (k) => ({ text_key: "alpha.error." + k });',
       'export const d = () => ({ text_key: "alpha.error.known" });',
@@ -404,6 +405,8 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
       'export const e = (why) => errs.bad(ui.text("alpha.page.open"), { key: "alpha.error.read-message" });',
       'export const f = (why) => errs.bad(why, { key: "alpha.error.variable-message" });',
       'export const g = (why) => errs.bad("failed: " + why, { key: "alpha.error.joined-message" });',
+      // A call that is not a raiser passes its `{ key }` as data: no words are read from it.
+      'export const i = (client, action, name) => client.invoke(action, { key: name });',
     ].join("\n"),
     // CJS require tryUiText
     "src/cjs.js": [
@@ -417,7 +420,7 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
   for (const key of ["alpha.error.read-message", "alpha.error.variable-message", "alpha.error.joined-message"])
     assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === key && i.blocking), key + " " + JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.page.absent" && i.blocking), JSON.stringify(issues));
-  assert.ok(issues.some(i => i.code === "ui.locale_dynamic_key" && i.prefix === "alpha.error."), JSON.stringify(issues));
+  assert.deepEqual(issues.filter(i => i.code === "ui.locale_dynamic_key").map(i => i.prefix), ["alpha.error."], JSON.stringify(issues));
   assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));
 });
 

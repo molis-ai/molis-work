@@ -70,19 +70,22 @@ export function createPrologueInference(runtime: Runtime,
     void task.finally(() => { answered(); active.delete(controller); }).catch(() => {});
     return waitForInference(task, input.keep_partial_on_cancel ? controller.signal : signal);
   };
-  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback">, wait: InferenceWait,
+  const execute = <T>(input: PrologueCredentialInput & Pick<PrologueTextInput, "keep_partial_on_cancel" | "fallback" | "endpoint" | "model"> & { protocol?: string }, wait: InferenceWait,
     operation: (ref: ExactRef<"credential"> | undefined, check: () => Promise<void>, checkAuthorityOnly: () => Promise<void>,
-      fallback: readonly ModelTarget[]) => Promise<T>): Promise<T> => (async () => {
+      fallback: readonly ModelTarget[], targetOf: (callId: string) => PrologueAttemptReceipt["target"]) => Promise<T>): Promise<T> => (async () => {
     const { check, sent } = dispatchParts(input.beforeDispatch);
     const prepared = await waitForInference(credential({ ...input, beforeDispatch: check }, wait.signal), wait.signal);
     // Each backup brings its own key (104-1). Before each send to it, its key and the caller's own check of it are run again, as the
     // primary's are before every send: a backup switched off, removed or given a new key during the default's retries is never sent to.
     const fallback: ModelTarget[] = [];
+    const destinations = new Map<string, PrologueAttemptReceipt["target"]>();
+    const primary = input.fallback?.length && input.protocol ? dispatchTargetKey({ protocol: input.protocol, endpoint: input.endpoint, model: input.model }) : undefined;
+    const targetOf = (id: string) => destinations.get(id) ?? (fallback.length ? "indeterminate" : "primary");
     const backupChecks = new Map<string, () => Promise<void>>();
     for (const target of input.fallback ?? []) {
       const { ref, assertCurrent } = await waitForInference(credential({ credential_ref: target.credential_ref, resolveCredential: input.resolveCredential }, wait.signal), wait.signal);
       fallback.push({ protocol: target.protocol as ModelProtocol, endpoint: target.endpoint, model: target.model, ...(ref ? { credentialRef: ref } : {}) });
-      backupChecks.set(dispatchTargetKey(target.endpoint, target.model), async () => { await assertCurrent(); target.assertCurrent?.(); });
+      backupChecks.set(dispatchTargetKey(target), async () => { await assertCurrent(); target.assertCurrent?.(); });
     }
     let refused: Error | undefined;
     const checkAuthorityOnly = async () => {
@@ -105,14 +108,20 @@ export function createPrologueInference(runtime: Runtime,
       if (idleMinutes !== undefined && !isModelIdleMinutes(idleMinutes)) throw new RangeError("Invalid modelIdleMinutes");
       const modelIdleMs = idleMinutes === undefined ? undefined : idleMinutes * MILLISECONDS_PER_MINUTE;
       const approveModelAttempt = async (attempt: ModelDispatchAttempt) => {
-        const check = backupChecks.get(dispatchTargetKey(attempt.target.endpoint, attempt.target.model));
+        if (!fallback.length) return;
+        const key = dispatchTargetKey(attempt.target);
+        const check = backupChecks.get(key);
+        // The SDK starts a new logical call after reading material. Link the actual route to its
+        // usage event by handle, independently of attempt counters, retry kinds and reported names.
+        if (key === primary) destinations.set(attempt.callId, check ? "indeterminate" : "primary");
+        else if (check) destinations.set(attempt.callId, "fallback");
         if (!check) return;
         try { await waitForInference(check(), wait.signal); }
         catch (error) { if (!wait.signal.aborted && error instanceof Error) refused = markDispatchRefusal(error); throw error; }
       };
       return await withDispatchGuard({ beforeEffect: guard, bindModelDispatch: () => sent, approveModelAttempt, ...(modelIdleMs === undefined ? {} : { modelIdleMs }), assertCurrent: () => { wait.signal.throwIfAborted(); input.assertDispatchCurrent?.(); if (closed) throw new PrologueInferenceError("agent.inference.closed", "推理服务已关闭"); } },
         async () => {
-          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback);
+          const value = await operation(prepared.ref, guard, checkAuthorityOnly, fallback, targetOf);
           wait.answered();
           if (input.keep_partial_on_cancel && typeof value === "object" && value !== null && (value as { kept?: string }).kept === "cancelled") {
             await checkAuthorityOnly();
@@ -123,7 +132,7 @@ export function createPrologueInference(runtime: Runtime,
         });
     } catch (error) { throw refused ?? error; }
   })();
-  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback) => {
+  const completeTextResult = (input: PrologueTextInput): Promise<PrologueTextResult> => bounded(input, wait => execute(input, wait, async (credentialRef, check, checkAuthorityOnly, fallback, targetOf) => {
     if (input.max_output_tokens !== undefined && (!Number.isSafeInteger(input.max_output_tokens) || input.max_output_tokens < 1)) {
       throw new PrologueInferenceError("agent.inference.invalid_output_tokens", "模型输出令牌数必须是正整数");
     }
@@ -208,7 +217,7 @@ export function createPrologueInference(runtime: Runtime,
               streamedModels.add(event.model);
             } else if (event.type === "usage-recorded") {
               streamedUsage.push(event.receipt);
-              if (event.attempt) attempts.push({ ...event.attempt, callId: event.callId, usage: event.receipt });
+              if (event.attempt) attempts.push({ ...event.attempt, callId: event.callId, target: targetOf(event.callId), usage: event.receipt });
             }
             if (event.type === "text-delta" || event.type === "model-reported" || event.type === "usage-recorded") input.onProgress?.(event);
           } });
@@ -377,9 +386,9 @@ export function createPrologueInference(runtime: Runtime,
   };
 }
 /** Prologue reports a send's endpoint as scheme, host and path only (`ModelDispatchAttempt`); a backup is found by the same reading. */
-function dispatchTargetKey(endpoint: string, model: string): string {
+function dispatchTargetKey({ protocol, endpoint, model }: ModelDispatchAttempt["target"]): string {
   const url = new URL(endpoint);
-  return JSON.stringify([url.origin + url.pathname, model]);
+  return JSON.stringify([protocol, url.origin + url.pathname, model]);
 }
 
 function safeError(error: unknown): Error {

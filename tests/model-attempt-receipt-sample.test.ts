@@ -26,6 +26,19 @@ const answer = (text: string): Reply => response => {
     `data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`);
 };
 
+const cachedAnswer = (text: string): Reply => response => {
+  response.writeHead(200, { "content-type": "text/event-stream" });
+  const send = (type: string, data: object) => response.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+  send("message_start", { message: { id: "sample", type: "message", role: "assistant", model: "b-model", content: [],
+    usage: { input_tokens: 30, cache_read_input_tokens: 8, cache_creation_input_tokens: 2, output_tokens: 0 } } });
+  send("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
+  send("content_block_delta", { index: 0, delta: { type: "text_delta", text } });
+  send("content_block_stop", { index: 0 });
+  send("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 3 } });
+  send("message_stop", {});
+  response.end();
+};
+
 /** A local model server answering its requests in turn. */
 async function modelServer(t: TestContext, replies: Reply[]) {
   let served = 0;
@@ -38,15 +51,15 @@ async function modelServer(t: TestContext, replies: Reply[]) {
   return { requests: () => served, origin: `http://127.0.0.1:${address.port}`, endpoint: `http://127.0.0.1:${address.port}/v1` };
 }
 
-test("104-1 receipts sample: one Pages generation, three requests (A, A again, then backup B), one document, every request on record", { timeout: 60_000 }, async t => {
+for (const backupFormat of ["openai-chat-completions", "anthropic-messages"] as const) test(`104-1 receipts sample: one Pages generation, three requests (A, A again, then backup B), one document, every request on record (${backupFormat})`, { timeout: 60_000 }, async t => {
   const env = await openTestHome(t, { host: { completeText: undefined } });
   // Past the longest wait any call here may take (a timer's 2^31-1 ms), so waiting for A would pass the deadline.
-  const a = await modelServer(t, [refuse(503, 0), refuse(429, 2_200_000)]), b = await modelServer(t, [answer("# 生效文稿\n\n整理好的正文。")]);
+  const a = await modelServer(t, [refuse(503, 0), refuse(429, 2_200_000)]), b = await modelServer(t, [(backupFormat === "anthropic-messages" ? cachedAnswer : answer)("# 生效文稿\n\n整理好的正文。")]);
   for (const [provider_id, display_name, server, model_id] of [["a-primary", "A primary", a, "a-model"], ["b-backup", "B backup", b, "b-model"]] as const) {
     await seedConfiguredModels(env.home, [{ provider_id, model_id, display_name }], server.endpoint, env.withCatalog);
   }
   await env.withCatalog({ homeDirectory: env.home }, catalog => {
-    for (const id of ["a-primary", "b-backup"]) catalog.models.upsert({ ...catalog.models.get(id)!, api_format: "openai-chat-completions" });
+    for (const id of ["a-primary", "b-backup"]) catalog.models.upsert({ ...catalog.models.get(id)!, api_format: id === "a-primary" ? "openai-chat-completions" : backupFormat });
   });
   const db = openHomeSqliteDatabase(env.home, "home");
   try {
@@ -77,6 +90,11 @@ test("104-1 receipts sample: one Pages generation, three requests (A, A again, t
     [...Array(2).fill(["estimated", "unknown", null, "unknown"]), ["reported", "reported", 3, "unknown"]]);
   assert.deepEqual(usage.map(record => record.detail.failure_code ?? null), ["MODEL_HTTP_ERROR", "MODEL_HTTP_ERROR", null]);
   assert.equal(usage[2]!.detail.reported_model, "b-model");
+  assert.deepEqual(usage.map(row => row.detail.prompt_includes_cache), [true, true, backupFormat === "openai-chat-completions"]);
+  if (backupFormat === "anthropic-messages") {
+    const detail = usage[2]!.detail;
+    assert.deepEqual([detail.input_tokens, detail.cache_read_tokens, detail.cache_write_tokens], [30, 8, 2]);
+  }
   const calls = observed(observation, db => readRecords(db, { fact: "action.call", project_id }))!.value
     .filter(record => record.subjects.some(subject => subject.kind === "action" && subject.id === pagesActions.generate.capability_id));
   assert.equal(calls.length, 1, "one business operation");

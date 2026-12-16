@@ -185,7 +185,7 @@ test('T5 BYOK uses only the initiating account’s configured key and records on
       } as const;
       const receipt = { value: 'fixture answer', configuredModel: input.model, state: 'completed',
         run_ref: { kind: 'run', id: `fake-provider-run-${calls}`, revision: 1 }, reportedModels: [], usage: [usage],
-        attempts: [{ callId: `fake-call-${calls}`, sequence: 1, kind: 'first', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
+        attempts: [{ callId: `fake-call-${calls}`, sequence: 1, kind: 'first', target: 'primary', protocol: input.protocol, model: input.model, outcome: 'completed', usage }] } as const;
       input.onReceipt?.(receipt);
       return receipt;
     },

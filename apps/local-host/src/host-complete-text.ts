@@ -152,13 +152,21 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
           const backup = options.selection ? undefined : personBackup(home, selection);
           const fallback = backup && backupTarget(home, catalog.read, backup, request);
-          // Once Prologue moved to the backup it never comes back: a switch means the answer, if any, is the backup's.
-          let switched = false;
-          return await guardedGeneration(async () => {
-            const result = await completeTextRequest(primary.config, primary.credentialRef, primary.credential, prompt, home, sent, options.resolveInference, primary.changed, fallback);
-            switched = result.attempts.some(attempt => attempt.kind === "fallback");
-            return result;
-          }, () => switched ? fallback!.changed() : primary.changed());
+          // A tool call and its follow-up may have different recipients. Keep the final dispatch's
+          // snapshot with the answer, including through a later retry of a failed save.
+          let changed = primary.changed;
+          const validateTarget = () => changed();
+          const onReceipt = (receipt: HostTextReceipt) => {
+            const last = receipt.attempts.at(-1);
+            if (fallback && last) {
+              if (last.target === "primary") changed = primary.changed;
+              else if (last.target === "fallback") changed = fallback.changed;
+              else changed = () => primary.changed() || fallback.changed();
+            }
+            sent?.onReceipt?.(receipt);
+          };
+          return await guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
+            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback), validateTarget);
         } finally { catalog.close(); }
       };
     }

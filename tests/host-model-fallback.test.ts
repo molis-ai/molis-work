@@ -47,10 +47,10 @@ async function modelServer(t: TestContext, reply: () => Reply) {
 }
 
 /** A Home whose default text model is `a-primary` at one server and whose other model `b-backup` sits at another. */
-async function twoModels(t: TestContext, primaryReply: () => Reply) {
+async function twoModels(t: TestContext, primaryReply: () => Reply, backupReply: () => Reply = () => answer("from backup")) {
   const home = await mkdtemp(join(tmpdir(), "host-model-fallback-"));
   t.after(() => rm(home, { recursive: true, force: true }));
-  const primary = await modelServer(t, primaryReply), backup = await modelServer(t, () => answer("from backup"));
+  const primary = await modelServer(t, primaryReply), backup = await modelServer(t, backupReply);
   const seed = (provider_id: string, display_name: string, endpoint: string) => seedConfiguredModels(home,
     [{ provider_id, model_id: "m", display_name }], endpoint, withMolisWorkProjectCatalog);
   await seed("a-primary", "A primary", primary.endpoint);
@@ -103,6 +103,39 @@ test("a call that names no model goes on to the confirmed backup once the defaul
   assert.notEqual(models.backup.keys[0], models.primary.keys[0], "the backup is sent its own key, never the default's");
   result.validateResult();
   // The answer rests on the backup: its connection moved since, so the answer is not committed.
+  await models.moveBackup("http://127.0.0.1:9/v1");
+  assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
+});
+
+test("a material read on the backup can be followed by the final answer on the default with the same model id", async t => {
+  let sends = 0;
+  const readNote: Reply = response => {
+    const tool = { index: 0, id: "read1", type: "function", function: { name: "read_text_material", arguments: JSON.stringify({ material_id: "note-1", page_size: 50 }) } };
+    response.writeHead(200, { "content-type": "text/event-stream" });
+    const chunks = [{ delta: { role: "assistant", tool_calls: [tool] }, finish_reason: null }, { delta: {}, finish_reason: "tool_calls" }];
+    response.end(chunks.map(choice => "data: " + JSON.stringify({ model: "m", choices: [{ index: 0, ...choice }] }) + "\n\n").join("") + "data: [DONE]\n\n");
+  };
+  const models = await twoModels(t, () => ++sends <= 3 ? status(503) : answer("answer after reading"), () => readNote);
+  models.confirm(models.backup.origin);
+  const result = await models.generate()("summarize", { text_materials: [{ material_id: "note-1", title: "Note", text: "Read me.", delivery: "on-demand" }] });
+  assert.equal(result.value, "answer after reading");
+  assert.deepEqual([models.primary.keys.length, models.backup.keys.length], [4, 1]);
+  assert.deepEqual(result.attempts.map(item => item.target), ["primary", "primary", "primary", "fallback", "primary"]);
+  await models.moveBackup("http://127.0.0.1:9/v1");
+  result.validateResult();
+  await withMolisWorkProjectCatalog({ homeDirectory: models.home }, catalog => {
+    catalog.models.upsert({ ...catalog.models.get("a-primary")!, enabled: false });
+  });
+  assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
+});
+
+test("retry on the backup retains the binding of the answering request", async t => {
+  let sends = 0;
+  const models = await twoModels(t, () => status(503), () => ++sends === 1 ? status(503) : answer("answer on retry"));
+  models.confirm(models.backup.origin);
+  const result = await models.generate()("summarize");
+  assert.equal(result.value, "answer on retry");
+  assert.equal(result.attempts.at(-1)?.kind, "retry");
   await models.moveBackup("http://127.0.0.1:9/v1");
   assert.throws(() => result.validateResult(), { code: "actions.configuration_changed" });
 });

@@ -356,8 +356,11 @@ interface DeckOption { readonly value: DeckChoice; readonly title: string; reado
 
 /** A round's comment goes back to the round: the kinds that already took a refusal's reason (W5-01-CODING-48). */
 const takesNote = (row: AgentReviewRow) => Boolean(row.request.run) && ["text-edit", "command", "tool-operation", "mcp"].includes(row.request.document.kind);
-/** The same in-boundary command the single card offered to keep for good (`remember: "permanent"`); the Host decides what it covers. */
-const rememberable = (row: AgentReviewRow) => row.request.document.kind === "command" && row.request.document.escalate === false
+/**
+ * What the card may keep for good (`remember: "permanent"`): the same in-boundary command, or an MCP tool its owner offers to remember
+ * (`remember_tool`, D-22). The Host decides what the lasting allow covers.
+ */
+const rememberable = (row: AgentReviewRow) => row.request.remember_tool === true || row.request.document.kind === "command" && row.request.document.escalate === false
   && row.request.document.grants === undefined && !row.request.document.session_rule_blocked && Boolean(row.request.run);
 /** Files the approved operation removes, from the document's own structure (a deleted file has no text after), never from its words. */
 function deletedFiles(document: AgentReviewDocument): number {
@@ -470,7 +473,8 @@ function deckOptions(row: AgentReviewRow, readable: boolean, p: AgentReviewPrimi
       recommended: true, attrs: `data-agent-review-reject="${id}" data-agent-review-fix data-agent-review-note="${p.escape(fix)}"` }] : [],
     ...canApprove ? [{ value: "approve" as const, title: word(deletes ? "workbench.agent-review.deck-approve-delete" : "workbench.agent-review.deck-approve"), description: approved,
       recommended: !fix && !deletes, danger: deletes > 0, attrs: `data-agent-review-approve="${id}"` }] : [],
-    ...canApprove && rememberable(row) ? [{ value: "always" as const, title: word("workbench.agent-review.deck-always"), description: word("workbench.agent-review.deck-always-desc"),
+    ...canApprove && rememberable(row) ? [{ value: "always" as const, title: word(row.request.remember_tool ? "workbench.agent-review.deck-always-tool" : "workbench.agent-review.deck-always"),
+      description: word(row.request.remember_tool ? "workbench.agent-review.deck-always-tool-desc" : "workbench.agent-review.deck-always-desc"),
       attrs: `data-agent-review-approve="${id}" data-agent-review-remember` }] : [],
     ...row.decisions.reject.available ? [{ value: "skip" as const, title: word("workbench.agent-review.deck-skip"),
       description: word(takesNote(row) ? "workbench.agent-review.deck-skip-desc" : "workbench.agent-review.deck-skip-plain"), attrs: `data-agent-review-reject="${id}"` }] : [],

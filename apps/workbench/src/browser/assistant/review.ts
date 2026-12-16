@@ -4,7 +4,8 @@ import type { createSideKit } from "./side-kit.js";
 type Decision = "approve" | "reject";
 interface ReviewControl<T> {
   current(): boolean;
-  decide(decision: Decision, version: string): Promise<T>;
+  /** `remember`: the person also keeps this tool allowed for good, where the review offers it (`remember_tool`). */
+  decide(decision: Decision, version: string, remember?: "permanent"): Promise<T>;
   refresh(next: T): void;
   error(error: unknown): void;
   permission?(trigger: HTMLElement, reviewId: string, version: string): void;
@@ -63,12 +64,12 @@ export function createReview({ kit, bindReviewCode }: Options) {
       bindReviewCode(card);
       const row = card.querySelector<HTMLElement>(".assistant-card-actions")!;
       const buttons = () => row.querySelectorAll<HTMLElement>("[data-assistant-decision]");
-      const decide = async (decision: Decision) => {
+      const decide = async (decision: Decision, remember?: "permanent") => {
         if (!current() || row.ariaBusy === "true") return;
         row.ariaBusy = "true";
         buttons().forEach((button) => { button.ariaDisabled = "true"; });
         try {
-          const next = await control.decide(decision, review.version);
+          const next = await control.decide(decision, review.version, remember);
           if (current()) control.refresh(next);
         } catch (error) {
           if (!current()) return;
@@ -80,7 +81,7 @@ export function createReview({ kit, bindReviewCode }: Options) {
       row.addEventListener("click", event => {
         if (!event.isTrusted || !current()) return;
         const button = (event.target as Element).closest<HTMLElement>('[data-assistant-decision]');
-        if (button && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision);
+        if (button && button.ariaDisabled !== "true") void decide(button.dataset.assistantDecision as Decision, button.dataset.assistantRemember !== undefined ? "permanent" : undefined);
         const permission = (event.target as Element).closest<HTMLElement>('[data-assistant-permission-open]');
         if (permission) control.permission?.(permission, review.review_id, review.version);
       });

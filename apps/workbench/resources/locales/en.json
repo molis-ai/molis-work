@@ -10400,6 +10400,7 @@
     "common.error.model-context-overflow": "This conversation exceeds the model’s length limit. Your content is safe — start a new work or trim the materials and try again.",
     "common.error.model-refused": "The model declined this request. Your content is safe — try rephrasing and sending again.",
     "common.error.model-required": "There’s no usable text model yet. Your content is safe — choose one in Settings › Models, then try again.",
+    "common.error.project-mismatch": "This page belongs to another project. Refresh and try again.",
     "common.error.model-quota": "Your quota with the model service is used up. Your content is safe — top up or raise the limit with the provider, or switch models in Settings › Models, then try again.",
     "common.error.model-permission": "This model key isn’t allowed to use this model or feature. Your content is safe — switch models in Settings › Models, or enable access with the provider, then try again.",
     "common.error.model-output-truncated": "The reply reached the single-response length limit. What was written is kept — shorten the request or use a model with a larger output limit, or say “Continue” in a conversation to keep going.",

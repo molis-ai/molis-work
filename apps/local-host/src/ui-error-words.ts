@@ -76,6 +76,7 @@ const COMMON_ERROR_KEYS = [
   "common.error.model-permission",
   "common.error.model-quota",
   "common.error.model-required",
+  "common.error.project-mismatch",
   "common.error.model-rate-limit",
   "common.error.model-unavailable",
   "common.error.model-network",

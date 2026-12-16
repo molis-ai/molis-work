@@ -14,6 +14,7 @@ import { formActions } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import { serveLingguang } from "./fixtures/lingguang-runtime.js";
+import { pageText } from "./fixtures/page-text.js";
 import { PAGES_ACTION_PERMISSIONS, createPagesActionHandlers, createPagesContentHandlers, ownPagesStores, pagesActions, pagesManifest } from "@molis-ai/molis-work-plugin-pages";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
@@ -253,14 +254,12 @@ test("BSH-09 Runtime document routes reject mismatching query or body project fi
   const home = await openTestHome(t);
   const project = await home.createProject("Document request project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"].map(builtinPluginUuid));
   const other = await home.createProject("Other document project", ["pages", "ppt", "dataset", "form", "workflows", "lingguang"].map(builtinPluginUuid));
-  const owners = [
-    ["dataset", "datasets", "数据表"], ["form", "forms", "问卷"], ["pages", "pages", "文档"],
-    ["ppt", "ppt", "演示稿"], ["lingguang", "sparks", "请求"],
-  ];
-  for (const [owner, route, label] of owners) {
+  const owners = [["dataset", "datasets"], ["form", "forms"], ["pages", "pages"], ["ppt", "ppt"], ["lingguang", "sparks"]];
+  // Every plugin's route refuses another project with the SDK's one shared sentence, in the page's language.
+  const refusal = { status: 403, code: "actions.scope_mismatch", message: pageText("zh")("common.error.project-mismatch") };
+  for (const [owner, route] of owners) {
     const path = `/projects/${project.project_id}/api/plugins/${builtinPluginUuid(owner)}/${route}`;
     const otherPath = `/projects/${other.project_id}/api/plugins/${builtinPluginUuid(owner)}/${route}`;
-    const refusal = { status: 403, code: "actions.scope_mismatch", message: `${label}项目与当前项目不一致` };
     const before = await home.web.get(path);
     const beforeOther = await home.web.get(otherPath);
     await assert.rejects(home.web.post(`${path}?project_id=${encodeURIComponent(other.project_id)}`, { title: "Forbidden query", project_id: project.project_id }), refusal);

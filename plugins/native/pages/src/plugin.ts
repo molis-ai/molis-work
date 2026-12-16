@@ -116,7 +116,7 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
 /** The routes only map the request to an action; a `project_id` the page sends must be this project's. */
 function pagesRoutes(context: PluginStartContext) {
   const route = (definition: ActionDefinition, routeId: string, input: (request: PluginRouteRequest, fields: Record<string, unknown>) => unknown) =>
-    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id, "文档项目与当前项目不一致")), routeId);
+    bindPluginActionRoute(context, definition, request => input(request, projectRouteFields(request, context.project_id)), routeId);
   const fields = (_: PluginRouteRequest, value: Record<string, unknown>) => value;
   const pageRequest = ({ query }: PluginRouteRequest) => ({
     ...(query.cursor !== undefined ? { cursor: query.cursor } : {}),

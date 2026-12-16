@@ -838,6 +838,8 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   "common.error.model-output-truncated",
   // A plugin's call that needs a text model and has none says so in the platform's words, with `actions.model_required` (104-2).
   "common.error.model-required",
+  // A plugin route asked for another project than the plugin's own (the SDK's `projectRouteFields`).
+  "common.error.project-mismatch",
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 

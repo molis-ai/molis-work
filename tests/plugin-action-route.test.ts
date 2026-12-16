@@ -7,6 +7,7 @@ import { join } from "node:path";
 import * as contractsActions from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError, bindOwnerPluginAction, bindPluginActionRoute, defineErrorCodes, projectRouteFields, type ActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
+import { platformErrorRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ArtifactsModule, ProcessItemsModule } from "@molis-ai/molis-work-module-artifacts";
 import { UiHost } from "@molis-ai/molis-work-ui-host";
 import { PluginRuntime, SqlitePluginPrivateStorage } from "@molis-ai/molis-work-plugin-runtime";
@@ -118,7 +119,11 @@ test("a route answers a failed action with the status of its kind and one body",
     ["actions.missing", 404], ["actions.subject_changed", 409], ["actions.conflict", 409],
     ["actions.connection_required", 503], ["actions.unredeemed", 503], ["actions.plugin_unavailable", 503],
     ["actions.input_invalid", 400], ["actions.input_too_large", 413],
-  ] as const) assert.deepEqual(await answer(new ActionError(code, "原因")), { status, body: { error: "原因", code } }, code);
+  ] as const) {
+    // A code whose meaning implies the person's next step carries it (`platformErrorRecovery`).
+    const recovery = platformErrorRecovery(code);
+    assert.deepEqual(await answer(new ActionError(code, "原因")), { status, body: { error: "原因", code, ...(recovery ? { recovery } : {}) } }, code);
+  }
   // An owner's own code answers by the kind its declaration gave it, and its details reach the body.
   assert.deepEqual(await answer(exampleErrors.gone("找不到")), { status: 404, body: { error: "找不到", code: "example.gone" } });
   assert.deepEqual(await answer(exampleErrors.too_big("太大")), { status: 413, body: { error: "太大", code: "example.too_big" } });
@@ -152,13 +157,15 @@ test("a route whose request mapper rejects the request answers 400 actions.input
 });
 
 test("a route's fields are an object or nothing: a list body is refused as the caller's mistake, never spread into numbered fields", async () => {
-  const route = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, request => projectRouteFields(request, "p", "项目不一致") as never);
+  const route = bindPluginActionRoute(failingContext(new Error("never reached")), routeAction, request => projectRouteFields(request, "p") as never);
   for (const body of [[{ value: 1 }], [], [["project_id", "p"]]]) {
     const answer = await route.handle(routeRequest(body));
     assert.equal(answer.status, 400, JSON.stringify(body));
     assert.equal((answer.body as { code: string }).code, "actions.input_invalid", JSON.stringify(body));
   }
   // An object of fields, or no body, still maps as before.
-  assert.deepEqual(projectRouteFields(routeRequest({ value: 1, project_id: "p" }), "p", "项目不一致"), { value: 1 });
-  assert.deepEqual(projectRouteFields(routeRequest(undefined), "p", "项目不一致"), {});
+  assert.deepEqual(projectRouteFields(routeRequest({ value: 1, project_id: "p" }), "p"), { value: 1 });
+  assert.deepEqual(projectRouteFields(routeRequest(undefined), "p"), {});
+  // Another project is refused in the SDK's shared words, whichever plugin's route it is.
+  assert.throws(() => projectRouteFields(routeRequest({ project_id: "q" }), "p"), { code: "actions.scope_mismatch", text_key: "common.error.project-mismatch" });
 });

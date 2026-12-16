@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { placementActions, type PlacedObject } from "@molis-ai/molis-work-contracts/services/placement";
 import { TODO_PLUGIN_ID } from "@molis-ai/molis-work-plugin-todo/contract";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -118,13 +118,12 @@ test("when the drafts cannot be made, the overview still comes and the project i
   const ready = await waitContextJourney(dir, id);
   assert.equal(ready.phase, "review");
   assert.equal(ready.drafts?.status, "failed");
-  assert.match(ready.drafts!.error!, /文字模型/);
+  assert.deepEqual(ready.drafts!.failure, { code: "actions.model_required", text_key: "common.error.model-required" });
   const adopted = await adoptContextJourney(dir, id, { title: "新版方案", body: ready.summary!.body, keep: [] }, ports);
   assert.equal(adopted.phase, "complete", adopted.error ?? "");
 });
 
-// The kernel refuses an action it has not registered; the platform no longer discovers first, so the refusal is the kernel's own words.
-const MISSING_DRAFTER = /能力未注册或已失效/u;
+// Discovery is skipped. A missing drafting action is refused by the kernel.
 for (const mode of ["missing", "cancelled"] as const) {
   test(`PG031-F01 ${mode} Todo drafting stays visible beside the overview and writes no drafts or items`, async t => {
     let calls = 0;
@@ -141,7 +140,8 @@ for (const mode of ["missing", "cancelled"] as const) {
     const ready = await waitContextJourney(dir, id);
     assert.equal(ready.phase, "review", ready.error ?? "");
     assert.equal(ready.drafts?.status, "failed");
-    assert.match(ready.drafts!.error!, mode === "missing" ? MISSING_DRAFTER : /取消|abort/iu);
+    assert.deepEqual(ready.drafts!.failure, mode === "missing"
+      ? { code: "actions.missing", text_key: "common.error.not-found" } : { code: "actions.cancelled", text_key: "common.error.cancelled" });
     assert.equal(calls, 0, "the rejected action never invokes the model");
     assert.equal(ready.drafts!.batches.length, 0);
     assert.equal((await ports.todoBatches()).length, 0);
@@ -349,19 +349,10 @@ test("RAC-2106 the parts of a long material keep their number: the title is cut 
   for (const [index, c] of cases.entries()) await t.test(c.name, () => assert.equal(sent[index]!.title, c.title));
 });
 
-// What a failed Todo draft keeps of the error is the first 300 whole characters of its message (a 🙂 is one character, though two UTF-16 units).
-const DRAFT_CUTS = [
-  { name: "the 300th character is a 🙂: kept whole", message: "x".repeat(299) + "🙂" + "tail", kept: "x".repeat(299) + "🙂" },
-  { name: "the first slice ends inside a 🙂: x and 400 🙂 are cut to x and 299 🙂", message: "x" + "🙂".repeat(400), kept: "x" + "🙂".repeat(299) },
-  { name: "400 🙂 are cut to 300", message: "🙂".repeat(400), kept: "🙂".repeat(300) },
-  { name: "301 one-unit characters are cut to 300", message: "x".repeat(301), kept: "x".repeat(300) },
-];
-// An error of 300 characters or fewer is kept whole, whatever its length in UTF-16 units.
-const DRAFT_FITS = [
-  { name: "299 one-unit characters and a 🙂 (300 characters, 301 units)", message: "x".repeat(299) + "🙂" },
-  { name: "300 🙂 (300 characters, 600 units)", message: "🙂".repeat(300) },
-  { name: "300 one-unit characters", message: "x".repeat(300) },
-  { name: "a short message", message: "待办整理服务暂时不可用" },
+// Keep the original Unicode boundary cases. Only arguments belong in the checkpoint, without any shortening.
+const DRAFT_VALUES = [
+  "x".repeat(299) + "🙂" + "tail", "x" + "🙂".repeat(400), "🙂".repeat(400), "x".repeat(301),
+  "x".repeat(299) + "🙂", "🙂".repeat(300), "x".repeat(300), "待办整理服务暂时不可用",
 ];
 
 // A round whose Todo drafts fail where the organizer is called, with `thrown`: the Todo part of the journey as the Host kept it. The overview still comes.
@@ -378,16 +369,19 @@ async function draftsFailing(t: TestContext, thrown: unknown) {
   return ready.drafts!;
 }
 
-for (const c of DRAFT_CUTS) test(`RAC-2122 a failed Todo draft keeps the first 300 whole characters of the error: ${c.name}`, async t => {
-  assert.equal((await draftsFailing(t, new Error(c.message))).error, c.kept);
-});
+for (const [i, name] of DRAFT_VALUES.entries()) {
+  test(`RAC-2122 a failed draft keeps the whole text argument and drops the diagnostic (case ${i + 1})`, async t => {
+    const failure = { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name } };
+    const result = await draftsFailing(t, new ActionError(failure.code, "Upload rejected", failure));
+    assert.deepEqual(result.failure, failure);
+  });
+  test(`RAC-2123 a failed draft discards an uncoded diagnostic (case ${i + 1})`, async t => {
+    assert.deepEqual((await draftsFailing(t, new Error(name))).failure, { code: "actions.execution_failed", text_key: "common.error.internal" });
+  });
+}
 
-for (const c of DRAFT_FITS) test(`RAC-2123 a failed Todo draft keeps an error of 300 characters or fewer whole: ${c.name}`, async t => {
-  assert.equal((await draftsFailing(t, new Error(c.message))).error, c.message);
-});
-
-test("RAC-2124 a failed Todo draft whose error is not an Error keeps the plain text of its own, not a cut of the value", async t => {
-  assert.equal((await draftsFailing(t, "x".repeat(700))).error, "待办草稿没整理成");
+test("RAC-2124 a non-Error draft failure keeps only the generic refusal", async t => {
+  assert.deepEqual((await draftsFailing(t, "x".repeat(700))).failure, { code: "actions.execution_failed", text_key: "common.error.internal" });
 });
 
 test("onboarding keeps an adopted dependency across choices 80 and 81", { timeout: 120_000 }, async t => {

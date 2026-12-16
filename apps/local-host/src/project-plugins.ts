@@ -15,6 +15,7 @@ import { consentRevision } from "./consent-revision.js";
 import { bindDeclaredDefaults } from "./plugin-default-bindings.js";
 import { afterTransaction } from "@molis-ai/molis-work-module-artifacts";
 import { hostLog } from "./host-log.js";
+import { resolveActionErrorText } from "./ui-error-words.js";
 import { pluginStopReason } from "./plugin-stop-words.js";
 import { registeredNativePlugin } from "./host-code-registration.js";
 import { fixtureAdmission, fixtureDeclarationsFor, installedFixturesFor, pluginHomeFor, projectFixtureEntries } from "./home-side.js";
@@ -64,7 +65,9 @@ export interface ProjectPluginState {
    */
   plugins?: readonly string[];
   /** Why opening the partition's plugins failed. Whether one plugin runs is that plugin's own state (`projectPluginProblem`). */
-  error?: string;
+  failure?: Pick<ActionError, "code" | "kind" | "text_key" | "text_args" | "details" | "recovery">;
+  /** Opening diagnostic for the installer. Pages resolve the failure in the reader's language. */
+  readonly error?: string;
   updateObservers?(): void;
   stopObservers?(): void;
   refreshEnablement?(reason?: "open" | "refresh"): Promise<ProjectPluginRefreshResult | null>;
@@ -80,7 +83,7 @@ export interface ProjectPartitionPlugins {
   runs(pluginId: string): boolean;
   platform(pluginId: string): PluginPlatform | undefined;
   platforms(): PluginPlatform[];
-  failure(pluginId: string): { reason: string; code: string | null; details?: Readonly<Record<string, number>> } | undefined;
+  failure(pluginId: string): { reason: string; code: string | null; text_key?: string; text_args?: ActionError["text_args"]; details?: Readonly<Record<string, number>> } | undefined;
 }
 
 /**
@@ -92,7 +95,7 @@ export function projectPluginProblem(state: ProjectPluginState, _store: LocalPro
   if (active?.status === "running") return null;
   // The platform's words for why it stopped (`pluginStopReason`), never the message its start threw.
   return { reason: (platform ? pluginStopReason(platform, pluginId) : null)
-    ?? state.partitions?.failure(pluginId)?.reason ?? state.error ?? null };
+    ?? state.partitions?.failure(pluginId)?.reason ?? resolveActionErrorText(state.failure) };
 }
 
 /**
@@ -171,7 +174,7 @@ export async function refreshRunningProjectPlugins(store: LocalProjectDatabase, 
   if (!opening) return null;
   const state = await opening.ready;
   const result = await state.refreshEnablement?.();
-  if (result == null) throw new ActionError("actions.service_unavailable", "项目插件平台当前无法刷新");
+  if (result == null) throw new ActionError("actions.service_unavailable", "Cannot refresh project plugins", { text_key: "common.error.unavailable" });
   return result;
 }
 
@@ -198,7 +201,7 @@ export async function releaseProjectPlugins(store: LocalProjectDatabase, project
   if (stopStandalone) await stopStandalone().catch(error => { failures.push(...flatten(error)); });
   // Every instance of the partition runs on this store, so all stop before it closes.
   await releasePartitionPlugins(store, projectId).catch(error => { failures.push(...flatten(error)); });
-  if (failures.length) throw new AggregateError(failures, "项目插件停止失败");
+  if (failures.length) throw new AggregateError(failures, "Project plugin shutdown failed");
 }
 
 async function stopProjectPlugins(platform: PluginPlatform, projectId: string): Promise<void> {
@@ -223,7 +226,7 @@ async function stopPlatformPlugins(platform: PluginPlatform, projectId: string):
   // a deletion's, on purpose: whatever moved the file, a record written now has nowhere to go. A plugin whose own stop failed there is
   // recorded as crashed by the same write, so that report is dropped with it, which a library that is gone cannot keep anyway.
   const kept = failures.filter(failure => !libraryMoved(failure));
-  if (kept.length) throw new AggregateError(kept, "项目插件停止失败");
+  if (kept.length) throw new AggregateError(kept, "Project plugin shutdown failed");
 }
 
 /** SQLite's extended result SQLITE_READONLY_DBMOVED: the database file was renamed or unlinked under the open connection. */
@@ -236,7 +239,7 @@ export async function ensureProjectPlugins(ports: ProjectPluginPorts, reason: "o
   const existing = boards.get(ports.projectId);
   if (existing) {
     if (existing.ports.actorId !== ports.actorId || existing.ports.homeDirectory !== homeDirectory
-      || existing.ports.actions.project_id !== ports.actions.project_id) throw new Error("项目插件实例的 Home、用户或项目身份不一致");
+      || existing.ports.actions.project_id !== ports.actions.project_id) throw new Error("Project plugin home, actor or project mismatch");
     if (inLanguagePreview()) return existing.ready;
     // Entry-point adapters can arrive after headless discovery; identity and storage stay bound.
     for (const key of ["routePrefix", "observeReviewSettlements", "observeContinuations"] as const) {
@@ -286,10 +289,13 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
   // Fixtures off the built-in start list never shadow or block a built-in plugin sharing its UUID (RAC-565, S-08, S-15).
   const fixtures = projectFixtureEntries(ports.homeDirectory).filter(entry => !builtinIds.has(entry.definition.manifest.plugin_uuid));
   const all = [...builtins, ...fixtures];
-  const record: ProjectPluginState = { plugins: all.map(entry => entry.definition.manifest.plugin_uuid) };
+  const record: ProjectPluginState = {
+    plugins: all.map(entry => entry.definition.manifest.plugin_uuid),
+    get error() { return this.failure?.code; },
+  };
   if (ports.homeDirectory === undefined) {
     if (isPartitionConnection(ports.store.db) || partitionHomeOf(ports.store.db) !== undefined) {
-      record.error = "项目插件按分区运行，需要 Home 目录";
+      record.failure = { code: "actions.service_unavailable", text_key: "common.error.unavailable" };
       return record;
     }
     return openStandalonePartitionPlugins(ports);
@@ -317,8 +323,15 @@ async function openPartitionPlugins(ports: ProjectPluginPorts): Promise<ProjectP
     await host.openPartition(ports);
   } catch (error) {
     try { await releasePartitionPlugins(ports.store, partitionId); }
-    catch (cleanupError) { error = new AggregateError([error, cleanupError], "项目插件启动及清理失败"); }
-    record.error = error instanceof Error ? error.message : "项目插件平台启动失败";
+    catch (cleanupError) { error = new AggregateError([error, cleanupError], "Project plugin startup and cleanup failed"); }
+    if (error instanceof ActionError) {
+      const { code, kind, details, recovery } = error;
+      record.failure = {
+        code, kind, details, recovery,
+        ...(error.text_key ? { text_key: error.text_key, text_args: error.text_args }
+          : { text_key: "workbench.project-plugin-stages.start-failed" }),
+      };
+    } else record.failure = { code: "actions.service_unavailable", text_key: "workbench.project-plugin-stages.start-failed" };
   }
   return record;
 }
@@ -338,14 +351,17 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
   const installDb = homelessInstallDatabase(ports.store.db);
   const peers = new PartitionPeers();
   const instances = new Map<string, PartitionPluginInstance>();
-  const failures = new Map<string, { reason: string; code: string | null; details?: Readonly<Record<string, number>> }>();
+  const failures = new Map<string, { code: string | null; text_key: string; text_args?: ActionError["text_args"]; details?: Readonly<Record<string, number>> }>();
   const ids = new Set(builtins.map(entry => entry.definition.manifest.plugin_uuid));
   const active = () => !released.has(record);
   record.partitions = {
     runs: pluginId => ids.has(pluginId),
     platform: pluginId => active() ? instances.get(pluginId)?.platform : undefined,
     platforms: () => active() ? [...instances.values()].map(item => item.platform) : [],
-    failure: pluginId => active() ? failures.get(pluginId) : undefined,
+    failure: pluginId => {
+      const failure = active() ? failures.get(pluginId) : undefined;
+      return failure && { ...failure, reason: resolveActionErrorText(failure) ?? "" };
+    },
   };
   record.updateObservers = () => { if (active()) for (const item of instances.values()) item.updateObservers(); };
   record.reconciledAt = consentRevision();
@@ -354,7 +370,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
     for (const item of [...instances.values()]) await item.stop().catch(error => { stopErrors.push(error); });
     instances.clear();
     await closeStandaloneExtensionHost(scopeKey).catch(error => { stopErrors.push(error); });
-    if (stopErrors.length) throw new AggregateError(stopErrors, "独立项目插件停止失败");
+    if (stopErrors.length) throw new AggregateError(stopErrors, "Standalone project plugin shutdown failed");
   };
   let byProject = standaloneTeardowns.get(ports.store);
   if (!byProject) { byProject = new Map(); standaloneTeardowns.set(ports.store, byProject); }
@@ -369,7 +385,9 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
       const code = error instanceof ActionError && typeof error.details?.code === "string" ? error.details.code : error instanceof ActionError ? error.code : null;
       const versionDetails = error instanceof ActionError && error.details && typeof error.details.version === "object" && error.details.version !== null
         ? error.details.version as Readonly<Record<string, number>> : undefined;
-      failures.set(pluginId, { reason: error instanceof Error ? error.message : "这个插件在这里没能启动", code, ...(versionDetails ? { details: versionDetails } : {}) });
+      failures.set(pluginId, { code, ...(versionDetails ? { details: versionDetails } : {}),
+        ...(error instanceof ActionError && error.text_key ? { text_key: error.text_key, text_args: error.text_args }
+          : { text_key: "workbench.project-plugin-stages.start-failed" }) });
     }
   }));
   return record;
@@ -383,7 +401,7 @@ async function openStandalonePartitionPlugins(ports: ProjectPluginPorts): Promis
  */
 export async function startPartitionPluginInstance(ports: ProjectPluginPorts, scope: PartitionPluginScope, entries: readonly PluginPlatformEntry[],
   installDatabase: PluginRuntimeDatabase, peers?: PartitionPeers, options: { keepFailedInstallation?: boolean; openingPartition?: boolean } = {}): Promise<PartitionPluginInstance> {
-  if (scope.partition_id !== ports.projectId) throw new Error("分区插件实例的分区与入口不一致");
+  if (scope.partition_id !== ports.projectId) throw new Error("Plugin partition does not match the entry");
   // An installed package is its own (package, partition) instance, started bare:
   // its installed-plugin host installs, restores and upgrades the package on it as on any platform, and nothing else runs there.
   if (entries.length === 0) {
@@ -396,7 +414,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
   }
   const [entry] = entries;
   if (!entry || entries.length !== 1 || entry.definition.manifest.plugin_uuid !== scope.plugin_id || scope.install_id !== installIdentity(entry.definition.manifest)) {
-    throw new Error("分区插件实例的插件、安装或分区与入口不一致");
+    throw new Error("Plugin, installation or partition does not match the entry");
   }
   const { platform, closeStorage } = instancePlatform(ports, scope, installDatabase);
   const observers = instanceObservers(platform, ports, peers);
@@ -420,7 +438,7 @@ export async function startPartitionPluginInstance(ports: ProjectPluginPorts, sc
     if (failed || (!uninstalled && !report.running.includes(scope.plugin_id))) {
       // The supervisor can report a generic entrypoint failure. This partition's instance still has the original code until shutdown.
       const cause = failed?.code === "plugin.executor_failed" ? lastError : null;
-      throw new ActionError("actions.plugin_unavailable", "这个插件在这里没能启动", { details: { plugin_id: scope.plugin_id, code: cause ?? failed?.code ?? null, ...(failed?.details ? { version: failed.details } : {}) } });
+      throw new ActionError("actions.plugin_unavailable", "Plugin failed to start in this partition", { text_key: "workbench.project-plugin-stages.start-failed", details: { plugin_id: scope.plugin_id, code: cause ?? failed?.code ?? null, ...(failed?.details ? { version: failed.details } : {}) } });
     }
     if (!uninstalled) bindDeclaredDefaults(platform, ports.projectId, ports.actorId);
   } catch (error) {

@@ -13,6 +13,7 @@ import { actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import { createMaterialExtractor, extractMaterial, readMaterialHtml } from "../apps/local-host/src/material-extraction.js";
 import { extractUploadedMaterial } from "../apps/local-host/src/material-upload.js";
 import { prepareContextDocument } from "../apps/local-host/src/context-onboarding-documents.js";
+import { resolveActionErrorText } from "../apps/local-host/src/ui-error-words.js";
 import { pdf } from "./fixtures/material-pdf.js";
 import { wordDocument } from "./fixtures/office-files.js";
 
@@ -108,7 +109,7 @@ test("text limits preserve UTF-8/code points and HTML parsing excludes active co
   assert.equal(html.title, "标题 & 名称"); assert.match(html.text, /## 正文/); assert.match(html.text, /A 中 &#99999999;/);
   assert.doesNotMatch(html.text, /SECRET|导航/); assert.equal(html.coverage.status, "partial"); assert.equal(html.coverage.truncated, false);
   await assert.rejects(extractMaterial({ file_name: "binary.txt", bytes: Buffer.from([0xff]) }), (error: unknown) => error instanceof ActionError && error.code === "material.encoding" && actionHttpStatus(error) === 400);
-  await assert.rejects(extractMaterial(source, { limits: { maxBytes: 1 } }), /容量/);
+  await assert.rejects(extractMaterial(source, { limits: { maxBytes: 1 } }), { code: "material.invalid_data", text_key: "workbench.material.error.file-size" });
 });
 test("PDF cancellation and timeout terminate the worker before returning; later extraction still works", async () => {
   const ports = () => process.getActiveResourcesInfo().filter(name => name === "MessagePort").length;
@@ -140,7 +141,7 @@ test("read, revoked and aborted uploads return the text or stop, and simultaneou
     const cancelled = new AbortController();
     await assert.rejects(extractUploadedMaterial({ file_name: "cancel.md", data_base64: Buffer.from("NEW COPY").toString("base64") }, {
       signal: cancelled.signal, beforeEffect() { cancelled.abort(); },
-    }), /已取消/);
+    }), { code: "material.cancelled", text_key: "common.error.cancelled" });
     const revoked = new Error("permission revoked");
     await assert.rejects(extractUploadedMaterial(upload, { beforeEffect() { throw revoked; } }), error => error === revoked);
     const stores = Array.from({ length: 8 }, (_, index) => `门店 ${index}：独立账本 ${index * 101}`);
@@ -219,7 +220,7 @@ test("onboarding rejects partially readable PDFs, reads long text whole, preserv
     const read = [];
     for (const file of files) read.push(await prepareContextDocument(home, id, "files", file));
     const issues = read.flatMap(r => "issue" in r ? [r.issue] : []), references = read.flatMap(r => "reference" in r ? [r.reference] : []);
-    assert.deepEqual(issues.map(issue => issue.path), ["partial.pdf"]); assert.match(issues[0]!.reason, /第 2 页/);
+    assert.deepEqual(issues.map(issue => issue.path), ["partial.pdf"]); assert.deepEqual(issues[0]!.failure, { code: "onboarding.context.invalid", text_key: "workbench.material-native.issue.pdf-page-empty", text_args: { page: 2 } });
     const staged = (kind: "files" | "texts", sha256: string) => readFileSync(path.join(home, "context-onboarding", "journeys", id, kind, sha256));
     const [large, page] = references;
     assert.equal(references.length, 2); assert.equal(page!.title, "Project");
@@ -288,7 +289,7 @@ test("RAC-1862 an onboarding document's title is whole characters, so the source
   try {
     for (const c of TITLES.slice(0, 3)) await t.test(c.name, async () => {
       const read = await prepareContextDocument(home, id, "files", { path: "notes/long.md", bytes: Buffer.from(`# ${c.heading}\n\nbody`) });
-      const title = "reference" in read ? read.reference.title : "issue" in read ? read.issue.reason : JSON.stringify(read);
+      const title = "reference" in read ? read.reference.title : "issue" in read ? read.issue.failure.code : JSON.stringify(read);
       // The onboarding page's sources line encodes the title this way (context-onboarding-service.ts); half a character throws here.
       assert.doesNotThrow(() => encodeURIComponent(title));
       assert.equal(title, c.title);
@@ -302,7 +303,7 @@ test("RAC-1863 a title that fits is kept as it is: the document's own, else the 
     const titles = [];
     for (const file of [{ path: "notes/plan.md", bytes: Buffer.from("# 十月计划\n\nbody") }, { path: "notes/周报 😀.txt", bytes: Buffer.from("body") }]) {
       const read = await prepareContextDocument(home, id, "files", file);
-      titles.push("reference" in read ? read.reference.title : "issue" in read ? read.issue.reason : JSON.stringify(read));
+      titles.push("reference" in read ? read.reference.title : "issue" in read ? read.issue.failure.code : JSON.stringify(read));
     }
     assert.deepEqual(titles, ["十月计划", "周报 😀"]);
   } finally { rmSync(home, { recursive: true, force: true }); }
@@ -363,11 +364,13 @@ test("PLAT-35: native OCR structured issue_codes, PDF page markers, and error co
     writeHelper({ error: "locked_pdf", message: "PDF is password-protected; unlock it before uploading" }, 1);
     await assert.rejects(
       extractIn("en")({ file_name: "locked.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" }),
-      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && /unlock|password|encrypted/iu.test(error.message),
+      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && error.text_key === "workbench.material-native.error.locked-pdf"
+        && /unlock|password|encrypted/iu.test(resolveActionErrorText(error, "en") ?? ""),
     );
     await assert.rejects(
       extractIn("ja")({ file_name: "locked.pdf", bytes: Buffer.from("%PDF-1.4") }, { pdfMode: "ocr" }),
-      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(error.message),
+      (error: unknown) => error instanceof ActionError && error.code === "material.locked_pdf" && error.text_key === "workbench.material-native.error.locked-pdf"
+        && /[\p{Script=Hiragana}\p{Script=Katakana}]/u.test(resolveActionErrorText(error, "ja") ?? ""),
     );
   } finally {
     rmSync(home, { recursive: true, force: true });

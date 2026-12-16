@@ -28,6 +28,18 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
  */
 const deletion = (id: string, key = `delete-${id}`) => ({ project_id: id, actor_id: "test-user", delete_confirmed: true, idempotency_key: key });
 const pendingOwners = (receipt: { owner_steps: ReadonlyArray<{ owner_id: string; state: string }> }) => receipt.owner_steps.filter(step => step.state === "pending").map(step => step.owner_id);
+
+async function assertDeferred(home: string, ownerId: string, recorded?: string | null) {
+  const owner = projectDeletedHooksFor(home).owners().find(entry => entry.id === ownerId);
+  assert.ok(owner?.check);
+  await assert.rejects(async () => owner.check!(), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.equal((error as { code?: string }).code, "host.project_deleted_deferred");
+    assert.equal((error as { elsewhere?: boolean }).elsewhere, true);
+    if (recorded !== undefined) assert.equal(recorded, error.message, "the receipt records this owner's deferral");
+    return true;
+  });
+}
 function recorder(id: string) {
   const calls: string[] = [];
   const owner: ProjectDeletedOwner = { id, label: null, clear(projectId) { calls.push(projectId); } };
@@ -81,8 +93,10 @@ test("RAC-105-A-07: a Home Host without an adopted Agent defers existing SDK cle
 
   assert.equal(deferred.deletion.cleanup_state, "pending");
   assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "every other owner cleared; memory and the conversations wait for the executor");
-  assert.match(deferred.deletion.owner_steps.find(step => step.owner_id === "agent-sessions")?.error ?? "", /运行中的 Molis Work/);
-  assert.match(deferred.deletion.owner_steps.find(step => step.owner_id === "memory")?.error ?? "", /运行中的 Molis Work/);
+  for (const owner of ["agent-sessions", "memory"]) {
+    const step = deferred.deletion.owner_steps.find(item => item.owner_id === owner)!;
+    await assertDeferred(home, owner, step.error);
+  }
   await assert.rejects(holdAgentRuntime(home), /agent.storage_busy/, "an idle Home Host already excludes a second execution process");
 
   // This Home Host ends; the Web server becomes the executor after the original owner actually closes:
@@ -149,7 +163,7 @@ test("RAC-105-A-07: a real SDK owner refuses Host and Catalog startup; after rel
   assert.equal(deferred.deletion.cleanup_state, "pending");
   assert.deepEqual(pendingOwners(deferred.deletion), ["memory", "agent-sessions"], "the other owners finished; memory and the conversations wait for the process that has the runtime");
   const step = deferred.deletion.owner_steps.find(item => item.owner_id === "memory");
-  assert.match(step?.error ?? "", /运行中的 Molis Work/);
+  await assertDeferred(home, "memory", step!.error);
   assert.equal((await withCatalog({ homeDirectory: home }, catalog => catalog.listProjects())).some(project => project.project_id === gone), false);
 
   host = new MolisWorkLocalHost({ homeDirectory: home });
@@ -228,7 +242,10 @@ for (const entry of ["unknown", "technical-link"] as const) test(`RAC-105-A-07: 
     if (entry === "unknown") writeFileSync(file, "original unknown runtime bytes");
     else symlinkSync(join(home, "missing-target"), file);
     const before = homeBusinessTree(home);
-    if (entry === "unknown") await assert.rejects(projectDeletedHooksFor(home).ready(), /记忆放在 Agent/);
+    if (entry === "unknown") {
+      await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "host.project_deleted_deferred", elsewhere: true });
+      await assertDeferred(home, "memory");
+    }
     else await assert.rejects(projectDeletedHooksFor(home).ready(), { code: "storage.owner.invalid" });
     assert.deepEqual(homeBusinessTree(home), before);
     assert.ok(ledger.marker("web-user", marker), "an unresolved runtime never clears ledger history");

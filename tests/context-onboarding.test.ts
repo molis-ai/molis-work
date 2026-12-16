@@ -1,4 +1,5 @@
 import { readStagedNote, stagedFilePath } from "../apps/local-host/dist/context-onboarding-staging.js";
+import { runWithLocale } from "../apps/local-host/dist/web-locale.js";
 import { startService } from "./fixtures/integration-plugins.js";
 import { goalApplicationFor } from "./fixtures/goal-application.js";
 import { allowedEditor } from "./fixtures/agent-prompts.js";
@@ -103,7 +104,7 @@ test('adoption resumes after the summary action fails without replacing imported
       } });
     },
   });
-  assert.equal(failed.phase, 'failed'); assert.match(failed.error!, /temporarily unavailable/);
+  assert.equal(failed.phase, 'failed'); assert.deepEqual(failed.failure, { code: "actions.execution_failed", text_key: "common.error.internal" });
   const store = openPagesStore(dir,failed.project_id!);
   try {
     const [source] = store.list(); assert.ok(source); assert.equal(store.list().length, 1);
@@ -175,7 +176,7 @@ test('large materials keep their ending and resume completed model batches after
   assert.equal(j.synthesis!.notes.length,batches,'every note stays staged, the ones no shorter than their batch included');
   assert.equal(j.synthesis!.redo?.length,batches-1,'the notes no shorter than their batch are the ones a retry asks for again');
   assert.equal((await fs.readdir(join(dir,CONTEXT_ONBOARDING_HOME_STORE.path,'journeys',long,'notes'))).length,batches,'no note was deleted');
-  assert.match(j.error!,/笔记都已保留/);
+  assert.deepEqual(j.failure, { code: "onboarding.context.notes_not_shorter", text_key: "common.error.upstream" });
   swell=false;startContextJourney(dir,long,notePorts);j=await waitContextJourney(dir,long);
   assert.equal(j.phase,'review');
   assert.equal(asked.filter(batch=>batch===asked[0]).length,1,'the kept note is not asked for again');
@@ -393,9 +394,9 @@ test("RAC-2108 the summary's title is the whole project name and the suffix, and
 test('missing model preserves imported bodies, restart/retry does not re-read',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>s.create(id));
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'Only October 8 is confirmed',url:'https://example.com/brief'}]});
-  const ports={...pagesPorts(dir),model:async()=>({})};startContextJourney(dir,id,ports);let result=await waitContextJourney(dir,id);assert.equal(result.phase,'failed');assert.match(result.error!,/文字模型/);assert.equal(result.needs_model,true);const materialId=result.sources[0]!.references![0]!.source_id;
+  const ports={...pagesPorts(dir),model:async()=>({})};startContextJourney(dir,id,ports);let result=await waitContextJourney(dir,id);assert.equal(result.phase,'failed');assert.deepEqual(result.failure, { code: "actions.model_required", text_key: "common.error.model-required" });assert.equal(result.needs_model,true);const materialId=result.sources[0]!.references![0]!.source_id;
   startContextJourney(dir,id,{...pagesPorts(dir),readSource:async()=>{throw Error('must not read twice');},model:async()=>({completeText:async()=> onboardingProposal("Confirmed launch", "October 8", ["S1"])})});result=await waitContextJourney(dir,id);assert.equal(result.phase,'review');assert.equal(result.summary!.references[0]!.source_id,materialId);
-  assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),/网址/);
+  assert.throws(()=>contextSources([{kind:'browser',selected:true,url:'javascript:alert(1)',text:'x'}]),{ code: "actions.input_invalid", text_key: "workbench.material.error.url" });
   const cancelled=randomUUID();withContextJourneys(dir,s=>{const j=s.create(cancelled);j.phase='reading';s.save(j);});assert.equal(readContextJourney(dir,cancelled).phase,'failed');
 });
 
@@ -501,12 +502,12 @@ for (const mode of ["expired", "401", "401-repeated", "disconnect"] as const) {
       await entered.promise;
       withConnectorConnections(dir, store => store.disconnect(b.connection_id));
       release.resolve();
-      await assert.rejects(pending, /连接已改变|断开/);
+      await assert.rejects(pending, { code: "actions.conflict", text_key: "workbench.context-onboarding.error.mail-changed" });
       assert.equal(gmail.length, 2, "the second message was never requested");
-      await assert.rejects(readOnboardingMail(dir, source), /连接|断开/);
+      await assert.rejects(readOnboardingMail(dir, source), { code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.mail-reconnect" });
       assert.equal(gmail.length, 2);
     } else if (mode === "401-repeated") {
-      await assert.rejects(readOnboardingMail(dir, source), /无读取权限/);
+      await assert.rejects(readOnboardingMail(dir, source), { code: "actions.forbidden", text_key: "workbench.context-onboarding.error.mail-permission", recovery: "reconnect" });
       assert.deepEqual(refreshes, ["b"]);
       assert.equal(gmail.length, 2, "a second 401 is surfaced rather than refreshed again");
     } else {
@@ -567,7 +568,7 @@ test("QEA-130 a finished onboarding summary cannot become reviewable after its m
   } finally { pendingTodo.resolve(); }
   const failed = await waitForContext(read, contextSettled);
   assert.deepEqual([failed.phase, failed.summary], ["failed", null]);
-  assert.match(failed.error!, /模型或连接已变化/);
+  assert.deepEqual(failed.failure, { code: "actions.configuration_changed", text_key: "common.error.conflict" });
   const keptReference = failed.sources[0]?.references?.[0];
   assert.ok(keptReference);
   const keptText = await served.web.get<{ text: string }>(`${journey}/text/${keptReference.text.sha256}`);
@@ -626,7 +627,7 @@ test("QEA-132 a model change during real onboarding note staging prevents public
   }
   const failed = await waitForContext(read, contextSettled);
   assert.deepEqual([failed.phase, failed.summary, failed.synthesis?.completed, failed.synthesis?.notes], ["failed", null, 0, []]);
-  assert.match(failed.error!, /模型或连接已变化/);
+  assert.deepEqual(failed.failure, { code: "actions.configuration_changed", text_key: "common.error.conflict" });
   assert.deepEqual(await fs.readdir(notesDirectory), [], "the rejected note and temporary file are both gone");
   await served.web.post(`${journey}/start`, {});
   const ready = await waitForContext(read, contextSettled);
@@ -667,7 +668,7 @@ test('HTTP control gate, persisted selection, Google PKCE start, cancellation an
   const clock=t.mock.method(Date,'now',(now=>()=>now()+11*60_000)(Date.now.bind(Date)));
   const timedOut=await fetch(origin+callback+'?code=unused&state='+expired.state,{redirect:'manual'});
   clock.mock.restore();
-  assert.equal(timedOut.status,302);assert.match(timedOut.headers.get('location')!,new RegExp('journey='+id+'&oauth=failed'));assert.match(readContextJourney(dir,id).error!,/过期/);
+  assert.equal(timedOut.status,302);assert.match(timedOut.headers.get('location')!,new RegExp('journey='+id+'&oauth=failed'));assert.deepEqual(readContextJourney(dir,id).failure, { code: "actions.reauthorize", text_key: "common.error.connection-required" });
   const older=await start('Four');
   const newer=await start('Five');
   await fetch(origin+callback+'?error=access_denied&state='+older.state,{redirect:'manual'});
@@ -679,7 +680,7 @@ test('HTTP control gate, persisted selection, Google PKCE start, cancellation an
 
 test('abandoned OAuth expires on resume without losing selected materials',async t=>{
   const dir=await home(t),id=randomUUID();withContextJourneys(dir,s=>{const j=s.create(id);j.sources=[{kind:'browser',selected:true,text:'Retained work'}];j.oauth_status='pending';j.oauth_expires_at=Date.now()-1;j.auto_start=true;s.save(j);});
-  const resumed=readContextJourney(dir,id);assert.equal(resumed.oauth_status,'failed');assert.equal(resumed.auto_start,false);assert.match(resumed.error!,/过期/);assert.equal(resumed.sources[0]!.text,'Retained work');
+  const resumed=readContextJourney(dir,id);assert.equal(resumed.oauth_status,'failed');assert.equal(resumed.auto_start,false);assert.deepEqual(resumed.failure, { code: "actions.reauthorize", text_key: "common.error.connection-required" });assert.equal(resumed.sources[0]!.text,'Retained work');
   assert.equal(withContextJourneys(dir,s=>s.get(id)).oauth_status,'failed');
 });
 
@@ -689,7 +690,7 @@ test('creation failure after project registration resumes exactly that project, 
   withContextJourneys(dir,s=>s.create(id));selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'Fixture preserved body'}]});
   startContextJourney(dir,id,{...pagesPorts(dir),model:async()=>({})});await waitContextJourney(dir,id);
   const failAfterCreate:typeof withCatalog=async(options,operation)=>{await withCatalog(options,operation);throw new Error('Simulated response loss after project creation');};
-  const first=await adoptContextJourney(dir,id,{title:'Without AI',materials_only:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.match(first.error!,/response loss/);
+  const first=await adoptContextJourney(dir,id,{title:'Without AI',materials_only:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.deepEqual(first.failure, { code: "actions.execution_failed", text_key: "common.error.internal" });
   const second=await adoptContextJourney(dir,id,{title:'retry ignored',materials_only:true},{...pagesPorts(dir)});assert.equal(second.phase,'complete',second.error??'');assert.equal(second.error,null);
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>{assert.equal(catalog.listProjects().length,1);assert.equal(catalog.listProjects()[0]!.display_name,'Without AI');});
   const pages=openPagesStore(dir,second.project_id!);try{assert.equal(pages.list().length,2);assert.match(JSON.stringify(pages.list()),/Fixture preserved body/);}finally{pages.close();}
@@ -715,7 +716,7 @@ test('RAC-661 adoption writes no document and makes no project when no plugin de
         invoke: async (definition, input, control) => { invoked.push(definition.capability_id); return client.invoke(definition, input, control); } });
     },
     take: async (home: string, projectId: string, definition: ActionDefinition) => { invoked.push(definition.capability_id); return base.take(home, projectId, definition); } };
-  await assert.rejects(adoptContextJourney(dir, id, { title: ready.summary!.title, body: ready.summary!.body }, noKeeper), /没有能保存文档的插件，项目没有建/);
+  await assert.rejects(adoptContextJourney(dir, id, { title: ready.summary!.title, body: ready.summary!.body }, noKeeper), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   assert.deepEqual(invoked, []);
   assert.equal(readContextJourney(dir, id).phase, 'review', 'the person stays where they were');
   await base.withCatalog({ homeDirectory: dir }, catalog => assert.equal(catalog.listProjects().length, 0));
@@ -734,7 +735,7 @@ test('partial failure can be adjusted and retried while successful material snap
   selectContextSources(dir,id,{sources:[{kind:'browser',selected:true,text:'First confirmed fact'},{kind:'chat',selected:true,files:[await staged(dir,id,'chat.txt','Second confirmed fact')]}]});
   let browserReads=0,chatReads=0;
   const ports={...pagesPorts(dir),readSource:async(h:string,s:Parameters<typeof readContextSource>[1])=>{if(s.kind==='browser')browserReads++;if(s.kind==='chat'&&++chatReads===1)throw Error('Temporary chat import failure');return readContextSource(h,s);},model:async()=>({completeText:async()=> onboardingProposal("Work", "Confirmed fact", ["S1"])})};
-  startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'review');assert.match(j.sources[1]!.error!,/Temporary/);const savedId=j.sources[0]!.references![0]!.source_id;
+  startContextJourney(dir,id,ports);let j=await waitContextJourney(dir,id);assert.equal(j.phase,'review');assert.deepEqual(j.sources[1]!.failure, { code: "actions.execution_failed", text_key: "common.error.internal" });const savedId=j.sources[0]!.references![0]!.source_id;
   j=reopenContextJourney(dir,id);assert.ok(j.summary,'existing draft survives until user starts again');selectContextSources(dir,id,{sources:j.sources});
   startContextJourney(dir,id,ports);j=await waitContextJourney(dir,id);assert.equal(j.summary!.references.length,2);assert.equal(browserReads,1);assert.equal(chatReads,2);assert.equal(j.sources[0]!.references![0]!.source_id,savedId);
   j=reopenContextJourney(dir,id);j.sources[0]!.text='Changed scope';j.sources[1]!.selected=false;
@@ -750,7 +751,7 @@ test('interrupted blank adoption resumes persisted acceptance without requiring 
   const accepted=await adoptContextJourney(dir,id,{title:'Accepted blank project',blank:true},{...pagesPorts(dir),withCatalog:failAfterCreate});assert.equal(accepted.phase,'failed');assert.equal(accepted.summary,null);
   withContextJourneys(dir,s=>{const j=s.get(id);j.phase='adopting';s.save(j);});
   const recovered=readContextJourney(dir,id);assert.equal(recovered.phase,'failed');assert.equal(recovered.adoption!.title,'Accepted blank project');
-  assert.throws(()=>reopenContextJourney(dir,id),/不能更改来源/);assert.throws(()=>startContextJourney(dir,id,{...pagesPorts(dir)}),/继续保存/);
+  assert.throws(()=>reopenContextJourney(dir,id),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });assert.throws(()=>startContextJourney(dir,id,{...pagesPorts(dir)}),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   const saved=await adoptContextJourney(dir,id,{}, {...pagesPorts(dir)});assert.equal(saved.phase,'complete');assert.equal(saved.project_id,accepted.project_id);
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.equal(catalog.listProjects().length,1));
   const pages=openPagesStore(dir,saved.project_id!);try{assert.equal(pages.list().length,1);assert.equal(pages.get(saved.summary_open!.id).title,'Accepted blank project · 工作摘要');}finally{pages.close();}
@@ -773,8 +774,8 @@ test('blank start after a prior summary never adopts old sources, including a fa
 test('ONB-LIM-02 a round has no file count or size limit, and its selection carries only staged digests',()=>{
   const many=Array.from({length:1000},(_,i)=>({path:'f-'+i+'.md',staged:createHash('sha256').update(String(i)).digest('hex')}));
   assert.equal(contextSources([{kind:'files',selected:true,files:many}])[0]!.files!.length,1000);
-  assert.throws(()=>contextSources([{kind:'files',selected:true,files:[{path:'inline.md',data:Buffer.from('x').toString('base64')}]}]),/重新选择/);
-  assert.throws(()=>contextSources([{kind:'files',selected:true,files:[{path:'other.md',staged:'../files/'+'a'.repeat(55)}]}]),/重新选择/);
+  assert.throws(()=>contextSources([{kind:'files',selected:true,files:[{path:'inline.md',data:Buffer.from('x').toString('base64')}]}]),{ code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.select-again" });
+  assert.throws(()=>contextSources([{kind:'files',selected:true,files:[{path:'other.md',staged:'../files/'+'a'.repeat(55)}]}]),{ code: "actions.input_invalid", text_key: "workbench.context-onboarding.error.select-again" });
 });
 
 test('ONB-LIM-03 a round of 300 files is read one by one and adopted whole: every material in Pages and the 成果库, staging cleared',{timeout:240_000},async t=>{
@@ -877,7 +878,7 @@ test('ONB-LIM-07 a full disk stops the round at the file it hit, and continuing 
   const ports = { ...pagesPorts(dir), readSource: async () => ({ name: 'test', locator: 'upload', files: files() }), model: async () => ({ completeText: async () => onboardingProposal("Work", "First fact.", ["S1"]) }) };
   startContextJourney(dir, id, ports);
   const stopped = await waitContextJourney(dir, id);
-  assert.equal(stopped.phase, 'failed'); assert.match(stopped.error!, /磁盘空间不足/);
+  assert.equal(stopped.phase, 'failed'); assert.deepEqual(stopped.failure, { code: "onboarding.context.disk_full", text_key: "workbench.context-onboarding.error.disk-full" });
   assert.equal(stopped.sources[0]!.reading?.done, 1, 'the checkpoint stands at the file the disk stopped');
   assert.equal(stopped.sources[0]!.issues, undefined, 'no file is marked skipped for the disk');
   full = false;
@@ -903,7 +904,7 @@ test('ONB-LIM-09 staging of a round left for 30 days or already finished is remo
   assert.equal(await removeIdleJourneyStaging(dir, Date.now() + 31 * 24 * 60 * 60_000), 1);
   await assert.rejects(stat(roundDir(idle)), { code: 'ENOENT' });
   const reopened = readContextJourney(dir, idle);
-  assert.equal(reopened.requires_reselection, true); assert.match(reopened.error!, /30 天/);
+  assert.equal(reopened.requires_reselection, true); assert.deepEqual(reopened.failure, { code: "actions.expired", text_key: "common.error.conflict" });
   assert.ok((await stat(stranger)).isDirectory(), 'a directory that is no round is not this cleanup\'s');
 });
 
@@ -912,7 +913,7 @@ test('ONB-LIM-09 a round whose staging was removed refuses a start and keeps its
   const dir = await home(t), id = randomUUID();
   withContextJourneys(dir, s => { const j = s.create(id); j.staging_removed = true; s.save(j); });
   const kept = withContextJourneys(dir, s => s.get(id));
-  assert.throws(() => startContextJourney(dir, id, pagesPorts(dir)), /重新选择/);
+  assert.throws(() => startContextJourney(dir, id, pagesPorts(dir)), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   assert.deepEqual(withContextJourneys(dir, s => s.get(id)), kept, 'the refused start changed nothing');
 });
 
@@ -920,23 +921,37 @@ test('ONB-LIM-09 a round whose staging was removed refuses an adoption and keeps
   const dir = await home(t), id = randomUUID();
   withContextJourneys(dir, s => { const j = s.create(id); j.staging_removed = true; j.phase = 'review'; j.summary = { title: 'Kept', body: 'Fact.', truncated: false, references: [] }; s.save(j); });
   const kept = withContextJourneys(dir, s => s.get(id));
-  await assert.rejects(adoptContextJourney(dir, id, { title: 'Unsafe adoption' }, pagesPorts(dir)), /重新选择/);
+  await assert.rejects(adoptContextJourney(dir, id, { title: 'Unsafe adoption' }, pagesPorts(dir)), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   assert.deepEqual(withContextJourneys(dir, s => s.get(id)), kept, 'the refused adoption changed nothing');
 });
 
-// What a failed round keeps of the error is the first 600 whole characters of its message (a 🙂 is one character, though two UTF-16 units).
-const ROUND_CUTS = [
-  { name: "the 600th character is a 🙂: kept whole", message: "x".repeat(599) + "🙂" + "tail", kept: "x".repeat(599) + "🙂" },
-  { name: "the first slice ends inside a 🙂: x and 700 🙂 are cut to x and 599 🙂", message: "x" + "🙂".repeat(700), kept: "x" + "🙂".repeat(599) },
-  { name: "700 🙂 are cut to 600", message: "🙂".repeat(700), kept: "🙂".repeat(600) },
-  { name: "601 one-unit characters are cut to 600", message: "x".repeat(601), kept: "x".repeat(600) },
-];
-// An error of 600 characters or fewer is kept whole, whatever its length in UTF-16 units.
-const ROUND_FITS = [
-  { name: "599 one-unit characters and a 🙂 (600 characters, 601 units)", message: "x".repeat(599) + "🙂" },
-  { name: "600 🙂 (600 characters, 1,200 units)", message: "🙂".repeat(600) },
-  { name: "600 one-unit characters", message: "x".repeat(600) },
-  { name: "a short message", message: "模型暂时不可用，请稍后重试" },
+test("the same saved failure is explained in each reader's language without changing the record", async t => {
+  const dir = await home(t), id = randomUUID();
+  const failure = { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name: "月報 🙂.txt" } };
+  withContextJourneys(dir, store => {
+    const journey = store.create(id);
+    journey.phase = "failed";
+    journey.failure = failure;
+    journey.sources = [{ kind: "files", selected: true, failure, issues: [{ path: failure.text_args.name, failure }] }];
+    store.save(journey);
+  });
+  const views = ["zh", "en", "ja"].map(locale => runWithLocale(locale, () => readContextJourney(dir, id)));
+  assert.equal(new Set(views.map(view => view.error)).size, 3);
+  for (const view of views) {
+    assert.ok(view.error?.includes(failure.text_args.name));
+    assert.equal(view.sources[0]!.error, view.error);
+    assert.equal(view.sources[0]!.issues![0]!.reason, view.error);
+  }
+  const saved = withContextJourneys(dir, store => store.get(id));
+  assert.equal(saved.error, null);
+  assert.deepEqual(saved.failure, failure);
+  assert.deepEqual(saved.sources[0], { kind: "files", selected: true, failure, issues: [{ path: failure.text_args.name, failure }] });
+});
+
+// Keep the original Unicode boundary cases. Only arguments belong in the checkpoint, without any shortening.
+const ROUND_VALUES = [
+  "x".repeat(599) + "🙂" + "tail", "x" + "🙂".repeat(700), "🙂".repeat(700), "x".repeat(601),
+  "x".repeat(599) + "🙂", "🙂".repeat(600), "x".repeat(600), "模型暂时不可用，请稍后重试",
 ];
 
 /** A round whose overview fails where the model is asked, with `thrown`: the journey as the Host kept it. */
@@ -947,19 +962,26 @@ async function failedRound(t: TestContext, thrown: unknown) {
   startContextJourney(dir, id, { ...pagesPorts(dir), model: async () => ({ completeText: async () => { throw thrown; } }) });
   const failed = await waitContextJourney(dir, id);
   assert.equal(failed.phase, "failed");
+  const stored = withContextJourneys(dir, store => store.get(id));
+  assert.equal(stored.error, null);
+  assert.deepEqual(stored.failure, failed.failure);
+  assert.ok(failed.error);
   return failed;
 }
 
-for (const c of ROUND_CUTS) test(`RAC-2120 a failed round keeps the first 600 whole characters of the error: ${c.name}`, async t => {
-  assert.equal((await failedRound(t, new Error(c.message))).error, c.kept);
-});
+for (const [i, name] of ROUND_VALUES.entries()) {
+  test(`RAC-2120 a failed round keeps the whole text argument and drops the diagnostic (case ${i + 1})`, async t => {
+    const failure = { code: "material.invalid_document", text_key: "workbench.material.error.invalid-upload", text_args: { name } };
+    const result = await failedRound(t, new ActionError(failure.code, "Upload rejected", failure));
+    assert.deepEqual(result.failure, failure);
+  });
+  test(`RAC-2121 a failed round discards an uncoded diagnostic (case ${i + 1})`, async t => {
+    assert.deepEqual((await failedRound(t, new Error(name))).failure, { code: "actions.execution_failed", text_key: "common.error.internal" });
+  });
+}
 
-for (const c of ROUND_FITS) test(`RAC-2121 a failed round keeps an error of 600 characters or fewer whole: ${c.name}`, async t => {
-  assert.equal((await failedRound(t, new Error(c.message))).error, c.message);
-});
-
-test("RAC-2124 a failed round whose error is not an Error keeps the plain text of its own, not a cut of the value", async t => {
-  assert.equal((await failedRound(t, "x".repeat(700))).error, "整理失败，材料已保留");
+test("RAC-2124 a non-Error round failure keeps only the generic refusal", async t => {
+  assert.deepEqual((await failedRound(t, "x".repeat(700))).failure, { code: "actions.execution_failed", text_key: "common.error.internal" });
 });
 
 test('RAC-2250 RAC-2252 a long project name is adopted whole by the start and by the project',async t=>{
@@ -970,7 +992,7 @@ test('RAC-2250 RAC-2252 a long project name is adopted whole by the start and by
   const adopted=await adoptContextJourney(dir,id,{title:wide,blank:true},{...pagesPorts(dir)});assert.equal(adopted.phase,'complete',adopted.error??'');
   await pagesPorts(dir).withCatalog({homeDirectory:dir},catalog=>assert.equal(catalog.listProjects().find(project=>project.project_id===adopted.project_id)?.display_name,wide,'the started project carries the name'));
   const over=randomUUID();withContextJourneys(dir,store=>store.create(over));
-  await assert.rejects(adoptContextJourney(dir,over,{title:'   ',blank:true},{...pagesPorts(dir)}),/请输入项目名称/);
+  await assert.rejects(adoptContextJourney(dir,over,{title:'   ',blank:true},{...pagesPorts(dir)}),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });
 });
 
 test('RAC-2253 a long project name is saved whole in the summary artifact title',async t=>{
@@ -997,7 +1019,7 @@ test('RAC-2250 the draft keeps a long title and checks its type',async t=>{
   assert.equal(updateContextDraft(dir,id,{title:wide,body:'正文'}).summary?.title,wide);
   const longer = '🟢'.repeat(500);
   assert.equal(updateContextDraft(dir,id,{title:longer,body:'正文'}).summary?.title,longer);
-  assert.throws(()=>updateContextDraft(dir,id,{title:33,body:'正文'}),/摘要内容无效/);
+  assert.throws(()=>updateContextDraft(dir,id,{title:33,body:'正文'}),{ code: "onboarding.context.invalid", text_key: "common.error.invalid" });
 });
 
 test('ONB-37 a code folder\'s source, config, scripts, docs and files with no or a stranger suffix are taken; only build output, hidden folders, secrets and unreadable kinds are left out', async () => {
@@ -1012,7 +1034,7 @@ test('ONB-37 a code folder\'s source, config, scripts, docs and files with no or
   // The Host checks a selection with the same rule: a code file and a file with no suffix are accepted, a secret is refused.
   const metadata = (paths: string[]) => ({ files: paths.map(path => ({ path, size: 1, modified_ms: 1, identity: 'upload' })), skipped: 0, truncated: false });
   assert.equal(contextSources([{ kind: 'custom', selected: true, metadata: metadata(['src/main.ts', 'README', '.gitignore']) }])[0]!.metadata!.files.length, 3);
-  assert.throws(() => contextSources([{ kind: 'custom', selected: true, metadata: metadata(['.env']) }]), /文件元数据无效/);
+  assert.throws(() => contextSources([{ kind: 'custom', selected: true, metadata: metadata(['.env']) }]), { code: "actions.input_invalid", text_key: "common.error.invalid" });
 });
 
 test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugin that declares it takes one, and only when ticked', async t => {
@@ -1114,11 +1136,11 @@ test('ONB-44, BCD-16, BCD-17: the person\'s own code folder goes only to a plugi
   const other = randomUUID(); withContextJourneys(dir, s => s.create(other));
   selectContextSources(dir, other, { sources: [{ kind: 'custom', selected: true, path: folder, metadata: meta(['package.json']), files: [await staged(dir, other, 'package.json', '{"name":"my-app"}')] }] });
   startContextJourney(dir, other, ports); const otherReady = await waitContextJourney(dir, other);
-  await assert.rejects(adoptContextJourney(dir, other, { title: 'x', body: otherReady.summary!.body, take: '94020ba8-1177-4976-a21a-f2ee58b702e2' }, ports), /不能这样交出去/);
+  await assert.rejects(adoptContextJourney(dir, other, { title: 'x', body: otherReady.summary!.body, take: '94020ba8-1177-4976-a21a-f2ee58b702e2' }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
   const plain = randomUUID(); withContextJourneys(dir, s => s.create(plain));
   selectContextSources(dir, plain, { sources: [{ kind: 'directory', selected: true, files: [await staged(dir, plain, 'brief.md', '# Brief\nLaunch')] }] });
   startContextJourney(dir, plain, ports); const ready = await waitContextJourney(dir, plain);
-  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: taker.plugin_id }, ports), /不能这样交出去/);
+  await assert.rejects(adoptContextJourney(dir, plain, { title: 'x', body: ready.summary!.body, take: taker.plugin_id }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" });
 });
 
 

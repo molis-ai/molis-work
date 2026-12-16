@@ -1,4 +1,3 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {readStorageSpace} from '@molis-ai/molis-work-storage';
 import {admitProjectSync} from './project-sync-admission.js';
@@ -43,7 +42,7 @@ export class ProjectDeletionService {
   async changeRecycled(homeDirectory: string, input: ProjectRecycleInput, beforeEffect: () => void) {
     input = { ...input };
     beforeEffect();
-    if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space('个人空间不能删除；可以把里面的内容移到项目或逐个删除');
+    if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     return this.withCatalog({ homeDirectory }, async catalog => {
       beforeEffect();
       const space = readStorageSpace(catalog.homeDirectory);
@@ -59,7 +58,7 @@ export class ProjectDeletionService {
         catalog.recycle.isStagedCopy(input.project_id)
         || (space?.kind === 'personal' && readUnpublishedCopyProjectIds(catalog.homeDirectory, space.spaceId, beforeEffect).has(input.project_id))
       ) {
-        throw new ActionError('actions.conflict', '该项目正处于未完成的复制暂存状态，不能手动恢复或回收');
+        throw new ActionError('actions.conflict', "Project copy is still staged", { text_key: "workbench.project.error.copy-pending" });
       }
       const replay = catalog.recycle.check(input);
       if (replay) return replay;
@@ -76,10 +75,10 @@ export class ProjectDeletionService {
       const assertReady = () => {
         beforeEffect();
         access.require(ability, options);
-        if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid('项目运行状态尚未接入，原件已保留');
-        if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live('项目仍有运行或排队的任务，请结束后重试', undefined, {sync_waiting:true});
+        if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Project activity check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
+        if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, {sync_waiting:true});
         if (input.recycled && catalog.terminalPanels.listIds(input.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
-          throw catalogErrors.project_terminal_live(uiText.text("workbench.project-deletion-service.close-running-terminals-project-before-deleting"));
+          throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
         }
       };
       assertReady();
@@ -99,7 +98,7 @@ export class ProjectDeletionService {
 
   async deleteProject(homeDirectory: string | undefined, input: DeleteProjectInput): Promise<ProjectDeletionResult> {
     if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) {
-      throw catalogErrors.personal_space("个人空间不能删除；可以把里面的内容移到项目或逐个删除");
+      throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     }
     requireDeletionConfirmed(input.delete_confirmed);
     requiredDeletionIdempotencyKey(input.idempotency_key);
@@ -107,19 +106,19 @@ export class ProjectDeletionService {
     return this.withCatalog({ homeDirectory }, async catalog => {
       const kind = readStorageSpace(catalog.homeDirectory)?.kind;
       if (kind === 'team') (await readCatalogAccess(catalog.homeDirectory)).require("deleteProject");
-      if (kind === 'personal' || kind === 'team') throw catalogErrors.personal_deletion_unavailable('云空间项目请使用项目回收与恢复');
+      if (kind === 'personal' || kind === 'team') throw catalogErrors.personal_deletion_unavailable("Cloud projects require recycling", { key: "workbench.project.error.cloud-recycle" });
       // An already deleted project is not in the list: its persisted receipt replays without asking the terminals or the runtime.
       const project = catalog.listPartitions().find(item => item.project_id === input.project_id.trim());
       if (!project) return catalog.deleteProject(input);
       const assertReady = () => {
         if (catalog.terminalPanels.listIds(project.project_id).some(panelId => this.ports.isPanelAlive(panelId))) {
-          throw catalogErrors.project_terminal_live(uiText.text("workbench.project-deletion-service.close-running-terminals-project-before-deleting"));
+          throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
         }
         // Deleting the files of the default location waits for every running or queued task: one still writing there would leave
         // files behind. Without a way to ask, nothing is deleted (absence is never taken for idle).
         if (deleteOutput) {
-          if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("项目运行状态尚未接入，默认位置里的文件没有删，项目也没有删");
-          if (this.ports.isProjectBusy(project.database_path)) throw catalogErrors.project_task_live("项目仍有运行或排队的任务，请结束后再删除项目和它默认位置里的文件");
+          if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Cannot check for live tasks before deletion", { key: "workbench.project.error.deletion-pending" });
+          if (this.ports.isProjectBusy(project.database_path)) throw catalogErrors.project_task_live("Live tasks prevent project file deletion", { key: "workbench.project-settings-folds.project-still-has-tasks-running-queued-they-may" });
         }
       };
       assertReady();
@@ -148,26 +147,26 @@ export class ProjectDeletionService {
   ): Promise<ProjectDeletionResult> {
     guards.authorize();
     if (!Number.isSafeInteger(input.server_purged_at) || input.server_purged_at <= 0) {
-      throw catalogErrors.project_storage_invalid('缺少服务端过期或永久清理凭据，本机原件已保留');
+      throw catalogErrors.project_storage_invalid("Missing remote expiry or purge receipt", { key: "common.error.invalid" });
     }
     const projectId = typeof input.project_id === "string" ? input.project_id.trim() : "";
     if (!projectId) {
-      throw catalogErrors.project_not_found('项目 ID 不能为空');
+      throw catalogErrors.project_not_found("Project id is missing", { key: "common.error.not-found" });
     }
     if (projectId === PERSONAL_SPACE_PROJECT_ID) {
-      throw catalogErrors.personal_space('个人空间不能删除；可以把里面的内容移到项目或逐个删除');
+      throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     }
     const idempotencyKey = requiredDeletionIdempotencyKey(input.idempotency_key);
     return this.withCatalog({ homeDirectory }, async catalog => {
       guards.authorize();
       const kind = readStorageSpace(catalog.homeDirectory)?.kind;
       if (kind !== 'personal' && kind !== 'team') {
-        throw catalogErrors.project_storage_invalid('仅云空间项目可按服务端过期凭据最终清理');
+        throw catalogErrors.project_storage_invalid("Remote expiry requires a cloud project", { key: "common.error.invalid" });
       }
       const existing = catalog.findProjectDeletion(input.actor_id, idempotencyKey);
       if (existing) {
         if (existing.project_id !== projectId) {
-          throw catalogErrors.deletion_idempotency_conflict('同一个项目删除请求键不能用于不同的项目、删除确认或对默认位置里文件的选择');
+          throw catalogErrors.deletion_idempotency_conflict("Deletion idempotency key reused with different input", { key: "common.error.invalid" });
         }
         return catalog.deleteProject({
           project_id: projectId,
@@ -178,15 +177,15 @@ export class ProjectDeletionService {
         }, { allowRecycled: true });
       }
       if (!catalog.recycle.isRecycled(projectId) || catalog.recycle.isStagedCopy(projectId)) {
-        throw catalogErrors.project_storage_invalid('项目尚未进入回收状态，不能执行最终清理');
+        throw catalogErrors.project_storage_invalid("Cannot purge a project before recycling it", { key: "workbench.project.error.recycle-first" });
       }
       const observed = catalog.recycle.inspect(projectId);
       const assertReady = () => {
         guards.authorize();
-        if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid('项目运行状态尚未接入，原件已保留');
-        if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live('项目仍有运行或排队的任务，请结束后重试', undefined, { sync_waiting: true });
+        if (!this.ports.isProjectBusy) throw catalogErrors.project_storage_invalid("Project activity check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
+        if (this.ports.isProjectBusy(observed.database_path)) throw catalogErrors.project_task_live("Project has running or queued tasks", { key: "workbench.project.error.live-tasks" }, { sync_waiting: true });
         if (catalog.terminalPanels.listIds(projectId).some(panelId => this.ports.isPanelAlive(panelId))) {
-          throw catalogErrors.project_terminal_live(uiText.text("workbench.project-deletion-service.close-running-terminals-project-before-deleting"));
+          throw catalogErrors.project_terminal_live("Live terminals block project deletion", { key: "workbench.project-deletion-service.close-running-terminals-project-before-deleting" });
         }
         guards.assertChildrenSettled(projectId);
       };

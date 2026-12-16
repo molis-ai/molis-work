@@ -146,10 +146,16 @@ test("B35-R5 a PDF the person brings is kept as a conversation attachment and re
     assert.equal(sent.title, "brief.pdf");
     assert.equal(JSON.parse(sent.text.split("\n\n")[0]!).pages, 1);
     assert.match(material.text ?? "", /Q4 plan brief[\s\S]*Weekly sync moves to Wednesday/);
-    await assert.rejects(access.readAttachment({ name: "broken.pdf", data: Buffer.from("%PDF-1.4\nnot really a pdf").toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid" && error.text_key === "workbench.material-native.error.invalid-pdf", "a damaged PDF says why");
-    await assert.rejects(access.readAttachment({ name: "archive.zip", data: Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && error.text_key === "workbench.assistant.error.file-unsupported");
-    // Batch 112: audio and video are not transcribed, and the refusal says so.
-    await assert.rejects(access.readAttachment({ name: "clip.mp3", data: Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]).toString("base64") }), (error: unknown) => error instanceof ActionError && error.code === "assistant.unsupported" && error.text_key === "workbench.assistant.error.file-unsupported");
+    // The Assistant wraps the material refusal. Verify both the public code and the reason the reader supplied.
+    for (const [name, bytes, outer, code, text_key] of [
+      ["broken.pdf", Buffer.from("%PDF-1.4\nnot really a pdf"), "assistant.invalid", "material.extraction_failed", "workbench.material-native.error.invalid-pdf"],
+      ["archive.zip", Buffer.from([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4]), "assistant.unsupported", "material.attachment.unsupported", "workbench.material.error.attachment-format"],
+      ["clip.mp3", Buffer.from([0x49, 0x44, 0x33, 4, 0, 0]), "assistant.unsupported", "material.attachment.unsupported", "workbench.material.error.attachment-format"],
+    ] as const) {
+      const data = bytes.toString("base64");
+      await assert.rejects(access.readAttachment({ name, data }), (error: unknown) => error instanceof ActionError && error.code === outer);
+      await assert.rejects(attachments.attach({ file_name: name, data_base64: data }), { code, text_key });
+    }
     await assert.rejects(access.readAttachment({ name: "empty.pdf", data: "" }), { code: "assistant.invalid", text_key: "workbench.assistant.error.file-missing" });
   } finally { store.close(); await rm(home, { recursive: true, force: true }); }
 });

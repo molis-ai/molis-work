@@ -24,9 +24,9 @@ export class DraftReferences {
     return [
       bindActionHandler(draftReferenceActions.issue, async (input, caller) => {
         await caller.beforeEffect();
-        if (this.closed) throw errors.draft_closed("草稿暂存服务已关闭");
+        if (this.closed) throw errors.draft_closed("Draft store is closed", { key: "common.error.unavailable" });
         this.expire();
-        if (this.drafts.size >= 100) throw errors.draft_capacity("暂存草稿已达上限，请稍后重试");
+        if (this.drafts.size >= 100) throw errors.draft_capacity("Draft store is full", { key: "workbench.contextual.error.draft-capacity" });
         const reference = randomUUID(), expires = Date.now() + 10 * 60_000;
         const timer = setTimeout(() => this.drafts.delete(reference), 10 * 60_000).unref();
         this.drafts.set(reference, { timer, actor: caller.actor_id, project: caller.project_id, purpose: input.purpose, text: input.text, expires });
@@ -34,11 +34,11 @@ export class DraftReferences {
       }),
       bindActionHandler(draftReferenceActions.take, async (input, caller) => {
         await caller.beforeEffect();
-        if (this.closed) throw errors.draft_closed("草稿暂存服务已关闭");
+        if (this.closed) throw errors.draft_closed("Draft store is closed", { key: "common.error.unavailable" });
         this.expire();
         const value = this.drafts.get(input.reference);
-        if (!value) throw errors.draft_missing("草稿引用已过期或已经使用，请从原记忆重新打开");
-        if (value.actor !== caller.actor_id || value.project !== caller.project_id || value.purpose !== input.purpose) throw errors.draft_owner("草稿不属于当前用户、项目或用途");
+        if (!value) throw errors.draft_missing("Draft reference expired or consumed", { key: "workbench.contextual.error.draft-missing" });
+        if (value.actor !== caller.actor_id || value.project !== caller.project_id || value.purpose !== input.purpose) throw errors.draft_owner("Draft actor, project or purpose mismatch", { key: "common.error.forbidden" });
         clearTimeout(value.timer); this.drafts.delete(input.reference); return { text: value.text };
       }),
     ];

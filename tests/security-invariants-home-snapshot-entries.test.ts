@@ -10,17 +10,27 @@ import { dirname, join } from "node:path";
 import test, { type TestContext } from "node:test";
 import { fileURLToPath } from "node:url";
 import { DatabaseSync } from "node:sqlite";
-import { createHomeSnapshot, createMolisWorkLocalHost, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService,
+import { runV1Cli, createHomeSnapshot, createMolisWorkLocalHost, MolisWorkUninstallService, MolisWorkWebServiceManager, RuntimeIntegrationService,
   type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { createDesktopUninstallService, openMolisWorkProjectCatalog, withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { acquireStorageOwner } from "@molis-ai/molis-work-storage";
 import { isCompletePrefs, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { smallSnapshotHome, snapshotBusinessFingerprint } from "./fixtures/home-snapshot-small.js";
 
 const fixture = fileURLToPath(new URL("./fixtures/home-snapshot-entry-window.ts", import.meta.url));
 const cli = fileURLToPath(new URL("../dist/cli/main.js", import.meta.url));
-const REACHED = /找不到当前项目和原安装的决定请求/u;
+// The child exposes only stderr. Bind that exact diagnostic to the structured refusal of the same public command.
+async function assertReached(result: { status: number | null; stderr: string }, homeDirectory: string, database: string, project: string) {
+  assert.equal(result.status, 1, result.stderr);
+  await assert.rejects(runV1Cli(cliEntryProbe(database, project), { homeDirectory }), (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "actions.missing");
+    assert.equal(error.text_key, "workbench.agent-review.review-missing");
+    assert.ok(error.message && result.stderr.includes(error.message), result.stderr);
+    return true;
+  });
+}
 const selectedCli = fileURLToPath(new URL("./fixtures/home-snapshot-selected-cli.ts", import.meta.url));
 
 // PG094-CLI-04: initialize only these fresh CLI Homes before adding business files; unknown-Home fixtures stay unchanged.
@@ -142,7 +152,7 @@ test("RAC-105-S-08 S-07: an explicitly selected Home CLI fallback refuses while 
   assert.match(refused.stderr, /占用|所有权|使用/u);
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   await entry.release();
-  const accepted = invoke(); assert.match(accepted.stderr, REACHED, "after release the command opens the library and reaches the platform");
+  await assertReached(invoke(), f.home, database, "entry-window");
 });
 
 test("ASR-02 RAC-105-S-08: the shipped installation CLI cannot open anonymous Home business before or after snapshot releases ownership", { timeout: 120_000 }, async t => {
@@ -184,7 +194,7 @@ test("RAC-105-S-08 PG094-CLI-01: an unrelated standalone database still runs whi
   const before = await snapshotBusinessFingerprint(f.home);
   const result = spawnSync(process.execPath, [cli, "v1", ...cliEntryProbe(database, "standalone")],
     { env: { ...process.env, MOLIS_WORK_HOME: f.home }, encoding: "utf8", timeout: 60_000 });
-  assert.match(result.stderr, REACHED, "the command opened the external library and reached the platform");
+  await assertReached(result, f.home, database, "standalone");
   assert.throws(() => acquireStorageOwner(join(f.home, "agent-runtime")), { code: "storage.owner.busy" });
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before, "the external command did not touch the selected Home");
   await entry.release();
@@ -206,7 +216,7 @@ test("RAC-105-S-08 S-07: Home and database aliases retain the same ownership bou
     assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   }
   await entry.release();
-  const result = invoke(alias, database); assert.match(result.stderr, REACHED, "after release the aliased command reaches the platform");
+  await assertReached(invoke(alias, database), alias, database, "alias");
 });
 
 test("RAC-105-S-08 S-07: a catalog-owned project's never-delivered resident call cannot bypass snapshot through fallback", { timeout: 120_000 }, async t => {
@@ -224,7 +234,7 @@ test("RAC-105-S-08 S-07: a catalog-owned project's never-delivered resident call
   assert.match(refused.stderr, /占用|所有权|使用/u);
   assert.deepEqual(await snapshotBusinessFingerprint(f.home), before);
   await entry.release();
-  const result = invoke(); assert.match(result.stderr, REACHED, "after release the fallback opens the project and reaches the platform");
+  await assertReached(invoke(), f.home, project.database_path, project.project_id);
 });
 
 test("RAC-105-S-09 S-07: an accepted ordinary uninstall retains the real parent until settlement when Host.close interleaves", { timeout: 120_000 }, async t => {

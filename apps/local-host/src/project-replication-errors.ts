@@ -12,7 +12,8 @@ const codes = defineErrorCodes('host', {
   replica_content_unavailable: 'unavailable',
 });
 export function replicaError(reason: keyof typeof codes) {
-  if(reason==='replica_content_unavailable')return codes[reason]('已保存的原始正文暂不可读，已保留本机内容与待同步记录');
-  const message = reason.includes('limit') ? '项目记录超过同步容量限制，请保留本机数据并联系管理员' : '项目同步数据校验失败，已保留原内容';
-  return codes[reason](message + '（' + reason + '）');
+  if (reason === 'replica_content_unavailable') return codes.replica_content_unavailable("Stored replica content unavailable", { key: "workbench.project.error.sync-unreadable" });
+  if (reason === 'replica_limit') return codes.replica_limit("Project replica exceeds sync limits", { key: "workbench.project.error.sync-limit" });
+  if (reason === 'replica_scope_mismatch') return codes.replica_scope_mismatch("Project replica scope mismatch", { key: "common.error.forbidden" });
+  return codes[reason]("Project replica validation failed", { key: "common.error.invalid" });
 }

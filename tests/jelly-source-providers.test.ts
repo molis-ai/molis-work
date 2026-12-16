@@ -88,17 +88,17 @@ test("known proxy synthetic answers resolve through system DNS while private and
   assert.equal(calls, 1);
   for (const values of [["127.0.0.1"], ["10.0.0.1"], ["fdfe:1234::1"], ["198.18.0.58", "10.0.0.1"], ["198.18.0.58", "8.8.8.8"]]) await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => values.map(address => ({ address, family: address.includes(":") ? 6 : 4 })), lookupRecords }), { code: "material.source.private_address" });
   assert.equal(calls, 1);
-  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), /内网地址/);
-  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), /内网地址/);
+  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [{ address: "10.0.0.1", family: 4 }] }), { code: "material.source.private_address", text_key: "workbench.material.error.private-address" });
+  await assert.rejects(resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [{ address: "198.19.0.58", family: 4 }], lookupRecords: async () => [] }), { code: "material.source.private_address", text_key: "workbench.material.error.private-address" });
   assert.deepEqual(await resolveMaterialPublicAddresses("public.example", undefined, { lookup: async () => [publicAddress], lookupRecords }), [publicAddress]); assert.equal(calls, 1);
 });
 test("public compressed bodies enforce both decoded and wire size without evaluating content", async () => {
   const text = Buffer.from("公开正文内容".repeat(30));
   for (const [encoding, compress] of [["gzip", gzipSync], ["br", brotliCompressSync], ["deflate", deflateSync]] as const) assert.deepEqual(await readMaterialPublicBody(Readable.from([compress(text)]), encoding, 4096), text);
-  await assert.rejects(readMaterialPublicBody(Readable.from([gzipSync(Buffer.from("a".repeat(100000)))]), "gzip", 1024), /解压后超过/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.alloc(2048)]), "identity", 1024), /超过读取限制/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), /解压失败/);
-  await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), /不支持/);
+  await assert.rejects(readMaterialPublicBody(Readable.from([gzipSync(Buffer.from("a".repeat(100000)))]), "gzip", 1024), { code: "material.source.too_large", text_key: "workbench.material.error.decoded-large" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.alloc(2048)]), "identity", 1024), { code: "material.source.too_large", text_key: "workbench.material.error.page-large" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([Buffer.from("not-gzip")]), "gzip", 1024), { code: "material.source.invalid_encoding", text_key: "workbench.material.error.page-format" });
+  await assert.rejects(readMaterialPublicBody(Readable.from([text]), "unknown", 4096), { code: "material.source.unsupported_encoding", text_key: "workbench.material.error.page-format" });
 });
 test("Bilibili prefers qualified subtitles in the active UI language and retains timestamps without a model download", async () => {
   const url = "https://www.bilibili.com/video/BVexample"; const seen: string[] = [];

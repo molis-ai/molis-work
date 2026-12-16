@@ -215,7 +215,7 @@ export function captureRuntimeStageOwner(platform: { runtime: PluginRuntime; sup
       || [...installed.grants].sort().join("\0") !== grants || platform.supervisor.manifest(pluginId) !== manifest
       || !(frozen && isFrozenRegisteredManifest(manifest)) && JSON.stringify(manifest) !== declaration
       || platform.supervisor.contribution(pluginId) !== contribution || !contribution.views?.includes(view) || view.render !== render
-      || JSON.stringify(view.descriptor) !== descriptor) throw new ActionError("actions.provider_changed", "原舞台实例、声明或授权已变化，请重新读取");
+      || JSON.stringify(view.descriptor) !== descriptor) throw new ActionError("actions.provider_changed", "Stage instance, declaration or grant changed", { text_key: "workbench.project.error.plugin-changed" });
   };
   assertCurrent();
   return { scope, entry: { manifest }, install_id: record.install_id, installation_generation: record.installation_generation,
@@ -250,11 +250,11 @@ export async function pinOwnerRead(owner: RuntimeStageOwner, action: ActionDefin
   Promise<{ client: BoundActionClient; pinned: ActionDefinition }> {
   owner.assertCurrent();
   if (owner.entry.manifest.actions?.filter(item => item.capability_id === action.capability_id).length !== 1 || action.operation !== "query"
-    || action.action.effect !== "read" || !action.action.audiences.includes("user")) throw new ActionError("actions.input_invalid", "页面读取必须是本 Manifest 唯一的本人只读查询");
+    || action.action.effect !== "read" || !action.action.audiences.includes("user")) throw new ActionError("actions.input_invalid", "Expected one user read action in the page manifest", { text_key: "common.error.invalid" });
   const client = bind(action, owner), matches = (await client.discover()).filter(view => view.capability_id === action.capability_id
     && view.provider.plugin_id === owner.entry.manifest.plugin_uuid && view.provider.plugin_install_id === owner.install_id && (owner.scope === "home" ? !view.provider.project_id : Boolean(view.provider.project_id)));
   owner.assertCurrent();
-  if (matches.length !== 1) throw new ActionError("actions.forbidden", "原插件的读取提供方不再唯一可用");
+  if (matches.length !== 1) throw new ActionError("actions.forbidden", "Plugin read provider no longer resolves uniquely", { text_key: "common.error.forbidden" });
   return { client, pinned: { ...action, provider_id: matches[0]!.provider.provider_id } };
 }
 
@@ -275,7 +275,7 @@ export async function readRuntimeStageOwner(owner: RuntimeStageOwner, bind: (act
   input: Readonly<Record<string, string>>, object = false, optional = !object): Promise<unknown> {
   owner.assertCurrent();
   const manifest = owner.entry.manifest, action = object ? stageObjectAction(manifest) : stageDataAction(manifest);
-  if (!action) { if (object) throw new ActionError("actions.missing", "插件未声明对象读取"); return undefined; }
+  if (!action) { if (object) throw new ActionError("actions.missing", "Plugin did not declare an object reader", { text_key: "common.error.not-found" }); return undefined; }
   const { client, pinned } = await pinOwnerRead(owner, action, bind);
   const result = optional ? await optionalPluginQuery(client, pinned, input) : await lookingForArea(() => client.invoke(pinned, input));
   owner.assertCurrent();

@@ -13,12 +13,12 @@ const LIBRARY_SIDECARS = ['', '-wal', '-shm', '-journal'] as const;
 /** All registered owners participate, including disabled uploads. Unknown scope must never mean clean. */
 export function assertProjectSyncChildren(children:readonly SyncRegistration[],projectId:string,check:()=>void):void {
  check();for(const child of children){
-  check();if(child.available?.()===false)throw catalogErrors.project_storage_invalid('项目内容暂不可检查，原件已保留');
+  check();if(child.available?.()===false)throw catalogErrors.project_storage_invalid("Project content check is unavailable", { key: "workbench.sync-error.catalog-unavailable" });
   const dirty=child.withReplica(replica=>{
-   if(!replica.hasProjectChanges)throw catalogErrors.project_storage_invalid('项目内容归属检查尚未接入，原件已保留');
+   if(!replica.hasProjectChanges)throw catalogErrors.project_storage_invalid("Missing project change check", { key: "workbench.sync-error.project-check-unsupported" });
    return replica.hasProjectChanges(projectId);
   });
-  if(dirty)throw errors.sync_project_unsettled('项目仍有未同步内容或冲突，原件已保留',undefined, {sync_waiting:true});
+  if(dirty)throw errors.sync_project_unsettled("Unsynced changes or conflicts block project sync", { key: "workbench.project.error.sync-pending" }, {sync_waiting:true});
  }check();
 }
 
@@ -33,13 +33,13 @@ export function assertPartitionPluginSyncSettled(home: string, projectId: string
  const rootStat = lstatSync(root, { throwIfNoEntry: false });
  if (!rootStat) return;
  if (rootStat.isSymbolicLink() || !rootStat.isDirectory() || realpathSync(root) !== root || !isPathInsideRoot(realHome, root)) {
-  throw catalogErrors.project_storage_invalid('项目目录无效，原件已保留');
+  throw catalogErrors.project_storage_invalid("Invalid project directory", { key: "common.error.invalid" });
  }
  const librariesDir = join(root, PLUGIN_LIBRARIES_DIRECTORY);
  const dirStat = lstatSync(librariesDir, { throwIfNoEntry: false });
  if (!dirStat) return;
  if (dirStat.isSymbolicLink() || !dirStat.isDirectory() || realpathSync(librariesDir) !== librariesDir) {
-  throw catalogErrors.project_storage_invalid('项目插件库目录无效，原件已保留');
+  throw catalogErrors.project_storage_invalid("Invalid project plugin database directory", { key: "common.error.invalid" });
  }
  const expectedSpace = readStorageSpace(realHome);
  for (const entry of readdirSync(librariesDir, { withFileTypes: true })) {
@@ -51,7 +51,7 @@ export function assertPartitionPluginSyncSettled(home: string, projectId: string
   for (const suffix of LIBRARY_SIDECARS) {
    const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
    if (stat && (stat.isSymbolicLink() || !stat.isFile())) {
-    throw catalogErrors.project_storage_invalid('项目插件库文件无效，原件已保留');
+    throw catalogErrors.project_storage_invalid("Invalid project plugin database file", { key: "common.error.invalid" });
    }
   }
   if (!lstatSync(file, { throwIfNoEntry: false })) continue;
@@ -59,12 +59,12 @@ export function assertPartitionPluginSyncSettled(home: string, projectId: string
    if (expectedSpace) {
     const stored = readDatabaseSpace(db);
     if (stored && JSON.stringify(stored) !== JSON.stringify(expectedSpace)) {
-     throw catalogErrors.project_storage_invalid('项目插件库空间不匹配，原件已保留');
+     throw catalogErrors.project_storage_invalid("Project plugin database belongs to another space", { key: "common.error.invalid" });
     }
    }
    return hasUnsettledReplicaJournals(db as unknown as ReplicaDatabase);
   });
-  if (unsettled) throw errors.sync_project_unsettled('项目仍有未同步内容或冲突，原件已保留', undefined, { sync_waiting: true });
+  if (unsettled) throw errors.sync_project_unsettled("Unsynced changes or conflicts block project sync", { key: "workbench.project.error.sync-pending" }, { sync_waiting: true });
  }
  check();
 }

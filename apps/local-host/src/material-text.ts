@@ -1,4 +1,4 @@
-import { defineErrorCodes, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineErrorCodes, type ActionError, type ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MaterialExtraction, MaterialFormat, MaterialLimits } from "@molis-ai/molis-work-contracts/services/materials";
 import { cutHead } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
@@ -43,10 +43,16 @@ export function isMaterialFailure(error: unknown): error is ActionError {
   return typeof code === "string" && code.startsWith("material.");
 }
 
+/** Workers return the refusal words, never a parser message or file contents. The caller owns the extraction failure code. */
+export function materialWorkerRefusal(error: unknown): { text: ActionErrorText } {
+  return { text: isMaterialFailure(error) && error.text_key ? { key: error.text_key, args: error.text_args }
+    : { key: "workbench.material-native.error.extraction-failed" } };
+}
+
 /** The refusal a native helper reported under its own word; a word the extractor does not know is a failed extraction. */
-export function materialFailure(reason: string, message: string, details?: Readonly<Record<string, unknown>>): ActionError {
+export function materialFailure(reason: string, text: ActionErrorText): ActionError {
   const raise = Object.hasOwn(materialErrors, reason) ? materialErrors[reason as keyof typeof materialErrors] : materialErrors.extraction_failed;
-  return raise(message, undefined, details);
+  return raise("Native material extraction failed", text);
 }
 
 /** Truncate on a code point boundary under both independent output budgets. */
@@ -98,8 +104,8 @@ export function decodeMaterialText(bytes: Uint8Array, options: { allowUtf16Bom?:
   const encoding = options.allowUtf16Bom && bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le"
     : options.allowUtf16Bom && bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8";
   try { source = new TextDecoder(encoding, { fatal: true }).decode(bytes); }
-  catch { throw materialErrors.encoding("文本编码无效，请另存为 UTF-8 后导入"); }
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(source)) throw materialErrors.encoding("文件包含二进制内容，不能按文字提取");
+  catch { throw materialErrors.encoding("Invalid text encoding", { key: "workbench.material.error.encoding" }); }
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(source)) throw materialErrors.encoding("Binary content in text file", { key: "workbench.material.error.binary" });
   return source;
 }
 

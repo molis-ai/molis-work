@@ -19,8 +19,8 @@ import { bindProjectReview } from "./project-review-effect.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { TeamApprovalBallot } from "./team-approval-vote.js";
 
-const missing = () => new ActionError("actions.missing", "找不到当前项目和原安装的决定请求");
-const stale = () => new ActionError("actions.conflict", "待审对象、范围或选项已变化，请重新查看");
+const missing = () => new ActionError("actions.missing", "Review request missing for the project installation", { text_key: "workbench.agent-review.review-missing" });
+const stale = () => new ActionError("actions.conflict", "Review target, scope or choices changed", { text_key: "workbench.project.error.review-changed" });
 const fullId = (owner: TrustedReviewReference["owner"], action: ExactActionReference, requestId: string, roundId?: string) =>
   JSON.stringify([
     ...("install_id" in owner ? [owner.install_id, owner.installation_generation] : ["system", owner.provider_id]),
@@ -89,18 +89,18 @@ function presentSettledReview(record: ProjectTrustedDecision, owner: ProjectRevi
   const original = record.presentation, { target } = record.review, { reference } = record;
   if (!original || !same(target.owner, owner)) throw missing();
   return { ...original, reference, target, choices: original.choices.map(choice => ({ ...choice,
-    availability: { available: false, code: "actions.conflict", reason: { literal: "此请求已有决定" } } })),
+    availability: { available: false, code: "actions.conflict", reason: { owner: "workbench", key: "workbench.project.error.decided" } } })),
     decision: { reference, decision_id: record.decision_id } };
 }
 
 function presentReview(held: Awaited<ReturnType<typeof loadOffer>>, record: ProjectTrustedDecision | null): ReviewRequest {
-  const unavailable = record ? { code: "actions.conflict", reason: { literal: "此请求已有决定" } }
-    : held.view.approver.actor_id && held.view.approver.actor_id !== held.caller.actor_id ? { code: "actions.forbidden", reason: { literal: "需要指定的本人决定" } }
+  const unavailable = record ? { code: "actions.conflict", reason: { owner: "workbench", key: "workbench.project.error.decided" } }
+    : held.view.approver.actor_id && held.view.approver.actor_id !== held.caller.actor_id ? { code: "actions.forbidden", reason: { owner: "workbench", key: "workbench.project.error.approver-required" } }
     : null;
   return { ...held.view,
     choices: held.view.choices.map(choice => {
       const reason = unavailable ?? (!choice.availability.available || Object.hasOwn(held.commands, choice.id)
-        ? null : { code: "actions.conflict", reason: { literal: "原选项已不可用" } });
+        ? null : { code: "actions.conflict", reason: { owner: "workbench", key: "workbench.project.error.option-unavailable" } });
       return reason ? { ...choice, availability: { available: false, ...reason } } : choice;
     }),
     ...(record ? { decision: { reference: record.reference, decision_id: record.decision_id } } : {}) };
@@ -114,7 +114,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   entry.assertCurrent();
   if (space?.kind === "team" && (!space.teamId || !entry.vote || entry.action.source !== "web" || entry.caller.audience !== "user"
     || !isDirectHuman(entry.caller) || entry.caller.principal.kind !== "human" || entry.caller.principal.entry !== "workbench" || entry.caller.host_plugin))
-    throw new ActionError("actions.forbidden", "团队审批需要本人在工作台投票");
+    throw new ActionError("actions.forbidden", "Team approval requires a direct workbench vote", { text_key: "workbench.project.error.workbench-vote" });
   const locator = reviewLookup(command.reference);
   // A transport retry after a successful commit returns its stored receipt even when the owner's pending request has since closed.
   const registered = await holdCommand(host, project, locator, entry);
@@ -126,15 +126,15 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
   const choice = held.view.choices.find(option => option.id === command.choice_id);
   if (!same(held.view.reference, command.reference) || !choice?.availability.available
     || !Object.hasOwn(held.commands, command.choice_id)) throw stale();
-  if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "此请求需要指定的本人决定");
+  if (held.view.approver.actor_id && held.view.approver.actor_id !== entry.caller.actor_id) throw new ActionError("actions.forbidden", "Approval requires the designated person", { text_key: "workbench.project.error.approver-required" });
   const minimum = held.view.approver.minimum_people ?? 1;
   if (space?.kind === "team" && space.teamId && entry.vote) {
     if (held.view.expires_at && Date.now() >= Date.parse(held.view.expires_at)) throw stale();
     const votes = await entry.vote(space.teamId, held.teamBallot(choice.id), entry.caller.signal);
     held.assertCurrent();
-    if (votes < minimum) throw new ActionError("actions.conflict", `已记录 ${votes}/${minimum} 票，等待其他成员决定`);
+    if (votes < minimum) throw new ActionError("actions.conflict", "Approval quorum not yet met", { text_key: "workbench.project.error.votes-pending", text_args: { votes, minimum } });
   } else if (minimum > 1) {
-    throw new ActionError("actions.forbidden", "多人审批需要共享团队项目");
+    throw new ActionError("actions.forbidden", "Multi-person approval needs a shared team project", { text_key: "workbench.project.error.team-required" });
   }
   const frozenChoice = structuredClone(held.commands[command.choice_id]);
   const { caller } = held;
@@ -179,7 +179,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
     try {
       const result = await host.actionClient(project).invoke(caller, reference, frozenChoice);
       const record = await readReceipt();
-      if (!record) throw new ActionError("actions.unredeemed", "原动作没有在项目事务内保存决定");
+      if (!record) throw new ActionError("actions.unredeemed", "Action did not persist its decision in the project transaction", { text_key: "common.error.unavailable" });
       return { record, replayed: false, result };
     } catch (error) {
       if (!submitted() && (!(error instanceof ActionError) || error.code !== "actions.conflict")) throw error;
@@ -190,7 +190,7 @@ export async function decideProjectReview(host: MolisWorkLocalHost, project: Loc
         if (!submitted()) throw readError;
       }
       if (!submitted()) throw error;
-      throw new ActionError("actions.outcome_unknown", "原决定可能已提交，请用原操作编号核对");
+      throw new ActionError("actions.outcome_unknown", "Decision commit outcome unknown", { text_key: "workbench.project.error.check-decision" });
     }
   }));
 }

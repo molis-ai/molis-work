@@ -27,6 +27,7 @@ import {
 import { screenModelMaterial } from "@molis-ai/molis-work-service-agent-host";
 import { createContextualJudgmentService } from "../apps/local-host/dist/contextual/judgment-service.js";
 import { handleContextualHttp, recallForJudgment, surfaceKinds } from "../apps/local-host/dist/contextual/contextual-http.js";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { prepareSearchFragmentOffers, searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { lingguangActions, prepareLingguangFragmentOffers } from "../plugins/native/lingguang/dist/actions.js";
 import { createTodoActionHandlers, todoActions } from "@molis-ai/molis-work-plugin-todo";
@@ -866,9 +867,12 @@ test("W3-02-G1-03 memory: recalled for this situation when the directory has it;
     assert.equal(sent.event_id, "ev-1");
     assert.doesNotMatch(JSON.stringify(sent), /我们认为主因/, "no selected content leaves in a signal");
     const invalid = await call({ pane_id: "main", focus: f, key, signal: "loved", event_id: "ev-2" });
-    assert.deepEqual([invalid.status, invalid.body.code, invalid.body.error], [400, "contextual.input_invalid", "情境请求的 signal 不合法"]);
+    assert.deepEqual([invalid.status, invalid.body.code, invalid.body.text_key, invalid.body.error],
+      [400, "contextual.input_invalid", "common.error.invalid", readWorkbenchText("common.error.invalid")]);
     const stale = await call({ pane_id: "main", focus: f, key: "frag.unknown", signal: "ignored", event_id: "ev-3" });
-    assert.deepEqual([stale.status, stale.body.code, stale.body.error], [409, "contextual.stale", "这个动作已不在当前内容的候选里"]);
+    const staleKey = "workbench.context-bus.action-no-longer-offered-what-have-open";
+    assert.deepEqual([stale.status, stale.body.code, stale.body.text_key, stale.body.error],
+      [409, "contextual.stale", staleKey, readWorkbenchText(staleKey)]);
   } finally { server.close(); }
 });
 

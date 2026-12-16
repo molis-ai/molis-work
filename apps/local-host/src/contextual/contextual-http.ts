@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { draftReferenceActions } from "./draft-references.js";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { ActionError, type ActionReference, type ActionView, type FragmentActionOffer } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -21,7 +20,7 @@ import { resolveActionLibraryWords } from "../action-words.js";
 import { activeLocale } from "../web-locale.js";
 import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "../web-http.js";
 import { prepareAttach, runAttach, type ConfirmReferences } from "./contextual-attach.js";
-import { chosenCandidate, intakeKey } from "./contextual-choice.js";
+import { chosenCandidate, intakeKey, unavailableChoice } from "./contextual-choice.js";
 import { createChosen, dismissCreatedUndo, undoCreated } from "./contextual-create.js";
 import { draftRequest } from "./contextual-draft.js";
 import { contextualErrors, invalid, readJudgeRequest, readString } from "./contextual-request.js";
@@ -173,7 +172,7 @@ async function reportSignal(focus: SurfaceFocus, landing: SurfaceLanding | undef
   const view = memoryAction(views, "memory.signals.report");
   if (!view) return { state: "unavailable" as const };
   const candidate = contextualCandidates(views, focus, landing).find(item => item.key === key);
-  if (!candidate) throw contextualErrors.stale("这个动作已不在当前内容的候选里");
+  if (!candidate) throw contextualErrors.stale("Action no longer offered for this selection", { key: "workbench.context-bus.action-no-longer-offered-what-have-open" });
   const surface = views.find(item => (item.provider.plugin_id ?? item.provider.provider_id) === focus.plugin_id)?.provider.title;
   const where = focus.activity === "completed" ? "刚完成的一步" : focus.activity === "editing" ? "正在写的段落" : WHERE[focus.granularity] ?? "选中的内容";
   return caller.actions.invoke({ capability_id: view.capability_id, provider_id: view.provider.provider_id }, {
@@ -225,7 +224,7 @@ function serviceFor(home: string | undefined): ContextualJudgmentService<Caller>
 function jevEvaluator(home: string): NonNullable<Parameters<typeof createContextualJudgmentService>[0]["evaluate"]> {
   return async ({ state, questions, signal, recordUse }) => {
     const selected = typeSafeSource(home);
-    if (selected.source === "none") throw new ActionError("actions.connection_required", "这个 Home 没有可用的 TypeSafe 连接");
+    if (selected.source === "none") throw new ActionError("actions.connection_required", "No TypeSafe service connection configured", { text_key: "workbench.contextual.error.judgment-connection" });
     const configuration = JSON.stringify(selected.configuration);
     const inference = await resolvePrologueInference(home);
     const credential_ref = "typesafe:contextual";
@@ -254,23 +253,21 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
   // Which object kind each surface opens, from the plugins' own search-source declarations: when a surface opens an
   // item but does not name it itself, the workbench names it. Only a surface that opens exactly one kind is listed.
   if (url.pathname === "/api/contextual/surfaces") {
-    if (request.method !== "GET") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+    if (request.method !== "GET") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     try { sendJson(response, 200, { surfaces: surfaceKinds(await ports.actions().discover(({ action }) => Boolean(action.search_source?.kinds.some(entry => entry.surface)))) }); }
     catch (error) {
-      if (error instanceof ActionError) sendLocalWebRefusal(response, error);
-      else { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
   const draftReference = /^\/api\/contextual\/draft-reference\/(issue|take)$/.exec(url.pathname);
   if (draftReference) {
-    if (request.method !== "POST") { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+    if (request.method !== "POST") { sendJson(response, 405, { error: "Method not allowed" }); return true; }
     try {
       const action = draftReference[1] === "issue" ? draftReferenceActions.issue : draftReferenceActions.take;
       sendJson(response, 200, await ports.actions().invoke(action, await readBody(request)));
     } catch (error) {
-      if (error instanceof ActionError) sendLocalWebRefusal(response, error);
-      else { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+      sendLocalWebRefusal(response, error);
     }
     return true;
   }
@@ -278,7 +275,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
   if (!match) return false;
   const route = match[1]!;
   const dismissUndo = route === "undo" && request.method === "DELETE";
-  if (request.method !== "POST" && !dismissUndo) { sendJson(response, 405, { error: "请求方法不受支持" }); return true; }
+  if (request.method !== "POST" && !dismissUndo) { sendJson(response, 405, { error: "Method not allowed" }); return true; }
   const service = serviceFor(ports.homeDirectory);
   try {
     const body = await readBody(request);
@@ -307,7 +304,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
     }
     // The page only hands back the token: a body that names anything else (an undo, its input) is refused (S-40).
     if (route === "undo") {
-      if (Object.keys(body).some(field => field !== "undo_token")) throw invalid("撤销请求");
+      if (Object.keys(body).some(field => field !== "undo_token")) throw invalid("undo");
       const owner = { project: ports.scope, actor: ports.actor_id }, token = readString(body.undo_token, "undo_token");
       if (dismissUndo) {
         dismissCreatedUndo(owner, token);
@@ -341,8 +338,7 @@ export async function handleContextualHttp(request: IncomingMessage, response: S
         : prepare(judgeRequest.focus, judgeRequest.landing, readString(body.key, "key"), readString(body.request_id, "request_id"), { ...caller, actions });
     }));
   } catch (error) {
-    if (error instanceof ActionError) sendLocalWebRefusal(response, error);
-    else { const failure = actionErrorResponse(error); sendJson(response, failure.status, failure.body); }
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }
@@ -356,14 +352,14 @@ async function prepare(focus: SurfaceFocus, landing: SurfaceLanding | undefined,
   // An attach is computed from the landing and the passage, without a model (contextual-attach.ts).
   if (candidate.origin === "attach") return prepareAttach(caller.actions, focus, landing, key);
   // An intake is not prepared by an offers query that the provider answers: the person's passage is drafted into its input (`/api/contextual/draft`).
-  if (candidate.origin === "intake") throw contextualErrors.not_drafted("这个去处的参数要由起草服务准备，这里还不能直接准备");
+  if (candidate.origin === "intake") throw contextualErrors.not_drafted("Destination requires a draft", { key: "workbench.contextual.error.draft-first" });
   // One of the object's subject offers: prepared exactly as the Home / Dock prepares it, by the query that declared it.
   if (candidate.origin === "subject") {
-    const notOffered = () => contextualErrors.not_offered(`${candidate.provider_title} 没有为这件事项准备「${candidate.title}」`);
+    const notOffered = () => contextualErrors.not_offered("Subject action not offered", { key: "workbench.contextual.error.not-offered", args: { plugin: candidate.provider_title, action: candidate.title } });
     const offer = await prepareSubjectOffer(caller.actions, { kind: focus.object.kind, id: focus.object.id }, requestId, candidate.source,
       item => item.recommendation_key === candidate.key).catch(error => { throw error instanceof ActionError && error.code === "actions.offer_changed" ? notOffered() : error; });
     if (!sameReference(offer.action, candidate.action)) throw notOffered();
-    if (!offer.availability.available) throw contextualErrors.unavailable(offer.availability.reason);
+    if (!offer.availability.available) throw unavailableChoice(offer.availability);
     return { key, offer_id: candidate.offer_id, title: offer.title, intent: candidate.intent, apply: candidate.apply,
       action: candidate.action, provider_title: candidate.provider_title, input: offer.input, origin: "subject" as const };
   }
@@ -374,7 +370,7 @@ async function prepare(focus: SurfaceFocus, landing: SurfaceLanding | undefined,
   const offer = offers.find(item => item.offer_id === candidate.offer_id);
   if (!offer || offer.action.capability_id !== candidate.action.capability_id
     || (offer.action.provider_id && offer.action.provider_id !== candidate.action.provider_id)) {
-    throw contextualErrors.not_offered(`${candidate.provider_title} 没有为这段内容准备「${candidate.title}」`);
+    throw contextualErrors.not_offered("Fragment action not offered", { key: "workbench.contextual.error.not-offered", args: { plugin: candidate.provider_title, action: candidate.title } });
   }
   return { key, offer_id: candidate.offer_id, title: candidate.title, intent: candidate.intent, apply: candidate.apply,
     action: candidate.action, provider_title: candidate.provider_title, input: offer.input, ...(whole ? { scope: "object" as const } : {}),

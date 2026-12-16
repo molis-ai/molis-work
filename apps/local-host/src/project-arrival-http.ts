@@ -14,7 +14,7 @@ import { bindLocalWebActions } from "./local-web-actions.js";
 import { isPersonalSpace, PERSONAL_SPACE_PROJECT_ID } from "./personal-space.js";
 import { molisWorkHostProjectReference, type MolisWorkLocalHost } from "./project-host.js";
 import { descriptionFromSummary, readProjectArrival } from "./project-arrival.js";
-import { requestAbortSignal, sendLocalWebJson as sendJson } from "./web-http.js";
+import { requestAbortSignal, sendLocalWebRefusal, sendLocalWebJson as sendJson } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 import type { LocalWebCatalogRunner } from "./web-project-settings.js";
 import { pinnedProjectGuidanceRead } from "./project-guidance-actions.js";
@@ -131,7 +131,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
       if (!source?.summary.progress) return null;
       const progress = await collectPages(async page => {
         const next = page.cursor == null ? source.summary : await source.read(page);
-        if (!next.progress) throw new ActionError("actions.output_invalid", "progress");
+        if (!next.progress) throw new ActionError("actions.output_invalid", "Project summary has no progress field", { text_key: "common.error.internal" });
         return next.progress;
       }, signal);
       return {
@@ -175,7 +175,7 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     const match = /^\/api\/projects\/([^/]+)\/brief$/u.exec(url.pathname);
     if (!match || request.method !== "GET") return false;
     let projectId: string;
-    try { projectId = decodeURIComponent(match[1]!); } catch { sendJson(response, 404, { error: uiText.text("workbench.project-arrival-http.that-molis-work-project-was-not-found") }); return true; }
+    try { projectId = decodeURIComponent(match[1]!); } catch { sendLocalWebRefusal(response, new ActionError("actions.missing", "Project not found", { text_key: "workbench.project-arrival-http.that-molis-work-project-was-not-found" })); return true; }
     // The sheet is worded in the request's language, so a brief read in one is not served in another.
     const key = `${currentLocale()}\n${homeDirectory ?? ""}\n${projectId}`;
     const fresh = cache.get(key);
@@ -197,12 +197,13 @@ export function createProjectArrivalHttp(ports: ProjectArrivalHttpPorts) {
     try {
       const brief = await shared.result;
       if (connection.signal.aborted) return true;
-      if (!brief) { sendJson(response, 404, { error: uiText.text("workbench.project-arrival-http.that-molis-work-project-was-not-found") }); return true; }
+      if (!brief) { sendLocalWebRefusal(response, new ActionError("actions.missing", "Project not found", { text_key: "workbench.project-arrival-http.that-molis-work-project-was-not-found" })); return true; }
       cache.set(key, { at: Date.now(), value: brief });
       if (cache.size > 64) cache.delete(cache.keys().next().value!);
       sendJson(response, 200, brief);
-    } catch {
-      if (!connection.signal.aborted) sendJson(response, 500, { error: uiText.text("workbench.project-arrival-http.can-t-read-project-summary-right-now") });
+    } catch (error) {
+      if (!connection.signal.aborted) sendLocalWebRefusal(response, error instanceof ActionError ? error
+        : new ActionError("actions.execution_failed", "Project summary read failed", { text_key: "workbench.project-arrival-http.can-t-read-project-summary-right-now", cause: error }));
     } finally {
       connection.signal.removeEventListener("abort", release);
       if (!connection.signal.aborted) release();

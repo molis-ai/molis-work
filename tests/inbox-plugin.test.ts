@@ -93,8 +93,8 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   const functionEnv: NodeJS.Dict<string> = {};
   catalog.close();
   let withCatalog!: ReturnType<MolisWorkLocalHost["configurePersonalPlanning"]>;
-  const host = new MolisWorkLocalHost({ homeDirectory, functions: { env: functionEnv },
-    actionAvailability: projectActionAvailability((options, operation) => withCatalog(options, operation), homeDirectory) });
+  const actionAvailability = projectActionAvailability((options, operation) => withCatalog(options, operation), homeDirectory);
+  const host = new MolisWorkLocalHost({ homeDirectory, functions: { env: functionEnv }, actionAvailability });
   withCatalog = host.configurePersonalPlanning(homeDirectory, host.ensureWebCatalog(homeDirectory, openMolisWorkProjectCatalog).withCatalog);
   const reference = molisWorkHostProjectReference({ databasePath: project.database_path, projectId: project.project_id });
   const actions = host.actionClient(reference);
@@ -349,6 +349,11 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   await withCatalog({ homeDirectory }, catalog => catalog.removeProjectPlugin({ project_id: project.project_id, plugin_id: builtinPluginUuid("inbox"), actor_id: "test" }));
   // Decision 92 ②: removing Inbox withdraws its offer while callers holding the reference get the disabled answer.
   assert.equal((await actions.discover(caller)).some(action => action.capability_id === inboxActions.list.capability_id), false);
+  const list = discovered.find(action => action.capability_id === inboxActions.list.capability_id)!;
+  const disabled = await actionAvailability(caller, list);
+  assert.ok(!disabled.available);
+  assert.equal(disabled.code, "actions.plugin_disabled");
+  assert.equal(disabled.text_key, "common.error.plugin-disabled");
   await assert.rejects(actions.invoke(caller, inboxActions.list, {}), error =>
     error instanceof ActionError && error.code === "actions.plugin_disabled" && actionHttpStatus(error) === 403 && error.text_key === "common.error.plugin-disabled");
   assert.ok(!(await mcp.tools).some(tool => tool.name === statusName));

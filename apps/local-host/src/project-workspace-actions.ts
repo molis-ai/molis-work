@@ -4,7 +4,7 @@ import type { MolisWorkProjectRuntime } from "./project-host.js";
 import { attentionChanged } from "./attention-changes.js";
 import { writeDirectoryAccess } from "./directory-access.js";
 import { announceWorkspaceSettingsChange } from "./workspace-settings-events.js";
-import { platformActionUnavailable, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, actionErrorFromAvailability, ActionError, bindActionHandler, requireSynchronous, type ActionCallContext, type ActionClient, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionProviderRegistration } from "@molis-ai/molis-work-contracts/platform/actions";
 import { materialOriginActions, materialRecentActions, PROJECT_WORKSPACE_PROVIDER_ID, partitionPluginActions, projectDirectoryActions as a, projectPluginActions, type VersionedProjectPluginMembership, type ChangeDirectoriesInput, type DirectoryAccess, type DirectoryChange, type DirectoryTarget, type ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -29,12 +29,12 @@ export { PROJECT_WORKSPACE_PROVIDER_ID };
 /** The Home catalog owner the platform injected at startup; project folders are kept there. */
 export type ProjectCatalogOwner = () => { home: string; run: LocalWebCatalogRunner } | undefined;
 type WithCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => Promise<Result>;
-const catalogUnavailable = platformActionUnavailable("actions.service_unavailable", "项目目录服务尚未装配");
+const catalogUnavailable = platformActionUnavailable("actions.service_unavailable", "Project catalog service is not configured");
 const workspaceProvider = { provider_id: PROJECT_WORKSPACE_PROVIDER_ID, title: "项目工作目录", title_text: { owner: "workbench", key: "workbench.provider.project-workspaces" }, kind: "system" } as const;
 
 function withProjectCatalog<Result>(owner: ProjectCatalogOwner, operation: (catalog: MolisWorkProjectCatalog) => Result | Promise<Result>): Promise<Result> {
   const catalog = owner();
-  if (!catalog) throw new ActionError(catalogUnavailable.code, catalogUnavailable.reason);
+  if (!catalog) throw actionErrorFromAvailability(catalogUnavailable);
   return catalog.run({ homeDirectory: catalog.home }, operation);
 }
 
@@ -97,7 +97,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
   // A Host bound to no catalog (no Home, or one composed for a single project) may be handed the folders to read; it changes none of them.
   const needsCatalog = () => catalogOwner() ? { available: true } as const : catalogUnavailable;
   const withCatalog = <Result>(caller: ActionCallContext, operation: (value: MolisWorkProjectCatalog) => Result | Promise<Result>) => {
-    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "调用不属于当前项目");
+    if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Call belongs to another project", { text_key: "common.error.forbidden" });
     return withProjectCatalog(catalogOwner, operation);
   };
   /**
@@ -116,7 +116,7 @@ export function projectWorkspaceActionProvider(projectId: string, catalogOwner: 
       const access = accessToStore(asked, committed.before, committed.after);
       if (access) {
         const home = catalogOwner()?.home;
-        if (!home) throw new ActionError(catalogUnavailable.code, catalogUnavailable.reason);
+        if (!home) throw actionErrorFromAvailability(catalogUnavailable);
         await writeDirectoryAccess(home, caller, projectId, access.workspace_id, access.access);
         after = await withCatalog(caller, catalog => catalog.projectDirectories(projectId));
       }
@@ -209,7 +209,7 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
       }
       const observation = await withProjectCatalog(catalogOwner, catalog => read(catalog, projectId))
         .then(membership => ({ membership }), () => ({ committed_membership: saved }));
-      throw hostErrors.project_plugins_refresh_failed("插件选择已保存，切换尚未完成。请刷新项目。", undefined, { committed: true, ...observation });
+      throw hostErrors.project_plugins_refresh_failed("Plugin selection committed but refresh is incomplete", { key: "workbench.project.error.refresh-pending" }, { committed: true, ...observation });
   };
   const handlers = [
     bindActionHandler(projectPluginActions.get, (_input, caller) =>
@@ -231,7 +231,7 @@ export function projectPluginMembershipActionProvider(catalogOwner: ProjectCatal
 function recentCaller(caller: ActionCallContext): MaterialRecentCaller {
   if (caller.audience !== "plugin") return { kind: "user", id: caller.actor_id };
   const plugin = caller.calling_plugin_uuid;
-  if (!plugin) throw new ActionError("actions.forbidden", "这次调用没有带插件身份");
+  if (!plugin) throw new ActionError("actions.forbidden", "Missing caller plugin identity", { text_key: "common.error.forbidden" });
   return { kind: "plugin", id: plugin };
 }
 /** What a plugin may be given back, or be let keep: an origin it can read now. */

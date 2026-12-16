@@ -82,6 +82,24 @@ function openStream(signal?: AbortSignal | null) {
     },
   });
 }
+const readers = new Set<(id: string, next: View) => void>();
+function openWork(id: string, initial: View, signal?: AbortSignal | null) {
+  let sequence = 0;
+  let reader: (id: string, next: View) => void;
+  const channel = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const write = (event: object) => controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ ...event, sequence: ++sequence })}\n\n`));
+      if (signal?.aborted) return controller.close();
+      reader = (key, view) => { if (key === id) write({ type: "snapshot", view }); };
+      readers.add(reader);
+      signal?.addEventListener("abort", () => { if (readers.delete(reader)) controller.close(); }, { once: true });
+      reader(id, initial);
+      write({ type: "board", board: { type: "view", view: { version: 0, session_id: initial.work.session_id, tasks: [] } } });
+    },
+    cancel() { readers.delete(reader); },
+  });
+  return new Response(channel, { headers: { "content-type": "text/event-stream" } });
+}
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
 const refuse = () => json({ error: simulated(), code: "workbench.board_sample" }, 409);
 const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -92,6 +110,7 @@ const moveOn = (id: string, next: View) => {
   S.works = S.works.map((work) => work.work_id === id ? next.work : work);
   const frame = encodeFrame({ seq: ++sequence, kind: "platform", partition_id: null, topic: "assistant" });
   for (const stream of streams) stream.enqueue(frame);
+  for (const reader of readers) reader(id, next);
   return json(copy(next));
 };
 
@@ -113,10 +132,11 @@ const READS: Record<string, () => unknown> = {
   })) })) }),
   capabilities: () => ({ capabilities: [] }), methods: () => ({ methods: [] }), "surface-kinds": () => ({ kinds: [] }),
 };
-function answer(url: URL, method: string, body: string | null): Response | Promise<Response> {
+function answer(url: URL, method: string, body: string | null, signal?: AbortSignal | null): Response | Promise<Response> {
   const parts = url.pathname.slice((PREFIX + "/api/assistant/").length).split("/").map(decodeURIComponent);
   const id = parts[0] === "works" ? parts[1] ?? "" : "", view = S.views[id];
   if (method === "GET" && parts.length === 1 && READS[parts[0]!]) return json(READS[parts[0]!]!());
+  if (method === "GET" && view && parts[2] === "stream") return openWork(id, view, signal);
   if (method === "GET" && view && parts.length === 2) return json(copy(view));
   if (method === "GET" && parts.length === 3 && parts[2] === "subtask" && view?.work.delegated_by) {
     return json({ view: copy(view), binding: null, parent_subtask: false, input_unavailable: simulated() });
@@ -147,7 +167,7 @@ window.molisWorkUiTransport = (input, init) => {
   if (url.origin === location.origin && url.pathname === "/api/events" && method === "GET") {
     return Promise.resolve(new Response(openStream(init.signal), { status: 200, headers: { "content-type": "text/event-stream" } }));
   }
-  if (url.origin === location.origin && url.pathname.startsWith(PREFIX + "/api/assistant/")) return Promise.resolve(answer(url, method, typeof init?.body === "string" ? init.body : null));
+  if (url.origin === location.origin && url.pathname.startsWith(PREFIX + "/api/assistant/")) return Promise.resolve(answer(url, method, typeof init?.body === "string" ? init.body : null, init.signal));
   return Promise.resolve(refuse());
 };
 

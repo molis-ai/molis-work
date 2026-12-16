@@ -25,6 +25,8 @@
     "workbench.assistant-source.unavailable": "This original is unavailable. Check the source and your access.",
     "workbench.assistant-source.changed": "The original has changed. Select the material again.",
     "workbench.assistant-source.external": "External conversation text was used for that turn only and was not saved.",
+    "workbench.assistant-stream.offline": "Reconnecting. Progress may be out of date.",
+    "workbench.assistant-stream.refresh": "Reconnect now",
     "workbench.assistant-stream.closed": "This conversation closed or access changed. Reopen it from the list.",
     "workbench.assistant-source.loading": "Reading the source…",
     "workbench.assistant-source.open": "Open original",

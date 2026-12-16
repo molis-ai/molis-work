@@ -242,7 +242,27 @@ export function createConversation({
     if (!round || !work) return;
     redoWithSkills(work, round, detail.named || []);
   });
-  const renderRound = (work: AssistantWork, round: Round) => {
+  const displayed = new WeakMap<HTMLElement, string>();
+  let lastBubble: { id: string; node: HTMLElement } | undefined;
+  const drawReply = (bubble: HTMLElement, turn: Round["turns"][number], live: boolean, stable?: import("./types.js").StableReply) => {
+    const html = turn.html ?? "";
+    const same = displayed.get(bubble) === html;
+    lastBubble = { node: bubble, id: turn.turn_id };
+    if (bubble.dataset.text === turn.text && same) return;
+    bubble.dataset.text = turn.text;
+    if (window.molisStreamText) window.molisStreamText(bubble, html, { reveal: live && !document.hidden, grow: growCode, stable });
+    else bubble.innerHTML = html;
+    bindText(bubble);
+    displayed.set(bubble, html);
+  };
+  const appendReply = (work: AssistantWork, round: Round, stable: import("./types.js").StableReply) => {
+    const last = round.turns.at(-1);
+    if (!lastBubble?.node.isConnected || last?.kind !== "assistant" || last.turn_id !== lastBubble.id ||
+        lastBubble.node.dataset.replyId !== work.work_id + ":" + round.run_id + ":" + last.turn_id) return false;
+    drawReply(lastBubble.node, last, true, stable);
+    return true;
+  };
+  const renderRound = (work: AssistantWork, round: Round, live = false) => {
     const node = keyed(thread, "data-round", round.run_id, () => el("section", "assistant-round"));
     const put = placer(node);
     // A later round begins with when it began, so a long work reads as a sequence of sittings.
@@ -294,10 +314,8 @@ export function createConversation({
           const reply = JSON.stringify({ plugin_id: "assistant", object: { kind: ASSISTANT_REPLY_KIND, id: replyId, title: work.title } });
           if (bubble.getAttribute("data-assistant-context") !== reply) bubble.setAttribute("data-assistant-context", reply);
         }
-        if (bubble.dataset.text !== turn.text) {
-          const had = bubble.dataset.text !== undefined; bubble.dataset.text = turn.text; // Only a reply still being written, seen arriving, shows its new words come in: never a reopen, a hidden page or the last update.
-          if (kind === "assistant") { if (window.molisStreamText) window.molisStreamText(bubble, turn.html!, { reveal: had && work.state === "running" && !document.hidden, grow: growCode }); else bubble.innerHTML = turn.html!; bindText(bubble); } else bubble.textContent = turn.text;
-        }
+        if (kind === "assistant") drawReply(bubble, turn, live && work.state === "running");
+        else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
         put(bubble); receipts.line(thread, node, put, turn, round);
         // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
         if (kind === "assistant" && round.skills_html && !skillsPut) {
@@ -358,5 +376,5 @@ export function createConversation({
     return node;
   };
 
-  return { removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
+  return { removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
 }

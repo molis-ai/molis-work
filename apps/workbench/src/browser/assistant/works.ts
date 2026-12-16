@@ -12,6 +12,7 @@ interface Options {
   session: Session;
   reload: () => Promise<void>;
   poll: () => void;
+  streaming: () => boolean;
   paintList: () => void;
   paintAim: (sync?: boolean) => void;
   info: ReturnType<typeof createInfo>;
@@ -19,7 +20,7 @@ interface Options {
 }
 
 export function createWorks({
-  api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading,
+  api, host, island, input, remember, session, reload, poll, streaming, paintList, paintAim, info, heading,
 }: Options) {
   // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and a change the Home said
   // ask for the same list. A caller after a change of its own (fresh) waits for one read that starts after it, shared by every such caller.
@@ -52,12 +53,12 @@ export function createWorks({
       session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-      if (session.curId && !session.works.some((work) => work.work_id === session.curId)) { session.curId = null; remember(); session.view = null; }
+      if (session.curId && !session.works.some((work) => work.work_id === session.curId)) { session.curId = null; remember(); session.view = null; poll(); }
       // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
       const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
       if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }
       const currentWork = session.curId ? session.works.find((work) => work.work_id === session.curId) : null;
-      if (currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
+      if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
         queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
       }
       paintList(); paintAim(); info.paintSum(); heading.drawHead();

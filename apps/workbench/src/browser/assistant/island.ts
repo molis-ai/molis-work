@@ -8,7 +8,7 @@ import { createComposer } from "./composer.js";
 import { createConnection } from "./connection.js";
 import { createConversation } from "./conversation.js";
 import { createDrafts } from "./drafts.js";
-import { createFollower } from "./follow.js";
+import { followWork } from "./follow-work.js";
 import { createHead } from "./head.js";
 import { createInfo } from "./info.js";
 import { createLayout } from "./layout.js";
@@ -31,7 +31,7 @@ import { createSubtaskEntry } from "./subtask-entry.js";
 import { createSummary } from "./summary.js";
 import { createThreadReply } from "./thread-reply.js";
 import type {
-  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Problem, Round,
+  Host, Session, Selection, Display, Editor, Tray, Api, Project, Store, Subject, View, Round,
 } from "./types.js";
 import { createWorkItem } from "./work-item.js";
 import { createWorks } from "./works.js";
@@ -106,7 +106,8 @@ export function createAssistant(host: Host) {
     if (sync) composer.syncComposer();
   };
 
-  keyless?.addEventListener?.("change", () => paintAim());
+  const lifetime = new AbortController();
+  keyless?.addEventListener?.("change", () => paintAim(), { signal: lifetime.signal });
   const remember = () => store.set(scoped("current"), session.curId);
 
   // Events opened here, and the one the conversation is about (specs/work-line §4.4; see head.ts).
@@ -125,7 +126,6 @@ export function createAssistant(host: Host) {
     thread.querySelectorAll<HTMLElement>(":scope > [data-round], :scope > .assistant-problem").forEach((node) => node.remove());
     thread.querySelectorAll<HTMLElement>(":scope > [data-review]").forEach(conversation.removeReview);
     renderer.render(); layout.paintLayout();
-    if (panel) { panel.removeAttribute("data-arrive"); void panel.offsetWidth; panel.setAttribute("data-arrive", ""); }
     if (id) { notifications.seeOpenWork(); await reload(); poll(); }
   };
 
@@ -204,24 +204,33 @@ export function createAssistant(host: Host) {
     if (open) { paintList(); (workNav.querySelector<HTMLElement>("[aria-current]") || workNav.querySelector("button"))?.focus(); listing.loadWorks(); }
   };
   /* ─── Keeping up with a running work ───────────────────────────────────── */
-  const reload = async () => {
-    if (!session.curId) return;
-    const id = session.curId;
-    try { const next = await api("/works/" + encodeURIComponent(id)); if (id === session.curId) { session.view = next; void choices.ensureExecutors(); renderer.render(); } }
-    catch (error) {
+  const offline = el("div", "assistant-muted");
+  offline.setAttribute("role", "status");
+  offline.append(document.createTextNode(readText("workbench.assistant-stream.offline")));
+  const retry = el("button", "mw-btn mw-btn--ghost mw-btn--sm", readText("workbench.assistant-stream.refresh"));
+  retry.type = "button";
+  retry.onclick = () => follower.retry();
+  offline.append(retry);
+  const follower = followWork({
+    thread, route: host.route, session, get: getWork, live: isLive, failed: showError,
+    snapshot() { void choices.ensureExecutors(); renderer.render(); },
+    changed: (...args) => renderer.renderLive(...args),
+    board: state => { session.board = state; },
+    offline(lost) { if (lost) thread.append(offline); else offline.remove(); },
+    removed(id) {
       if (id !== session.curId) return;
-      if ((error as Problem).code === "assistant.not_found") { session.curId = null; remember(); session.view = null; renderer.render(); return; }
-      showError(error);
-    }
-  };
-  // A work is followed while it, its last round (stopped, the work answers before the round has ended) or a sub-task it handed out is live.
-  const followed = (seen: View) => isLive(seen.work.state) || /^(starting|running|compacting)$/.test(seen.rounds?.at(-1)?.phase || "") || (seen.delegated || []).some((child) => !child.taken_back && isLive(child.state)) || (seen.sdk_subtasks?.children || []).some(child => child.state === "running");
-  const follower = createFollower({ route: host.route, followed, current: () => session.curId, show: (next) => { session.view = next; renderer.render(); },
-    onMissing: (id) => { if (session.curId === id) { session.curId = null; remember(); session.view = null; renderer.render(); } } });
-  const poll = () => { if (session.curId && session.view && session.view.work.work_id === session.curId && followed(session.view)) follower.follow(session.curId); else follower.stop(); };
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); listing.loadWorks(); } });
-  // Another window may have changed this work (a mode, a new round): coming back to this one reads it again.
-  window.addEventListener("focus", () => { if (!document.hidden && session.curId) reload().then(poll); });
+      session.works = session.works.filter(work => work.work_id !== id);
+      void showWork(null);
+      showError(new Error(readText("workbench.assistant-stream.closed")));
+    },
+  });
+  const { reload, sync: poll } = follower;
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) { if (!follower.streaming()) void reload(); void listing.loadWorks(); }
+  }, { signal: lifetime.signal });
+  window.addEventListener("focus", () => {
+    if (!document.hidden && session.curId && !follower.streaming()) void reload();
+  }, { signal: lifetime.signal });
   // The works change in the Assistant's store, which says so on the shell's one event stream (an attention frame of no one project);
   // the list is read again then, while the panel shows, or once when it opens next. Nothing is polled.
   let worksStale = false, worksLost = false;
@@ -297,7 +306,7 @@ export function createAssistant(host: Host) {
     thread, session, heading,
   });
   const listing = createWorks({
-    api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading,
+    api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, streaming: follower.streaming,
   });
   const notifications = createNotices({
     conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer,
@@ -411,7 +420,8 @@ export function createAssistant(host: Host) {
     if (Number.isFinite(at) && Date.now() - at > RESTING_MS) void switchTo(null);
   };
   // Opening the panel shows the conversation first; a narrow panel's drawer waits to be asked for.
-  if (panel && "MutationObserver" in window) new MutationObserver(() => {
+  if (panel && "MutationObserver" in window) {
+    const observer = new MutationObserver(() => {
     if (!panel.hidden && !layout.spacious()) display.drawerOpen = false;
     layout.paintLayout();
     // What goes with the next message stands over the input while the conversation is open: drawn as it opens, not at the next
@@ -419,7 +429,10 @@ export function createAssistant(host: Host) {
     materials.paintMats();
     if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
     else { void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
-  }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    });
+    observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
+    watchers.push(observer);
+  }
   // The list of works is a dropdown under the conversation's head: a click anywhere else in the panel puts it away.
   panel?.addEventListener("pointerdown", (event) => {
     if (workNav && !workNav.hidden && event.target instanceof Element && !workNav.contains(event.target) && !worksToggle?.contains(event.target)) setWorks(false);
@@ -428,7 +441,7 @@ export function createAssistant(host: Host) {
   // The pill names what the page on show would bring, so it follows the page: another object, another surface.
   let materialsFrame = 0;
   const repaintMaterials = () => { if (!materialsFrame) materialsFrame = requestAnimationFrame(() => { materialsFrame = 0; materials.paintMats(); }); };
-  document.addEventListener("molis-work:place-changed", repaintMaterials);
+  document.addEventListener("molis-work:place-changed", repaintMaterials, { signal: lifetime.signal });
   if ("MutationObserver" in window) {
     const targets = [document.querySelector<HTMLElement>("[data-tab-panes]"), document.getElementById("side-panel"), document.querySelector<HTMLElement>(".chooser")].filter(target => target !== null);
     for (const target of targets) {
@@ -481,5 +494,5 @@ export function createAssistant(host: Host) {
       if (panel && !panel.hidden) void choices.ensureExecutors();
     },
     executors: () => (choices.projectExecutors()),
-    dispose: () => { subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill(); document.removeEventListener("molis-work:attention", heading.placedMoved); follower.stop(); kit.retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer.destroyComposer(); } };
+    dispose: () => { subtasks.disposeSubtask(); choices.disposeChoosers(); workItem.disposeWorkItemPill(); document.removeEventListener("molis-work:attention", heading.placedMoved); lifetime.abort(); follower.dispose(); kit.retries.stop(); worksStream?.close(); cancelAnimationFrame(materialsFrame); watchers.forEach((watcher) => watcher.disconnect()); composer.destroyComposer(); } };
 }

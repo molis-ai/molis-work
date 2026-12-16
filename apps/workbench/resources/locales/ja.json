@@ -25,6 +25,8 @@
     "workbench.assistant-source.unavailable": "原文を表示できません。提供元とアクセス権を確認してください。",
     "workbench.assistant-source.changed": "原文の版が変わりました。資料を選び直してください。",
     "workbench.assistant-source.external": "外部の会話の原文は送信時のみ使用し、保存していません。",
+    "workbench.assistant-stream.offline": "進捗を更新できません。再接続中です。",
+    "workbench.assistant-stream.refresh": "今すぐ再接続",
     "workbench.assistant-stream.closed": "会話が閉じられたか、閲覧権限が変更されました。一覧から開き直してください。",
     "workbench.assistant-source.loading": "原文を読み込み中…",
     "workbench.assistant-source.open": "原文を開く",

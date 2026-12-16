@@ -54,6 +54,7 @@ export interface Host {
 export type Question = AssistantRound["awaiting_input"][number] & { html: string; from_composer?: boolean; draft_from_composer?: string };
 export type Review = AssistantPendingReview & { html: string };
 export type Card = AssistantCard & { html: string };
+export type StableReply = import("@molis-ai/molis-work-plugin-sdk/page-globals").StreamTextOptions["stable"];
 export type Round = Omit<AssistantRound, "turns" | "awaiting_input"> & {
   turns: (AssistantRound["turns"][number] & { html?: string })[];
   awaiting_input: Question[];
@@ -71,6 +72,7 @@ export interface Problem extends Error {
   body?: { recovery?: string; details?: { errors?: Record<string, string>; action?: string; work?: AssistantWork; unreadable?: { material_id: string; reason: string }[] } };
 }
 export interface Session {
+  board?: import("@molis-ai/molis-work-plugin-sdk/ui").ConversationBoardState;
   project: Project | null;
   works: AssistantWork[];
   curId: string | null;

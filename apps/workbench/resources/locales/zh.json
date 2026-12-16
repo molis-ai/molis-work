@@ -25,6 +25,8 @@
     "workbench.assistant-source.unavailable": "当前无法查看这份原件，请检查来源和访问权限。",
     "workbench.assistant-source.changed": "原件版本已变化，请重新选择材料。",
     "workbench.assistant-source.external": "外部会话的原文只在发送时使用，未保存。",
+    "workbench.assistant-stream.offline": "暂时无法更新进度，正在重新连接。",
+    "workbench.assistant-stream.refresh": "立即重连",
     "workbench.assistant-stream.closed": "这段对话已关闭或没有查看权限。请从对话列表重新打开。",
     "workbench.assistant-source.loading": "正在读取原文…",
     "workbench.assistant-source.open": "打开原件",

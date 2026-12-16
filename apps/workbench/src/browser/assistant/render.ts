@@ -8,7 +8,7 @@ import type { createSideKit } from "./side-kit.js";
 import type { createSidePath } from "./side-path.js";
 import { el, keyed, placer } from "./stage.js";
 import type { createSummary } from "./summary.js";
-import type { ReadText, Host, Session, Round, View, Api, PositionList, Put, Problem } from "./types.js";
+import type { ReadText, Host, Session, Round, StableReply, View, Api, PositionList, Put, Problem } from "./types.js";
 
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
@@ -223,5 +223,17 @@ export function createRender({
   const clearObjects = () => conversationObjects?.clear();
   const updateObjects = () => { void conversationObjects?.update(false); };
 
-  return { render, clearObjects, updateObjects };
+  const renderLive = (round: Round, textOnly: boolean, stable: StableReply) => {
+    const work = session.view?.work;
+    if (!work || work.work_id !== session.curId) return;
+    if (!textOnly || !conversation.appendReply(work, round, stable)) conversation.renderRound(work, round, true);
+    if (!textOnly) {
+      receipts.paint(round);
+      heardReply(work);
+      info.paintSum();
+    }
+    if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
+    else if (!session.unseen) { session.unseen = true; heading.paintJump(); }
+  };
+  return { render, renderLive, clearObjects, updateObjects };
 }

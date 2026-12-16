@@ -211,9 +211,11 @@ export function createComposer({
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor };
     const before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
+    const settleChoice = receipts.submitted();
     editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
       const outcome = await submit(sent, before, projectOnce);
+      if (outcome.state !== "unknown") settleChoice(outcome.state === "sent");
       const settleProjectSend = async () => {
         if (!projectOnce) return;
         if (session.currentWorkItem?.id === projectOnce.id) {
@@ -226,8 +228,9 @@ export function createComposer({
         }
       };
       if (outcome.state === "sent") await settleProjectSend();
-      if (projectOnce && outcome.state === "unknown") return { ...outcome, check: async () => {
+      if (outcome.state === "unknown") return { ...outcome, check: async () => {
         const state = await outcome.check();
+        if (state !== "unknown") settleChoice(state === "sent");
         if (state === "sent") await settleProjectSend();
         return state;
       } };
@@ -281,6 +284,7 @@ export function createComposer({
       draftHere = drafts.draftAdapters.get(mountedFor)!;
     } else draftHere = drafts.draftFor(session.curId);
     materials.bindDraft(draftHere);
+    receipts.bind(display.discussionMode ? null : draftHere);
     painted = shown();
     // The SDK keys retained attachments and unconfirmed sends by adapter identity.
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
@@ -290,7 +294,8 @@ export function createComposer({
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
-      required: () => !display.discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
+      required: () => !display.discussionMode && receipts.expired() ? readText("workbench.assistant-send.review-target")
+        : !display.discussionMode && getWork()?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : !String(input.value || "").trim() ? readText("workbench.assistant-composer.write-something-first") : null,
       stop: () => control("stop"),
       submit: sendNow });
     const work = getWork(); composer!.setRunning(!display.discussionMode && Boolean(work && isLive(work.state)));
@@ -334,6 +339,7 @@ export function createComposer({
   };
   async function submit(sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> {
     const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fills.get(into.pending_id);
+    if (into && !fill) return { state: "failed", message: readText("workbench.assistant-send.review-target") };
     if (fill && sent.materials.length) return { state: "failed", message: readText("workbench.assistant-composer.this-questionnaire-field-accepts-text-only-remove-the") };
     if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(() => { host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press")); return { state: "sent" }; }, (error) => ({ state: "failed", message: error.message }));
     const { materials, over, positions } = upload.take(sent.materials);
@@ -393,6 +399,11 @@ export function createComposer({
     if (display.presentation?.on) { display.presentation.set(false); island.querySelector<HTMLElement>("[data-assistant-expand]")?.focus(); }
     else { setPanel(false); input.focus(); }
   });
+  const rememberChoice = (event: Event) => {
+    if (!editorState.boundPage && !display.discussionMode) receipts.edit(Boolean(input.value), event.type === "molis-work:composer-draft-restored");
+  };
+  input.addEventListener("input", rememberChoice);
+  input.addEventListener("molis-work:composer-draft-restored", rememberChoice);
   const destroyComposer = () => composer?.destroy();
   const getDraft = () => draftHere;
 

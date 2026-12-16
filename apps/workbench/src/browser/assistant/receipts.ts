@@ -1,5 +1,6 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InputReceipts, InputReceiptTurn } from "@molis-ai/molis-work-design-system";
+import type { Draft } from "./drafts.js";
 import type { Api, Problem, Put, ReadText, Round, View } from "./types.js";
 
 export const createReceipts = ({
@@ -14,9 +15,27 @@ export const createReceipts = ({
     return found ? { ...found, run_id: round!.run_id } : null;
   };
   const first = () => ask?.draft_from_composer ? "draft" : "answer";
-  // The chip above the input: its words are the choice the next Send makes, and one click switches to the other.
-  const label = () => { chip.textContent = readText(CHOICES[choice]); chip.title = readText(NEXT[choice === "steer" ? first() : "steer"]); };
-  chip.addEventListener("click", () => { choice = choice === "steer" ? first() : "steer"; label(); });
+  // Only an empty editor defaults to a new question. An answer already
+  // being written stays bound to the exact question the person saw.
+  const writing = new WeakMap<Draft, { id: string; choice: keyof typeof CHOICES }>();
+  let draft: Draft | null = null;
+  const expired = () => {
+    const selected = draft && writing.get(draft);
+    return Boolean(selected && selected.choice !== "steer" && selected.id !== asked);
+  };
+  const label = () => {
+    const changed = expired();
+    chip.hidden = !ask && !changed;
+    if (chip.hidden) return;
+    chip.textContent = changed ? readText("workbench.assistant-send.question-changed") : readText(CHOICES[choice]);
+    chip.title = readText(NEXT[!changed && choice === "steer" ? first() : "steer"]);
+  };
+  const select = () => { choice = (draft && writing.get(draft))?.choice ?? first(); label(); };
+  chip.addEventListener("click", () => {
+    choice = !expired() && choice === "steer" ? first() : "steer";
+    if (draft && writing.has(draft)) writing.set(draft, { id: asked, choice });
+    label();
+  });
   const lost = (error: Problem) => { throw error.code === UI_HOST_CLIENT_CODES.outcomeUnknown ? new Error(readText("workbench.assistant-send.not-confirmed-connection-dropped-reply-couldn-t-be")) : error; };
   const act = (round: Round | null | undefined) => round && round.run_id ? {
     withdraw: (input_id: string) => api("/works/" + encodeURIComponent(work()!) + "/control", "POST", { kind: "withdraw", run_id: round!.run_id, input_id }).then(() => "", lost).finally(reload),
@@ -32,17 +51,41 @@ export const createReceipts = ({
       if (drawn && drawn !== line) drawn.remove();
       line.dataset.entry = key; put(line);
     },
-    /** Reads the round's question the composer can answer or fill; a new one starts at its default, and the chip shows only then. */
+    bind(next: Draft | null) { draft = next; select(); },
+    edit(hasText: boolean, restored = false) {
+      if (!draft) return;
+      if (!hasText) {
+        const wasExpired = expired();
+        writing.delete(draft);
+        if (!ask || wasExpired) select();
+        return;
+      }
+      if (!writing.has(draft)) {
+        writing.set(draft, { id: asked, choice: ask && !restored ? choice : "steer" });
+        select();
+      }
+    },
+    submitted() {
+      const owner = draft, editing = owner && writing.get(owner);
+      if (owner) writing.delete(owner);
+      return (sent: boolean) => {
+        if (!owner || !editing || writing.has(owner)) return;
+        if (!sent) writing.set(owner, editing);
+        if (owner === draft) select();
+      };
+    },
+    expired,
+    /** Reads the round's question the composer can answer or fill. */
     paint(round?: Round | null) {
       ask = question(round); const id = ask ? ask!.run_id + ":" + ask!.pending_id + ":" + ask!.pending_revision : "";
-      if (id !== asked) { asked = id; choice = first(); label(); }
-      chip.hidden = !ask;
+      if (id !== asked) { asked = id; select(); }
+      else if (!ask && !expired()) chip.hidden = true;
     },
     /** What the next Send does while the chip shows; nothing otherwise (the words go to the round as a supplement). */
-    target: () => chip.hidden || choice === "draft" ? undefined : choice,
+    target: () => chip.hidden || expired() || choice === "draft" ? undefined : choice,
     answerTo: () => ({ run_id: ask!.run_id, pending_id: ask!.pending_id, pending_revision: ask!.pending_revision! }),
     /** The question whose draft the next Send fills instead. */
-    into: () => !chip.hidden && choice === "draft" ? ask : null,
+    into: () => !chip.hidden && !expired() && choice === "draft" ? ask : null,
     /**
      * After the rounds are drawn: what is still open in the work (the tray; its queue left out when not read), then the
      * work's delivery note.

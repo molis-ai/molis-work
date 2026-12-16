@@ -197,7 +197,11 @@ export function createSend({
       const target = receipts.target();
       if (target) body.target = target;
       if (target === "answer") body.answer_to = receipts.answerTo();
-      if (target !== "answer" && extra.delivery && extra.delivery !== "next-boundary") body.delivery = extra.delivery;
+      if (target !== "answer" && (target === "steer" || extra.delivery)) {
+        const run = session.view?.work.work_id === body.work_id && session.view.rounds.at(-1)?.run_id;
+        if (run) body.steer_run_id = run;
+        if (extra.delivery && extra.delivery !== "next-boundary") body.delivery = extra.delivery;
+      }
     } else {
       body.scope = choices.selectedPartition();
       if (body.scope === session.project?.id && session.currentWorkItem) body.work_item_id = session.currentWorkItem.id;

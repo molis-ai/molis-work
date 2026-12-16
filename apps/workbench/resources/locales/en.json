@@ -18,6 +18,7 @@
     "workbench.assistant-process.delegates-directory": "Available delegates",
     "workbench.assistant-process.missing-source": "The original couldn’t be found. Check its location or attach it again.",
     "workbench.assistant-process.denied-source": "Read access is missing. Request access or attach a copy you can open.",
+    "workbench.assistant-send.question-changed": "Question changed. Switch to a follow-up",
     "workbench.assistant-send.review-target": "The question changed. Check where to send your draft.",
     "workbench.assistant-send.run-changed": "The turn changed. Your message was not sent. Review it before sending.",
     "workbench.assistant-send.checking": "Checking…",

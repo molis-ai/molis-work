@@ -27,6 +27,7 @@ function page(reply: (path: string, body: Record<string, unknown>) => Promise<un
   const api = (path: string, method: string, body: Record<string, unknown>) => { calls.push([path, method, body]); return reply(path, body); };
   const ui = assistantModule("receipts", { Error, encodeURIComponent }).createReceipts({ readText: pageText("zh"), shared, chip, api, work: () => "work 1", reload: () => { reloads++; } }) as {
     line(thread: Node, node: Node, put: (node: Node) => void, turn: object, round: object): void; paint(round: object | undefined): void; target(): string | undefined; answerTo(): { run_id: string; pending_id: string; pending_revision: number }; into(): { pending_id: string; draft_from_composer?: string } | null;
+    bind(owner: object): void; edit(hasText: boolean, restored?: boolean): void; expired(): boolean;
     after(thread: Node, put: (node: Node) => void, view: object | null): void;
   };
   const put = (node: Node) => { if (node.parent !== thread) { node.parent = thread; thread.children.push(node); } };
@@ -64,6 +65,30 @@ test("RC-14: the chip shows only while the round waits on its one free-text ques
   assert.equal(chip.hidden, true, "a question the Host does not mark from_composer is answered on its own card (D34)");
   ui.paint(undefined);
   assert.equal(ui.target(), undefined);
+});
+
+test("CUI-17: a new question cannot take a drafted supplement or an answer to a previous revision", () => {
+  const { ui, chip } = page();
+  const a = {}, b = {};
+  ui.bind(a); ui.paint(running); ui.edit(true);
+  ui.paint(asking());
+  assert.equal(ui.target(), "steer");
+  chip.click(); assert.equal(ui.target(), "answer");
+  ui.bind(b); ui.paint(running); ui.edit(true);
+  ui.bind(a); ui.paint(asking(2));
+  assert.equal(ui.expired(), true);
+  assert.equal(ui.target(), undefined);
+  assert.equal(chip.hidden, false);
+  chip.click(); assert.equal(ui.expired(), false); assert.equal(ui.target(), "steer");
+  chip.click(); assert.equal(ui.target(), "answer");
+  assert.equal(ui.answerTo().pending_revision, 2);
+  ui.paint(running);
+  assert.equal(ui.expired(), true);
+  ui.edit(false);
+  assert.equal(ui.expired(), false);
+  assert.equal(chip.hidden, true);
+  ui.bind(b); ui.paint(asking(2));
+  assert.equal(ui.target(), "steer");
 });
 
 test("AC-03, R4: a questionnaire with its text question among others starts the chip at writing into that field; Send then targets nothing, and one click switches to adding to the round", () => {

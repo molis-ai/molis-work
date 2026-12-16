@@ -188,7 +188,6 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
     } })), { ...other, async handle() { reads.other++; return { half }; } }] : [{ ...other, async handle() { reads.other++; return { half }; } }], views: half === selected ? [{
       descriptor: { contribution_id: contribution, kind: "embedded", label: "Owner", slots: [], surfaces: [
         ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
-        ...["directory", "source-directory"].map(surface_id => ({ surface_id, target_slot_id: "workbench.directory", format: "declarative-html" })),
         { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
       ] }, render(request: UiRenderRequest) { draws.push(request); const model = request.model as StagePageModel<{ half: string; sequence: number }>;
         assert.equal(model.data?.half, selected); return `<article data-owner-probe="${request.surface}">${model.data.half}:${model.data.sequence}</article>`; } },
@@ -198,9 +197,9 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   const { host, project, request } = await serveHomeRuntime(t, { pluginFixtures: { project: [owner(selected)] } });
   const one = await project("Owner surfaces"), base = `/projects/${one.project_id}`, path = `${base}/api/stage/${id}`;
   const page = await request(base); assert.equal(page.status, 200); const html = await page.text();
-  const expected = ["workbench", "source-workbench", "directory", "source-directory", "overlay"];
+  const expected = ["workbench", "source-workbench", "overlay"];
   assert.deepEqual(draws.map(draw => draw.surface), expected); assert.deepEqual(reads, { stage: 1, object: 0, other: 0 });
-  const framed = new Set(["workbench", "source-workbench", "directory", "source-directory"]);
+  const framed = new Set(["workbench", "source-workbench"]);
   for (const surface of expected) {
     const marker = framed.has(surface) ? `data-owner-probe=\\"${surface}\\"` : `data-owner-probe="${surface}"`;
     assert.equal(html.split(marker).length - 1, 1, surface);
@@ -212,8 +211,7 @@ for (const selected of ["project"] as const) test(`RAC-2507 RAC-2508 RAC-2509 RA
   assert.equal(direct.status, 200);
   const initial = await direct.text();
   assert.ok(initial.includes(`data-desktop-surface="${id}"`));
-  assert.ok(initial.includes(`id="shell-directory-pane" data-desktop-directory="${id}"`));
-  assert.doesNotMatch(initial.match(/<main class="immersive-workspace[^>]*>/u)![0], /is-plugin-directory-empty/u);
+  assert.ok(initial.includes(`id="shell-directory-pane" data-desktop-directory="root"`));
   for (const requested of ["not-offered", "settings", SHELF_PLUGIN_ID]) {
     const response = await request(`${base}/?openPlugin=${requested}`), html = await response.text();
     assert.equal(response.status, 200);

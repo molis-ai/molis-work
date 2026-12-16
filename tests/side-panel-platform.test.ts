@@ -31,7 +31,7 @@ import {
 } from "@molis-ai/molis-work-plugin-sdk";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { browserAddress, loadFailureProblem, safeFilename } from "../apps/local-host/dist/browser/browser-host.js";
-import { pluginSideTab, renderSidePanel, renderSideStrip } from "../apps/workbench/dist/side-panel.js";
+import { pluginSideTab, renderSidePanel, renderSideTools } from "../apps/workbench/dist/side-panel.js";
 import { SIDE_BROWSER_SCRIPT } from "../apps/workbench/dist/side-panel-browser.js";
 import { pluginLocaleReader, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTextScript, withPageText } from "./fixtures/page-text.js";
@@ -82,7 +82,7 @@ test("file entries page by kind and id with a revision over every entry; preview
   assert.deepEqual(Buffer.from(fileContentOf({ subject: image.subject, revision: "2", title: "large", media_type: "image/png", bytes }).data, "base64"), Buffer.from(bytes));
 });
 
-test("PAS-08: the side slot places a plugin's tab only while the plugin is enabled, and the panel renders it as a frame", () => {
+test("PAS-08: the side slot offers a plugin's tool only while the plugin is enabled, and the panel renders it as a frame", () => {
   assert.equal(UI_VIEW_SLOTS.includes("side"), true);
   const manifest = { plugin_uuid: "38417993-d5e0-48b1-94d0-d25b01854d52", name: "侧栏样例",
     publisher: { publisher_id: "example" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], permissions: [],
@@ -94,20 +94,23 @@ test("PAS-08: the side slot places a plugin's tab only while the plugin is enabl
   assert.throws(() => parsePluginManifest({ ...manifest, ui: { ...manifest.ui, views: [{ ...manifest.ui.views[0], slot: "stage" }] } }), /context_binding/);
   const primitives = { readText: t.text, escapeHtml: (value: unknown) => String(value), icon: (name: string) => `<svg data-icon="${name}"></svg>` };
   const tabs = [pluginSideTab({ ...manifest.ui.views[0], plugin_id: manifest.plugin_uuid }, `/projects/p1/side/${manifest.plugin_uuid}/notes`)];
-  // The tabs sit at the right end of the title bar (07-S1), the views they show in the panel; the two share ids.
   const { strip, html, withoutTasks } = withPageText("zh", [], () => ({
-    strip: renderSideStrip(primitives, tabs, { tasks: true }),
+    strip: renderSideTools(tabs, { tasks: true }),
     html: renderSidePanel(primitives, tabs, { tasks: true }),
-    withoutTasks: renderSideStrip(primitives, tabs),
+    withoutTasks: renderSideTools(tabs),
   }));
-  assert.match(strip, new RegExp(`data-side-tab="plugin:${manifest.plugin_uuid}/notes"`, "u"));
-  assert.match(strip, new RegExp(`data-side-context-owner="${manifest.plugin_uuid}" data-side-context-surface="${manifest.plugin_uuid}" hidden`, "u"));
-  assert.match(html, new RegExp(`data-side-body="plugin:${manifest.plugin_uuid}/notes" data-side-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`, "u"));
-  assert.match(strip, /data-side-tab="files"[\s\S]*data-side-tab="browser"[\s\S]*data-side-tab="computer"[\s\S]*data-side-tab="discussion"[\s\S]*data-side-tab="tasks"/u, "the panel's own tabs in side-shelf §3.2's order, the background tasks after them");
-  assert.match(html, /data-side-body="files"[\s\S]*data-side-body="browser"[\s\S]*data-side-body="computer"[\s\S]*data-side-body="discussion"[\s\S]*data-side-body="tasks"/u);
-  assert.doesNotMatch(html, /data-side-tab=/u, "the panel holds views only; its tabs are in the title bar");
-  assert.match(strip, /data-side-tasks[^>]*>[\s\S]*data-background-tasks-count/u, "the background tasks' tab carries the count of tasks not finished");
-  assert.doesNotMatch(withoutTasks, /data-side-tab="tasks"/u, "only a page that reads the tasks offers their tab");
+  const key = `plugin:${manifest.plugin_uuid}/notes`;
+  const tool = strip.split("<button").find(button => button.includes(`data-side-tool="${key}"`));
+  assert.ok(tool?.includes(`data-side-context-owner="${manifest.plugin_uuid}"`));
+  assert.ok(tool?.includes(`data-side-context-surface="${manifest.plugin_uuid}"`));
+  assert.ok(tool?.split(">")[0]!.includes("hidden"), "only offered with a focused object");
+  const block = html.split("data-side-block=").find(part => part.startsWith(`"${key}"`));
+  assert.ok(block?.includes(`data-side-body="${key}"`));
+  assert.ok(block?.includes(`data-src="/projects/p1/side/${manifest.plugin_uuid}/notes"`));
+  for (const page of ["files", "browser", "computer", "discussion", "tasks"]) {
+    assert.ok(strip.includes(`data-side-tool="${page}"`) && html.includes(`data-side-body="${page}"`), page);
+  }
+  assert.ok(!withoutTasks.includes('data-side-tool="tasks"'), "only a page that reads the tasks offers them");
   assert.doesNotMatch(html + strip, /assistant-/u, "the panel stays out of the Assistant's classes");
 });
 

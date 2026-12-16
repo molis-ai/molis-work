@@ -58,7 +58,7 @@ import {
 } from "./run-start.js";
 
 export { AgentReviewQueue, assertPluginReviewHeld, isPluginOperationReview, pluginOperationOf, type RecoveryObserver, type ReviewAuthority, type DecisionOwner } from "./reviews.js";
-export { commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
+export { mcpToolTarget, commandPermission, folderWritePermission, surfacePermission, type CommandFacts, type ReviewPermission } from "./review-permissions.js";
 export type { PluginOperationIntent, ProloguePluginOperationPort } from "./adapters/prologue-plugin-operations.js";
 export { isValidStoryPoints } from "./execution-plan.js";
 export { applyUnknownCommandOutcomes, computeWeightedStepBoardProgress } from "./adapters/prologue-plan-progress.js";

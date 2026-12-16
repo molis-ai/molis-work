@@ -8,6 +8,11 @@ import { SERVICE_CONNECTION_ITEM_STYLES, SERVICE_CONNECTION_USES_STYLES } from "
 const ITEM_ROW = "[data-connectors-settings] .settings-connection-item > .settings-connection-row";
 
 export const CONNECTOR_EXPERIENCE_STYLES = `${SERVICE_CONNECTION_ITEM_STYLES}${SERVICE_CONNECTION_USES_STYLES}
+  .mcp-permissions { display: grid; gap: 6px; overflow-wrap: anywhere; }
+  .mcp-permissions h4 { margin: 12px 0 0; font: inherit; font-weight: var(--weight-control); }
+  .mcp-permissions small { color: var(--muted); }
+  .mcp-permissions [data-mcp-saved] > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .mcp-permissions .mw-well { padding: 12px; border-radius: var(--r-row); }
   .settings-connector-tools { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 12px 16px; }
   .settings-connector-tools > .settings-connector-search { flex: 1 1 240px; }
   .settings-connector-tools > .settings-connector-view { margin-inline-start: auto; }

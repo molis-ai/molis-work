@@ -12,6 +12,15 @@ export const CONNECTOR_PROVIDER_ID = "system.connectors";
 /** The Host registers each Home MCP connection as its own provider so reviews resolve the original connection. */
 export const CONNECTOR_MCP_PROVIDER_PREFIX = CONNECTOR_PROVIDER_ID + "#mcp:";
 
+/** Person-only view of one MCP connection. Tool names come from the published catalog, never from a grant id. */
+export interface McpTrustDetails {
+  enabled: boolean;
+  identity: string;
+  reads: string[];
+  remembered: { tool: string; grants: string[] }[];
+  ask: string[];
+}
+
 export interface SourceMaterial {
   readonly text: string;
   readonly content_type: string;

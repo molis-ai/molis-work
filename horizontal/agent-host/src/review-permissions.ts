@@ -74,16 +74,23 @@ function requiredShape(root: Record<string, unknown>) {
   return { shape, references: [...references], resolved };
 }
 
+/** Settings and the review card must agree on which grants still apply after a server refresh. */
+export function mcpToolTarget(facts: AgentMcpToolFacts) {
+  const { server, tool, connection_identity: identity } = facts;
+  const required = requiredShape(facts.input_schema);
+  const digest = createHash("sha256").update(canonicalJsonText([identity, required], "null")).digest("hex");
+  return { key: capability.mcpTool(server, `${tool}#${digest}`), resolved: required.resolved };
+}
+
 export function mcpToolPermission(owner: { project_id: string; plugin_id: string }, facts: AgentMcpToolFacts,
   rulesAllowed: boolean, trustedRead: boolean): ReviewPermission {
   const { server, tool, scope, connection_identity: identity, annotations } = facts;
-  const required = requiredShape(facts.input_schema);
-  const digest = createHash("sha256").update(canonicalJsonText([identity, required], "null")).digest("hex");
+  const target = mcpToolTarget(facts);
   const effect = mcpToolEffect(annotations, trustedRead);
   // C-08. An explicit destructive operation or outbound send still needs the person's confirmation.
-  const remember = rulesAllowed && required.resolved && effect !== "read" && effect !== "external_send"
+  const remember = rulesAllowed && target.resolved && effect !== "read" && effect !== "external_send"
     && annotations?.destructiveHint !== true && annotations?.openWorldHint !== true;
-  return { scope, subject: reviewSubject(owner.plugin_id), capability: capability.mcpTool(server, `${tool}#${digest}`), effect,
+  return { scope, subject: reviewSubject(owner.plugin_id), capability: target.key, effect,
     mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
     ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }

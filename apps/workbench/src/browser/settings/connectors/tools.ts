@@ -1,3 +1,4 @@
+import { bindMcpPermissions } from "./mcp-permissions.js";
 import type { Connected } from "./page.js";
 interface CliStatus {
   state: string;
@@ -22,6 +23,7 @@ export function bindTools(context: ConnectionPage) {
     reload,
     connectionPath,
   } = context;
+  bindMcpPermissions(context);
   const connectCli = async (area: HTMLElement) =>
     completed(
       await api<Connected>("methods/cli/connect", protocolBody(area)),

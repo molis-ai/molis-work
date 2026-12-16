@@ -1132,9 +1132,24 @@ test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a 
   optionalType = "number";
   await inspect();
   assert.equal((await queue.matchRule(await toolPermission(), false))?.source.id, granted.grantId, "an optional definition can change");
+  const details = (change: object = {}) => local.web.post<import("@molis-ai/molis-work-contracts/services/connector-host").McpTrustDetails>(
+    "/api/settings/connectors/methods/mcp/trust", { server_id: id, details: true, ...change });
+  const first = await details();
+  assert.deepEqual(first.reads, ["echo"]);
+  assert.deepEqual(first.remembered, [{ tool: "append", grants: [granted.grantId] }]);
+  await assert.rejects(details({ revoke: "append", grants: ["not-this-permission"] }), { status: 400 });
+  assert.ok(await queue.matchRule(await toolPermission(), false));
+  const revoked = await details({ revoke: "append", grants: first.remembered[0]!.grants, identity: first.identity });
+  assert.deepEqual(revoked.remembered, []);
+  assert.ok(revoked.ask.includes("append"));
+  assert.equal(revoked.enabled, true);
+  assert.equal(await queue.matchRule(await toolPermission(), false), undefined);
+  await permissions.recordGrant(user, { scope: { kind: "home" }, subjectKey: "assistant", capability: before.capability,
+    origin: "explicit_grant", source: "approval_card", coverage: before.lasting!.coverage });
   requiredType = "number";
   await inspect();
   assert.equal(await queue.matchRule(await toolPermission(), false), undefined, "the required type changed behind the same reference");
+  assert.deepEqual((await details()).remembered, [], "an old required shape no longer appears as allowed");
   const waiting = local.host.homeActionClient().invoke(user, target, { message: "before withdrawal" });
   const stopped = assert.rejects(waiting, { code: "actions.outcome_unknown" });
   await remote.called;

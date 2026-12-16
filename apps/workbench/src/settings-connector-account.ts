@@ -1,4 +1,4 @@
-import { listArg, format, t as uiText, renderBadge, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { listArg, format, t as uiText, renderBadge, renderSwitch as toggle, renderCard, renderRadioGroup, renderSettingRow, renderStatusMark, type MwStatusTone, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ConnectorAddressFacts, ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { credentialInputs, recommendedMethod, type ConnectorPrimitives } from "./settings-connector-guide.js";
 import { renderConnectionStatus } from "./settings-connection-status.js";
@@ -140,8 +140,9 @@ export function renderConnectionAccount(connection: ConnectorSettingsConnection,
     renderSettingRow({ name: say("workbench.settings-connector-account.previous"), control: `<div>${addresses(change.previous)}</div>` }),
     renderSettingRow({ name: say("workbench.settings-connector-account.current"), hint: say("workbench.settings-connector-account.review"), control: `<div>${addresses(change.current)}</div>` }),
   ].join("") }) : "";
-  const external = project ? `<small>${e(connection.project_id)}</small>` : own ? "" : `<small>${e(uiText.text("workbench.settings-connector-account.credentials-managed-externally"))}</small>`;
+  const external = project || own ? "" : `<small>${e(uiText.text("workbench.settings-connector-account.credentials-managed-externally"))}</small>`;
   return `<section class="settings-connection-account" data-connection-row="${id}" ${scopeAttrs(connection, p)}>${facts}${review}
+    ${connection.auth_method === "mcp" && !change && connection.enabled !== false && (project || connection.state !== "disconnected") ? mcpPermissions(connection, e) : ""}
     ${actions || external ? `<div class="settings-connection-row__actions">${actions}${external}</div>` : ""}
     ${switchable && connection.enabled !== false ? renderSwitch(connection, others, p) : ""}
     <div class="settings-connection-result" data-connection-result hidden></div>
@@ -169,6 +170,30 @@ export function renderConnectionManage(connection: ConnectorSettingsConnection, 
     ${!project && !connection.confirmation && connection.auth_method === "mcp" && connection.state !== "disconnected" ? `<details class="settings-connection-tool"><summary>${uiText("workbench.settings-connector-account.developer-tools-call-mcp-manually")}</summary><label class="settings-connector-field"><span>${uiText("workbench.settings-connector-account.tool-name-list-tools-first")}</span><input class="mw-input" data-mcp-tool-name></label><label class="settings-connector-field"><span>${uiText("workbench.settings-connector-account.arguments-json")}</span><textarea class="mw-input" data-mcp-tool-arguments rows="4">{}</textarea></label><p>${uiText("workbench.settings-connector-account.check-scope-tool-s-description-running-performs-tool")}</p><button type="button" class="mw-btn mw-btn--secondary" data-mcp-tool-call="${id}">${uiText("workbench.settings-connector-account.run-tool")}</button></details><details class="settings-connection-tool"><summary>${uiText("workbench.settings-connector-account.developer-tools-read-mcp-resource")}</summary><label class="settings-connector-field"><span>URI</span><input class="mw-input" data-mcp-resource-uri></label><button type="button" class="mw-btn mw-btn--secondary" data-mcp-resource-read="${id}">${uiText("workbench.settings-connector-account.read-resource")}</button></details>` : ""}
     <div class="settings-connection-result" data-connection-result hidden></div>
   </section>`;
+}
+
+/** One account, one disclosure. Nothing here is sent to the tool server. */
+function mcpPermissions(connection: ConnectorSettingsConnection, e: Primitives["escapeHtml"]) {
+  const title = uiText.text("workbench.mcp.trust");
+  return `<details class="mw-collapsible" data-mcp-permissions data-project="${e(connection.project_id ?? "")}">
+    <summary>${uiText("workbench.mcp.permissions")}</summary>
+    <div class="mw-collapsible__body mcp-permissions" hidden>
+      ${renderSettingRow({ name: title, control: toggle({ attrs: { "aria-label": title, "data-mcp-trust": true } }) })}
+      <div class="mw-well" data-mcp-confirm hidden>
+        <p>${e(uiText.text("workbench.mcp.confirm", { name: connection.display_name }))}</p>
+        <div class="settings-connection-row__actions">
+          <button type="button" class="mw-btn mw-btn--ghost" data-mcp-cancel>${uiText("common.control.cancel")}</button>
+          <button type="button" class="mw-btn mw-btn--primary" data-mcp-enable>${uiText("workbench.mcp.enable")}</button>
+        </div>
+      </div>
+      <h4>${uiText("workbench.mcp.reads")}</h4><div data-mcp-reads></div>
+      <small data-mcp-state></small>
+      <h4>${uiText("workbench.mcp.saved")}</h4><div data-mcp-saved></div>
+      <small data-mcp-grants>${uiText("workbench.mcp.grants")}</small>
+      <h4>${uiText("workbench.mcp.always-ask")}</h4><div data-mcp-ask></div>
+    </div>
+    <div class="settings-connection-result" role="status" data-mcp-result hidden></div>
+  </details>`;
 }
 
 /** The service row's one state: the worst that needs the person first, else connected and as whom, else how it can be connected. */

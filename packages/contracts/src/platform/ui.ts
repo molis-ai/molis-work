@@ -671,6 +671,9 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   /** Public navigation parameters of the enclosing workbench; they grant no action or record access. */
   readonly search?: string;
   readonly view: UiPageView<Element>;
+  readonly messages: UiPageMessages;
+  /** True for a page in the workbench side panel. Placement confers no access. */
+  readonly side: boolean;
   openView(selection: UiViewSelection): void;
   /** Views declaring refresh register their handler at mount and release the subscription with the view. */
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;

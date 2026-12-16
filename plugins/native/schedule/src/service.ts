@@ -41,7 +41,7 @@ export function createScheduleActionPorts(options: {
   };
   const asView = (taskId: string): ScheduleConversationTaskView => {
     const task = getScheduleConversationTask(options.db, taskId);
-    if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+    if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
     return viewOf(task);
   };
   return {
@@ -49,7 +49,7 @@ export function createScheduleActionPorts(options: {
     setEnabled: (jobId, enabled) => {
       const job = options.schedule.get(jobId);
       if (job && isScheduleConversationJob(job)) {
-        throw scheduleErrors.task_invalid("对话任务请用任务自己的开关", { key: "schedule.error.conversation-task-switch" });
+        throw scheduleErrors.task_invalid("A conversation task cannot be toggled as a job", { key: "schedule.error.conversation-task-switch" });
       }
       if (job && enabled) options.reminders?.assertCanEnable(job);
       const operation = setScheduledOperationEnabled(options.db, options.schedule, jobId, enabled);
@@ -57,16 +57,16 @@ export function createScheduleActionPorts(options: {
       return options.schedule.setEnabled(jobId, enabled);
     },
     rescheduleReminder: input => {
-      if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒重新定时入口");
+      if (!options.reminders) throw scheduleErrors.task_invalid("Reminder rescheduling is unavailable", { key: "common.error.invalid" });
       return options.reminders.reschedule(input);
     },
     deleteReminder: input => {
-      if (!options.reminders) throw scheduleErrors.task_invalid("当前宿主未提供提醒删除入口");
+      if (!options.reminders) throw scheduleErrors.task_invalid("Reminder deletion is unavailable", { key: "common.error.invalid" });
       return options.reminders.remove(input);
     },
     listOperations: () => options.operations?.list() ?? [],
     recoverOperation: input => {
-      if (!options.operations) throw scheduleErrors.task_invalid("当前宿主未提供定时操作恢复入口");
+      if (!options.operations) throw scheduleErrors.task_invalid("Scheduled operation recovery is unavailable", { key: "common.error.invalid" });
       return options.operations.recover(input);
     },
     listTasks: subject => listScheduleConversationTasks(options.db, subject).map(viewOf),
@@ -95,7 +95,7 @@ export function createScheduleActionPorts(options: {
     deleteTask(taskId) {
       options.db.transaction(() => {
         const task = getScheduleConversationTask(options.db, taskId);
-        if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+        if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
         deleteScheduleConversationTask(options.db, taskId);
         if (task.job_id && options.schedule.get(task.job_id)) options.schedule.cancel(task.job_id);
       }).immediate();

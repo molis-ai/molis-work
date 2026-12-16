@@ -12,10 +12,12 @@ import test from "node:test";
 // Host's text context installed, as a running Host has it.
 installHostUiText();
 import { AgentHost, AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText, AssistantService, AssistantStore, assistantRoundActions } from "@molis-ai/molis-work-app-local-host";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { openTestHome } from "./fixtures/test-home.js";
 import { crossEntrySchedule as subject, isCrossEntryObject } from "./fixtures/cross-entry-subjects.js";
+import { zh } from "./fixtures/schedule-host.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
 import { answeringEndingReviews } from "./fixtures/ending-review.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
@@ -107,7 +109,16 @@ test("W3-09-1-01 T1/T2 assistant: approved Schedule changes and owner refusals r
   assert.ok(isCrossEntryObject(tool) && tool.name === "change-capability" && typeof tool.id === "string");
   assert.equal(receipt.tool_use_id, tool.id);
   assert.equal(receipt.content, `HOST_RESPONSE_INVALID: ${subject.missing.code}`);
-  assert.ok(!JSON.stringify(network[3]).includes(subject.missing.message));
+  // The model gets the code alone. Check the owner's actual diagnostic and the words shown to the person.
+  const person = await home.host.localPersonContext(project.reference), sent = JSON.stringify(network[3]);
+  await assert.rejects(home.host.actionClient(project.reference).invoke(person, subject.delete, { task_id: "missing" }), error => {
+    assert.ok(error instanceof ActionError);
+    assert.deepEqual([error.code, error.text_key], [subject.missing.code, subject.missing.text_key]);
+    assert.ok(!sent.includes(error.message));
+    assert.ok(!sent.includes(subject.missing.text_key));
+    assert.ok(!sent.includes(zh(subject.missing.text_key)));
+    return true;
+  });
   assert.deepEqual(await home.web.get(subject.path(project.project_id)), facts, "the owner refusal leaves every persisted task unchanged");
   assert.equal(changed.mock.calls.filter(call => call.arguments[0] === "4bf2ba62-9fbf-4992-afb8-a439d8224336" && call.arguments[1] === project.project_id).length, 1);
 });

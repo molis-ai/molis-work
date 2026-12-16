@@ -186,7 +186,7 @@ export function setScheduleConversationTaskEnabled(
   const task = mustGet(db, taskId);
   // A one-off task whose time has passed has nothing left to run; it is given a new time instead (`tasks.update`).
   if (enabled && !task.enabled && task.repeat === "none" && Date.parse(task.run_at ?? "") <= now().getTime()) {
-    throw scheduleErrors.task_invalid("这次的时间已经过了，请改一个新的时间", { key: "schedule.error.reschedule-past" });
+    throw scheduleErrors.task_invalid("One-time task is past due", { key: "schedule.error.reschedule-past" });
   }
   db.prepare("UPDATE schedule_conversation_tasks SET enabled = ?, updated_at = ? WHERE task_id = ?")
     .run(enabled ? 1 : 0, now().toISOString(), task.task_id);
@@ -253,7 +253,7 @@ export function appendScheduleConversationTurn(
   const clock = now().toISOString();
   const text = input.text;
   // Only the person's own turn needs words: an empty answer or a failure with nothing to say is a round the page still names (plugins-10).
-  if (input.kind === "user" && !text.trim()) throw scheduleErrors.task_invalid("对话内容不能为空", { key: "schedule.error.conversation-empty" });
+  if (input.kind === "user" && !text.trim()) throw scheduleErrors.task_invalid("Empty user turn", { key: "schedule.error.conversation-empty" });
   const turnId = `scturn_${randomUUID()}`;
   const important = input.important === true ? 1 : 0;
   const unread = input.mark_unread === true ? 1 : 0;
@@ -288,7 +288,7 @@ export function toScheduleConversationTaskView(
 
 function mustGet(db: ScheduleTaskDatabase, taskId: string): ScheduleConversationTaskRecord {
   const task = getScheduleConversationTask(db, taskId);
-  if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+  if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
   return task;
 }
 
@@ -333,13 +333,13 @@ function toTurn(row: TurnRow): ScheduleConversationTurnRecord {
 
 function normalizeTitle(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) throw scheduleErrors.task_invalid("请填写标题", { key: "schedule.error.title-missing" });
+  if (!trimmed) throw scheduleErrors.task_invalid("Missing task title", { key: "schedule.error.title-missing" });
   return trimmed;
 }
 
 function normalizeInstructions(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) throw scheduleErrors.task_invalid("请填写 Agent 到点要做的说明", { key: "schedule.error.instructions-missing" });
+  if (!trimmed) throw scheduleErrors.task_invalid("Missing task instructions", { key: "schedule.error.instructions-missing" });
   return trimmed;
 }
 
@@ -350,13 +350,13 @@ function normalizeTiming(input: Pick<ScheduleTaskFields, "hour" | "minute" | "re
     return { repeat: "daily", run_at: null, hour: input.hour, minute: input.minute };
   }
   const at = input.run_at ? new Date(input.run_at) : null;
-  if (!at || !Number.isFinite(at.getTime())) throw scheduleErrors.task_invalid("一次性任务要写运行的时间", { key: "schedule.error.once-time-missing" });
+  if (!at || !Number.isFinite(at.getTime())) throw scheduleErrors.task_invalid("One-time task needs a valid run time", { key: "schedule.error.once-time-missing" });
   return { repeat: "none", run_at: at.toISOString(), hour: at.getHours(), minute: at.getMinutes() };
 }
 
 function normalizeSubject(subject: ScheduleTaskSubject | null | undefined): ScheduleTaskSubject | null {
   if (!subject) return null;
   const kind = subject.kind.trim(), id = subject.id.trim();
-  if (!kind || !id || kind.length > 100 || id.length > 400) throw scheduleErrors.task_invalid("任务关心的对象要有种类和 id");
+  if (!kind || !id || kind.length > 100 || id.length > 400) throw scheduleErrors.task_invalid("Invalid task subject kind or ID", { key: "common.error.invalid" });
   return { kind, id };
 }

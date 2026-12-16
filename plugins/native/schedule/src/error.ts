@@ -28,10 +28,12 @@ export function isScheduleJobNotFound(error: unknown): boolean {
 export function scheduleFailure(error: unknown): unknown {
   if (!(error instanceof ActionError) || !error.code.startsWith("scheduler.")
     || !Object.hasOwn(schedulerErrors, error.code.slice("scheduler.".length))) return error;
-  return error.code === "scheduler.job_not_found" ? scheduleErrors.job_not_found(error.message) : scheduleErrors.job_invalid(error.message);
+  return error.code === "scheduler.job_not_found"
+    ? scheduleErrors.job_not_found(error.message, { key: "schedule.error.task-missing" })
+    : scheduleErrors.job_invalid(error.message, { key: "common.error.invalid" });
 }
 
 export function missingTimeZone(kind: "task_invalid" | "job_invalid"): ActionError {
   const example = OFFSET_TIMESTAMP_FORMAT;
-  return scheduleErrors[kind](`时间要带上时区，例如 ${example}`, { key: "schedule.error.time-zone", args: { example } });
+  return scheduleErrors[kind]("Expected a timestamp with a time zone", { key: "schedule.error.time-zone", args: { example } });
 }

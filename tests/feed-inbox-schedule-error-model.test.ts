@@ -293,23 +293,23 @@ const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capa
   assert.ok(found, `${definition.capability_id} is bound`);
   return found;
 };
-/** What a caller of the action sees: the status the Host's edge answers and the code and message in the body. */
-async function refusalOf(run: () => unknown): Promise<{ status: number; code: string | undefined; message: string }> {
+/** Check the status, code and words separately from the diagnostic passed through the wrapper. */
+async function refusalOf(run: () => unknown) {
   try { await run(); } catch (error) {
     const { status, body } = actionErrorResponse(error);
-    return { status, code: body.code, message: body.error };
+    return { status, code: body.code, text_key: body.text_key, text_args: body.text_args, message: body.error };
   }
   return assert.fail("the action was expected to refuse");
 }
 
-const SCHEDULER_REFUSALS: ReadonlyArray<readonly [`scheduler.${keyof typeof schedulerErrors}`, string, string, number]> = [
-  ["scheduler.job_not_found", "定时任务不存在", "schedule.job_not_found", 404],
-  ["scheduler.job_invalid", "时间无效", "schedule.job_invalid", 400],
+const SCHEDULER_REFUSALS: ReadonlyArray<readonly [`scheduler.${keyof typeof schedulerErrors}`, string, string, number, string]> = [
+  ["scheduler.job_not_found", "Missing fixture job", "schedule.job_not_found", 404, "schedule.error.task-missing"],
+  ["scheduler.job_invalid", "Invalid fixture job", "schedule.job_invalid", 400, "common.error.invalid"],
 ];
 
 test("the scheduler's refusals leave the Schedule, reminder and timed-operation actions as Schedule's own codes with the scheduler's message, at every wrapper", async () => {
-  for (const [schedulerCode, message, code, status] of SCHEDULER_REFUSALS) {
-    const refuse = (): never => { throw schedulerErrors[schedulerCode.slice("scheduler.".length) as keyof typeof schedulerErrors](message); };
+  for (const [schedulerCode, message, code, status, text_key] of SCHEDULER_REFUSALS) {
+    const refuse = (): never => { throw schedulerErrors[schedulerCode.slice("scheduler.".length) as keyof typeof schedulerErrors](message, { key: "common.error.invalid" }); };
     const jobs = schedulePlugin.createScheduleActionHandlers(SCHEDULE_PROJECT, schedulePorts({ setEnabled: refuse }));
     const reminders = schedulePlugin.createReminderActionHandlers(SCHEDULE_PROJECT, { pluginId: id => id === "install-1" ? SCHEDULE_PLUGIN : null, add: refuse, cancel: refuse });
     const operations = schedulePlugin.createScheduledOperationActionHandlers(SCHEDULE_PROJECT, { pluginId: id => id === "install-1" ? SCHEDULE_PLUGIN : null, add: refuse, cancel: refuse });
@@ -321,7 +321,7 @@ test("the scheduler's refusals leave the Schedule, reminder and timed-operation 
       ["schedules.cancel", bindingOf(operations, schedulePlugin.scheduledOperationActions.cancel), pluginContext(), { scheduleId: "schedule-1" }],
     ];
     for (const [site, binding, context, input] of sites) {
-      assert.deepEqual(await refusalOf(() => binding.handle(context, input)), { status, code, message }, `${site}: the scheduler's ${schedulerCode} answers ${code} (${status})`);
+      assert.deepEqual(await refusalOf(() => binding.handle(context, input)), { status, code, message, text_key, text_args: undefined }, `${site}: the scheduler's ${schedulerCode} answers ${code} (${status})`);
     }
   }
 });
@@ -333,11 +333,12 @@ test("what is not the scheduler's refusal passes the wrapper untouched: another 
   assert.equal(failure.status, 500);
   assert.equal(failure.code, "actions.execution_failed");
   // A failure that is already an ActionError (a platform or an owner code) is not relabelled.
-  const owned = schedulePlugin.createScheduleActionHandlers(SCHEDULE_PROJECT, schedulePorts({ setEnabled: () => { throw schedulePlugin.scheduleErrors.task_invalid("不是调度器的拒绝"); } }));
+  const refusal = schedulePlugin.scheduleErrors.task_invalid("Fixture task refusal", { key: "schedule.error.conversation-task-switch" });
+  const owned = schedulePlugin.createScheduleActionHandlers(SCHEDULE_PROJECT, schedulePorts({ setEnabled: () => { throw refusal; } }));
   assert.deepEqual(await refusalOf(() => bindingOf(owned, schedulePlugin.scheduleActions.setJobEnabled).handle(userContext(), { job_id: "job-1", enabled: true })),
-    { status: 400, code: "schedule.task_invalid", message: "不是调度器的拒绝" });
-  assert.deepEqual(await refusalOf(() => toggle.handle(userContext({ project_id: "another-project" }), { job_id: "job-1", enabled: true })),
-    { status: 403, code: "actions.scope_mismatch", message: "请求项目与定时任务所在项目不一致" });
+    { status: 400, code: "schedule.task_invalid", message: refusal.message, text_key: "schedule.error.conversation-task-switch", text_args: undefined });
+  const other = await refusalOf(() => toggle.handle(userContext({ project_id: "another-project" }), { job_id: "job-1", enabled: true }));
+  assert.deepEqual([other.status, other.code, other.text_key], [403, "actions.scope_mismatch", "common.error.forbidden"]);
   // Without the Host's readiness check the action says so as the platform's own code.
   const readiness = bindingOf(jobs, schedulePlugin.scheduleActions.readiness);
   assert.equal((await refusalOf(() => readiness.handle(userContext(), {}))).code, "actions.unredeemed");
@@ -364,21 +365,25 @@ test("with the real scheduler: a toggle of a job that is gone is schedule.job_no
     assert.deepEqual([toggled.job.job_id, toggled.job.enabled], [live.job_id, false]);
 
     schedule.cancel(live.job_id, SCHEDULE_PLUGIN);
-    assert.deepEqual(await refusalOf(() => toggle.handle(userContext(), { job_id: live.job_id, enabled: true })), { status: 404, code: "schedule.job_not_found", message: "定时任务不存在" });
+    const gone = await refusalOf(() => toggle.handle(userContext(), { job_id: live.job_id, enabled: true }));
+    assert.deepEqual([gone.status, gone.code, gone.text_key], [404, "schedule.job_not_found", "schedule.error.task-missing"]);
     assert.equal((await refusalOf(() => toggle.handle(userContext(), { job_id: "never-existed", enabled: true }))).code, "schedule.job_not_found");
 
-    const refused: ReadonlyArray<readonly [string, Parameters<typeof schedule.register>[0], RegExp]> = [
-      ["an interval below the minimum", { ...registration, recurrence: { kind: "interval", interval_ms: 1 } }, /5 秒/u],
-      ["an object key that is a path", { ...registration, object_ref: "/etc/passwd" }, /文件路径/u],
-      ["a capability nobody serves", { ...registration, capability_id: "absent.wakeup" }, /执行接口/u],
-      ["a time that is not one", { ...registration, due_at: "someday" }, /时间无效/u],
+    const refused: ReadonlyArray<readonly [string, Parameters<typeof schedule.register>[0], ActionErrorText]> = [
+      ["an interval below the minimum", { ...registration, recurrence: { kind: "interval", interval_ms: 1 } }, { key: "schedule.error.interval-too-short", args: { seconds: 5 } }],
+      ["an object key that is a path", { ...registration, object_ref: "/etc/passwd" }, { key: "common.error.invalid" }],
+      ["a capability nobody serves", { ...registration, capability_id: "absent.wakeup" }, { key: "common.error.invalid" }],
+      ["a time that is not one", { ...registration, due_at: "someday" }, { key: "schedule.error.time-invalid" }],
     ];
-    for (const [what, wrong, message] of refused) {
+    const diagnostics = new Set<string>();
+    for (const [what, wrong, words] of refused) {
       register = wrong;
       const failure = await refusalOf(() => list.handle(userContext(), {}));
-      assert.deepEqual([failure.status, failure.code], [400, "schedule.job_invalid"], what);
-      assert.match(failure.message, message, what);
+      assert.deepEqual([failure.status, failure.code, failure.text_key, failure.text_args], [400, "schedule.job_invalid", words.key, words.args], what);
+      assert.deepEqual(schedule.list(), [], what);
+      diagnostics.add(failure.message);
     }
+    assert.equal(diagnostics.size, refused.length, "different registration errors stay distinguishable even when the person reads the same words");
   } finally { db.close(); }
 });
 
@@ -415,7 +420,11 @@ test("with the real reminder and timed-operation services: the caller's mistakes
 
     // Timed operations: the same, plus an operation the plugin does not have and a plugin that is not installed.
     assert.deepEqual(invalid(await refusalOf(() => addOperation.handle(pluginContext(), { operation: "daily", at: "2026-10-10T00:00:00Z" }))), [400, "schedule.job_invalid"]);
-    assert.deepEqual(invalid(await refusalOf(() => addOperation.handle(pluginContext(), { operation: "nope", at: future }))), [400, "schedule.job_invalid"]);
+    const operationName = "No such  operation\n別の操作";
+    const missing = await refusalOf(() => addOperation.handle(pluginContext(), { operation: operationName, at: future }));
+    assert.deepEqual([missing.status, missing.code, missing.text_key, missing.text_args],
+      [400, "schedule.job_invalid", "schedule.error.operation-not-own", { operation: operationName }]);
+    assert.ok(!missing.message.includes(operationName));
     assert.deepEqual(invalid(await refusalOf(() => addOperation.handle(pluginContext({ plugin_install_id: "install-gone" }), { operation: "daily", at: future }))), [403, "actions.forbidden"]);
     const operation = await addOperation.handle(pluginContext(), { operation: "daily", at: future }) as { scheduleId: string };
     assert.deepEqual(await cancelOperation.handle(pluginContext(), { scheduleId: operation.scheduleId }), { cancelled: true });

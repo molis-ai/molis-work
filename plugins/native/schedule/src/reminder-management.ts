@@ -42,14 +42,14 @@ export function createScheduleReminderManagement(options: {
     assertCanEnable(job: ScheduleJobRecord): void {
       const record = recordFor(job);
       // Its time is over: turned back on it would sit on a past time and never ring. A new time comes only through `reschedule`.
-      if (record?.skippedAt) throw scheduleErrors.job_invalid("这条提醒已跳过，请给它重新定时", { key: "schedule.error.reminder-skipped" });
+      if (record?.skippedAt) throw scheduleErrors.job_invalid("Skipped reminder needs a new time", { key: "schedule.error.reminder-skipped" });
     },
     /** Sets a skipped one-time reminder for a new time: it is on again, and no longer marked skipped. */
     reschedule(input: RescheduleScheduleReminderInput): ScheduleJobView {
       return db.transaction(() => {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
-        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", { key: "schedule.error.reminder-missing" });
-        if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒没有跳过，不用重新定时", { key: "schedule.error.reminder-not-skipped" });
+        if (!job || !record) throw scheduleErrors.job_not_found("Reminder not found", { key: "schedule.error.reminder-missing" });
+        if (!record.skippedAt) throw scheduleErrors.job_invalid("Only skipped reminders can be rescheduled", { key: "schedule.error.reminder-not-skipped" });
         const due = reminderDueAt(input.at, options.now?.() ?? Date.now());
         const { skippedAt: _skipped, ...kept } = record;
         db.prepare("UPDATE schedule_plugin_reminders SET record_json = ? WHERE id = ?").run(JSON.stringify({ ...kept, at: due }), record.id);
@@ -61,8 +61,8 @@ export function createScheduleReminderManagement(options: {
     remove(input: DeleteReminderInput): { deleted: true } {
       return db.transaction(() => {
         const job = schedule.get(input.job_id), record = job && recordFor(job);
-        if (!job || !record) throw scheduleErrors.job_not_found("这条提醒已不存在，请刷新列表", { key: "schedule.error.reminder-missing" });
-        if (!record.skippedAt) throw scheduleErrors.job_invalid("这条提醒还会按时提醒，不能在这里删除", { key: "schedule.error.reminder-still-scheduled" });
+        if (!job || !record) throw scheduleErrors.job_not_found("Reminder not found", { key: "schedule.error.reminder-missing" });
+        if (!record.skippedAt) throw scheduleErrors.job_invalid("Only skipped reminders can be deleted here", { key: "schedule.error.reminder-still-scheduled" });
         cancelReminderRecord(db, schedule, record);
         return { deleted: true as const };
       }).immediate();

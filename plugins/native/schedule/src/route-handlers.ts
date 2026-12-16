@@ -24,8 +24,8 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     "schedule.readiness": () => run(scheduleActions.readiness, {}),
     "schedule.job.enabled": ({ params, request }) => {
       const value = enabled(request.body);
-      if (value === null) throw scheduleErrors.job_invalid("请指定是否启用", { key: "schedule.error.enabled-missing" });
-      if (!params.job_id) throw scheduleErrors.job_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+      if (value === null) throw scheduleErrors.job_invalid("Missing enabled flag", { key: "schedule.error.enabled-missing" });
+      if (!params.job_id) throw scheduleErrors.job_not_found("Missing scheduled job ID", { key: "schedule.error.task-missing" });
       return run(scheduleActions.setJobEnabled, { job_id: params.job_id, enabled: value });
     },
     "schedule.reminder.reschedule": ({ params, request }) => run(scheduleActions.rescheduleReminder, {
@@ -41,12 +41,12 @@ export function createScheduleRouteHandlers(options: ScheduleRouteHandlerPorts):
     "schedule.task.delete": ({ params }) => run(scheduleActions.deleteTask, { task_id: params.task_id ?? "" }),
     "schedule.task.enabled": ({ params, request }) => {
       const value = enabled(request.body);
-      if (value === null) throw scheduleErrors.task_invalid("请指定是否启用", { key: "schedule.error.enabled-missing" });
-      if (!params.task_id) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+      if (value === null) throw scheduleErrors.task_invalid("Missing enabled flag", { key: "schedule.error.enabled-missing" });
+      if (!params.task_id) throw scheduleErrors.task_not_found("Missing scheduled task ID", { key: "schedule.error.task-missing" });
       return run(scheduleActions.setTaskEnabled, { task_id: params.task_id, enabled: value });
     },
     "schedule.task.open": ({ params }) => {
-      if (!params.task_id) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+      if (!params.task_id) throw scheduleErrors.task_not_found("Missing scheduled task ID", { key: "schedule.error.task-missing" });
       return run(scheduleActions.openTask, { task_id: params.task_id });
     },
   };

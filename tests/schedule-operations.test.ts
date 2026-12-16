@@ -104,7 +104,7 @@ test('an explicit failure is failed, and an unknown outcome stops future cadence
   assert.equal(calls, 2); assert.equal(h.get(uncertain).state, 'needs_review'); assert.equal(h.occurrences(uncertain)[0]?.state, 'unknown');
   assert.equal(h.inbox().length, 1, 'unknown is not fabricated into an ordinary failure');
   assert.deepEqual(h.get(uncertain).detail?.code, 'result_unknown', 'the run keeps why it waits as a code, not a sentence');
-  assert.throws(() => setScheduledOperationEnabled(h.store.db, h.schedule, h.get(uncertain).jobId, true), { text_key: 'schedule.error.operation-confirm-first' });
+  assert.throws(() => setScheduledOperationEnabled(h.store.db, h.schedule, h.get(uncertain).jobId, true), { code: 'schedule.job_invalid', text_key: 'schedule.error.operation-confirm-first' });
 });
 
 for (const revoke of ['pause', 'cancel', 'disable', 'replace-caller', 'lease-expired'] as const) test(`scheduled ${revoke} refuses a late result and any late Inbox effect`, async t => {
@@ -143,7 +143,7 @@ test('Decision 70: same plugin UUID keeps ownership across reinstall; Home isola
   h.repository.save(installation('replacement'));
   assert.deepEqual(h.operations.cancel(identity, old), { cancelled: true });
   const current = Array.from({ length: 20 }, () => h.operations.add(identity, { at, operation: 'summarize' }));
-  assert.throws(() => h.operations.add(identity, { at, operation: 'summarize' }), /太多/);
+  assert.throws(() => h.operations.add(identity, { at, operation: 'summarize' }), { code: 'schedule.job_invalid', text_key: 'schedule.error.operation-too-many' });
   const broken = createScheduledOperations({ ...h.options, schedule: { ...h.schedule, cancel(id, owner) { h.schedule.cancel(id, owner); throw new Error('cancel-failed'); } } });
   assert.throws(() => broken.cancel(identity, current[0]!), /cancel-failed/);
   assert.ok(h.schedule.get(h.get(current[0]!.scheduleId).jobId));
@@ -233,11 +233,11 @@ for (const decision of ['retry', 'skip'] as const) test(`review ${decision} of a
   const manage = h.manage();
   const input = { operation_id: id, decision };
   // Another project's operations are in its own partition's file (batch 109-1); in this one an id it does not hold is refused.
-  assert.throws(() => manage.recover({ ...input, operation_id: 'another-board-operation' }), /不存在/);
+  assert.throws(() => manage.recover({ ...input, operation_id: 'another-board-operation' }), { code: 'schedule.job_not_found', text_key: 'schedule.error.operation-missing' });
   manage.recover(input); assert.equal(calls, 1);
   // A repeated submission changes nothing: a retried run is already waiting to run again, a skipped one-off is finished.
   if (decision === 'retry') assert.equal(manage.recover(input).state, 'enabled');
-  else assert.throws(() => manage.recover(input), /已经完成/);
+  else assert.throws(() => manage.recover(input), { code: 'schedule.job_invalid', text_key: 'schedule.error.operation-completed' });
   await h.schedule.tick(); await h.schedule.tick();
   assert.equal(calls, decision === 'retry' ? 2 : 1);
   assert.equal(h.get(id).state, 'completed');

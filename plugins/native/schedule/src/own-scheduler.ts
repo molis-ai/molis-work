@@ -39,30 +39,30 @@ const DECLARED_WAKEUPS = new Set(Object.values(scheduleWakeupActions).map(item =
 function normalizeIdentity(value: string, label: string): string {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 200 || !/^[a-z0-9][a-z0-9._-]*$/i.test(trimmed)) {
-    throw scheduleErrors.job_invalid(`${label}无效`);
+    throw scheduleErrors.job_invalid(`Invalid ${label}`, { key: "common.error.invalid" });
   }
   return trimmed;
 }
 
 function normalizeTitle(value: string): string {
   const trimmed = value.trim();
-  if (!trimmed) throw scheduleErrors.job_invalid("标题无效");
+  if (!trimmed) throw scheduleErrors.job_invalid("Missing job title", { key: "schedule.error.title-missing" });
   return trimmed;
 }
 
 function normalizeDueAt(value: string): string {
   const time = Date.parse(value);
-  if (!Number.isFinite(time)) throw scheduleErrors.job_invalid("时间无效");
+  if (!Number.isFinite(time)) throw scheduleErrors.job_invalid("Invalid job due time", { key: "schedule.error.time-invalid" });
   return new Date(time).toISOString();
 }
 
 function normalizeRecurrence(value: ScheduleRecurrence | undefined): ScheduleRecurrence {
   if (!value || value.kind === "once") return { kind: "once" };
   if (value.kind !== "interval" || !Number.isInteger(value.interval_ms)) {
-    throw scheduleErrors.job_invalid("重复方式无效");
+    throw scheduleErrors.job_invalid("Invalid job recurrence", { key: "schedule.error.repeat-unknown" });
   }
   if (value.interval_ms < MIN_SCHEDULE_INTERVAL_MS) {
-    throw scheduleErrors.job_invalid("间隔不能短于 5 秒");
+    throw scheduleErrors.job_invalid("Job interval is below the minimum", { key: "schedule.error.interval-too-short", args: { seconds: MIN_SCHEDULE_INTERVAL_MS / 1000 } });
   }
   return { kind: "interval", interval_ms: value.interval_ms };
 }
@@ -70,10 +70,10 @@ function normalizeRecurrence(value: ScheduleRecurrence | undefined): ScheduleRec
 function normalizeObjectRef(value: string): string {
   const trimmed = value.trim();
   if (!trimmed || trimmed.length > 512 || /[\0\n\r]/.test(trimmed)) {
-    throw scheduleErrors.job_invalid("对象钥匙无效");
+    throw scheduleErrors.job_invalid("Invalid job object reference", { key: "common.error.invalid" });
   }
   if (trimmed.startsWith("/") || trimmed.startsWith("~") || trimmed.includes("..") || /^[a-zA-Z]:[\\/]/.test(trimmed)) {
-    throw scheduleErrors.job_invalid("对象钥匙不能是文件路径");
+    throw scheduleErrors.job_invalid("Job object reference cannot be a file path", { key: "common.error.invalid" });
   }
   return trimmed;
 }
@@ -146,13 +146,13 @@ export function createOwnScheduleJobs(
 
   const mustRow = (jobId: string): JobRow => {
     const row = readRow(jobId);
-    if (!row) throw scheduleErrors.job_not_found("定时任务不存在");
+    if (!row) throw scheduleErrors.job_not_found("Scheduled job not found", { key: "schedule.error.task-missing" });
     return row;
   };
 
   const abortRunning = (jobId: string, reason: string) => {
     const controller = executing.get(jobId);
-    if (controller) afterCommit(() => controller.abort(scheduleErrors.job_invalid(reason)));
+    if (controller) afterCommit(() => controller.abort(scheduleErrors.job_invalid(reason, { key: "schedule.error.run-changed" })));
   };
 
   return {
@@ -168,10 +168,10 @@ export function createOwnScheduleJobs(
       return executing.has(jobId);
     },
     register(input) {
-      const pluginId = normalizeIdentity(input.plugin_id || SCHEDULE_PLUGIN_ID, "插件身份");
-      const capabilityId = normalizeIdentity(input.capability_id, "执行接口");
+      const pluginId = normalizeIdentity(input.plugin_id || SCHEDULE_PLUGIN_ID, "plugin ID");
+      const capabilityId = normalizeIdentity(input.capability_id, "wakeup capability ID");
       if (!(options.hasCapability ? options.hasCapability(capabilityId) : DECLARED_WAKEUPS.has(capabilityId))) {
-        throw scheduleErrors.job_invalid("定时任务未声明此执行接口");
+        throw scheduleErrors.job_invalid("Undeclared job wakeup capability", { key: "common.error.invalid" });
       }
       const objectRef = normalizeObjectRef(input.object_ref);
       const title = normalizeTitle(input.title);

@@ -20,7 +20,7 @@ const whenOf = (task: ScheduleConversationTaskView) => {
 const contentOf = (task: ScheduleConversationTaskView) => [whenOf(task), task.instructions, ...task.turns.map(turn => turn.text)].filter(Boolean).join("\n\n");
 
 export function createScheduleSearchHandlers(projectId: string, tasks: () => readonly ScheduleConversationTaskView[]): ActionHandlerBinding[] {
-  const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "请求项目与定时任务所在项目不一致"); };
+  const scoped = (caller: ActionCallContext) => { if (caller.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Schedule request targets a different project", { text_key: "common.error.forbidden" }); };
   return [
     bindSearchEntriesHandler(scheduleSearchActions.entries, caller => { scoped(caller); return tasks().map(task => ({
       subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, summary: searchText(`${whenOf(task)} ${task.instructions}`, 600),
@@ -28,7 +28,7 @@ export function createScheduleSearchHandlers(projectId: string, tasks: () => rea
     bindActionHandler(scheduleSearchActions.subject, (input, caller) => {
       scoped(caller);
       const task = tasks().find(entry => entry.task_id === input.subject_id);
-      if (!task) throw scheduleErrors.task_not_found("定时任务不存在", { key: "schedule.error.task-missing" });
+      if (!task) throw scheduleErrors.task_not_found("Scheduled task not found", { key: "schedule.error.task-missing" });
       return subjectContextPage({ subject: { kind: "schedule_task", id: task.task_id }, revision: revisionOf(task), title: task.title, content: contentOf(task),
         open: { surface: SCHEDULE_PLUGIN_ID, id: task.task_id } }, input, caller);
     }),

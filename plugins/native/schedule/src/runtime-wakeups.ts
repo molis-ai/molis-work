@@ -44,7 +44,7 @@ export function tellOpenPages(ui: Pick<PluginHostServices["ui"], "invalidate">, 
  */
 export function scheduledTaskRunner(agents: PluginAgentClient | undefined): ScheduledTaskRunner {
   return { run: async task => {
-    if (!agents) throw new ActionError("actions.connection_required", "当前 Home 的后台 Agent 尚未接通");
+    if (!agents) throw new ActionError("actions.connection_required", "Background agent service is not connected", { text_key: "common.error.unavailable" });
     const result = await agents.run({ role_id: SCHEDULE_READER_ROLE, title: task.title, task: composeScheduledTaskPrompt(task),
       report_action: scheduleRoundReport.capability_id });
     if (result.phase !== "completed") return result;
@@ -56,11 +56,11 @@ export function scheduledTaskRunner(agents: PluginAgentClient | undefined): Sche
 export async function scheduleRuntimeWakeup(services: PluginHostServices, runtime: ScheduleRuntime, installId: string,
   caller: ActionExecutionContext, input: ScheduleWakeupInput, now = Date.now) {
   if (caller.audience !== "plugin" || caller.plugin_install_id !== installId || input.plugin_id !== SCHEDULE_PLUGIN_ID) {
-    throw new ActionError("actions.forbidden", "唤醒只接受本安装的调度调用");
+    throw new ActionError("actions.forbidden", "Wakeup caller must be this Schedule installation", { text_key: "common.error.forbidden" });
   }
   const job = runtime.schedule.get(input.job_id);
   if (!job || job.capability_id !== input.capability_id || job.object_ref !== input.object_ref || !runtime.schedule.isExecuting(job.job_id)) {
-    throw new ActionError("actions.forbidden", "唤醒没有当前执行的提醒");
+    throw new ActionError("actions.forbidden", "Wakeup does not match a running job", { text_key: "common.error.forbidden" });
   }
   const signal = caller.execution_signal ?? caller.signal!;
   const control: ScheduleWakeupControl = { signal, beforeEffect: () => { signal.throwIfAborted(); caller.assert_authority_current?.(); } };
@@ -89,7 +89,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
     deliver: (reminder, dueAt) => runtime.notify({ key: reminder.id + ":" + dueAt, title: notificationTitle(uiText.text("schedule.notification.reminder-title", { plugin: reminder.pluginTitle, text: reminder.text })),
       summary: reminder.text, body: reminder.text, open_plugin_id: reminder.pluginId }),
   }));
-  if (input.capability_id !== SCHEDULE_OPERATION_WAKEUP) throw new ActionError("actions.forbidden", "未知的定时唤醒");
+  if (input.capability_id !== SCHEDULE_OPERATION_WAKEUP) throw new ActionError("actions.forbidden", "Unknown Schedule wakeup", { text_key: "common.error.forbidden" });
   await write(() => prepareScheduledOperation(runtime.db, input));
   return runScheduledOperation(runtime.db, input, control, {
     write, currentInstallation: run => owners.matches(run.pluginId),
@@ -100,7 +100,7 @@ export async function scheduleRuntimeWakeup(services: PluginHostServices, runtim
         control.beforeEffect();
         const current = owners.current(run.pluginId);
         if (!current) {
-          throw new ActionError("actions.plugin_unavailable", "定时操作的所属插件当前未运行");
+          throw new ActionError("actions.plugin_unavailable", "Scheduled operation provider is not running", { text_key: "schedule.error.plugin-not-running" });
         }
       };
       return { signal: control.signal, beforeEffect, invoke: async execution => {

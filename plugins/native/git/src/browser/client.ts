@@ -1,19 +1,16 @@
 import { clearResultSelection } from "./result-selection.js";
-import { installFormDrafts, resetEditors } from "./form-drafts.js";
+import { installFormDrafts } from "./form-drafts.js";
 import { installDiff } from "./diff.js";
 import { moreChanges, refresh } from "./list.js";
-import { createPage, reading } from "./page.js";
+import { type GitPage, reading } from "./page.js";
 import { installResults } from "./results.js";
-import { afterDecision, installSource, refreshPrepared } from "./source.js";
-import type { GitBrowser, GitHost } from "./types.js";
+import { installSource, refreshPrepared } from "./source.js";
 
 const uiText = globalThis.t;
 
 /** Reads through the plugin's declared routes; no Git process or approval lives in the browser. */
-export function gitClient(host: GitHost): GitBrowser | null {
-  const page = createPage(host);
-  if (!page) return null;
-  const { lifetime, refreshButton, notice, result, list } = page;
+export function gitClient(page: GitPage): void {
+  const { host, lifetime, refreshButton, notice, result, list } = page;
   const currentReview = () => {
     const selection = page.resultSelection;
     if (selection?.kind === "review" || (selection?.kind === "diff" && selection.preparation.phase === "review")) return selection;
@@ -23,7 +20,7 @@ export function gitClient(host: GitHost): GitBrowser | null {
   installFormDrafts(page);
   installSource(page);
   lifetime.listen(page.changesMore, "click", () => void moreChanges(page));
-  lifetime.listen(refreshButton, "click", () => void (host.refreshWorkspace ? host.refreshWorkspace() : refresh(page)));
+  lifetime.listen(refreshButton, "click", () => void refresh(page));
   let pending = false;
   const apply = () => {
     if (!pending || !lifetime.visible || page.busy || page.resultSelection?.kind === "diff" && page.resultSelection.preparation.phase === "waiting"
@@ -54,15 +51,5 @@ export function gitClient(host: GitHost): GitBrowser | null {
       list.setAttribute("aria-busy", "false");
     };
   });
-  const stopRefresh = host.onRefresh?.(changed);
-  if (stopRefresh) lifetime.signal.addEventListener("abort", stopRefresh, { once: true });
-  return {
-    refresh: () => refresh(page),
-    browse(id) { if (id === page.folder && id === page.workspace) return; clearResultSelection(page); resetEditors(page); page.folder = id; void refresh(page); },
-    afterDecision: (outcome) => afterDecision(page, outcome),
-    show(face) {
-      page.directory.hidden = face !== "files";
-      if (face !== "files") clearResultSelection(page);
-    },
-  };
+  lifetime.signal.addEventListener("abort", host.onRefresh(changed), { once: true });
 }

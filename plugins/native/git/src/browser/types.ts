@@ -11,9 +11,6 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
   listen(target: EventTarget, name: string, callback: (event: Event) => void): void;
 }
 
-/** How a Host review ended, as the review list tells the page. */
-export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
-
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
 export interface GitFactoryHost extends Pick<UiPluginClientHost<HTMLElement>, "onRefresh" | "mount" | "pluginId" | "openView"> {
   readonly drafts: UiPageDrafts;
@@ -25,29 +22,17 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost<HTMLElement>, "o
   pluginRoute(path: string): string;
   /** The Host's review lists: a rendering hook that calls back with the outcome, never a decision. */
   readonly reviews: UiPageReviews<Element>;
-  /** Opens another plugin's page (a link on Git's own page). */
-  openPlugin?(plugin: string): void;
-  /** Reads the folder the page shows again for every client on the page; Git alone refreshes when it is absent. */
-  refreshWorkspace?(): void;
   /** The Host's folder service: making a folder read-write, which the person confirms in the Host's own dialog. */
   readonly workspaces?: Pick<UiPageWorkspaces, "setReadWrite">;
 }
 
-/** What Git's client uses: the factory's host with the requests Git makes and the ports of the page it is mounted in. */
-export interface GitHost extends Pick<UiPluginClientHost, "onRefresh"> {
-  readonly drafts: UiPageDrafts;
-  readonly root?: ParentNode;
-  mountPluginClient(root: Element): GitLifetime | null;
+/** Own-page requests and the review list bound to this view. */
+export interface GitHost extends Pick<GitFactoryHost, "root" | "drafts" | "onRefresh" | "workspaces"> {
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
   /** Diff reads the exact version Git published. The browser draws the structured comparison. */
   diffState(reference: ArtifactReference, signal?: AbortSignal): Promise<unknown>;
-  openResult(): void;
-  closeResult(): void;
-  /** Shows the Host's reviews of this workspace in `element`; resolves when they are drawn. */
-  showReviews?(element: Element, refs: readonly { run_id: string }[], sessionId: string | null, workspaceId: string, query: undefined, control: { lifetime: GitLifetime; signal: AbortSignal | undefined }): Promise<unknown> | undefined;
-  refreshWorkspace?(): void;
-  readonly workspaces?: Pick<UiPageWorkspaces, "setReadWrite">;
+  showReviews(element: Element, workspaceId: string, signal?: AbortSignal): Promise<void>;
 }
 
 declare global {
@@ -105,12 +90,3 @@ export interface SourceSummary {
 export interface SummaryAnswer { readonly summary: SourceSummary | null; readonly workspace: { readonly workspace_id: string }; readonly draft?: string; readonly message?: string }
 export interface ConflictAnswer { readonly revision: string; readonly outcome: string; readonly message?: string; readonly ours: string; readonly theirs: string; readonly conflicts: number; readonly text: string }
 export type PrSupportAnswer = Extract<WorkspaceGitResult, { message: string }>;
-
-/** What Git hands back to the bundle that mounts it. */
-export interface GitBrowser {
-  refresh(): Promise<void>;
-  /** Shows another of the project's folders: the page that mounts Git keeps where it looks. */
-  browse(workspaceId: string): void;
-  afterDecision(outcome: DecisionOutcome): Promise<void>;
-  show(face: string): void;
-}

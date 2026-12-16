@@ -2,7 +2,7 @@ import { clearResultSelection, shownDiff } from "./result-selection.js";
 import { resetEditors } from "./form-drafts.js";
 import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { open } from "./diff.js";
-import { active, inFolder, reading, request, rowOf, showReviews } from "./page.js";
+import { active, reading, request, rowOf, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
 import { clearResults, loadResults } from "./results.js";
 import { loadSource } from "./source.js";
@@ -72,7 +72,7 @@ const PAGE_SIZE = 30;
 function readChanges(page: GitPage, size: number, cursor: string | null) {
   const query = new URLSearchParams({ page_size: String(size) });
   if (cursor !== null) query.set("cursor", cursor);
-  return request<StateAnswer>(page, inFolder("/state?" + query, page.folder));
+  return request<StateAnswer>(page, "/state?" + query);
 }
 
 export async function moreChanges(page: GitPage): Promise<void> {
@@ -107,8 +107,6 @@ export async function refresh(page: GitPage): Promise<void> {
   try {
     const value = await readChanges(page, Math.max(PAGE_SIZE, page.changeRows.length), null);
     if (!active(page, epoch)) return;
-    // The folder the page asked for left the project: it shows the output and follows it from now on.
-    if (page.folder && value.workspace.workspace_id !== page.folder) page.folder = "";
     if (page.workspace !== value.workspace.workspace_id) {
       clearResultSelection(page);
       resetEditors(page);

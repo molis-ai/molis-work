@@ -54,8 +54,6 @@ export interface GitPage {
   opener: HTMLElement | null;
   /** The folder on show. */
   workspace: string;
-  /** The folder the page that mounts Git asked it to show ("" for the project's output). */
-  folder: string;
   generation: number;
   selected: Selected | null;
   resultSelection: ResultSelection | null;
@@ -76,13 +74,9 @@ export interface GitPage {
   conflictCount: number;
 }
 
-/** Finds Git's two panels in the root and mounts the client on them; null when the page has no Git panels. */
-export function createPage(host: GitHost): GitPage | null {
-  const scope = host.root ?? document;
-  const directory = scope.querySelector<HTMLElement>("[data-git-browser]"), result = scope.querySelector<HTMLElement>("[data-git-results]");
-  if (!directory || !result) return null;
-  const lifetime = host.mountPluginClient(directory);
-  if (!lifetime) return null;
+/** Bind the two panels rendered into this frame to its one lifetime. */
+export function createPage(host: GitHost, lifetime: GitLifetime): GitPage {
+  const directory = required(host.root, "[data-git-browser]"), result = required(host.root, "[data-git-results]");
   const readText = uiText.text;
   const q = <E extends HTMLElement = HTMLElement>(selector: string) => required<E>(result, selector);
   const sc = required(directory, "[data-git-sc]");
@@ -98,7 +92,7 @@ export function createPage(host: GitHost): GitPage | null {
     resultPanel: q("[data-git-saved-results]"), resultChoice: q("[data-git-result-choice]"), resultSave: q("[data-git-result-save]"), resultStatus: q("[data-git-result-status]"),
     message: s("[data-git-commit-message]"), scStatus: s("[data-git-sc-status]"), draftStatus: s("[data-git-draft-status]"), operations: s("[data-git-operations]"),
     conflicts: s("[data-git-conflicts]"), conflictEditor: q("[data-git-conflict-editor]"), conflictText: q("[data-git-conflict-text]"),
-    drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, opener: null, workspace: "", folder: "", generation: 0, selected: null, resultSelection: null,
+    drafts: null, formDraft: null, conflictDraft: null, viewSignal: undefined, initialRead: true, opener: null, workspace: "", generation: 0, selected: null, resultSelection: null,
     resultRows: [], resultCursor: null, changeRows: [], changesCursor: null, operationsCursor: null, operationsTicket: 0, resultsTicket: 0, resultSaving: false,
     summary: null, draft: "", scWorkspace: "", busy: false, lastPrepared: null,
     conflictSides: { ours: ":ours", theirs: ":theirs" },
@@ -140,13 +134,13 @@ export const diffState = <T>(page: GitPage, reference: ArtifactReference): Promi
   whileShown<T>(page, signal => page.host.diffState(reference, signal), false);
 
 /** The Host's reviews of this workspace, drawn under the open result. */
-export const showReviews = (page: GitPage): Promise<unknown> | undefined =>
-  page.host.showReviews?.(page.reviews, [], null, page.workspace, undefined, { lifetime: page.lifetime, signal: page.viewSignal });
+export const showReviews = (page: GitPage): Promise<void> =>
+  page.host.showReviews(page.reviews, page.workspace, page.viewSignal);
 
 /** Opens the result panel from `source`, the control to give focus back to. */
 export function reveal(page: GitPage, source: HTMLElement | null): void {
   page.opener = source;
-  page.host.openResult();
+  page.host.root.dataset.companionDetail = "true";
   page.result.hidden = false;
   page.result.classList.add("is-arriving");
   page.result.setAttribute("aria-busy", "false");

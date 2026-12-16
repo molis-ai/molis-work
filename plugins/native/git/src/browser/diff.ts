@@ -128,7 +128,7 @@ function closeResult(page: GitPage): void {
 
 export function installDiff(page: GitPage): void {
   const { lifetime } = page;
-  if (page.host.root) lifetime.listen(page.host.root, "molis-work:select-item", event => {
+  lifetime.listen(page.host.root, "molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ view?: string; intent?: string; itemId?: string }>).detail;
     if (detail?.view !== "changes" || detail.intent !== "open" || detail.itemId) return;
     event.preventDefault();

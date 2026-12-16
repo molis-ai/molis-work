@@ -550,7 +550,6 @@ function mountGitClientHarness(
     route: (path: string) => path,
     pluginRoute: (path: string) => "/git" + path,
     headers: () => ({}),
-    openPlugin: () => {},
     mountPluginClient,
     onRefresh: (handler: () => unknown) => { refreshHandlers.add(handler); return () => refreshHandlers.delete(handler); },
     drafts: {

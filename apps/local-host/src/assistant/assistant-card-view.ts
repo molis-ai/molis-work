@@ -92,9 +92,9 @@ export function assistantCardHtml(card: AssistantCard, say: (text: string, value
     ...(result ? { result: { title: result.title ?? result.summary, body: result.text ?? "",
       ...(result.truncated ? { note: say("common.model.answer-truncated") } : {}),
       ...(result.link ? { actions: [{ id: "result", label: adoption ? say("workbench.automation-adoption.open-kit") : result.link.label,
-        href: result.link.href, variant: "primary" as const, attrs: { "data-ix-press": CARD_RESULT_OPEN,
+        href: result.link.href, variant: "primary" as const, press: CARD_RESULT_OPEN,
         // 继续接入 names what the settings must make true, so the way back waits for it (specs/draft-and-return §4, R4): never read from the address.
-        ...(!adoption && result.pending_connection ? { "data-return-setup": result.pending_connection.authorization_id } : {}) } }] } : {}) } } : {}),
+        ...(!adoption && result.pending_connection ? { return_setup: result.pending_connection.authorization_id } : {}) }] } : {}) } } : {}),
     ...(card.status === "stale" && redo ? { recovery: [{ id: "redo", label: say("workbench.assistant-card-view.ask-assistant-prepare-again-latest-state") }] } : {}),
   }) + confirmation + pending;
 }

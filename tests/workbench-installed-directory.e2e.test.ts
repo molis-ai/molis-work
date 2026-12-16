@@ -191,6 +191,18 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await sourcePanel.click("[data-note-index]");
     await page.wait(`document.querySelector('#shell-directory-pane').dataset.desktopDirectory === "${PACKAGE_PLUGIN_ID}"`);
     await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore' && !document.body.hidden");
+
+    // Closing this group disposes its live preview. The next tab can open the declared surface in a new frame.
+    const group = `[data-tab-kind="plugin"][data-plugin="${PACKAGE_PLUGIN_ID}"]`;
+    await page.click(group + " [data-tab-close]");
+    await page.wait(`!document.querySelector('${group}') && !document.querySelector('[data-work-surface="${source}"] iframe')`);
+    await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+    await child.waitFor("!document.body.hidden && document.querySelector('[data-note-key]')?.checkVisibility()");
+    await panel.waitFor("!document.body.hidden && document.querySelector('[data-note-source]')?.checkVisibility()");
+    await panel.click("[data-note-source]");
+    await preview.waitFor("!document.body.hidden && document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await sourcePanel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+    assert.equal(await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), source);
     await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
     await child.waitFor("innerWidth <= 390 && document.querySelector('[data-note-key]') && !document.body.hidden");

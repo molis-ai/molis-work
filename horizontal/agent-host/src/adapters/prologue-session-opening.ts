@@ -37,7 +37,8 @@ export function personalContinuationOpenings(attempts: SessionIndex["attempts"])
     return opening?.kind === "continue" && typeof opening.text === "string" && opening.text.trim() ? [[id, opening.text]] : [];
   }));
 }
-function childGeneration(facts: unknown, parentRun: string, session: ExactRef<"session">, run: ExactRef<"run">): boolean {
+/** Whether the parent's persisted fact proves this child attempt was opened with its caller-only task, so `canonicalCallerOpening` may show as the task. */
+export function childGeneration(facts: unknown, parentRun: string, session: ExactRef<"session">, run: ExactRef<"run">): boolean {
   // This optional persisted proof cannot make the original raw history unreadable.
   if (!Array.isArray(facts) || !facts.every((fact: Partial<ChildOpeningFact> | null) => fact && typeof fact === "object"
     && typeof fact.parent_run === "string" && fact.format === "caller-only-v2"
@@ -45,10 +46,6 @@ function childGeneration(facts: unknown, parentRun: string, session: ExactRef<"s
     && fact.run?.kind === "run" && typeof fact.run.id === "string" && Number.isInteger(fact.run.revision) && fact.run.revision > 0)) return false;
   const matching = facts.filter(fact => fact.parent_run === parentRun && sameRef(fact.session, session) && sameRef(fact.run, run));
   return matching.length === 1 && matching[0]!.format === "caller-only-v2";
-}
-/** A safe task is exact text from the attested child's one caller opening, never the raw all-user display string. */
-export function childCallerTask(facts: readonly ChildOpeningFact[], parentRun: string, session: ExactRef<"session">, run: ExactRef<"run">, events: readonly ModelEvent[]): string | undefined {
-  return childGeneration(facts, parentRun, session, run) ? canonicalCallerOpening(events) : undefined;
 }
 
 /** Freeze this Session's accepted caller intents. Raw reading remains independent from model-history attribution. */

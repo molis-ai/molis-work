@@ -14,6 +14,7 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   read.textContent = t("probe.notes.list");
   const list = document.createElement("ol");
   list.className = "probe-notes";
+  list.style.whiteSpace = "pre-wrap";
   root.replaceChildren(heading, read, list);
   if (!side) {
     const open = document.createElement("button");
@@ -35,11 +36,12 @@ export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
     ? host.invokeAction<Notes>({ capability_id: "probe.notes.list" }, {})
     : (await view.readData({ signal: scope.signal })).data as Notes;
   read.addEventListener("click", async () => {
-    read.disabled = true;
+    if (read.ariaBusy === "true") return;
+    read.ariaBusy = "true";
     try {
       draw(await load());
     } finally {
-      read.disabled = false;
+      read.ariaBusy = null;
     }
   }, { signal: scope.signal });
   draw(side ? await load() : view.initial.data as Notes);

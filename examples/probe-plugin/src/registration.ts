@@ -13,10 +13,9 @@ export const registration: PluginRegistration = {
   factory_export: "createProbePlugin",
 };
 
-/** This plugin's own workbench entry: its stage contributions, frame stylesheet and page client. */
+/** This plugin's own workbench entry: its stage contributions and page client. */
 export const workbench: PluginWorkbenchRegistration = {
   order: 900,
   contributions: [page],
-  stylesheet: ".probe-notes { white-space: pre-wrap; }",
   clientFactory: new URL("./client.js", import.meta.url),
 };

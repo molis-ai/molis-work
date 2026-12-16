@@ -53,7 +53,11 @@ async function page(prefix, surface, record) {
   const body = section(frame ? await frame.text() : html);
   const initial = JSON.parse(body.match(/data-plugin-initial>(.*?)<\/script>/s)[1]);
   const bundle = body.match(/data-plugin-client="([^"]+)"/)[1];
-  const style = "/assets/molis-work-plugins/" + initial.styles[0] + ".css";
+  const style = "/assets/molis-work-plugin-base.css";
+  for (const sheet of initial.styles) {
+    assert.equal(sheet, id);
+    assert.equal((await request("/assets/molis-work-plugins/" + sheet + ".css")).status, 200);
+  }
   const script = "/assets/molis-work-plugins/" + bundle + ".js";
   const session = html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
   const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];

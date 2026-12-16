@@ -293,7 +293,7 @@ function assistantStrip() {
   const readText = pageText("zh");
   const document = { addEventListener(type: string, fn: (event: unknown) => Promise<void>) { listeners[type] = fn; } };
   const globals = { document, window: { addEventListener: noop }, t: { text: readText }, crypto, TextEncoder };
-  const session = { works: [], eventTabs: [], curId: null, curEvent: null };
+  const session = { signal: new AbortController().signal, works: [], eventTabs: [], curId: null, curEvent: null };
   const heading = assistantModule("head", globals).createHead({
     session, readText, display: {}, host: {}, targeting: {}, thread: { addEventListener: noop },
     island: { dataset: {}, querySelector: () => null }, leaveDiscussion: noop, askAssistant: noop,
@@ -301,13 +301,13 @@ function assistantStrip() {
   });
   const threadReply = assistantModule("thread-reply", globals).createThreadReply({});
   const { createPageMessages, pageRequestKey } = assistantModule("page-messages", globals);
-  const { tidyMessage, bring } = createPageMessages({
+  const { tidyMessage, take } = createPageMessages({
     session, heading, threadReply, info: {}, tray: { files, materialRevision: 0, delegatedMaterials: new WeakSet() },
     materials: { paintMats: noop }, setPanel: noop, input: { focus: noop },
   });
   return { get files() { return structuredClone(files); }, begun,
     open: (detail: unknown) => listeners["molis:assistant-open"]!({ detail: structuredClone(detail) }),
-    tidy: tidyMessage, request: pageRequestKey, bring };
+    tidy: tidyMessage, request: pageRequestKey, take };
 }
 
 /** Give the materials controller a page with a selection or an explicitly included document. */
@@ -322,8 +322,9 @@ function assistantMaterials(text: string, context?: { object: { kind: string; id
   const joined = new Set(context ? [context.object.kind + ":" + context.object.id] : []);
   const tray = { joined, removed: new Set(), files: [], sel: null as { text: string } | null };
   const readText = pageText("zh");
-  const materials = assistantModule("materials", { document, getSelection, t: { text: readText } }).createMaterials({
-    tray, readText, session: {}, api: async () => ({}), kit: { kindGlyphs: {} }, blocks: {},
+  const materials = assistantModule("materials", { document, getSelection, AbortController, t: { text: readText } }).createMaterials({
+    tray, readText, session: { signal: new AbortController().signal }, kit: { kindGlyphs: {} }, blocks: {},
+    api: async (path: string) => path === "/surface-kinds" ? { kinds: {}, glyphs: {} } : { works: [] },
     island: { contains: () => false, querySelector: () => null, addEventListener() {} },
     conversation: { sidePanelHere: () => false }, heading: { paintEmpty() {} }, externalMentions: () => [], stripPending: () => [],
   });
@@ -484,7 +485,9 @@ test("BL-976 two pages and objects with identical long prefixes keep their names
     const message_id = "page-message-".repeat(19) + (suffix === "甲" ? "a" : "b");
     const message = strip.tidy({ message_id, source, object, materials, purpose: "delegate", text: "send" });
     assert.ok(message);
-    strip.bring(message);
+    let filled: string | undefined;
+    await strip.take(message, (text: string) => { filled = text; });
+    assert.equal(filled, message.text);
     const file = strip.files.at(-1)!;
     assert.deepEqual(file.source, source);
     assert.deepEqual(file.object, object);

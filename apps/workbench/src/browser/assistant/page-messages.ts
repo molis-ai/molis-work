@@ -1,6 +1,6 @@
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import type {
-  AssistantWork, AssistantPluginMessage, AssistantObjectRef,
+  AssistantWork, AssistantPluginMessage, AssistantObjectRef, AssistantMaterial,
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createChoosers } from "./choosers.js";
 import type { createComposer } from "./composer.js";
@@ -79,18 +79,21 @@ export function createPageMessages({
       work_id: typeof raw.work_id === "string" && raw.work_id ? raw.work_id : null, executor: typeof raw.executor === "string" && raw.executor ? raw.executor : null, thread: threadReply.tidyThread(raw.thread) };
   };
 
-  const bring = (message: PageMessage) => {
+  const carried = (message: PageMessage) => {
     const items: Material[] = message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }];
-    items.forEach((item, index) => {
-      const material_id = "msg-" + message.message_id + "-" + index;
-      let material = tray.files.find(file => file.material_id === material_id);
-      if (!material) {
-        material = { material_id, kind: item.kind || "text", title: item.title, text: item.text,
-          explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}), ...(item.url ? { url: item.url } : {}) };
-        tray.files.push(material);
-      }
+    return items.map((item, index): AssistantMaterial => {
+      const material: AssistantMaterial = {
+        material_id: "msg-" + message.message_id + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
+        explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}), ...(item.url ? { url: item.url } : {}),
+      };
       if (message.purpose === "delegate" && message.object) tray.delegatedMaterials.add(material);
+      return material;
     });
+  };
+  const bring = (message: PageMessage) => {
+    for (const material of carried(message)) {
+      if (!tray.files.some(file => file.material_id === material.material_id)) tray.files.push(material);
+    }
     materials.paintMats();
   };
   /**
@@ -165,14 +168,19 @@ export function createPageMessages({
         host.showToast?.(reason, true);
         return;
       }
-      targeting.nextExec = message.executor!; targeting.nextMode = ""; paintAim(); info.paintSum();
-    } else if (!message.work_id && message.source?.surface === "artifacts" && targeting.nextExec !== "assistant") {
-      targeting.nextExec = "assistant"; targeting.nextMode = ""; paintAim(); info.paintSum();
     }
-    bring(message);
-    if (!message.text) { setPanel(true); input.focus(); return; }
-    // The same message twice starts one work: it keeps its own key.
-    void composer.say(message.text, { named, written_by: "page" });
+    if (!message.text) {
+      if (!message.work_id && !getWork()) {
+        targeting.nextExec = message.executor ?? "assistant"; targeting.nextMode = ""; paintAim(); info.paintSum();
+      }
+      bring(message); setPanel(true); input.focus(); return;
+    }
+    // The page handed over these materials and this object. The person's
+    // unsent selection, attachments, answer and choice of role stay in the editor.
+    if (editorState.sending || composer.checkingReceipt()) { showOffer(message, false); return; }
+    void composer.say(message.text, { named, written_by: "page", executor: message.executor,
+      context: { source: message.source, captured_at: new Date().toISOString() },
+      materials: carried(message) });
   };
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail;
@@ -197,7 +205,7 @@ export function createPageMessages({
     const brought = Array.isArray(detail.materials) ? detail.materials.filter((item) => item && typeof item.title === "string" && (typeof item.text === "string" && item.text
       || item.ref && typeof item.ref === "object" && item.ref.subject && item.ref.pin && !tray.files.some((file) => sameRef(file.reference && "material" in file.reference && file.reference.material, item.ref))
       || item.subject && !tray.files.some((file) => file.reference && "subject" in file.reference && file.reference.subject.kind === item.subject!.kind && file.reference.subject.id === item.subject!.id))) : [];
-    brought.forEach((item, index) => {
+    brought.forEach((item) => {
       if (item.ref) {
         const { kind, id } = item.ref.subject;
         tray.files.push({
@@ -212,7 +220,7 @@ export function createPageMessages({
         });
       } else {
         tray.files.push({
-          material_id: "open-" + Date.now().toString(36) + "-" + index, kind: "text", title: item.title, text: item.text,
+          material_id: "open-" + crypto.randomUUID(), kind: "text", title: item.title, text: item.text,
           explicit: true, ...(source ? { source } : {}), ...(object ? { object } : {}),
         });
       }

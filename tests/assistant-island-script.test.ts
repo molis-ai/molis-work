@@ -104,7 +104,7 @@ test("a late handover cannot send or attach to the next draft, even on returning
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
     choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
-    composer: { say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+    composer: { checkingReceipt: () => false, say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
   });
   const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
   tray.materialRevision += 2; // Leave and reopen the original conversation.

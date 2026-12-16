@@ -155,6 +155,46 @@ test("D-41: the chooser and project dock pass through a click in their margin bu
   }
 });
 
+test("a page hands over only its materials while the person's separate draft and picks stay in the composer", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, [], {}, chrome);
+  if (!page) return;
+  const id = await seedWork(page, "等我核对");
+  await openWork(page, id);
+  await putInput(page, "留到下一句", "尚未发送的材料");
+  const original = await waitWork(page, id, view => view.work.draft === "留到下一句");
+  const files = `Array.from(document.querySelectorAll("[data-strip-key^='file:']"), item => item.innerText)`;
+  await page.waitFor(`${files}.length === 1`);
+  const selected = await page.evaluate(files);
+  const barrier = await sendBarrier(page, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  try {
+    // User activation is real. The fixture page contributes a single message via the public handover.
+    await page.evaluate(`(() => {
+      const button = document.createElement('button');
+      button.id = 'send-page-material';
+      button.textContent = '交办';
+      button.style.cssText = 'position:fixed;top:50%;left:5%;z-index:9999';
+      button.onclick = () => window.dispatchEvent(new CustomEvent("molis:assistant-message", {detail:{
+        message_id:"week-one", source:{surface:"desk",title:"团队材料"}, work_id:"${id}", purpose:"delegate",
+        text:"请处理这次交办", materials:[{title:"本次交办",text:"这份已经同意提交"}]
+      }}));
+      document.body.append(button);
+    })()`);
+    await page.click("#send-page-material");
+    const post = await barrier.next();
+    const sent = JSON.parse(post.request.postData!);
+    assert.equal(sent.written_by, "page");
+    assert.equal(sent.work_id, id);
+    assert.deepEqual(sent.materials.map((item: { title: string }) => item.title), ["本次交办"]);
+    await barrier.release(post);
+    const done = await waitWork(page, id, view => view.rounds.length === 2 && view.work.state === "completed");
+    assert.equal(done.work.draft, original.work.draft);
+    assert.equal(done.work.draft_revision, original.work.draft_revision);
+    assert.equal(done.rounds[1]!.text, sent.text);
+    assert.deepEqual(await page.evaluate(files), selected);
+    assert.equal(await page.evaluate(field + ".value"), original.work.draft);
+  } finally { await barrier.close(); }
+});
+
 test("Send to preserves keyboard focus during a slow role load, shows failure in place and rereads on retry", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, [], {}, chrome);
   if (!page) return;

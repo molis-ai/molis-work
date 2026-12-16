@@ -48,9 +48,9 @@ test("plan steps name the earlier steps they wait for; left out, a step waits fo
   assert.deepEqual(sentSteps(old), old.steps);
   assert.deepEqual(sentSteps(plan), plan.steps, "the request preserves independent, dependent and sequential steps");
   for (const after of [[2], [3], [0], [1, 1], [1.5], "1"]) {
-    assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙", after }] }), /第 2 步的前置步骤只能是它之前的步骤编号/, JSON.stringify(after));
+    assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲" }, { title: "二", acceptance: "乙", after }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 2 } }, JSON.stringify(after));
   }
-  assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲", after: [1] }] }), /第 1 步/);
+  assert.throws(() => parseCodingPlan({ title: "t", steps: [{ title: "一", acceptance: "甲", after: [1] }] }), { code: "coding.invalid", text_key: "coding.server.plan-after", text_args: { step: 1 } });
 });
 
 test("steps that wait on nothing are ready side by side on the SDK graph, and a joining step waits for all of them", { timeout: 45_000 }, async t => {

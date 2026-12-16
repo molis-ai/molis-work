@@ -11,7 +11,7 @@ import { knowledgeActions, type KnowledgeReadResponse } from "@molis-ai/molis-wo
 import { codingData } from "./model-data.js";
 import type { MaterialText } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash } from "node:crypto";
-import { codingText } from "./words.js";
+import { codingRefusalText, codingText } from "./words.js";
 
 const codingMaterialErrors = defineErrorCodes("coding", { material_unreadable: "invalid" });
 
@@ -36,21 +36,22 @@ const subjectOf = (material: CodingMaterial) => material.ref.subject;
 
 /** Only exact material references (`{ ref, title }`) are accepted. */
 export function materialSelection(value: unknown): CodingMaterial[] {
-  if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new ActionError("actions.input_invalid", `材料选择无效，每轮最多 ${CODING_MATERIALS_MAX} 份`);
+  if (!Array.isArray(value) || value.length > CODING_MATERIALS_MAX) throw new ActionError("actions.input_invalid", "Invalid material selection or count",
+    { text_key: "coding.error.material-limit", text_args: { max: CODING_MATERIALS_MAX } });
   const picks = value.map((item): CodingMaterial => {
-    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new ActionError("actions.input_invalid", "材料无效，请重新选择");
-    try { assertMaterialRef(item.ref); } catch { throw new ActionError("actions.input_invalid", "材料无效，请重新选择"); }
+    if (!item || typeof item !== "object" || typeof item.title !== "string") throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" });
+    try { assertMaterialRef(item.ref); } catch { throw new ActionError("actions.input_invalid", "Invalid material reference", { text_key: "coding.error.material-invalid" }); }
     const ref: MaterialRef = item.ref;
     return { ref, title: item.title.trim() || (ref.subject.kind === "artifact" ? codingText("coding.turn.material") : ref.subject.id) };
   });
-  if (new Set(picks.map(materialKey)).size !== picks.length) throw new ActionError("actions.input_invalid", "材料选择重复");
+  if (new Set(picks.map(materialKey)).size !== picks.length) throw new ActionError("actions.input_invalid", "Duplicate material selection", { text_key: "coding.error.material-duplicate" });
   return picks;
 }
 
 /** An exact fixed version a request names (a change set's expected version). */
 export function artifactReferenceOf(value: unknown): ArtifactReference {
   const item = value as Partial<ArtifactReference> | null;
-  if (!isUuid(item?.version_uuid)) throw new ActionError("actions.input_invalid", "材料版本无效");
+  if (!isUuid(item?.version_uuid)) throw new ActionError("actions.input_invalid", "Invalid material version UUID", { text_key: "common.error.invalid" });
   return { version_uuid: item.version_uuid };
 }
 
@@ -79,17 +80,16 @@ export interface CodingFailedMaterial {
 }
 
 function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" | "forbidden" | "unavailable"; error_code?: string; reason: string } {
-  const rec = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown; message?: unknown } : null;
+  const rec = error && typeof error === "object" ? error as { code?: unknown; kind?: unknown; category?: unknown } : null;
   const code = typeof rec?.code === "string" ? rec.code : undefined;
   const kind = typeof rec?.kind === "string" ? rec.kind : typeof rec?.category === "string" ? rec.category : "";
-  const reason = error instanceof Error ? error.message : String(error);
   if (kind === "forbidden" || code === "actions.forbidden" || code === "actions.plugin_permission" || code === "knowledge.scope" || code === "knowledge.excluded") {
-    return { failure_kind: "forbidden", ...(code ? { error_code: code } : {}), reason };
+    return { failure_kind: "forbidden", ...(code ? { error_code: code } : {}), reason: codingText("coding.material.reason.forbidden") };
   }
   if (kind === "not_found" || code === "actions.missing" || code === "knowledge.unknown" || code?.endsWith(".not_found")) {
-    return { failure_kind: "not_found", ...(code ? { error_code: code } : {}), reason };
+    return { failure_kind: "not_found", ...(code ? { error_code: code } : {}), reason: codingText("coding.material.reason.deleted") };
   }
-  return { failure_kind: "unavailable", ...(code ? { error_code: code } : {}), reason };
+  return { failure_kind: "unavailable", ...(code ? { error_code: code } : {}), reason: codingRefusalText(error, "coding.material.status.unreadable") };
 }
 
 /**
@@ -103,16 +103,14 @@ function classifyMaterialReadError(error: unknown): { failure_kind: "not_found" 
 async function resolveMaterialEntries(context: PluginStartContext, materials: readonly CodingMaterial[], inlineCount: number, control?: Control) {
   const actions = context.services?.actions;
   if (materials.length && !actions) {
-    throw Object.assign(codingMaterialErrors.material_unreadable("现在读不到项目资料，请稍后再试或移除材料"), {
-      details: {
-        failed_materials: materials.map((material, index): CodingFailedMaterial => ({
-          index,
-          key: materialKey(material),
-          title: material.title,
-          reason: "项目资料服务暂不可用",
-          failure_kind: "unavailable",
-        })),
-      },
+    throw codingMaterialErrors.material_unreadable("Project material service is missing", { key: "coding.error.material-service" }, {
+      failed_materials: materials.map((material, index): CodingFailedMaterial => ({
+        index,
+        key: materialKey(material),
+        title: material.title,
+        reason: codingText("coding.error.material-service"),
+        failure_kind: "unavailable",
+      })),
     });
   }
   const resolved: Array<{
@@ -161,10 +159,10 @@ async function resolveMaterialEntries(context: PluginStartContext, materials: re
   }
   if (failed.length) {
     const first = failed[0]!;
-    const summary = failed.length === 1
-      ? `材料「${first.title}」读不到（${first.reason}），请移除或重新选择`
-      : `材料「${first.title}」等 ${failed.length} 份读不到（${first.reason}），请移除不可读项或重新选择`;
-    throw Object.assign(codingMaterialErrors.material_unreadable(summary), { details: { failed_materials: failed } });
+    const args = { title: first.title, reason: first.reason };
+    throw codingMaterialErrors.material_unreadable("Selected materials could not be read", failed.length === 1
+      ? { key: "coding.error.material-unreadable", args }
+      : { key: "coding.error.materials-unreadable", args: { ...args, count: failed.length } }, { failed_materials: failed });
   }
   return resolved;
 }
@@ -205,7 +203,7 @@ type DirectoryEntry = AgentMaterialChecklistItem & { pointer: {
 /** A live reference read before the round must still be the revision the person chose; a changed file stops here (`C13`). */
 function assertMaterialUnchanged(read: MaterialsReadResult): void {
   if (read.ref.pin.mode === "current" && read.state === "changed") {
-    throw new ActionError("actions.conflict", "这份材料在本轮开始前被修改了；请在新一轮使用新版本，或移除后重新选择");
+    throw new ActionError("actions.conflict", "Material changed before the round started", { text_key: "coding.error.material-changed" });
   }
 }
 

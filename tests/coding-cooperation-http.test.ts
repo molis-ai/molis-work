@@ -168,7 +168,7 @@ test("委派与交付走会话间的信：只由对应一方推进，发送即�
       "what was taken is attached to the next round as a piece of project knowledge, at its fixed version (PMAT-18)");
 
     const late = await call(`/sessions/A/delegations/${id}`, "POST", { action: "cancel" });
-    assert.equal(late.status, 400); assert.match(late.body.error, /这次操作只记录，不改变结果/);
+    assert.equal(late.status, 400); assert.deepEqual([late.body.code, late.body.text_key], ["coding.cooperation_ended", "coding.server.delegation-ended"]);
 
     await releaseProjectPlugins(store, DEMO_PROJECT_ID); store.close(); store = new LocalProjectDatabase(dbPath);
     seen = (await call(`/sessions/A/delegations`)).body.outgoing.find((item: { delegation_id: string }) => item.delegation_id === id);

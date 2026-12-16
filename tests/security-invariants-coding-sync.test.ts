@@ -1,4 +1,3 @@
-import { pageText } from './fixtures/page-text.js';
 import { syncRefusal } from './fixtures/sync-refusal.js';
 import {createStaticPersonalSync as createPersonalSync} from './fixtures/static-personal-sync.js';
 import { partitionPluginSyncFixture } from './fixtures/project-plugin-sync.js';
@@ -109,7 +108,7 @@ test('S-116 PCSYNC-12/23 a tombstone cannot bypass execution guards and editor h
  assert.equal(f.stores[1]!.get(p,'session').state,'paused');assert.throws(()=>f.replicas[1]!.resolve(removed.key,'remote',2),syncRefusal('sync.dependency_pending'));
  (await f.stores[1]!.setState(noEffect,p,'session','done','2026-10-19T00:02:00Z'));f.replicas[1]!.retryWaiting!();assert.equal(f.stores[1]!.list(p).length,0);
  (await f.create(1));assert.equal(f.stores[1]!.planRevision(p,'session'),2);
- const conflict = { code: 'coding.plan_conflict', message: pageText('zh', 'coding')('coding.server.plan-changed-view') };
+ const conflict = { code: 'coding.plan_conflict', kind: 'conflict', text_key: 'coding.server.plan-changed-view' };
  await assert.rejects(f.plan(1,'session',0), conflict);
  await assert.rejects(f.plan(1,'session',1), conflict);
  assert.equal((await f.plan(1)).revision,3);assert.equal(f.stores[1]!.planRevision(p,'session'),3);

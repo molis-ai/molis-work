@@ -7,7 +7,7 @@ import { codingData, taskFields, noticeFields } from "./model-data.js";
  */
 import type { AgentCollaborationSessionView, AgentCollaborationWait } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 
 /** A session view with its wait. */
 export type CodingWaitView = AgentCollaborationSessionView & { wait: AgentCollaborationWait };
@@ -56,11 +56,11 @@ export const holdReason = (view: CodingWaitView): string | undefined => {
  */
 export const wakeBodyOf = (view: CodingWaitView, last: Record<string, unknown>, person = false, queued?: { body: Record<string, unknown> }) => {
   if (view.wait.by === "app") {
-    if (!queued) throw codingFailure("coding.server.queued-round-missing");
+    if (!queued) throw codingErrors.invalid("Queued round not found", { key: "coding.server.queued-round-missing" });
     return { ...queued.body, queued_wait_id: view.wait.wait_id };
   }
   if (!view.wait.run_id || view.wait.run_id !== last.origin_run_id || view.wait.session_id !== view.session_id)
-    throw codingFailure("coding.server.start-unknown");
+    throw codingErrors.invalid("Round origin is unavailable", { key: "coding.server.start-unknown" });
   const { reason, mode, until, state, conditions } = view.wait;
   return continuedBody(last, { event: "wait", reason, mode, until, state, continued_by_person: person,
     // An external check's note is the Host's display explanation. The SDK delivers the actual observation on wake.

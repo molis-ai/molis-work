@@ -4,7 +4,6 @@ import type { AgentRunRef, AgentRunView } from "@molis-ai/molis-work-contracts/s
 import { cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
 import { codingManifest } from "@molis-ai/molis-work-plugin-coding";
 import { manifestProblems } from "./fixtures/declaration-manifest.js";
-import { pageText } from "./fixtures/page-text.js";
 import { codingSdkRuntime } from "./fixtures/coding-sdk-runtime.js";
 
 const proposal = { title: "Submitted plan", steps: [{ title: "Check", acceptance: "x < 10", story_points: 4 }], blockers: ["Need input", "  ", "Check price"] };
@@ -81,7 +80,9 @@ test("Coding adopts only the latest valid planner submission and leaves malforme
     if (id === "only-prose" || id === "bad-schema") assert.equal(rejected.view.submitted_result, undefined, id);
     const refused = await rejected.save();
     assert.equal(refused?.status, 400, id);
-    assert.equal((refused.body as { error: string }).error, pageText("zh", "coding")(errorKey, { step: 1 }), id);
+    const failure = refused.body as { code: string; text_key: string; text_args?: { step: number } };
+    assert.deepEqual([failure.code, failure.text_key], ["coding.invalid", errorKey], id);
+    if (id === "bad-dependency") assert.deepEqual(failure.text_args, { step: 1 });
     assert.equal(((await fixture.call(rejected.path + "/plan"))?.body as { plan: unknown }).plan, null, id);
   }
   await fixture.create("long-plan");

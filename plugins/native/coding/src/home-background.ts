@@ -92,7 +92,7 @@ export function codingBackgroundTasksHandler(context: PluginStartContext, sessio
     const rows = sessions.backgroundSessions();
     const waiting = rows.flatMap(row => row.state === "waiting-approval" && row.updated_at >= startedAt && row.runtime_session_id ? [row.runtime_session_id] : []);
     const actions = context.services?.actions;
-    if (waiting.length && !actions) throw new ActionError("actions.unredeemed", uiText.text("coding.server.no-actions"));
+    if (waiting.length && !actions) throw new ActionError("actions.unredeemed", "Action service is missing", { text_key: "common.error.unavailable" });
     const reviews = actions
       ? await pendingReviewsBySession(waiting, batch => actions.invoke(agentHostCapabilities.listPendingReviewIds, [batch]))
       : new Map<string, string[]>();

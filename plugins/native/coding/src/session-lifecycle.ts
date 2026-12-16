@@ -7,7 +7,6 @@ import type { CodingBeforeWrite } from "./route-entry.js";
 import { codingActions } from "./route-entry.js";
 import { nextUpdatedAt, type CodingSessionRecord } from "./store.js";
 import { codingStoreErrors } from "./store-errors.js";
-import { codingError } from "./words.js";
 
 const errors = defineErrorCodes("coding", { lifecycle_conflict: "conflict", lifecycle_incomplete: "conflict" });
 
@@ -27,7 +26,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     const stateMatches = now.state === expected.state || (settledState !== undefined && now.state === settledState);
     if (busy.has(record.session_id) || now.runtime_id !== expected.runtime_id || now.runtime_session_id !== expected.runtime_session_id
       || now.updated_at !== expected.updated_at || now.archived !== expected.archived || !stateMatches) {
-      throw codingError(errors.lifecycle_conflict, "coding.session.lifecycle-conflict");
+      throw errors.lifecycle_conflict("Session changed during archive or restore", { key: "coding.session.lifecycle-conflict" });
     }
     return now;
   };
@@ -37,7 +36,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
   if (session) {
     const view = await api.invoke(agent.readSession, [session]);
     if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) {
-      throw codingError(errors.lifecycle_conflict, "coding.server.stop-before-archive");
+      throw errors.lifecycle_conflict("Session has active or unsettled work", { key: "coding.server.stop-before-archive" });
     }
     settledState = view.latest_run ? sessionState(view.latest_run) : "idle";
     executionArchived = (await api.invoke(agent.readSessionLifecycle, [session])).state === "archived";
@@ -45,7 +44,7 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
   }
   // Both halves already there (or no execution session to change): a repeat is refused, as the store refuses it, never a silent success.
   // Only a change left half done gets through, so a later request can finish the other half.
-  if (record.archived === archived && (!session || executionArchived === archived)) throw codingStoreErrors.session_unknown(archived ? "会话已归档" : "会话没有归档");
+  if (record.archived === archived && (!session || executionArchived === archived)) throw codingStoreErrors.session_unknown("Session already has the requested archive state", { key: archived ? "coding.error.already-archived" : "coding.error.not-archived" });
   try {
     const control = { beforeEffect: async () => { await beforeWrite(); current(); }, assert_authority_current: current };
     // The execution session changes first both ways, so the business record is listed again (and read by Search and Knowledge) only
@@ -65,8 +64,9 @@ export async function changeCodingSessionLifecycle(a: CodingActivation, executio
     const business = execution.sessions.get(projectId, record.session_id).archived;
     const sdk = session ? await api.invoke(agent.readSessionLifecycle, [session]).catch(() => null) : null;
     if (session && (sdk === null || business !== (sdk.state === "archived"))) {
-      throw codingError(message => errors.lifecycle_incomplete(message, undefined, { lifecycle: { business: business ? "archived" : "active", execution: sdk?.state ?? null } }),
-        archived ? "coding.session.archive-incomplete" : "coding.session.restore-incomplete");
+      throw errors.lifecycle_incomplete("Session lifecycle change is incomplete",
+        { key: archived ? "coding.session.archive-incomplete" : "coding.session.restore-incomplete" },
+        { lifecycle: { business: business ? "archived" : "active", execution: sdk?.state ?? null } });
     }
     throw error;
   }

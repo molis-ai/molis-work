@@ -48,7 +48,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       // The session tables are Coding's own library in this partition (`databases.partition`), lent as `services.database`.
       // Without it nothing here can keep a session, so the plugin does not start.
       const database = context.services?.database;
-      if (!database) throw new Error("宿主没有提供插件库（services.database），Coding 无法保存会话，不能启动");
+      if (!database) throw new Error("Coding requires a database to store sessions");
       // The directory draws at once and cannot wait for an action, so the titles it shows are the ones the routes last read from Goals
       // (goal-titles.ts); the routes and the directory share this one cache.
       // A session row changed, by a page's command or a background job (a round followed, a wake, an observation): open Coding pages,
@@ -60,7 +60,7 @@ export function createCodingPlugin(ports: CodingPluginPorts = {}): PluginDefinit
       // (home-background.ts). Stopping and starting Coding again is not a restart: it stops only this activation's background jobs
       // (the follower and the wake loop, PG-038, S-52), while the round itself stays in the Home-level agent host. The platform stamps
       // `host_started_at` from the Home Host instance (BL-540), so Coding never reads `process`.
-      if (!context.host_started_at) throw new Error("宿主没有提供启动时刻（host_started_at），Coding 无法判断后台中断边界");
+      if (!context.host_started_at) throw new Error("Coding requires host_started_at to detect interrupted jobs");
       const startedAt = context.host_started_at;
       return {
         // The page's session directory is read from this store at render, not by the Host from Coding's tables.

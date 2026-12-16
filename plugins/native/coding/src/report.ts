@@ -12,7 +12,7 @@ import type { PluginArtifactClient, PluginStartContext } from "@molis-ai/molis-w
 import type { AgentCommandOutput, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingUsageSummary } from "./usage.js";
 import { codingGoalVersionLabel } from "./goal-versions.js";
-import { codingLocalFailure, codingText } from "./words.js";
+import { codingErrors, codingText } from "./words.js";
 import { CODING_REPORT_TYPE, type CodingReport } from "./artifacts.js";
 
 import { readCodingChangeSet } from "./changeset.js";
@@ -74,7 +74,7 @@ export function readCodingExecutionReport(artifacts: PluginArtifactClient, sessi
     || artifact.version !== 1 || artifact.artifact_type_id !== CODING_REPORT_TYPE || artifact.schema_version !== 1
     || !report || report.source?.session_id !== sessionId || report.run_id !== runId
     || typeof report.body_markdown !== "string" || typeof report.title !== "string") {
-    throw codingLocalFailure("coding.server.report-mismatch", "保存的报告与当前会话或执行不匹配，不能替换成另一轮结果");
+    throw codingErrors.invalid("Saved report belongs to another session or run", { key: "coding.server.report-mismatch" });
   }
   return { report, reference, version: artifact.version, saved_at: artifact.created_at };
 }
@@ -98,7 +98,7 @@ export function createCodingExecutionReport(input: {
 }): CodingExecutionReport {
   const { run } = input;
   if (!isTerminalAgentPhase(run.phase)) {
-    throw codingLocalFailure("coding.server.report-not-ready", "这一轮尚未结束或仍需核对结果，暂不能保存报告");
+    throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   }
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.

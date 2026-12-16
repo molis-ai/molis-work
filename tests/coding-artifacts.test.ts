@@ -66,9 +66,10 @@ test("连线指向不存在的节点会被指出来，而不是画出一张不�
   assert.equal(problems.length, 1);
   // R4C3-01: the production inspector still refuses an edge whose node is absent.
   assert.equal(problems[0]?.code, "coding.diagram.unknown_node");
-  // DIFF-02: inspect remains a list of actual common errors, with the original user message.
+  // DIFF-02: the diagnostic identifies the bad endpoint. The person gets the shared words.
   assert.ok(problems[0] instanceof ActionError);
-  assert.equal(problems[0].message, "连线指向不存在的节点：ghost");
+  assert.equal(problems[0].text_key, "common.error.invalid");
+  assert.ok(problems[0].message.includes(broken.edges[0]!.to));
   assert.equal(problems[0].kind, "invalid");
 });
 
@@ -82,7 +83,7 @@ test("节点 id 重复会被指出来", () => {
     ],
     edges: [],
   };
-  assert.deepEqual(inspectDiagram(dup).map((problem) => problem.code), ["coding.diagram.duplicate_node"]);
+  assert.deepEqual(inspectDiagram(dup).map(problem => [problem.code, problem.text_key]), [["coding.diagram.duplicate_node", "common.error.invalid"]]);
 });
 
 test("变更集默认没有落盘：批准与写入是两件事", () => {

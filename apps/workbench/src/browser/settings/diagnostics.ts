@@ -369,7 +369,11 @@ export function mount(container: SettingsContainer) {
                   material.title +
                   globalThis.t.text("common.punctuation.in-parens", {
                     value:
-                      globalThis.t.text(MATERIAL[material.kind] ? MATERIAL[material.kind] : "common.text.unavailable") +
+                      globalThis.t.text(
+                        material.method?.kind === "role"
+                          ? "workbench.settings-agent-diagnostics.role"
+                          : MATERIAL[material.kind] ?? "common.text.unavailable",
+                      ) +
                       globalThis.t.text("common.punctuation.clause-separator") +
                       (material.explicit
                         ? globalThis.t.text("workbench.settings-agent-diagnostics.added")
@@ -392,13 +396,7 @@ export function mount(container: SettingsContainer) {
                         : "") +
                       (material.method
                         ? globalThis.t.text("common.punctuation.clause-separator") +
-                          (material.method.kind === "skill"
-                            ? material.method.ref.skill_id +
-                              " v" +
-                              ("version" in material.method.ref ? material.method.ref.version : undefined)
-                            : "method_id" in material.method
-                              ? material.method.method_id
-                              : undefined)
+                          (material.method.kind === "skill" ? material.method.ref.skill_id : material.method.role_id)
                         : ""),
                   }),
               ),

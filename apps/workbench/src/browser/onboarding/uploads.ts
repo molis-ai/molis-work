@@ -1,5 +1,5 @@
 import { contextFileSkip, contextSkipRuleName } from "@molis-ai/molis-work-contracts/services/materials";
-import { uploadPaths, type UploadInput, type Scan } from "./files.js";
+import { uploadsByPath, type UploadFile, type Scan } from "./files.js";
 import { invalidateSource } from "./selection.js";
 import type { Page, Selection, Progress } from "./state.js";
 import type { Render } from "./types.js";
@@ -27,11 +27,10 @@ export function createUploads(
   const { source, uploads } = selection;
   const { saveUploadFiles } = store;
   let stopCounting = false;
-  async function runUploadCount(el: UploadInput | null, resumeFrom: Scan | null) {
-    const s = source(resumeFrom ? resumeFrom.kind : el!.dataset.upload!)!;
+  async function runUploadCount(sourceKind: string, list: UploadFile[], resumeFrom?: Scan) {
+    const s = source(sourceKind)!;
     const kind = s.kind;
-    const list = resumeFrom ? resumeFrom.list : [...el!.files!],
-      total = list.length;
+    const total = list.length;
     const prevMeta = !resumeFrom && s.kind !== "directory" && uploads.has(s.kind) ? s.metadata : null;
     const prevFiles = prevMeta ? uploads.get(s.kind) || [] : [];
     const chosen = resumeFrom ? resumeFrom.chosen : [...prevFiles];
@@ -49,7 +48,7 @@ export function createUploads(
         ? prevMeta.total_entries || prevFiles.length + (prevMeta.skipped || 0)
         : 0;
     let dupEntries = resumeFrom ? resumeFrom.dupEntries || 0 : 0;
-    let bytes = resumeFrom ? resumeFrom.bytes : prevFiles.reduce((n, f) => n + (f.size || 0), 0),
+    let bytes = resumeFrom ? resumeFrom.bytes : prevFiles.reduce((n, entry) => n + entry.file.size, 0),
       index = resumeFrom ? resumeFrom.index : 0,
       drawn = 0;
     stopCounting = false;
@@ -59,9 +58,10 @@ export function createUploads(
       const skippedCount = (reasons.ignored || 0) + (reasons.secret || 0) + (reasons.unreadable || 0);
       invalidateSource(s);
       uploads.set(s.kind, [...chosen]);
-      const paths = uploadPaths(chosen);
       s.metadata = {
-        files: chosen.map((f, i) => ({ path: paths[i], size: f.size, modified_ms: f.lastModified, identity: "upload" })),
+        files: Array.from(uploadsByPath(chosen), ([path, file]) => ({
+          path, size: file.size, modified_ms: file.lastModified, identity: "upload",
+        })),
         skipped: skippedCount,
         truncated: Boolean(partial),
         ...(partial ? { cancelled: true } : {}),
@@ -73,14 +73,13 @@ export function createUploads(
       s.selected = chosen.length > 0 || total === 0;
     };
     const seenByPath = new Map<string, File[]>();
-    const noteFile = (file: File) => {
-      const name = file.webkitRelativePath || file.name;
-      if (!seenByPath.has(name)) seenByPath.set(name, []);
-      seenByPath.get(name)!.push(file);
+    const noteFile = ({ path, file }: UploadFile) => {
+      if (!seenByPath.has(path)) seenByPath.set(path, []);
+      seenByPath.get(path)!.push(file);
     };
     chosen.forEach(noteFile);
-    const take = async (file: File) => {
-      const path = file.webkitRelativePath || file.name;
+    const take = async (entry: UploadFile) => {
+      const { path, file } = entry;
       for (const prior of seenByPath.get(path) || []) {
         if (await sameUpload(prior, file)) {
           dupEntries++;
@@ -96,9 +95,9 @@ export function createUploads(
         }
         return;
       }
-      noteFile(file);
-      chosen.push(file);
-      bytes += file.size || 0;
+      noteFile(entry);
+      chosen.push(entry);
+      bytes += file.size;
     };
     if (total > 2500) {
       page.busy = true;
@@ -160,13 +159,9 @@ export function createUploads(
       dupEntries,
     });
   }
-  function acceptUpload(el: UploadInput) {
-    return runUploadCount(el, null);
-  }
-
   return {
-    acceptUpload,
-    resume: (scan: Scan) => runUploadCount(null, scan),
+    acceptUpload: (kind: string, files: UploadFile[]) => runUploadCount(kind, files),
+    resume: (scan: Scan) => runUploadCount(scan.kind, scan.list, scan),
     stop: () => {
       stopCounting = true;
     },

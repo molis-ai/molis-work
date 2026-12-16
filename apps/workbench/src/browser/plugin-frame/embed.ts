@@ -18,8 +18,8 @@ const embeddedViews = new WeakMap<HTMLElement, {
 
 export const embeddedView = (root: HTMLElement) => embeddedViews.get(root);
 
-function embedTarget(root: HTMLElement, { surface, itemId, title = "" }: Target) {
-  if (typeof surface !== "string" || !WORK_SURFACE.test(surface) || surface === root.dataset.workSurface
+function embedTarget({ surface, itemId, title = "" }: Target) {
+  if (typeof surface !== "string" || !WORK_SURFACE.test(surface)
     || typeof itemId !== "string" || !itemId || itemId.length > 1000 || typeof title !== "string" || title.length > 1000) return;
   const target = document.querySelector<HTMLElement>('[data-work-surface="' + CSS.escape(surface) + '"]:not([data-surface-host])');
   // Workflows names a fixed version. Only the shell can build its current-project fragment URL.
@@ -62,9 +62,9 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     entry.holder.remove();
     layout();
   };
-  const failed = (id: number) => {
+  const failed = (id: number, error = uiText.text("workbench.browser-ui.content-unavailable")) => {
     close(id);
-    if (scope.alive) port.postMessage({ type: "embedded", id, error: uiText.text("workbench.browser-ui.content-unavailable") } satisfies FrameDown);
+    if (scope.alive) port.postMessage({ type: "embedded", id, error } satisfies FrameDown);
   };
   scope.own(() => { for (const id of entries.keys()) close(id); });
   scope.whenVisible(() => () => {
@@ -84,7 +84,7 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
     return prefix + index;
   };
   const open = async (id: number, target: Target, previous?: Entry, view?: string) => {
-    const next = target && embedTarget(root, target);
+    const next = target && embedTarget(target);
     if (!next || !mountObject) { if (!previous) failed(id); return; }
     // Reserve before the first await. A navigation reuses the place and clip but supersedes the old opening.
     const entry: Entry = previous ? { ...previous } : { holder: document.createElement("div"), place: freePlace(), box: null };
@@ -126,8 +126,9 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
       holder.style.removeProperty("opacity");
       holder.inert = false;
       port.postMessage({ type: "embedded", id } satisfies FrameDown);
-    } catch {
-      if (current()) failed(id);
+    } catch (error) {
+      if (current()) failed(id, error instanceof DOMException && error.name === "HierarchyRequestError"
+        ? uiText.text("workbench.plugin-frame.embed-cycle") : undefined);
     }
   };
   const receive = (message: EmbedMessage) => {
@@ -153,7 +154,7 @@ export function pageEmbeds(port: MessagePort, scope: FrameScope, root: HTMLEleme
 /** Slots report geometry only. The content remains inaccessible to the plugin and moves with the visible slot. */
 export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HTMLElement>["embed"] {
   let sequence = 0;
-  const entries = new Map<number, { element: HTMLElement; resolve(): void; reject(error: Error): void }>();
+  const entries = new Map<number, { element: HTMLElement; shown?: boolean; resolve(): void; reject(error: Error): void }>();
   const send = (message: FrameUp) => port.postMessage(message);
   const close = (id: number) => {
     const entry = entries.get(id); if (!entry) return;
@@ -165,7 +166,15 @@ export function childEmbeds(port: MessagePort, scope: FrameScope): UiPageView<HT
     if (event.data.type !== "embedded") return;
     const entry = entries.get(event.data.id); if (!entry) return;
     places.resend(event.data.id);
-    if (event.data.error) { entry.reject(new Error(event.data.error)); close(event.data.id); } else entry.resolve();
+    if (event.data.error) {
+      // A later navigation can fail after the caller's ready promise has already resolved.
+      if (entry.shown) entry.element.textContent = event.data.error;
+      else entry.reject(new Error(event.data.error));
+      close(event.data.id);
+    } else {
+      entry.shown = true;
+      entry.resolve();
+    }
   });
   return (element, target) => {
     scope.assertCurrent();

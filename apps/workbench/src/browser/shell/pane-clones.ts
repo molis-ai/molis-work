@@ -12,7 +12,7 @@ import type { Workspace } from "./tab-workspace.js";
 export function createClones(
   workspace: Pick<Workspace, "panesEl" | "plugins" | "host" | "removedPlugin" | "pool" | "panes" | "ops" | "systemTabs" | "state">,
 ) {
-  type Opening = ReturnType<NonNullable<FrameHost["mountObject"]>>;
+  type Opening = ReturnType<NonNullable<FrameHost["mountObject"]>> & { itemId?: string };
   const surfaceTemplates = new Map<string, HTMLElement>();
   const mountedObjects = new WeakMap<HTMLElement, Opening>();
   const targetedOpenings = new WeakSet<Opening>();
@@ -158,6 +158,16 @@ export function createClones(
     ) {
       throw new Error("Object view unavailable");
     }
+    // Only live mounts above this slot are ancestors. Siblings and other panes may show the same object.
+    const objectId = itemId ?? record?.request.id;
+    if (objectId) {
+      for (let parent: HTMLElement | null = container; parent; parent = parent.parentElement) {
+        if (parent.dataset.workSurface === surface && mountedObjects.get(parent)?.itemId === objectId)
+          throw new DOMException("Cannot embed an ancestor object", "HierarchyRequestError");
+      }
+    }
+    if (container.hasAttribute("data-plugin-embedded") && container.parentElement?.dataset.workSurface === surface)
+      throw new Error("An embed requires another surface");
     const live = mountedObjects.get(node);
     if (live && node.dataset.paneTab === placeKey && node.parentElement !== container) {
       (container as HTMLElement & { moveBefore(node: Node, before: Node | null): void }).moveBefore(node, null);
@@ -176,6 +186,7 @@ export function createClones(
     let client: FrameScope | undefined, finish!: (value: boolean) => void;
     const handle = {
       root: node,
+      itemId: objectId,
       ready: new Promise<boolean>((resolve) => {
         finish = resolve;
       }),

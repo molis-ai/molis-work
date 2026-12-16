@@ -221,11 +221,21 @@ for (const project_id of [PERSONAL_SPACE_PROJECT_ID, "project-restart"]) {
     const { review } = await f.next(ref);
     assert.ok(review);
     await f.queue.respond({ review_id: review.review_id, version: review.reference.version, decision: "approve", actor_id: "person" });
-    assert.equal((await f.next(ref)).view?.phase, "completed");
+    const { view } = await f.next(ref);
+    assert.equal(view?.phase, "completed");
+    // A round can complete and its approval settle even when the program exited unsuccessfully.
+    // Establish the original command receipt and its effect before testing recovery.
+    assert.equal(view.command_outputs?.length, 1);
+    const session = { runtime_id: "prologue", session_id: ref.session_id };
+    const output = await f.adapter.readCommandOutput(session, view.command_outputs[0]!);
+    assert.equal(output.exit_code, 0, `count.mjs exited ${output.exit_code}: ${output.stderr}`);
+    const count = () => readFile(join(f.directory, "count.txt"), "utf8");
+    assert.equal(await count(), "x", "ran exactly once before restart");
     await f.restart();
     const receipt = f.queue.receipt(review.review_id)!;
     assert.equal(receipt.status, "approved"); assert.equal(receipt.effect_settled, true); assert.equal(receipt.effect_error, null);
     await f.queue.refresh(f.owner.project_id);
-    assert.equal(await readFile(join(f.directory, "count.txt"), "utf8"), "x", "run exactly once, before and after the restart");
+    assert.deepEqual(await f.adapter.readCommandOutput(session, output.ref), output);
+    assert.equal(await count(), "x", "not replayed on restart or refresh");
   });
 }

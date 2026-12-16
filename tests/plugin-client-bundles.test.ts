@@ -1,3 +1,4 @@
+import { transformSync } from "esbuild";
 // Consolidated parameterized client-bundle contract test for all 16 native plugin/module browser bundles
 // (replaces 16 duplicate `tests/*-client-bundle.test.ts` files with a single shared `scanTree` pass; Batch 113.1 P2-14).
 // Spec IDs preserved: RAC-138..147, RAC-150..159, RAC-162..169, RAC-543..548, RAC-916-L4, RAC-1320, PCL-09, F-plugins-rest-w2-10, SLIM-15.
@@ -19,13 +20,13 @@ import { FORM_CLIENT_FACTORY_SCRIPT, renderFormWorkbench } from "@molis-ai/molis
 import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
-import { ISSUES_CLIENT_FACTORY_SCRIPT, issuesManifest, renderIssuesWorkbench } from "@molis-ai/molis-work-plugin-issues";
+import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
 import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
 import { LINGGUANG_CLIENT_FACTORY_SCRIPT, renderLingguangWorkbench } from "@molis-ai/molis-work-plugin-lingguang";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
 import { PPT_CLIENT_FACTORY_SCRIPT, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
-import { inspectLocaleSet, installTextForTest, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderWorkflowsWorkbench, WORKFLOWS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-workflows";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys, withPageText } from "./fixtures/page-text.js";
@@ -40,6 +41,7 @@ interface BundleSpec {
   readonly owner: string;
   readonly dir: string;
   readonly script: string;
+  readonly module?: boolean;
   readonly scriptHeader?: RegExp;
   readonly marks: readonly string[];
   readonly forbiddenBundle?: RegExp;
@@ -150,8 +152,8 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-138 RAC-139",
     owner: "issues",
     dir: "plugins/native/issues",
-    script: ISSUES_CLIENT_FACTORY_SCRIPT,
-    scriptHeader: /\S/,
+    script: readFileSync("plugins/native/issues/dist/client.mjs", "utf8"),
+    module: true,
     marks: [".issues-row"],
     forbiddenBundle: /scope\.fetch|window\.confirm|window\.alert|window\.prompt/u,
   },
@@ -265,8 +267,12 @@ test("SLIM-15 all 16 plugin/module browser bundles satisfy typed esbuild, factor
     if (spec.buildBundlePattern) assert.match(pkg.scripts.build, spec.buildBundlePattern, `${spec.owner}: build bundles browser client`);
     if (spec.checkTypecheckScript) assert.match(pkg.scripts.typecheck, /tsc -p tsconfig\.browser\.json/u, `${spec.owner}: typecheck checks tsconfig.browser.json`);
     if (spec.checkEsbuildVersion) assert.equal(pkg.devDependencies?.esbuild, ROOT_ESBUILD, `${spec.owner}: esbuild matches root devDependency`);
-    assert.doesNotThrow(() => new Function(`return ${spec.script}`), `${spec.owner}: bundle parses as a function expression`);
-    assert.match(spec.script, spec.scriptHeader ?? /^\(host\) => \{/u, `${spec.owner}: bundle header matches factory contract`);
+    if (spec.module) {
+      assert.doesNotThrow(() => transformSync(spec.script, { format: "esm" }), `${spec.owner}: browser module parses`);
+    } else {
+      assert.doesNotThrow(() => new Function(`return ${spec.script}`), `${spec.owner}: bundle parses as a function expression`);
+      assert.match(spec.script, spec.scriptHeader ?? /^\(host\) => \{/u, `${spec.owner}: bundle header matches factory contract`);
+    }
     for (const mark of spec.marks) assert.ok(spec.script.includes(mark), `${spec.owner}: bundle carries ${mark}`);
     if (spec.forbiddenBundle) assert.doesNotMatch(spec.script, spec.forbiddenBundle, `${spec.owner}: bundle avoids forbidden pattern`);
     if (spec.renderEnglish) {
@@ -365,12 +371,7 @@ test("RAC-138..169 RAC-543 PCL-09 all 16 plugin/module pages use stable translat
   });
   assert.deepEqual(inspectLocaleSet(issuesPacks, { default: "zh" }), []);
   assert.deepEqual([...issuesUsed].filter(key => !Object.hasOwn(issuesPacks[0]!.messages, key)), [], "every Issues key is defined");
-  const withdraw = installTextForTest({ packs: issuesPacks, locale: "en", owners: [pluginTextOwner(issuesManifest)] });
-  try {
-    const html = renderIssuesWorkbench();
-    assert.match(html, /placeholder="What went wrong\?/u);
-    assert.doesNotMatch(html, /[一-鿿]/u);
-  } finally { withdraw(); }
+  // The translated controls are exercised on their real frame in issue-page.e2e.test.ts.
 });
 
 test("RAC-546 RAC-547 RAC-548 Coding rootless mount and piece factories", () => {

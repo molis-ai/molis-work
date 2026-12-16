@@ -27,7 +27,7 @@
 - 手动补录保存期间只运行一次提交，沿用同一草稿 ID；回执丢失或 JSON 损坏时保留输入和身份，刷新或再次保存先核对真实记录，不重复新建。离开页面后的截图保留仍遵守上面的约定。
 - update / delete 在 beforeEffect 后同步事务提交，后保存的为准（决定 D6）；`issues.update` 只写给出的字段，没给的保持库里此刻的内容。结果未知不自动重试。
 - 页面操作和 `issues.subject.read` 都在清单中声明各自的读、写或不可撤销删除权限。客户端构建直接声明 esbuild 开发依赖，源码保持可读，不增加运行时依赖；路由与页面载荷预算见 `tooling/gates/page-asset-budgets.json`，必要增长按仓库评审规则放行。
-- 页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/issues-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，样式表由 `tooling/minify-styles.mjs` 压缩后 `--define:ISSUES_CSS` 放进去）；`src/client.ts` 的 `ISSUES_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。命名动作的追问由平台选词；持久的 Issue 标题由命名时的界面语言决定，原描述一字不改。
+- `src/ui.ts` 只声明主区与右栏。浏览器在各自的隔离框中加载 `dist/client.mjs`，由 `src/browser/workbench.ts` 画首屏。`tsconfig.browser.json` 检查类型，esbuild 从 `src/browser/factory.ts` 打包，`tooling/minify-styles.mjs` 压缩的样式随模块加载。页面状态在一个 `IssuesPage` 对象里（`page.ts`），列表、详情、截图、录入、重新整理各是一个部件；请求只经工作台的 `molisWorkRequest`（`request.ts`），不直接 `fetch`；公开 Host/Scope 合同来自 contracts，全局请求类型只从 SDK 引入，插件路由来自 `host.pluginRoute`。界面文字用 `issues.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。命名动作的追问由平台选词；持久的 Issue 标题由命名时的界面语言决定，原描述一字不改。
 - 不声明项目成果、事件和端口。无团队共享、状态流转、被动采集或旧 Casebook 数据导入。
 
 ## 起标题的规则与助理方法

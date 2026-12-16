@@ -114,12 +114,13 @@ test("PRR-12 the Manifest fallback only renders stages no host path already rend
   const html = owner + pluginDocuments(owner).join("\n");
   assert.equal((html.match(/data-stage="host"/g) ?? []).length, 1, "the host's stage is kept once");
   assert.doesNotMatch(html, /data-lingguang="directory"/, "the fallback did not render a second Lingguang stage");
-  assert.match(html, /data-issue-root/, "Issues, which needs no model, still comes from the Manifest stage");
+  const issues = `data-work-surface="${builtinPluginUuid("issues")}"`;
+  assert.ok(owner.includes(issues), "Issues, which needs no model, still comes from the Manifest stage");
   assert.match(pluginDocuments(renderMolisWorkWeb(hostFacts({ ...view, plugin_stage_surfaces: [], plugin_stages: [] } as MolisWorkWebView))).join("\n"), /data-lingguang="directory"/,
     "without the host's stage, Lingguang comes from its Manifest stage");
 
   const hiddenIssues = { ...view, enabled_plugins: ["goals", "lingguang"].map(builtinPluginUuid) } as MolisWorkWebView;
-  assert.doesNotMatch(pluginDocuments(renderMolisWorkWeb(hostFacts(hiddenIssues))).join("\n"), /data-issue-root/, "a plugin the project does not show gets no fallback stage");
+  assert.ok(!renderMolisWorkWeb(hostFacts(hiddenIssues)).includes(issues), "a plugin the project does not show gets no fallback stage");
 });
 
 test("PRR-12 工作台挂上灵光空态、确认框和快记区，工作面由 Manifest 的 stage view 渲染", () => {

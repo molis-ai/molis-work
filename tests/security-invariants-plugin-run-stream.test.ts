@@ -458,6 +458,23 @@ test("one upstream per page and round replays the newest view until its last sub
   assert.equal(events.length,5);
 });
 
+test("a refused response releases its unread body before another subscription to the same round", async () => {
+  let calls = 0, cancelled = 0, delivered = 0;
+  const follower = frameRunFollower("/api/host/plugin-run-stream", async () => {
+    if (++calls === 1) return new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode("unavailable")); },
+      cancel() { cancelled++; },
+    }), { status: 503 });
+    return new Response('data: {"type":"end"}\n\n');
+  }, new AbortController().signal);
+  const next = () => new Promise<boolean>(resolve => follower.follow(session, run, () => { delivered++; }, resolve));
+  assert.equal(await next(), false);
+  assert.equal(cancelled, 1);
+  assert.equal(await next(), true);
+  assert.equal(delivered, 0);
+  assert.equal(calls, 2);
+});
+
 test("frameRunFollower does not invoke done when frame lifetime aborts, and reports server end vs cut", async () => {
   const encode = (frames: AgentRunStreamFrame[]) => new ReadableStream<Uint8Array>({
     start(controller) {

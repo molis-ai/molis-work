@@ -40,7 +40,12 @@ export function frameRunFollower(path: string, fetchFrame: typeof fetch, lifetim
     let ended = false;
     try {
       const response = await fetchFrame(`${path}?${key}`, { signal, headers: { accept: "text/event-stream" } });
-      if (!response.ok || !response.body || signal.aborted) return;
+      if (!response.body) return;
+      if (!response.ok || signal.aborted) {
+        // Across the frame bridge, an unread error response still owns both ends of the request.
+        await response.body.cancel();
+        return;
+      }
       await readEventStream(response.body, {
         message(data) {
           if (signal.aborted || ended) return;

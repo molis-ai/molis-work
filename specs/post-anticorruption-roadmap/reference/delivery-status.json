@@ -291,9 +291,9 @@
    3291,
    3293, 3295, 3299, 3302, 3305, 3308,
    3294,
-   3296, 3297, 3301, 3304
+   3296, 3297, 3301, 3304, 3307
   ],
-  "note": "公共协议、SDK、内外装探针和 Issues（一骏已确认）、Work Brief、Cognia、Dataset、Form、PPT、灵光主视图已交付。其余插件、设置页、弹层、宿主清理和整体验收仍在推进。"
+  "note": "公共协议、SDK、探针、Issues（一骏已确认）和多项主视图已交付，本次加入工作流。其余插件、设置页、弹层、宿主清理和整体验收仍在推进。"
  },
  "batch-129-item-3": {"s": "已合入", "prs": [3057], "note": "129.md：MCP 客户端凭据进密钥库，安装回滚与 Home 快照恢复同 PR 改；S-mcp-client-credentials"},
  "batch-129-item-4": {"s": "已合入", "prs": [3059, 3063, 3066], "note": "129.md 合入记录：4a 宿主转发口、4b macOS、4c Linux（每一档只认 bwrap，D-7）；Linux 真实 bwrap 用例 CI 实跑全过；剩余已知缺口登记在 S-extension-host-isolation"},

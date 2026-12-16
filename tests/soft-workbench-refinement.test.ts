@@ -9,8 +9,8 @@ import {
   renderMolisWorkPluginBaseStylesheet,
   renderMolisWorkSettingsStylesheet,
   renderMolisWorkWorkbenchStylesheet,
-} from "../apps/workbench/src/page-assets.js";
-import { pluginFrameServedStylesheet } from "../apps/workbench/src/plugin-workbench.js";
+} from "../apps/workbench/dist/page-assets.js";
+import { pluginFrameServedStylesheet } from "@molis-ai/molis-work-app-workbench";
 
 // Soft Workbench visual refinement (specs/archive/soft-workbench-rollout/spec.md → 精修): guards for the fixed scales.
 

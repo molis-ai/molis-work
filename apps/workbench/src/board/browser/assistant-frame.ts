@@ -1,5 +1,6 @@
 import { createAssistant } from "../../browser/assistant/island.js";
 import { mountAttention } from "../../browser/shell/attention.js";
+import { subscribeShellEvents } from "../../browser/shell-event-stream.js";
 import type { ShellUi } from "../../browser/shell/ports.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { accountTransition } from "../../browser/account-transition.js";
@@ -106,7 +107,7 @@ const answerQuestion = (id: string, body: string | null) => new Promise<Response
 }, ANSWER_MS));
 
 const READS: Record<string, () => unknown> = {
-  works: () => ({ works: copy(S.works) }), notices: () => ({ notices: copy(S.notices) }), characters: () => ({ characters: [] }),
+  works: () => ({ items: copy(S.works), next_cursor: null }), notices: () => ({ notices: copy(S.notices) }), characters: () => ({ characters: [] }),
   executors: () => ({ executors: S.executors.map(offer => ({ ...offer, modes: offer.modes.map(mode => ({
     ...mode, title: document.querySelector(`[data-asst-mode-word="${CSS.escape(offer.plugin_id + "/" + mode.id)}"]`)?.textContent ?? mode.title,
   })) })) }),
@@ -191,6 +192,8 @@ const board = {
 };
 
 export function startBoard(ui: Pick<ShellUi, "interaction" | "receipts">) {
+  // This standalone frame only loads the request client. Give the island the same stream as its attention reader.
+  globalThis.molisWorkSubscribeShellEvents = subscribeShellEvents;
   board.start(createAssistant({
     translate: globalThis.t.text, route: board.route, headers: () => ({}), project: board.project,
     showToast: board.toast, openItem: board.openItem, pluginTitle: plugin => plugin,

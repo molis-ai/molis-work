@@ -478,9 +478,10 @@ test("plugin stores move with the same id, copy independently and receive handed
   const shared = sparks.create({ title: "另一个想法" });
   sparks.openConversation([alone.id, shared.id]);
   // A spark in a brainstorm with others is refused at the target before anything is written, and the source keeps it.
-  assert.throws(() => carry(sparks, sparksPersonal, alone.id), /同一场头脑风暴/);
+  const sharedMove = { code: "lingguang.invalid", text_key: "lingguang.error.shared-move" };
+  assert.throws(() => carry(sparks, sparksPersonal, alone.id), sharedMove);
   assert.deepEqual(sparksPersonal.list(), []);
-  assert.throws(() => sparks.removeCarried(alone.id, sparks.exportRecord(alone.id).revision), /同一场头脑风暴/);
+  assert.throws(() => sparks.removeCarried(alone.id, sparks.exportRecord(alone.id).revision), sharedMove);
   assert.equal(sparks.get(alone.id).id, alone.id);
   const single = sparks.create({ title: "独自一条" });
   sparks.openConversation([single.id]);

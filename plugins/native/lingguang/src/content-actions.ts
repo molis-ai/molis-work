@@ -18,7 +18,7 @@ export const lingguangContentActions = { ...content,
 export function createLingguangContentHandlers(actions: BoundActionClient) {
   const invoke = async <I, O>(definition: ActionDefinition<I, O>, input: I, caller: ActionExecutionContext): Promise<O> => {
     const authority = caller.retainAuthority?.([definition]);
-    if (!authority) throw new ActionError("actions.unredeemed", "宿主未提供内容交接授权检查");
+    if (!authority) throw new ActionError("actions.unredeemed", "Lingguang cannot verify authority for the content handoff", { text_key: "common.error.unavailable" });
     await authority();
     return actions.invoke(definition, input, { ...caller,
       beforeEffect: async () => { await caller.beforeEffect(); await authority(); },

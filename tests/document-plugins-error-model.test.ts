@@ -78,7 +78,8 @@ test("each document plugin declares its codes, and every code answers the status
       const error = declared[reason]!(`${owner} ${reason}`);
       assert.ok(error instanceof ActionError && error.code === `${owner}.${reason}`, `${spec.declarations}.${reason} raises ${owner}.${reason}`);
       const answer = actionErrorResponse(error);
-      assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${owner}.${reason}` }], `${owner}.${reason}`);
+      const recovery = owner === "lingguang" && reason === "empty_reply" ? { recovery: "retry" } : {};
+      assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${owner}.${reason}`, ...recovery }], `${owner}.${reason}`);
     }
   }
 });
@@ -90,7 +91,7 @@ const PLATFORM_STATUS: Readonly<Record<string, number>> = {
   "actions.connection_required": 503, "actions.model_required": 503, "actions.unredeemed": 503,
 };
 
-test("a platform code answers one status at all six document plugins, with the one body { error, code }", () => {
+test("a platform code answers the same status, error and recovery at all six document plugins", () => {
   for (const owner of OWNERS) {
     for (const [code, status] of Object.entries(PLATFORM_STATUS)) {
       const answer = actionErrorResponse(new ActionError(code, "测试消息"));

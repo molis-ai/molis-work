@@ -1,3 +1,5 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { KNOWLEDGE_CARD_STATES, KNOWLEDGE_PROVIDER_ID, knowledgeActions, knowledgeManageActions, type KnowledgeCardsResponse, type KnowledgeCardState } from "@molis-ai/molis-work-contracts/services/knowledge";
@@ -63,7 +65,13 @@ export async function handleKnowledgeHttp(request: IncomingMessage, response: Se
       }
       if (route === "edit") return { status: 200, body: await call(knowledgeManageActions.edit, body) };
       if (route === "exclude") return { status: 200, body: await call(knowledgeManageActions.exclude, body) };
-      if (route === "organize") return { status: 200, body: await call(knowledgeManageActions.organize, body) };
+      if (route === "organize") {
+        try { return { status: 200, body: await call(knowledgeManageActions.organize, body) }; }
+        catch (error) {
+          if (error instanceof ActionError && error.text_key) return localizeActionErrorResponse(error);
+          throw error;
+        }
+      }
       return null;
     },
   });

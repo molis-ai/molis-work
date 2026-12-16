@@ -242,9 +242,7 @@ for (const shape of ["missing-ledger", "wrong-version", "missing-prefs", "partia
       assert.equal((await unbound.inspectActions({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [...MEMORY_PERMISSIONS] })).some(action => action.capability_id.startsWith("memory.")), false);
       const generate = hostTextGeneration({ homeDirectory: home, env: { MOLIS_WORK_TEXT_API_KEY: "test-only", MOLIS_WORK_TEXT_BASE_URL: "http://127.0.0.1:1/v1", MOLIS_WORK_TEXT_MODEL: "test-only" } });
       assert.ok(generate);
-      installHostUiText();
-      await runWithLocale("zh", () => assert.rejects(generate("must not dispatch", { timeoutMs: 500 }),
-        { code: "actions.service_unavailable", message: uiText.text("workbench.agent-host.error.service-unavailable") + "；材料已保留" }));
+      await assert.rejects(generate("must not dispatch", { timeoutMs: 500 }), { code: "actions.service_unavailable", text_key: "common.error.unavailable" });
     } finally { await unbound.close(); }
     // Zero migration: nothing converts or records the refused store, so every business file keeps its bytes, modes and mtimes.
     const after = files(home);

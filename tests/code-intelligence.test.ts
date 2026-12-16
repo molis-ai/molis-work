@@ -4,6 +4,7 @@ import { offeredChild } from "./fixtures/agent-prompts.js";
 
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -141,10 +142,10 @@ test("A4-1 可选的 language-servers.json 写坏了：只关代码智能并说�
     writeFileSync(join(dir, "language-servers.json"), "{ this is not json");
     const broken = codeIntelligenceConfig(dir);
     assert.equal(broken?.servers.length, 0);
-    assert.match(String(broken?.problem), /language-servers\.json 读不了/u);
+    assert.equal(broken?.problem, pageText("zh")("workbench.language-server.error.settings-invalid"));
     // Valid JSON with an invalid field: same degradation, with the validation reason.
     writeFileSync(join(dir, "language-servers.json"), JSON.stringify({ downloads: "allow", servers: [] }));
-    assert.match(String(codeIntelligenceConfig(dir)?.problem), /registry/u);
+    assert.equal(codeIntelligenceConfig(dir)?.problem, pageText("zh")("workbench.language-server.error.download-source"));
     // A usable file carries the servers and no problem.
     writeFileSync(join(dir, "language-servers.json"), JSON.stringify({ servers: [{ extensions: [".ts"], command: "fake-lsp" }] }));
     const usable = codeIntelligenceConfig(dir);

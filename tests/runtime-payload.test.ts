@@ -40,7 +40,7 @@ test("ARCV-03 payload creation preserves a dangling destination link and propaga
     sourceDirectory: root, destinationDirectory, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution,
   });
   assert.equal(await exists(link), false);
-  await assert.rejects(prepare(link), { code: "installer.source.invalid", message: /输出已存在/ });
+  await assert.rejects(prepare(link), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: link } });
   assert.ok((await lstat(link)).isSymbolicLink());
   assert.equal(await exists(target), false);
 
@@ -108,7 +108,7 @@ test("real release payload installs offline, preserves vendor sources and ignore
     assert.equal(extractedPackage.version, origin.package.version);
     const marker = await readFile(join(payload, "release.json"));
     await assertLicenseMaterials(payload);
-    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), /输出已存在/);
+    await assert.rejects(createMolisWorkRuntimePayload({ sourceDirectory: process.cwd(), destinationDirectory: payload, nodeExecutablePath: process.execPath, desktopDistribution: devDistribution }), { code: "installer.source.invalid", text_key: "workbench.installer.error.output-exists", text_args: { path: payload } });
     assert.deepEqual(await readFile(join(payload, "release.json")), marker);
     const home = join(directory, "home");
     const node = join(payload, "runtime", "node");
@@ -325,7 +325,7 @@ test("R7 a payload without a release profile is refused before anything is writt
       await assert.rejects(createMolisWorkRuntimePayload({
         sourceDirectory: fixture.source, destinationDirectory: payload, nodeExecutablePath: process.execPath,
         desktopDistribution: desktopDistribution as unknown as { profile: string; account: unknown },
-      }), { code: "installer.source.invalid", message: /desktopDistribution\.profile/u });
+      }), { code: "installer.source.invalid", text_key: "common.error.invalid", message: /desktopDistribution\.profile/u });
       assert.equal(await exists(payload), false);
     }
     // A source checkout carries no packaged profile: the environment variable or the developer default applies there.

@@ -8,7 +8,7 @@ import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-wor
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelProviderCheckErrors, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
@@ -291,7 +291,7 @@ function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSele
 /** This closure retains the dispatched snapshot, including for failures with execution facts. */
 async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed: () => boolean): Promise<HostTextGenerationResult> {
   const validateResult = () => {
-    if (changed()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
+    if (changed()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
   };
   try {
     const result = await run();
@@ -327,7 +327,7 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
   if (!base_url || !model_id) return undefined;
   // R8 (development preset): generic text connections default to the Anthropic messages protocol.
   const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;
-  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("模型接口格式无效");
+  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("Invalid text model API format in the environment");
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
 
@@ -371,7 +371,7 @@ function referencedInput(prompt: string, others: TextInput["text_materials"]) {
 }
 
 function validatePrompt(prompt: string): void {
-  if (!prompt.trim()) throw new ActionError("actions.input_invalid", "写作输入为空");
+  if (!prompt.trim()) throw new ActionError("actions.input_invalid", "Empty text prompt", { text_key: "workbench.host-complete-text.error.prompt-required" });
 }
 
 /** The longest a JavaScript timer waits (signed 32-bit milliseconds). */
@@ -388,7 +388,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const { maxOutputTokens: budget = "model-window" } = request;
   const maxOutputTokens = budget === "model-window" ? config.max_output_tokens : budget;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS
-    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new Error("模型调用限制无效");
+    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new ActionError("actions.input_invalid", "Invalid text generation limits", { text_key: "common.error.invalid" });
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false, answered = false, readStarted = false;
@@ -401,7 +401,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
   const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
     model: backup.config.model_id, credential_ref: backup.credentialRef,
-    assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "备用模型或它的连接已改变，没有发出"); } }] } : {};
+    assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "Backup model or connection changed before dispatch", { text_key: "workbench.host-complete-text.error.backup-changed" }); } }] } : {};
   // The backup is sent this same request, sized for the default: it is offered only when its model settings take it, the output
   // asked for and the assembled request inside its window. A limit it does not state is not held against it, as with pictures.
   const backupTakes = (parts: string[]) => backup !== undefined
@@ -490,32 +490,38 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
   } catch (error) {
     if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
-    if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
-    // A credential refused at the dispatch guard keeps its code and says the material never left.
+    if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
+    // A credential refused by the dispatch guard keeps its code and says the material never left.
     if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
-      throw new ActionError(error.code, `${error.message}；没有发给模型，材料已保留`, { kind: error.kind, cause: error });
+      throw new ActionError(error.code, "Model credential refused before dispatch", { kind: error.kind, cause: error,
+        text_key: error.code === "agent.model_credential_changed" ? "workbench.host-complete-text.error.credential-changed" : "workbench.host-complete-text.error.credential-unavailable" });
     }
     if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) throw error;
     if (authorityFailure && error === authorityFailure.cause) throw error;
-    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
-    // The clock ran out before the model answered: said as that, not as a failure of the model.
-    if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
-    const unavailable = inferenceServiceUnavailableReason(error);
-    if (unavailable) throw new ActionError("actions.service_unavailable", `${unavailable}；材料已保留`);
+    if (isDispatchRefusal(error)) throw new ActionError("actions.execution_failed", "Text dispatch refused", { text_key: "workbench.host-complete-text.error.not-sent", cause: error });
+    if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "Text generation timed out before the first response", { text_key: "common.error.model-timed-out" });
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    if (code === "agent.storage_busy" || code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") {
+      throw new ActionError("actions.service_unavailable", `Inference service unavailable: ${code}`,
+        { text_key: code === "agent.storage_busy" ? "workbench.host-complete-text.error.service-busy" : "common.error.unavailable" });
+    }
     const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
     const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
-      ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
+      ? `Text model returned HTTP ${status}` : "Text model request failed";
     if (error instanceof PrologueInferenceError) {
       if (error.sdk_code.startsWith("agent.inference.image_")) throw error;
-      // The provider's reason in its words, so a plugin that shows the message says what the web exit says.
-      throw error.saying(error.reason ? readWorkbenchText(MODEL_FAILURE_TEXT_KEYS[error.reason]) : message);
+      // Keep the adapter's SDK code and execution receipt. Only provider failures carry a provider reason.
+      if (error.reason) throw error.saying(message);
+      throw Object.assign(error.saying(message), { text_key: error.code === "agent.inference.empty" ? "workbench.host-complete-text.error.empty-answer" : "common.error.model-failed" });
     }
     // A client outside the runtime's adapter that gives only a status is read as the runtime's own HTTP refusals are.
     const reason = modelFailureReason("MODEL_HTTP_ERROR", typeof status === "number" ? { status } : {}) ?? "provider_failed";
-    throw Object.assign(modelProviderCheckErrors[reason](message), typeof status === "number" ? { status } : {});
+    throw Object.assign(modelProviderCheckErrors[reason](message, { key: MODEL_FAILURE_TEXT_KEYS[reason] }), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts });
+  if (typeof result.value !== "string" || !result.value.trim()) throw Object.assign(new PrologueInferenceError("agent.inference.empty", "Text model returned an empty answer", undefined,
+    { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts }),
+    { text_key: "workbench.host-complete-text.error.empty-answer" });
   // A structured request that could only keep the model's text returns it verbatim (decision 70).
   const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
   return { ...result, value, prompt_includes_cache };

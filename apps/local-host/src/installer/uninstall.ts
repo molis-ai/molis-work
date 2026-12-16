@@ -1,4 +1,6 @@
-import { installerErrors } from "./errors.js";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { installerErrors, installerFailure } from "./errors.js";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -95,7 +97,7 @@ export class MolisWorkUninstallService {
         ? `永久清除 ${this.homeDirectory} 中的 ${userProjects.length} 个用户项目与密钥，仅保留互斥锁骨架；必须再次提供完全相同的目录和项目数量`
         : "卸载 Molis Work 程序和自有接入；保留用户项目、catalog、备份与日志",
       message: status === "conflict"
-        ? "发现不再符合 Molis Work 所有权收据的配置；没有执行卸载"
+        ? readWorkbenchText("workbench.installer.error.uninstall-conflict")
         : status === "no_change"
           ? "没有需要卸载的 Molis Work 程序或接入"
           : purgeUserData
@@ -124,7 +126,7 @@ export class MolisWorkUninstallService {
     const prepared = this.plans.get(input.plan_id);
     if (input.decision === "declined" || prepared?.publicPlan.status !== "ready") return this.confirmPrepared(input);
     if (!prepared.publicPlan.purge_user_data && this.options.localHost && prepared.webPlan.detection.running) {
-      throw installerErrors["installer.uninstall.conflict"]("请先从另一个进程明确关闭常驻服务，再重新预览卸载；承载卸载的宿主不能等待自己退出");
+      throw installerErrors["installer.uninstall.conflict"]("Cannot uninstall from the running web service", { key: "workbench.installer.error.stop-before-uninstall" });
     }
     // Refuse before consuming the preview or writing a receipt. The same explicit confirmation can retry after release.
     return withUninstallOwner(this.homeDirectory, this.options.localHost,
@@ -133,25 +135,26 @@ export class MolisWorkUninstallService {
 
   private async confirmPrepared(input: Parameters<MolisWorkUninstallService["confirm"]>[0], owner?: StorageOwner): Promise<MolisWorkUninstallResult> {
     const prepared = this.plans.get(input.plan_id);
-    if (!prepared) throw installerErrors["installer.uninstall.plan_missing"]("卸载预览不存在或已失效，请重新预览");
+    if (!prepared) throw installerErrors["installer.uninstall.plan_missing"]("Uninstall plan missing or expired", { key: "workbench.installer.error.uninstall-plan-missing" });
     this.plans.delete(input.plan_id);
     const plan = prepared.publicPlan;
     if (input.decision === "declined") {
       return { status: "declined", home_directory: this.homeDirectory, removed_paths: [], preserved_paths: plan.preserved_paths, receipt_path: null, message: "已取消，没有修改 Molis Work 安装或数据" };
     }
-    if (plan.status === "conflict") throw installerErrors["installer.uninstall.conflict"](plan.message);
+    if (plan.status === "conflict") throw installerErrors["installer.uninstall.conflict"]("Uninstall plan has ownership conflicts", { key: "workbench.installer.error.uninstall-conflict" });
     if (await this.snapshotHash(prepared.snapshotPaths, prepared.purgeRegistry) !== prepared.snapshotHash) {
-      throw installerErrors["installer.uninstall.plan_stale"]("Molis Work 安装内容在预览后发生变化，请重新预览");
+      throw installerErrors["installer.uninstall.plan_stale"]("Installation changed after uninstall preview", { key: "workbench.installer.error.uninstall-plan-stale" });
     }
     if (plan.purge_user_data) this.requirePurgeConfirmation(plan, input.purge_confirmation);
     if (plan.status === "no_change") {
       return { status: "unchanged", home_directory: this.homeDirectory, removed_paths: [], preserved_paths: plan.preserved_paths, receipt_path: null, message: plan.message };
     }
     if (plan.purge_user_data) {
-      if (!owner) throw installerErrors["installer.uninstall.conflict"]("永久清除必须持有独立 Home 所有权");
+      if (!owner) throw installerErrors["installer.uninstall.conflict"]("Purge requires exclusive storage ownership", { key: "common.error.invalid" });
       const conflicts = await inspectPurgeInventory(this.homeDirectory,
         [...prepared.purgeDataPaths, ...prepared.ownedPaths, ...(prepared.webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath);
-      if (conflicts.length) throw installerErrors["installer.uninstall.plan_stale"](conflicts.join("；"));
+      if (conflicts.length) throw installerErrors["installer.uninstall.plan_stale"]("Purge inventory changed after preview",
+        { key: "workbench.installer.error.purge-plan-stale", args: { conflicts: format.list.text(conflicts) } });
     }
 
     const catalogInspection = await this.options.projects.inspect();
@@ -175,7 +178,7 @@ export class MolisWorkUninstallService {
       for (const runtimePlan of prepared.runtimePlans) {
         if (runtimePlan.status !== "ready") continue;
         const result = await this.runtimeIntegrations.confirm({ runtime_id: runtimePlan.runtime_id, plan_id: runtimePlan.plan_id, decision: "confirmed" });
-        if (!['removed', 'already_removed'].includes(result.status)) throw new Error(result.message);
+        if (!['removed', 'already_removed'].includes(result.status)) throw installerErrors["installer.uninstall.step_failed"](`Runtime removal returned ${result.status}`, { key: "workbench.installer.error.tool-removal-failed", args: { tool: runtimePlan.display_name } });
         receipt.completed_steps.push(`runtime:${runtimePlan.runtime_id}`);
         await this.writeReceipt(receipt);
       }
@@ -221,13 +224,16 @@ export class MolisWorkUninstallService {
       };
     } catch (error) {
       receipt.state = "failed";
-      receipt.error = error instanceof Error ? error.message : String(error);
+      receipt.error = installerFailure(error);
       receipt.updated_at = new Date().toISOString();
       const receiptSaved = await this.writeReceipt(receipt).then(() => true, (receiptError: unknown) => {
         hostLog.warn("installer", "uninstall_receipt_write_failed", receiptError, { completed_steps: receipt.completed_steps.length, purge_user_data: plan.purge_user_data });
         return false;
       });
-      throw installerErrors["installer.uninstall.step_failed"](`卸载未完成，${receiptSaved ? "进度收据已保留" : "失败进度未能写入收据"}：${receipt.error}`);
+      const failure = installerErrors["installer.uninstall.step_failed"](`Uninstall step failed with ${receipt.error.code}`, {
+        key: receiptSaved ? "workbench.installer.error.uninstall-progress-saved" : "workbench.installer.error.uninstall-progress-unsaved",
+      });
+      throw Object.defineProperty(failure, "cause", { value: error });
     }
   }
 
@@ -240,7 +246,7 @@ export class MolisWorkUninstallService {
       && resolveConfiguredHome(confirmation.home_directory) === this.homeDirectory
       && confirmation.user_project_count === plan.user_project_count
     ) return;
-    throw installerErrors["installer.uninstall.purge_confirmation_required"](`永久清除还需要再次确认精确目录 ${this.homeDirectory} 和用户项目数量 ${plan.user_project_count}`);
+    throw installerErrors["installer.uninstall.purge_confirmation_required"]("Purge confirmation does not match the directory and project count", { key: "workbench.installer.error.purge-confirmation", args: { path: this.homeDirectory, count: plan.user_project_count } });
   }
 
   private async writeReceipt(receipt: UninstallReceipt): Promise<void> {

@@ -106,7 +106,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "Assistant publishes the source dispatch refusal", 20_000);
     const actual = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
-    assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+    assert.match(actual.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
     const negative = received.slice(negativeAt).filter(row => !row.organize), leaked = negative.filter(row => row.raw.includes(title) && row.raw.includes(brief));
     const archivedAt = trace.find(row => row.step === "real-business-owner-archive-completed")!.at;
     assert.equal(actual.phase, "failed", "the actual accepted Run fails at source dispatch authorization");
@@ -163,7 +163,7 @@ test("A4-K selected Assistant knowledge must not reach a new provider request af
         }
         const failed = await terminal(sent.work.work_id);
         const actual = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
-        assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+        assert.match(actual.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
         const requests = received.slice(at).filter(row => !row.organize);
         assert.equal(requests.length, scenario === "second-dispatch" ? 1 : 0, scenario + " blocks precisely the new dispatch");
         if (scenario === "second-dispatch") assert.ok(requests[0]!.raw.includes(title) && requests[0]!.raw.includes(brief), "the first actual request remains sent");
@@ -211,7 +211,7 @@ test("A4-K a real unbound Coding draft archives after selection and blocks dispa
     release.resolve(); const sent = await sending;
     const failed = await untilSetup(async () => { const view = await f.web.get<AssistantWorkView>(`${prefix}/api/assistant/works/${sent.work.work_id}`); return view.work.state === "failed" ? view : undefined; }, "draft dispatch refuses explicitly", 20_000);
     const run = await agentHost.adapter("prologue").read({ session_id: failed.work.session_id!, run_id: failed.rounds.at(-1)!.run_id });
-    assert.match(JSON.stringify(run), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+    assert.match(run.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
     assert.equal(f.requests.length, at); assert.equal(observations, 0);
     const owner = await f.call<{ session: { runtime_session_id: string | null; archived: boolean } }>(project, coding + `/sessions/${subject.id}`);
     assert.equal(owner.body.session.runtime_session_id, null); assert.equal(owner.body.session.archived, true);
@@ -306,7 +306,7 @@ test("A4-K bounded multi-source checks preserve unrelated owners and release on 
       } else {
         assert.equal(f.requests.length, at);
         const run = await adapter.read({ session_id: result.work.session_id!, run_id: result.rounds.at(-1)!.run_id });
-        assert.match(JSON.stringify(run), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+        assert.match(run.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
       }
       assert.equal(live, 0);
     } finally { release.resolve(); await sending.catch(() => undefined); }
@@ -420,7 +420,7 @@ test("A4-K an existing observation invalidated inside the next retained authorit
     const count = f.requests.length - at;
     t.diagnostic("A4_AUTHORITY_AWAIT " + JSON.stringify({ requests: count, phase: actual.phase, acquired, released, live, trace }));
     assert.equal(count, 1, "an observation invalidated inside this retained authority await blocks the second Provider request without refreshing");
-    assert.equal(actual.phase, "failed"); assert.match(JSON.stringify(actual), /EFFECT_NOT_AUTHORIZED|knowledge.source_changed|所选项目资料当前不可用于本轮/);
+    assert.equal(actual.phase, "failed"); assert.match(actual.error_code ?? "", /^(?:EFFECT_NOT_AUTHORIZED|knowledge\.source_changed)$/);
     assert.equal(acquired, 1, "this failed dispatch never acquires a replacement observation"); assert.equal(live, 0); assert.equal(released, acquired);
     // The final normal Run must release its own sources even with background learning enabled.
     await setLearningFromWork(f, true);

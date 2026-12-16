@@ -13,14 +13,14 @@ export async function withUninstallOwner<T>(home: string, host: MolisWorkLocalHo
     try { owner = purge ? acquireStorageOwner(agentRuntimeDirectory(home)) : acquireHomeOwner(home); }
     catch (error) {
       if (purge && error instanceof ActionError && error.code === "storage.owner.busy") {
-        throw new ActionError(error.code, "此 Home 仍由 App 或离线操作使用；请先关闭 App 并等待操作结束，再重试永久清除，尚未清除业务数据", { kind: error.kind, cause: error });
+        throw new ActionError(error.code, "Storage owner busy before purge", { kind: error.kind, cause: error, text_key: "workbench.installer.error.purge-busy" });
       }
       throw error;
     }
     try { return await operation(owner); }
     finally { owner.release(); }
   }
-  if (host.lifecycle() !== "running") throw hostErrors.closed("Local Host 正在关闭或已关闭，不能再接纳卸载");
+  if (host.lifecycle() !== "running") throw hostErrors.closed("Host closed before uninstall", { key: "workbench.installer.error.uninstall-closed" });
   const owner = ensureHomeStorageOwner(host, home);
   let settled!: () => void;
   const pending = new Promise<void>(resolve => { settled = resolve; });

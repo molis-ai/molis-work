@@ -16,7 +16,7 @@ export async function inspectSource(
 ): Promise<InspectedSource> {
   const sourceState = await lstatOrNull(sourceDirectory);
   if (!sourceState?.isDirectory()) {
-    throw installerErrors["installer.source.invalid"](`Molis Work 安装源不存在或不是目录: ${sourceDirectory}`);
+    throw installerErrors["installer.source.invalid"]("Installation source is not a directory", { key: "workbench.installer.error.source-missing", args: { path: sourceDirectory } });
   }
   const packageJson = path.join(sourceDirectory, "package.json");
   const packageText = await readSourceFile(packageJson, "installer.source.asset_missing");
@@ -29,7 +29,7 @@ export async function inspectSource(
   try {
     packageMetadata = JSON.parse(packageText) as typeof packageMetadata;
   } catch {
-    throw installerErrors["installer.source.invalid"](`Molis Work 安装源 package.json 无法解析: ${packageJson}`);
+    throw installerErrors["installer.source.invalid"]("Cannot parse installation package metadata", { key: "common.error.invalid" });
   }
   const packageVersion = String(packageMetadata.version ?? "").trim();
   const version = (requestedVersion ?? packageVersion).trim();
@@ -43,7 +43,7 @@ export async function inspectSource(
   ]) {
     const assetPath = path.join(sourceDirectory, asset);
     if (!(await lstatOrNull(assetPath))) {
-      throw installerErrors["installer.source.asset_missing"](`Molis Work 安装源缺少 ${asset}: ${assetPath}`);
+      throw installerErrors["installer.source.asset_missing"](`Missing installation asset ${asset}`, { key: "workbench.installer.error.source-incomplete" });
     }
   }
   await assertFreshRepositoryBuild(sourceDirectory);
@@ -52,7 +52,7 @@ export async function inspectSource(
   const bundledNodeCandidate = path.join(sourceDirectory, "runtime", "node");
   const bundledNodeState = await lstatOrNull(bundledNodeCandidate);
   if (bundledNodeState && !bundledNodeState.isFile()) {
-    throw installerErrors["installer.source.invalid"](`Molis Work bundled Node 不是文件: ${bundledNodeCandidate}`);
+    throw installerErrors["installer.source.invalid"]("Bundled Node is not a file", { key: "common.error.invalid" });
   }
   const bundledNodePath = bundledNodeState ? bundledNodeCandidate : null;
   const contentDigest = await computeSourceContentDigest(
@@ -72,7 +72,7 @@ export async function assertFreshRepositoryBuild(sourceDirectory: string): Promi
   const manifest = await readJsonIfPresent<MolisWorkBuildManifest>(manifestPath);
   const currentDigest = await computeBuildSourceDigest(sourceDirectory);
   if (manifest?.schema_version === 1 && manifest.source_digest === currentDigest) return;
-  throw installerErrors["installer.source.build_stale"](`Molis Work 源码与 dist 不一致，已停止安装旧构建。请在仓库运行 pnpm install:local（它会先 build）后重试: ${sourceDirectory}`);
+  throw installerErrors["installer.source.build_stale"]("Build digest does not match the source", { key: "workbench.installer.error.build-stale", args: { command: "pnpm install:local" } });
 }
 
 export async function computeSourceContentDigest(
@@ -104,7 +104,7 @@ export async function computeSourceContentDigest(
 
 export function safeReleaseName(version: string): string {
   if (!version || !/^[0-9A-Za-z][0-9A-Za-z._+-]*$/.test(version)) {
-    throw installerErrors["installer.version.invalid"](`Molis Work 版本不能用于安装目录: ${version || "(empty)"}`);
+    throw installerErrors["installer.version.invalid"]("Invalid installation version", { key: "workbench.installer.error.version-invalid" });
   }
   return `molis-work-${version}`;
 }

@@ -60,6 +60,7 @@ export interface WebServiceReceipt {
 }
 
 export interface PreparedServicePlan {
+  words: import("@molis-ai/molis-work-contracts/platform/actions").ActionErrorText;
   publicPlan: MolisWorkWebServicePlan;
   snapshotHash: string;
   expectedPlist: string;

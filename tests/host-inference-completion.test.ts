@@ -1,8 +1,10 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import test from "node:test";
 import { installHostUiText, runWithLocale, hostCompleteText, hostTextGeneration, sendUnhandledWebError, type HostTextOptions, type HostTextReceipt } from "@molis-ai/molis-work-app-local-host";
 import { PrologueInferenceError, type PrologueTextResult } from "@molis-ai/molis-work-service-agent-host";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { markDispatchRefusal } from "../horizontal/agent-host/dist/inference.js";
 import { agentErrors } from "../horizontal/agent-host/dist/errors.js";
 import { serveNativeHttp } from "./fixtures/native-http.js";
@@ -40,7 +42,7 @@ test("B42-F01 HostCompleteText hands back the complete model and usage receipt o
   const receipts: HostTextReceipt[] = [];
   const onReceipt = (receipt: HostTextReceipt) => { receipts.push(receipt); };
   assert.equal(await complete("private request", { onReceipt }), "private answer");
-  await assert.rejects(complete("failed", { onReceipt }), /502/);
+  await assert.rejects(complete("failed", { onReceipt }), { code: "agent.inference.failed", status: 502, text_key: "common.error.model-failed" });
   await assert.rejects(complete("refused", { onReceipt, beforeDispatch() { throw new Error("authority denied"); } }), /authority denied/);
   const expected = { ...execution, protocol: "openai-compatible", prompt_includes_cache: true };
   assert.deepEqual(receipts, [expected, { ...expected, state: "failed" }]);
@@ -73,7 +75,7 @@ test("an environment key configures a model only with its own endpoint and model
 
 test("legacy environment models do not imply vision or initialize inference for original images", async () => {
   const complete = hostCompleteText({ env: env(), resolveInference: async () => assert.fail("vision was not declared") })!;
-  await assert.rejects(complete("image", { images: [{ root_path: "/unread", relative_path: "image.png" }] }), /标为不能看图/);
+  await assert.rejects(complete("image", { images: [{ root_path: "/unread", relative_path: "image.png" }] }), { code: "actions.model_required", text_key: "workbench.host-complete-text.model-cannot-read-images", recovery: "open_model_settings" });
 });
 
 test("bounded text uses Prologue's native protocol, fixed model, endpoint and credential reference", async () => {
@@ -150,7 +152,7 @@ test("SLIM-20-L1q large prompts and system instructions reach the chosen model i
   const system = ASTRAL.repeat(64_001);
   const prompts = ["a".repeat(PREVIOUS_PROMPT_LIMIT + 1), ASTRAL.repeat(100) + "a".repeat(PREVIOUS_PROMPT_LIMIT - 99), ASTRAL.repeat(PREVIOUS_PROMPT_LIMIT + 1)];
   for (const prompt of prompts) assert.equal(await complete(prompt, { system }), "ok");
-  for (const blank of ["", "   ", "\n\t "]) await assert.rejects(complete(blank), { message: "写作输入为空" });
+  for (const blank of ["", "   ", "\n\t "]) await assert.rejects(complete(blank), { code: "actions.input_invalid", text_key: "workbench.host-complete-text.error.prompt-required" });
   assert.deepEqual(seen, prompts.map(prompt => ({ prompt, system })));
 });
 
@@ -163,8 +165,8 @@ test("W5-01-SHM-04 revoking a credential during Runtime initialization preserves
   } })!;
   const pending = complete("material");
   const rejected = assert.rejects(pending, error => {
-    assert.ok(error instanceof Error && "code" in error);
-    assert.equal(error.code, "actions.connection_required");
+    assert.ok(error instanceof ActionError);
+    assert.deepEqual([error.code, error.text_key, error.recovery], ["actions.model_required", "common.error.model-required", "open_model_settings"]);
     assert.equal("execution" in error, false);
     assert.equal("validateResult" in error, false);
     return true;
@@ -178,17 +180,22 @@ test("a changed fixed model rejects its late result without adopting another sel
   const complete = hostCompleteText({ env: source, resolveInference: resolver(async () => {
     source.MOLIS_WORK_TEXT_MODEL = "another-model"; return "stale result";
   }) })!;
-  await assert.rejects(complete("preserved material"), { code: "actions.configuration_changed" });
+  await assert.rejects(complete("preserved material"), { code: "actions.configuration_changed", text_key: "workbench.host-complete-text.error.configuration-changed" });
 });
 
 test("empty text and private Runtime errors never become a successful or leaking business result", async () => {
-  for (const text of ["", " \n "]) await assert.rejects(hostCompleteText({ env: env(), resolveInference: resolver(async () => text) })!("material"), /没有返回正文/);
-  for (const status of [undefined, 401, 429]) {
+  for (const text of ["", " \n "]) await assert.rejects(hostCompleteText({ env: env(), resolveInference: resolver(async () => text) })!("material"), { name: "PrologueInferenceError", code: "agent.inference.empty", text_key: "workbench.host-complete-text.error.empty-answer" });
+  for (const [status, code, key] of [
+    [undefined, "model_provider.provider_failed", "common.error.model-unavailable"],
+    [401, "model_provider.key_rejected", "common.error.model-auth"],
+    [429, "model_provider.rate_limited", "common.error.model-rate-limit"],
+  ] as const) {
     const complete = hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw Object.assign(new Error("private-fixture-key raw provider body"), { status }); }) })!;
     await assert.rejects(complete("material"), error => {
       assert.doesNotMatch((error as Error).message, /private-fixture-key|raw provider/);
-      if (status) assert.match((error as Error).message, new RegExp(String(status)));
-      else assert.match((error as Error).message, /材料已保留/);
+      assert.ok(error instanceof ActionError);
+      assert.deepEqual([error.code, error.text_key, "status" in error ? error.status : undefined], [code, key, status]);
+      if (status) assert.match(error.message, new RegExp(String(status)));
       return true;
     });
   }
@@ -214,16 +221,22 @@ test("cancelling during lazy Runtime startup releases the caller before startup 
   ready.resolve({ completeTextResult: async () => assert.fail("cancelled initialization dispatched a model") } as unknown as Client);
 });
 
-test("a dispatch the Host's own check refused says it was not sent, in the check's words", async () => {
-  const complete = hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw markDispatchRefusal(new Error("资料来源的授权已收回")); }) })!;
-  await assert.rejects(complete("material"), (error: Error) =>
-    /^资料来源的授权已收回；没有发给模型，材料已保留$/.test(error.message) && !/超时|模型返回/.test(error.message));
+test("a dispatch refusal keeps its cause and says the request was not sent without exposing the check's diagnostic", async () => {
+  const refused = markDispatchRefusal(new Error("private authority diagnostic"));
+  const complete = hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw refused; }) })!;
+  await assert.rejects(complete("material"), error => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.cause, refused);
+    assert.deepEqual([error.code, error.text_key], ["actions.execution_failed", "workbench.host-complete-text.error.not-sent"]);
+    assert.doesNotMatch(error.message, /private authority diagnostic/);
+    return true;
+  });
 });
 
 test("a refused credential and a failed model call leave the web exit with their code and their words", async t => {
   const failing = (failure: () => Error) => hostCompleteText({ env: env(), resolveInference: resolver(async () => { throw failure(); }) })!("material");
   const calls: Record<string, () => Error> = {
-    "/credential": () => markDispatchRefusal(agentErrors.model_credential_changed("模型凭据或配置已改变")),
+    "/credential": () => markDispatchRefusal(agentErrors.model_credential_changed("Credential changed")),
     "/rejected": () => Object.assign(new Error("raw provider body"), { status: 401 }),
     "/limited": () => Object.assign(new Error("raw provider body"), { status: 429 }),
     "/missing": () => Object.assign(new Error("raw provider body"), { status: 404 }),
@@ -235,22 +248,22 @@ test("a refused credential and a failed model call leave the web exit with their
     return true;
   });
   t.after(() => server.close());
-  for (const [path, status, code, words] of [
-    ["/credential", 409, "agent.model_credential_changed", "模型凭据或配置已改变；没有发给模型，材料已保留"],
-    ["/rejected", 403, "model_provider.key_rejected", "模型返回 401，请检查模型配置后重试"],
-    ["/limited", 429, "model_provider.rate_limited", "模型返回 429，请检查模型配置后重试"],
-    ["/missing", 400, "model_provider.request_refused", "模型返回 404，请检查模型配置后重试"],
+  const zh = pageText("zh");
+  for (const [path, status, code, key] of [
+    ["/credential", 409, "agent.model_credential_changed", "workbench.host-complete-text.error.credential-changed"],
+    ["/rejected", 403, "model_provider.key_rejected", "common.error.model-auth"],
+    ["/limited", 429, "model_provider.rate_limited", "common.error.model-rate-limit"],
+    ["/missing", 400, "model_provider.request_refused", "common.error.model-request-refused"],
   ] as const) {
     const answer = await server.post(path, "{}");
-    assert.deepEqual([answer.status, answer.body.code, answer.body.error], [status, code, words], path);
+    assert.deepEqual([answer.status, answer.body.code, answer.body.text_key, answer.body.error], [status, code, key, zh(key)], path);
   }
 });
 
 test("a Home execution service held by another process is reported as such, not as a model failure", async () => {
   installHostUiText();
   const complete = hostCompleteText({ env: env(), resolveInference: async () => { throw Object.assign(new Error("busy"), { code: "agent.storage_busy" }); } })!;
-  await runWithLocale("zh", () => assert.rejects(complete("material"), (error: { code?: string; message?: string }) =>
-    error.code === "actions.service_unavailable" && error.message?.includes(uiText.text("workbench.agent-host.error.service-busy")) === true && !/模型返回|超时/.test(error.message)));
+  await assert.rejects(complete("material"), { code: "actions.service_unavailable", text_key: "workbench.host-complete-text.error.service-busy" });
 });
 
 // Decision 70 / D-34: once the model has answered, the deadline no longer drops the answer; a cancellation still does (C-09).
@@ -368,12 +381,13 @@ test("D8 hostTextGeneration wired to real createPrologueInference returns kept('
 
     // 1. Mid-stream cancel with keepPartialOnCancel + passing beforeDispatch returns kept("cancelled").
     let revoked = false;
+    const revocation = new Error("C09_AUTHORITY_REVOKED");
     const cancel = new AbortController();
     const receipts: string[] = [];
     const pendingPartial = generate("write draft", {
       signal: cancel.signal,
       keepPartialOnCancel: true,
-      beforeDispatch: () => { if (revoked) throw new Error("C09_AUTHORITY_REVOKED"); },
+      beforeDispatch: () => { if (revoked) throw revocation; },
       onReceipt: r => receipts.push(r.state),
     });
     await streamReady.promise;
@@ -389,14 +403,13 @@ test("D8 hostTextGeneration wired to real createPrologueInference returns kept('
     const pendingRevoked = generate("write draft 2", {
       signal: revokedCancel.signal,
       keepPartialOnCancel: true,
-      beforeDispatch: () => { if (revoked) throw new Error("C09_AUTHORITY_REVOKED"); },
+      beforeDispatch: () => { if (revoked) throw revocation; },
     });
     await streamReady.promise;
     emitStream!({ type: "text-delta", text: "must-not-return" });
     revoked = true;
     revokedCancel.abort(new Error("revoked stop"));
-    await assert.rejects(pendingRevoked, (error: unknown) =>
-      error instanceof Error && error.message === "C09_AUTHORITY_REVOKED" && !error.message.includes("没有发给模型"));
+    await assert.rejects(pendingRevoked, (error: unknown) => error === revocation);
   } finally {
     await inference.close();
   }

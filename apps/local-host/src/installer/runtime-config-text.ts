@@ -5,7 +5,7 @@ import { canonicalJsonText } from "@molis-ai/molis-work-plugin-sdk";
 
 
 function invalidToml(): never {
-  throw installerErrors["installer.config_invalid"]("TOML 配置包含无效或有歧义的 Molis Work 表，原文件未修改");
+  throw installerErrors["installer.config_invalid"]("Invalid or ambiguous Molis Work TOML table", { key: "workbench.installer.error.config-invalid" });
 }
 
 /** TOML keys are semantic segments: quoted dots are part of a key, whitespace around actual dots is not. */
@@ -65,7 +65,7 @@ function tomlHeaders(contents: string, family: readonly string[]) {
       const keys = end < 0 ? [] : [...table, ...tomlKeyPath(line.slice(0, end))];
       if (end >= 0 && (belongs(keys) || keys.every((part, at) => family[at] === part)) && !belongs(table)) {
         // An inline/dotted definition cannot safely be rewritten as our separate table family.
-        throw installerErrors["installer.config_invalid"]("Molis Work MCP 已以点分或内联键定义，本次不追加重复表；原文件未修改");
+        throw installerErrors["installer.config_invalid"]("Molis Work MCP already configured with inline or dotted keys", { key: "workbench.installer.error.config-duplicate" });
       }
     }
     for (let at = 0; at < line.length; at++) {
@@ -256,7 +256,7 @@ function scanJsonString(contents: string, start: number): number {
     }
     if (character === '"') return index + 1;
   }
-  throw installerErrors["installer.config_invalid"]("JSON 字符串没有结束");
+  throw installerErrors["installer.config_invalid"]("Unterminated JSON string in runtime configuration", { key: "workbench.installer.error.config-invalid" });
 }
 
 function scanJsonValue(contents: string, start: number, allowComments: boolean): number {
@@ -282,7 +282,7 @@ function scanJsonValue(contents: string, start: number, allowComments: boolean):
       if (allowComments && character === "/" && contents[index + 1] === "*") {
         index += 2;
         while (index < contents.length && !(contents[index] === "*" && contents[index + 1] === "/")) index += 1;
-        if (index >= contents.length) throw installerErrors["installer.config_invalid"]("JSON 值没有结束");
+        if (index >= contents.length) throw installerErrors["installer.config_invalid"]("Unterminated JSON value in runtime configuration", { key: "workbench.installer.error.config-invalid" });
         index += 1;
         continue;
       }
@@ -293,7 +293,7 @@ function scanJsonValue(contents: string, start: number, allowComments: boolean):
         if (stack.length === 0) return index + 1;
       }
     }
-    throw installerErrors["installer.config_invalid"]("JSON 值没有结束");
+    throw installerErrors["installer.config_invalid"]("Unterminated JSON value in runtime configuration", { key: "workbench.installer.error.config-invalid" });
   }
   let index = start;
   while (
@@ -312,7 +312,7 @@ export function parseJsonObject(contents: string, label: string): Record<string,
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("not an object");
     return parsed as Record<string, unknown>;
   } catch {
-    throw installerErrors["installer.config_invalid"](`${label}不是有效 JSON，不会修改`);
+    throw installerErrors["installer.config_invalid"](`Invalid ${label} configuration object`, { key: "workbench.installer.error.tool-config-invalid", args: { tool: label } });
   }
 }
 

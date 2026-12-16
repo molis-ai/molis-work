@@ -123,7 +123,7 @@ test("OUTT-01 a Host call leaves output sizing to the provider default unless th
     await complete("window", { maxOutputTokens: "model-window" });
     const maxOutputTokens = 237;
     await complete("custom", { maxOutputTokens });
-    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { message: "模型调用限制无效" });
+    await assert.rejects(complete("invalid", { maxOutputTokens: 0 }), { code: "actions.input_invalid", text_key: "common.error.invalid" });
     assert.deepEqual(budgets.splice(0), [undefined, undefined, maxOutputTokens]);
   }
   // User-configured per-model max_output_tokens wins over provider default, and explicit caller budget wins over both.
@@ -378,7 +378,7 @@ test("SLIM-20-L1q the configured-model entrance delivers the full long prompt an
   assert.ok(seen.length === 1 && seen[0] === sent, "the model got the prompt as written");
   const longer = "a".repeat(limit + 1);
   assert.equal(await complete(longer), "ok");
-  await assert.rejects(complete(" \n"), { message: "写作输入为空" });
+  await assert.rejects(complete(" \n"), { code: "actions.input_invalid", text_key: "workbench.host-complete-text.error.prompt-required" });
   assert.deepEqual(seen, [sent, longer]);
 }));
 

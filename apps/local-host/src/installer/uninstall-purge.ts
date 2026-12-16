@@ -1,3 +1,5 @@
+import { readWorkbenchText } from "../ui-error-words.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { assertStorageOwner, hasOnlyStorageOwnerFiles, type HomeStoreRegistry, type StorageOwner } from "@molis-ai/molis-work-storage";
@@ -32,12 +34,12 @@ export async function inspectPurgeInventory(home: string, planned: readonly stri
   const visit = async (target: string): Promise<void> => {
     const info = await fs.lstat(target);
     if (target === runtime) {
-      if (!info.isDirectory() || info.isSymbolicLink()) { conflicts.push("Agent 锁目录不是普通目录"); return; }
+      if (!info.isDirectory() || info.isSymbolicLink()) { conflicts.push(readWorkbenchText("workbench.installer.error.purge-directory")); return; }
       for (const name of await fs.readdir(runtime)) {
         const item = await fs.lstat(path.join(runtime, name));
         if (ownerFiles.has(name)) {
-          if (!item.isFile() || item.nlink !== 1) conflicts.push(`锁骨架路径不是普通单链接文件：agent-runtime/${name}`);
-        } else if (!planned.includes(runtime)) conflicts.push(`预览之外出现 Agent 数据：agent-runtime/${name}`);
+          if (!item.isFile() || item.nlink !== 1) conflicts.push(readWorkbenchText("workbench.installer.error.purge-link", undefined, textArgs({ path: `agent-runtime/${name}` })));
+        } else if (!planned.includes(runtime)) conflicts.push(readWorkbenchText("workbench.installer.error.purge-unplanned", undefined, textArgs({ path: `agent-runtime/${name}` })));
       }
       return;
     }
@@ -46,7 +48,7 @@ export async function inspectPurgeInventory(home: string, planned: readonly stri
       for (const name of await fs.readdir(target)) await visit(path.join(target, name));
       return;
     }
-    conflicts.push(`Home 有未归属或预览之外的条目，未执行永久清除：${path.relative(home, target)}`);
+    conflicts.push(readWorkbenchText("workbench.installer.error.purge-unplanned", undefined, textArgs({ path: path.relative(home, target) })));
   };
   const entries = await fs.readdir(home).catch((error: NodeJS.ErrnoException) => {
     if (error.code === "ENOENT") return [];
@@ -71,7 +73,7 @@ export async function purgeRegisteredPath(home: string, target: string, owner: S
     await fs.rm(file, { recursive: true, force: true });
     removed.push(file);
   }
-  if (!hasOnlyStorageOwnerFiles(target, owner)) throw installerErrors["installer.uninstall.conflict"]("Agent 锁目录仍有业务数据，不能报告清除成功");
+  if (!hasOnlyStorageOwnerFiles(target, owner)) throw installerErrors["installer.uninstall.conflict"]("User data remains in the runtime directory after purge", { key: "workbench.installer.error.purge-incomplete" });
   return removed;
 }
 
@@ -80,6 +82,6 @@ export async function assertPurgeComplete(home: string, owner: StorageOwner): Pr
   assertStorageOwner(runtime, owner);
   if ((await fs.readdir(home)).some(name => name !== "agent-runtime")
     || (await fs.readdir(runtime)).some(name => !ownerFiles.has(name)) || !hasOnlyStorageOwnerFiles(runtime, owner)) {
-    throw installerErrors["installer.uninstall.conflict"]("Home 仍有锁骨架清单之外的内容，不能报告清除成功");
+    throw installerErrors["installer.uninstall.conflict"]("Unexpected files remain after purge", { key: "workbench.installer.error.purge-incomplete" });
   }
 }

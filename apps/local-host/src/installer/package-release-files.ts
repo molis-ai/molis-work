@@ -18,12 +18,12 @@ export async function declaredReleaseFileEntries(
   metadata: { name: string; files?: unknown },
 ): Promise<string[]> {
   if (!Array.isArray(metadata.files) || metadata.files.length === 0) {
-    throw installerErrors["installer.source.invalid"](`Unsupported release files entry in ${metadata.name}: ${JSON.stringify(metadata.files ?? null)}`);
+    throw installerErrors["installer.source.invalid"](`Unsupported release files declaration in ${metadata.name}`, { key: "common.error.invalid" });
   }
   const declared: string[] = [];
   for (const entry of metadata.files) {
     if (typeof entry !== "string" || isUnsupportedReleaseFileEntry(entry)) {
-      throw installerErrors["installer.source.invalid"](`Unsupported release files entry in ${metadata.name}: ${entry}`);
+      throw installerErrors["installer.source.invalid"](`Unsupported release files entry in ${metadata.name}: ${entry}`, { key: "common.error.invalid" });
     }
     declared.push(entry);
   }
@@ -32,7 +32,7 @@ export async function declaredReleaseFileEntries(
     const from = path.join(source, entry);
     if (!(await lstatOrNull(from))) {
       if (!declared.includes(entry)) continue;
-      throw installerErrors["installer.source.asset_missing"](`Missing release asset in ${metadata.name}: ${entry}`);
+      throw installerErrors["installer.source.asset_missing"](`Missing release asset in ${metadata.name}: ${entry}`, { key: "workbench.installer.error.source-incomplete" });
     }
     if (entry === "vendor") entries.push(...await vendorReleaseAssetPaths(source));
     else entries.push(entry);
@@ -75,7 +75,6 @@ export async function runtimeDependencyReleaseEntries(directory: string): Promis
   } catch (error) {
     if ((error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))) throw error;
     // A refusal of the declared files already carries its code (above); anything else (an unreadable package.json) is an invalid source.
-    const message = error instanceof Error ? error.message : String(error);
-    throw installerErrors["installer.source.invalid"](`Molis Work 依赖发布文件范围无效: ${message}`);
+    throw installerErrors["installer.source.invalid"]("Invalid release file list for runtime dependency", { key: "common.error.invalid" });
   }
 }

@@ -76,7 +76,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   await startFixture(registry, definition);
   const input = { cursor: { last: "one" } }, answer = await registry.presentSource("fixture-display", input);
   assert.deepEqual(answer, result); assert.notEqual(answer, result); assert.deepEqual(input, { cursor: { last: "one" } });
-  await assert.rejects(registry.presentSource("not-declared", input), { code: "plugin.integration_unavailable" });
+  await assert.rejects(registry.presentSource("not-declared", input), { code: "plugin.integration_unavailable", text_key: "workbench.integration.error.presentation-unavailable" });
   await assert.rejects(registry.presentSource("fixture-display", { cursor: new Date() }), { code: "plugin.declaration_invalid" });
   for (const invalid of [{ home_url: "https://user:secret@example.com" }, { home_url: "javascript:alert(1)" }, { scope_options: [{ value: "x", label: "<script>" }] }, { credential_ref: "secret" }]) {
     result = invalid; await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
@@ -88,7 +88,7 @@ test("RAC-2507 pure presentations use the actual declaring integration, without 
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.declaration_invalid" });
   const rival = definePlugin({ manifest: { ...manifestOf("7d6da99e-34a3-42af-a405-1772ec06afa0", [], []), source_presentations: ["fixture-display"] },
     async start() { return { presentSource: () => ({}) }; } });
-  await assert.rejects(startFixture(registry, rival), { code: "plugin.integration_declaration_conflict" });
+  await assert.rejects(startFixture(registry, rival), { code: "plugin.integration_declaration_conflict", text_key: "workbench.integration.error.already-registered" });
   assert.equal(bound, 0); assert.equal(reads, 7);
   registry.detach(manifest.plugin_uuid);
   await assert.rejects(registry.presentSource("fixture-display", input), { code: "plugin.integration_unavailable" });
@@ -875,7 +875,7 @@ test("RAC-490 a source switched off in personal space never borrows a project's 
   const registry = new IntegrationRegistry(), plugin = holderOf("94b02745-3920-4609-99c4-d5c4c9373c45", "separate");
   await startFixture(registry, plugin, "project");
   const bind = () => registry.bind("separate", "source", binding("only-here"));
-  assert.throws(() => registry.sourceAccount("separate"), { code: "plugin.integration_unavailable", message: /个人空间未启用/u });
+  assert.throws(() => registry.sourceAccount("separate"), { code: "plugin.integration_unavailable", text_key: "workbench.integration.error.personal-disabled" });
   await assert.rejects(bind, { code: "plugin.integration_unavailable" });
   assert.ok(await registry.bind("separate", "source", binding("in-project"), undefined, "project"));
   registry.detach(plugin.manifest.plugin_uuid);

@@ -4,6 +4,7 @@ import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 // RAC-2812: complete Artifact HTTP error-model regression after the platform route rename.
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
@@ -139,7 +140,8 @@ test("the Functions edge reads its body inside the answer: too large is 413, not
   const notJson = await edge.post("/api/functions", "{");
   assert.deepEqual([notJson.status, notJson.body.code], [400, "actions.input_invalid"]);
   const unchosen = await edge.post("/api/functions/settings", JSON.stringify({}));
-  assert.deepEqual([unchosen.status, unchosen.body], [400, { error: "请在「设置 › 服务连接」中选择 TypeSafe 连接", code: "functions.invalid" }]);
+  const text_key = "workbench.judgment-rules.error.connection-required";
+  assert.deepEqual([unchosen.status, unchosen.body], [400, { error: pageText("zh")(text_key), code: "functions.invalid", text_key }]);
 });
 
 // ---- 2. The project catalog ------------------------------------------------------------------------------------------

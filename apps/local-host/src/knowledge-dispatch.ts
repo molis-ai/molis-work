@@ -26,7 +26,7 @@ interface HeldObservation { session: AgentSessionRef; value: AgentSessionWriteOb
 const sameSubject = (a: ActionSubject, b: ActionSubject) => a.kind === b.kind && a.id === b.id;
 const sameSession = (a: ActionSubjectCurrentState["execution_session"], b: ActionSubjectCurrentState["execution_session"]) => a === null ? b === null
   : b !== null && a.runtime_id === b.runtime_id && a.session_id === b.session_id;
-const changed = () => new ActionError("knowledge.source_changed", "所选项目资料当前不可用于本轮，请重新发起");
+const changed = () => new ActionError("knowledge.source_changed", "Selected knowledge source is no longer current", { text_key: "workbench.knowledge.error.source-changed" });
 
 /** One bounded directory selection; ordinary title/brief edits keep their existing snapshot semantics. */
 export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<KnowledgeCardStorePort, "get">,

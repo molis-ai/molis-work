@@ -18,6 +18,7 @@ import { allowedEditor } from "./fixtures/agent-prompts.js";
 import { homeAgentDefinitions, hostCompleteText, rememberUiLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
 import { callerPlugin, projectPluginCaller, type CallerPlugin } from "./fixtures/plugin-callers.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 import { createPrologueNodeAdapter, READ_MATERIALS, TASK_POINTER } from "@molis-ai/molis-work-service-agent-host";
 import { MATERIALS_NOTICE, UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -68,8 +69,15 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.equal((await invoke("get", { id: claimed.id })).form.id, claimed.id);
   await invoke("delete", { id: claimed.id });
   form = (await invoke("update", { id, questions })).form;
-  for (const invalid of [{ ...answers, text: "" }, { ...answers, singleChoice: "不在选项中" }, { ...answers, multiChoice: "是\n是" }, { ...answers, rating: "6" }, { ...answers, date: "2026-02-30" }, { ...answers, unknown: "不得静默丢弃" }]) {
-    await assert.rejects(f.bound.invoke(actions.submit, { id, answers: invalid }), { code: "form.invalid" });
+  for (const [invalid, words] of [
+    [{ ...answers, text: "" }, { text_key: "form.fill.missing-required-title", text_args: { title: "原问题" } }],
+    [{ ...answers, singleChoice: "不在选项中" }, { text_key: "form.error.choice-invalid", text_args: { title: "singleChoice" } }],
+    [{ ...answers, multiChoice: "是\n是" }, { text_key: "form.error.choice-invalid", text_args: { title: "multiChoice" } }],
+    [{ ...answers, rating: "6" }, { text_key: "form.error.rating-invalid" }],
+    [{ ...answers, date: "2026-02-30" }, { text_key: "form.error.date-invalid" }],
+    [{ ...answers, unknown: "不得静默丢弃" }, { text_key: "form.error.questions-changed" }],
+  ] as const) {
+    await assert.rejects(f.bound.invoke(actions.submit, { id, answers: invalid }), { code: "form.invalid", ...words });
   }
   assert.equal((await invoke("results", { id })).analysis.submission_count, 0);
   const input = { id, answers, request_id: "first-submission" };
@@ -77,10 +85,10 @@ test("Form actions share original data, six question types and snapshot-backed s
   assert.deepEqual(first.answers, answers); assert.equal(first.form_version, form.version);
   assert.equal(first.questions[0].title, "原问题");
   assert.deepEqual((await invoke("submit", input)).submission, first);
-  await assert.rejects(f.bound.invoke(actions.submit, { ...input, answers: { ...answers, text: "不能换内容" } }), { code: "form.request_conflict" });
+  await assert.rejects(f.bound.invoke(actions.submit, { ...input, answers: { ...answers, text: "不能换内容" } }), { code: "form.request_conflict", text_key: "form.error.submission-conflict" });
   form = (await invoke("update", { id, questions: [{ id: "replacement", title: "新问题" }] })).form;
   // Answers to questions the form no longer has are not stored against the new questions (the answers are checked, not the version).
-  await assert.rejects(f.bound.invoke(actions.submit, { ...input, request_id: "stale-preview" }), { code: "form.invalid" });
+  await assert.rejects(f.bound.invoke(actions.submit, { ...input, request_id: "stale-preview" }), { code: "form.invalid", text_key: "form.error.questions-changed" });
   assert.deepEqual((await invoke("submit", input)).submission, first, "a completed request can recover even after the form changes");
   assert.equal((await invoke("results", { id })).items[0].questions[0].title, "原问题");
   const published = (await invoke("publish", { id })).form;
@@ -104,7 +112,7 @@ test("Form actions share original data, six question types and snapshot-backed s
   const store = openFormStore(f.home, f.ref.project_id!), elsewhere = openFormStore(f.home, "b");
   let foreign: string;
   try { foreign = elsewhere.create({}).id; assert.equal(store.listSubmissions(id).length, 1); } finally { store.close(); elsewhere.close(); }
-  for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found" });
+  for (const definition of [actions.get, actions.results, actions.delete] as const) await assert.rejects(f.bound.invoke(definition as never, { id: foreign }), { code: "form.not_found", text_key: "form.error.not-found" });
   await f.host.closeProject(f.ref);
   assert.deepEqual((await invoke("results", { id })).items[0], first);
   assert.equal((await invoke("get", { id })).form.share_id, published.share_id);
@@ -229,26 +237,24 @@ test("a form that is not collecting takes no answer from an agent, MCP, a workfl
   form = (await f.bound.invoke(actions.update, { id, questions: [{ id: "q", type: "text", title: "Q?" }] })).form;
   const stored = async () => (await f.bound.invoke(actions.results, { id })).items.map(submission => `${submission.source}:${submission.answers.q}`).sort();
   // Refused whatever source the input claims: the call's audience decides, the refusal says why and what to do, and nothing is written.
-  const refuse = async (reason: RegExp, remedy: RegExp) => {
+  const refuse = async (textKey: string) => {
     for (const audience of outside) for (const claimed of [undefined, "preview", "fill"] as const) {
       const label = `${audience} claiming ${claimed ?? "nothing"}`;
       await assert.rejects(as(audience).invoke(actions.submit, { id, answers: { q: label }, ...(claimed ? { source: claimed } : {}) }), error => {
         assert.ok(error instanceof ActionError, `${label}: an MCP client is told the code and reason of an ActionError only`);
-        assert.equal((error as { code?: string }).code, "form.closed", label);
-        assert.match((error as Error).message, reason, label);
-        assert.match((error as Error).message, remedy, label);
+        assert.deepEqual([error.code, error.text_key], ["form.closed", textKey], label);
         return true;
       }, label);
     }
   };
 
   // A draft is not collecting yet.
-  await refuse(/还没有开始收集答卷/u, /请本人先在问卷里开始收集/u);
+  await refuse("form.error.submit-not-started");
   // The person's own trial fill, at the workbench, still goes in: it is how an author tries the form out.
   assert.equal((await f.bound.invoke(actions.submit, { id, answers: { q: "试填" } })).submission.source, "preview");
   assert.equal((await f.bound.invoke(actions.submit, { id, answers: { q: "再试填" }, source: "preview" })).submission.source, "preview");
   // The fill page is for collecting; the person's own page cannot use it on a form that is not.
-  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", message: /还没有开始收集答卷/u });
+  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", text_key: "form.error.fill-not-started" });
   assert.deepEqual(await stored(), ["preview:再试填", "preview:试填"]);
 
   // Collecting: every source is taken, and recorded as the call's own.
@@ -258,9 +264,9 @@ test("a form that is not collecting takes no answer from an agent, MCP, a workfl
 
   // Collection stopped: the same refusal, with the way back; the answers already in stay.
   form = (await f.bound.invoke(actions.close, { id })).form;
-  await refuse(/已停止收集答卷/u, /请本人在问卷里重新开始收集/u);
+  await refuse("form.error.submit-stopped");
   assert.equal((await f.bound.invoke(actions.submit, { id, answers: { q: "停止后试填" }, source: "preview" })).submission.source, "preview");
-  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", message: /已停止收集答卷/u });
+  await assert.rejects(f.bound.invoke(actions.submit, { id, answers: { q: "填写页" }, source: "fill" }), { code: "form.closed", text_key: "form.error.fill-stopped" });
 
   // Starting again opens the form to every source again.
   form = (await f.bound.invoke(actions.publish, { id })).form;
@@ -303,13 +309,12 @@ test("answer files go into a form that is not collecting only when the person im
   const imports = (audience: ActionAudience, phase: string, label: string) => as(audience).invoke(actions.importAnswers, { id, files: [answerFile(form, `${phase}-${audience}-0001`, label)] });
   // Refused before any file is read, whatever the file holds: the call's audience decides, the refusal says why and what to do,
   // and nothing is written.
-  const refuse = async (phase: string, reason: RegExp, remedy: RegExp) => {
+  const refuse = async (phase: string, textKey: string) => {
     for (const audience of outside) {
       const label = `${audience} importing in ${phase}`;
       await assert.rejects(imports(audience, phase, label), error => {
         assert.ok(error instanceof ActionError, `${label}: an MCP client is told the code and reason of an ActionError only`);
-        assert.equal((error as { code?: string }).code, "form.closed", label);
-        for (const pattern of [reason, /导入答卷文件/u, remedy]) assert.match((error as Error).message, pattern, label);
+        assert.deepEqual([error.code, error.text_key], ["form.closed", textKey], label);
         return true;
       }, label);
     }
@@ -317,7 +322,7 @@ test("answer files go into a form that is not collecting only when the person im
   };
 
   // A draft is not collecting yet: only the person's own import goes in.
-  await refuse("draft", /还没有开始收集答卷/u, /请本人先在问卷里开始收集/u);
+  await refuse("draft", "form.error.import-not-started");
   assert.deepEqual(await stored(), []);
   assert.deepEqual(await f.bound.invoke(actions.importAnswers, { id, files: [answerFile(form, "person-draft-0001", "草稿时本人导入")] }), { imported: 1, skipped: 0, rejected: [] });
 
@@ -327,7 +332,7 @@ test("answer files go into a form that is not collecting only when the person im
 
   // Collection stopped: the same refusal, with the way back, also for a file that came in before; the answers already in stay.
   form = (await f.bound.invoke(actions.close, { id })).form;
-  await refuse("stopped", /已停止收集答卷/u, /请本人在问卷里重新开始收集/u);
+  await refuse("stopped", "form.error.import-stopped");
   await assert.rejects(imports("agent", "open", "收集中 agent"), { code: "form.closed" }, "a file that was imported before is refused, not counted as skipped");
   // The person still imports: the page promises it after stopping, and the same answer counts once.
   assert.deepEqual(await f.bound.invoke(actions.importAnswers, { id, files: [answerFile(form, "person-stopped-0001", "停止后本人导入")] }), { imported: 1, skipped: 0, rejected: [] });
@@ -639,8 +644,10 @@ test("B-F2: a form takes any number of questions, long titles and long answers, 
   const elsewhere = JSON.stringify({ ...JSON.parse(content), answer_id: "answer-0003", form_id: "another-form" });
   const imported = await f.bound.invoke(actions.importAnswers, { id: form.id, files: [{ name, content }, { name, content: "x" }, { name: "foreign.json", content: foreign }, { name: "elsewhere.json", content: elsewhere }] });
   assert.equal(imported.imported, 1, "the large answer file imports");
+  const words = pageText("zh", "form");
   assert.deepEqual(imported.rejected, [
-    { name, reason: "文件内容无法读取" }, { name: "foreign.json", reason: "不是 Molis 问卷答卷文件" }, { name: "elsewhere.json", reason: "这份答卷属于另一份问卷" },
+    { name, reason: words("form.error.file-unreadable") }, { name: "foreign.json", reason: words("form.error.file-format") },
+    { name: "elsewhere.json", reason: words("form.error.file-wrong-form") },
   ], "an unreadable, foreign or misplaced file is listed under its whole name with why, and the others still import");
 });
 
@@ -704,7 +711,7 @@ test("113-6 Form lists and responses continue past a deleted anchor and count an
   const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
   assert.deepEqual(rest.items.map(row => row.id), ids.slice(first.items.length));
   assert.equal(rest.next_cursor, null);
-  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "form.invalid" });
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "form.invalid", text_key: "common.error.invalid" });
 
   const id = ids[0]!;
   store.update(id, { questions: [{ id: "q", type: "rating", title: "Score" }] });
@@ -743,7 +750,7 @@ test("P1-07 draft choice questions with 0 or 1 option save cleanly; publish enfo
   ]);
 
   // Completeness validation lives strictly on publish.
-  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid" });
+  await assert.rejects(f.bound.invoke(actions.publish, { id: created.id }), { code: "form.invalid", text_key: "form.error.options-required" });
   assert.equal((await invoke("get", { id: created.id })).form.status, "draft");
 
   // Completing the options allows publish to succeed.

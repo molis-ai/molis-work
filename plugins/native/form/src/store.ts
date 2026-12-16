@@ -15,6 +15,7 @@ import {
   type FormSubmissionSource,
 } from "./contract.js";
 import { isRecord, mergeUnseenItems, stampItems } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { formErrors } from "./error.js";
 import { FORM_ANSWER_FORMAT } from "./fillpage.js";
 
@@ -102,7 +103,7 @@ export class FormStore {
 
   get(id: string): FormRecord {
     const row = this.db.get("SELECT * FROM forms WHERE id = ?", [id]) as FormRow | undefined;
-    if (!row) throw formErrors.not_found("找不到这份问卷");
+    if (!row) throw formErrors.not_found("Form not found", { key: "form.error.not-found" });
     return fromRow(row, this.partition);
   }
 
@@ -152,7 +153,7 @@ export class FormStore {
         return question.id === old.id && question.copy_of === old.copy_of && question.order === old.order && sameQuestion(question, old);
       })) return current;
     const result = this.db.run("UPDATE forms SET title = ?, description = ?, questions_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.title, next.description, JSON.stringify(next.questions), next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后保存");
+    if (result.changes !== 1) throw formErrors.conflict("Form changed before saving", { key: "form.error.changed" });
     this.changed?.(id);
     return next;
   }
@@ -160,7 +161,7 @@ export class FormStore {
   publish(id: string): FormRecord {
     const current = this.get(id);
     if (current.questions.some(question => usesOptions(question.type) && (question.options?.length ?? 0) < 2)) {
-      throw formErrors.invalid("选择题至少两个选项");
+      throw formErrors.invalid("A choice question needs at least two options", { key: "form.error.options-required" });
     }
     if (current.status === "published" && current.share_id) return current;
     const share_id = current.share_id ?? crypto.randomUUID().slice(0, 12);
@@ -172,7 +173,7 @@ export class FormStore {
       version: current.version + 1,
     };
     const result = this.db.run("UPDATE forms SET status = ?, share_id = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.share_id, next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后发布");
+    if (result.changes !== 1) throw formErrors.conflict("Form changed before collection started", { key: "form.error.changed" });
     this.changed?.(id);
     return next;
   }
@@ -194,7 +195,7 @@ export class FormStore {
       const prior = this.received(requestId);
       if (prior) return prior;
       const draft = this.handoffDraft(requestId);
-      if (!draft?.questions.length) throw formErrors.conflict("问卷已改变，请检查题目后再次交接");
+      if (!draft?.questions.length) throw formErrors.conflict("Handoff draft is missing or has no questions", { key: "form.error.handoff-changed" });
       this.db.run("UPDATE form_copies SET request_id = ? WHERE request_id = ?", ["receive:" + requestId, "draft:" + requestId]);
       return draft;
     });
@@ -229,7 +230,7 @@ export class FormStore {
     if (current.status === "closed") return current;
     const next: FormRecord = { ...current, status: "closed", updated_at: new Date().toISOString(), version: current.version + 1 };
     const result = this.db.run("UPDATE forms SET status = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?", [next.status, next.updated_at, next.version, id, current.version]);
-    if (result.changes !== 1) throw formErrors.conflict("问卷已改变，请重新读取后再停止收集");
+    if (result.changes !== 1) throw formErrors.conflict("Form changed before collection stopped", { key: "form.error.changed" });
     this.changed?.(id);
     return next;
   }
@@ -250,24 +251,25 @@ export class FormStore {
       let imported = 0, skipped = 0;
       const rejected: { name: string; reason: string }[] = [];
       for (const file of files) {
-        const name = file.name || "答卷";
+        const name = file.name || t.text("form.result.response-word");
         try {
           const parsed = JSON.parse(file.content) as Record<string, unknown>;
-          if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("不是 Molis 问卷答卷文件");
-          if (parsed.form_id !== form.id) throw formErrors.invalid("这份答卷属于另一份问卷");
+          if (parsed.format !== FORM_ANSWER_FORMAT) throw formErrors.invalid("Unrecognized response file format", { key: "form.error.file-format" });
+          if (parsed.form_id !== form.id) throw formErrors.invalid("Response belongs to another form", { key: "form.error.file-wrong-form" });
           const answerId = typeof parsed.answer_id === "string" && /^[A-Za-z0-9-]{8,80}$/u.test(parsed.answer_id) ? parsed.answer_id : "";
-          if (!answerId) throw formErrors.invalid("答卷缺少编号");
+          if (!answerId) throw formErrors.invalid("Response file has no valid answer ID", { key: "form.error.file-incomplete" });
           const requestId = "file:" + answerId;
           if (this.db.get("SELECT 1 FROM submissions WHERE form_id = ? AND request_id = ?", [id, requestId])) { skipped += 1; continue; }
           const questions = normalizeQuestions(Array.isArray(parsed.questions) ? parsed.questions as FormQuestionInput[] : []);
           const answers = normalizeAnswers(questions, (parsed.answers && typeof parsed.answers === "object" ? parsed.answers : {}) as Record<string, string>);
           const at = typeof parsed.submitted_at === "string" && Number.isFinite(Date.parse(parsed.submitted_at)) ? new Date(parsed.submitted_at).toISOString() : new Date().toISOString();
-          if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("答卷缺少问卷版本");
+          if (!Number.isSafeInteger(parsed.form_version) || Number(parsed.form_version) < 1) throw formErrors.invalid("Response file has no valid form version", { key: "form.error.file-incomplete" });
           const version = Number(parsed.form_version);
           this.db.run("INSERT INTO submissions (id, form_id, answers_json, submitted_at, form_version, questions_json, request_id, source) VALUES (?, ?, ?, ?, ?, ?, ?, 'file')", [crypto.randomUUID(), id, JSON.stringify(answers), at, version, JSON.stringify(questions.map(questionContent)), requestId]);
           imported += 1;
         } catch (error) {
-          rejected.push({ name, reason: error instanceof ActionError ? error.message : "文件内容无法读取" });
+          rejected.push({ name, reason: error instanceof ActionError && error.text_key
+            ? t.text(error.text_key, error.text_args) : t.text("form.error.file-unreadable") });
         }
       }
       if (imported) this.changed?.(id);
@@ -303,7 +305,7 @@ export class FormStore {
       if (this.db.get("SELECT 1 FROM forms WHERE id = ?", [targetId])) {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         if (sameCarriedRecord(this.exportRecord(targetId).record, { ...record, title: carried.title, description: carried.description, questions_json: JSON.stringify(carried.questions) })) return this.get(targetId);
-        throw formErrors.conflict("目标位置已经有这份问卷，而且内容或答卷不同；没有覆盖它");
+        throw formErrors.conflict("Destination form or responses differ", { key: "form.error.destination-conflict" });
       }
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [targetId]);
       this.db.run("INSERT INTO forms (id, title, description, source_text, status, share_id, questions_json, created_at, updated_at, version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -328,7 +330,7 @@ export class FormStore {
       if (!key) return create();
       const prior = this.db.get("SELECT target_id, version_uuid FROM form_copies WHERE request_id = ?", [key]);
       if (prior) {
-        if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("这次另存请求已经用于其他版本");
+        if (prior.version_uuid !== versionUuid) throw formErrors.request_conflict("Copy request already used for another form version", { key: "form.error.copy-conflict" });
         return this.get(String(prior.target_id));
       }
       const copy = create();
@@ -342,7 +344,7 @@ export class FormStore {
     return this.atomically(() => {
       const row = this.db.get("SELECT version FROM forms WHERE id = ?", [id]);
       if (!row) return false;
-      if (this.exportRecord(id).revision !== revision) throw formErrors.conflict("问卷刚被修改，请重新读取后再移动");
+      if (this.exportRecord(id).revision !== revision) throw formErrors.conflict("Form changed during the move", { key: "form.error.changed" });
       this.db.run("DELETE FROM submissions WHERE form_id = ?", [id]);
       const removed = this.db.run("DELETE FROM forms WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.(id);
@@ -384,7 +386,7 @@ export class FormStore {
           const prior = submissionFromRow(existing);
           const normalized = normalizeAnswers(prior.questions, answers);
           if (Object.keys(normalized).some(key => prior.answers[key] !== normalized[key]))
-            throw formErrors.request_conflict("这次提交已保存为其他内容，请重新填写后提交");
+            throw formErrors.request_conflict("Submission already saved with different answers", { key: "form.error.submission-conflict" });
           return prior;
         }
       }
@@ -469,7 +471,7 @@ export function readFixedForm(value: unknown): FixedForm {
       : q.options === undefined;
   };
   if (!isRecord(value) || typeof value.title !== "string" || !value.title.trim() || typeof value.description !== "string" ||
-    !Array.isArray(value.questions) || !value.questions.every(question)) throw formErrors.invalid("这一版问卷的内容不完整");
+    !Array.isArray(value.questions) || !value.questions.every(question)) throw formErrors.invalid("Invalid fixed form content", { key: "common.error.invalid" });
   return formContent({ title: value.title, description: value.description, questions: value.questions });
 }
 
@@ -503,12 +505,13 @@ function submissionFromRow(row: SubmissionRow): FormSubmissionRecord {
  */
 function assertTakesAnswers(form: FormRecord, source: Exclude<FormSubmissionSource, "file">, how: "submit" | "import" = "submit"): void {
   if (form.status === "published" || source === "preview") return;
-  const stopped = form.status === "closed", reason = stopped ? "这份问卷已停止收集答卷" : "这份问卷还没有开始收集答卷";
-  if (source === "fill") throw formErrors.closed(reason);
-  const what = how === "import" ? "导入答卷文件" : "提交";
-  throw formErrors.closed(reason + (stopped
-    ? `，助理、外部工具、工作流和插件不能再${what}；需要继续收集时，请本人在问卷里重新开始收集`
-    : `，助理、外部工具、工作流和插件暂时不能${what}；请本人先在问卷里开始收集`));
+  const stopped = form.status === "closed";
+  if (source === "fill") throw formErrors.closed(`Fill page submission to a ${form.status} form`,
+    { key: stopped ? "form.error.fill-stopped" : "form.error.fill-not-started" });
+  const key = how === "import"
+    ? stopped ? "form.error.import-stopped" : "form.error.import-not-started"
+    : stopped ? "form.error.submit-stopped" : "form.error.submit-not-started";
+  throw formErrors.closed(`Cannot ${how} responses to a ${form.status} form as ${source}`, { key });
 }
 
 function normalizeTitle(value: string): string {
@@ -522,7 +525,7 @@ function usesOptions(type: FormQuestionType): boolean {
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 
 function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[] {
-  if (!Array.isArray(value)) throw formErrors.invalid("题目须是列表");
+  if (!Array.isArray(value)) throw formErrors.invalid("Expected an array of questions", { key: "common.error.invalid" });
   const normalized = value.map((question: FormQuestionInput, index) => {
     const type = question.type && QUESTION_TYPES.includes(question.type) ? question.type : "text";
     const title = String(question.title ?? "").trim() || `问题 ${index + 1}`;
@@ -532,7 +535,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
         label: String(option.label ?? "").trim() || `选项 ${optionIndex + 1}`,
       }))
       : undefined;
-    if (options && new Set(options.map(option => option.id)).size !== options.length) throw formErrors.invalid("选项标识不能重复");
+    if (options && new Set(options.map(option => option.id)).size !== options.length) throw formErrors.invalid("Duplicate option ID", { key: "common.error.invalid" });
     return {
       id: question.id || crypto.randomUUID(),
       type,
@@ -545,7 +548,7 @@ function normalizeQuestions(value: readonly FormQuestionInput[]): FormQuestion[]
       ...(typeof question.copy_of === "string" && question.copy_of ? { copy_of: question.copy_of } : {}),
     };
   });
-  if (new Set(normalized.map(question => question.id)).size !== normalized.length) throw formErrors.invalid("题目标识不能重复");
+  if (new Set(normalized.map(question => question.id)).size !== normalized.length) throw formErrors.invalid("Duplicate question ID", { key: "common.error.invalid" });
   return normalized;
 }
 
@@ -555,20 +558,21 @@ function normalizeAnswers(
 ): Record<string, string> {
   const next: Array<[string, string]> = [];
   const ids = new Set(questions.map(question => question.id));
-  if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("有的答案对不上问卷现在的题目，问卷可能刚被改过，请重新读取问卷后再提交");
+  if (Object.keys(answers).some(key => !ids.has(key))) throw formErrors.invalid("Answer refers to an unknown question", { key: "form.error.questions-changed" });
   for (const question of questions) {
     const value = Object.hasOwn(answers, question.id) ? String(answers[question.id] ?? "").trim() : "";
     if (question.required && !value) {
-      throw formErrors.invalid(`请回答：${question.title}`);
+      throw formErrors.invalid("Missing required answer", { key: "form.fill.missing-required-title", args: { title: question.title } });
     }
     if (value && usesOptions(question.type)) {
       const allowed = new Set((question.options ?? []).map(option => option.label));
       const values = question.type === "multiChoice" ? value.split("\n") : [value];
-      if (values.some(item => !allowed.has(item)) || new Set(values).size !== values.length) throw formErrors.invalid(`请选择有效选项：${question.title}`);
+      if (values.some(item => !allowed.has(item)) || new Set(values).size !== values.length)
+        throw formErrors.invalid("Unknown or repeated choice", { key: "form.error.choice-invalid", args: { title: question.title } });
     }
-    if (value && question.type === "rating" && !/^[1-5]$/.test(value)) throw formErrors.invalid("评分须为 1 到 5");
+    if (value && question.type === "rating" && !/^[1-5]$/.test(value)) throw formErrors.invalid("Rating outside 1 to 5", { key: "form.error.rating-invalid" });
     if (value && question.type === "date" && (!/^\d{4}-\d{2}-\d{2}$/.test(value) || !Number.isFinite(Date.parse(value)) || new Date(value).toISOString().slice(0, 10) !== value))
-      throw formErrors.invalid("请填写有效日期");
+      throw formErrors.invalid("Invalid calendar date", { key: "form.error.date-invalid" });
     next.push([question.id, value]);
   }
   return Object.fromEntries(next);
@@ -579,7 +583,7 @@ const SUBMISSION_SOURCES: readonly string[] = ["preview", "fill", "file", "agent
 /** A carried form's record, as `exportRecord` wrote it; its questions and every answer are checked before a row is written. */
 function carriedForm(record: PlacementRecord): Omit<FormRecord, "id" | "project_id"> & { submissions: SubmissionRow[] } {
   const { title, description, source_text, status, share_id, questions_json, created_at, updated_at, version, submissions } = record;
-  const invalid = () => formErrors.invalid("带来的问卷内容不完整");
+  const invalid = () => formErrors.invalid("Invalid form placement record", { key: "common.error.invalid" });
   if (typeof title !== "string" || typeof description !== "string" || source_text !== null && typeof source_text !== "string" || !["draft", "published", "closed"].includes(status as string)
     || share_id !== null && typeof share_id !== "string" || typeof questions_json !== "string" || typeof created_at !== "string" || typeof updated_at !== "string"
     || !Number.isSafeInteger(version) || (version as number) < 1 || !Array.isArray(submissions) || submissions.some(row => typeof row !== "string")) throw invalid();

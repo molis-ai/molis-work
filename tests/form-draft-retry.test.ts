@@ -31,7 +31,7 @@ class NoteLine {
 }
 
 const PROMPT = "另做一份培训反馈问卷，请先问我面向哪种学员和题量。";
-const REFUSED = "模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试";
+const REFUSED = pageText("zh", "form")("form.error.follow-up-incomplete");
 const CARD = "<section data-ix-card><fieldset data-ix-question=\"0\">面向哪种学员？</fieldset><fieldset data-ix-question=\"1\">要几题？</fieldset></section>";
 const FORM = { id: "form-1", version: 3, title: "培训反馈", questions: ["你的部门", "总体满意度", "讲师表现", "其他建议"].map((title, index) => ({ id: `q${index}`, title, type: "text" })) };
 const NEEDS_INPUT = async () => ({ status: "needs_input", interaction: { interaction_id: "draft-2", html: CARD } });

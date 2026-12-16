@@ -54,7 +54,7 @@ interface Asked {
   form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
   actor: string;
   pending?: { answers: Heard[]; result: Drafted; retry: PluginModelRetry };
-  refusal?: Pick<ActionError, "code" | "message">;
+  refusal?: Pick<ActionError, "code" | "text_key" | "text_args">;
 }
 type Heard = ReturnType<typeof heard>[number];
 
@@ -70,7 +70,7 @@ function drafted(rows: readonly DraftedRow[]): FormQuestionInput[] {
     const choices = item.type === "singleChoice" || item.type === "multiChoice" || item.type === "dropdown", choice = choices && options.length >= 2;
     return [{ type: choice || !choices ? item.type : "text", title, required: item.required === true, ...(choice ? { options } : {}) }];
   });
-  if (!questions.length) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+  if (!questions.length) throw formErrors.invalid("The model drafted no usable questions", { key: "form.error.no-questions" });
   return questions;
 }
 
@@ -81,7 +81,7 @@ function asked(rows: readonly AskedRow[]): AgentQuestion[] {
     options: item.options.map((option, at) => ({ index: at, label: option.label.trim(),
       ...(option.description?.trim() ? { description: option.description.trim() } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
   if (!questions.length || questions.some(question => !question.prompt || question.options.some(option => !option.label)) || questionSetFlaw(questions)) {
-    throw formErrors.invalid("模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试");
+    throw formErrors.invalid("The model returned incomplete follow-up questions", { key: "form.error.follow-up-incomplete" });
   }
   return questions;
 }
@@ -124,12 +124,14 @@ export function createFormDrafting(ports: FormDraftPorts) {
   const answered = (input: FormDraftRequest, form: FormRecord, actor: string) => {
     const row = kept.get(input.interaction!.interaction_id);
     if (!row || row.actor !== actor || row.form_id !== form.id || row.project_id !== form.project_id || row.prompt !== input.prompt.trim())
-      throw formErrors.invalid("这几个补充问题已失效，请重新生成");
-    if (row.refusal) throw new ActionError(row.refusal.code, row.refusal.message);
+      throw formErrors.invalid("Follow-up questions expired or do not match the request", { key: "form.error.follow-up-expired" });
+    if (row.refusal) throw new ActionError(row.refusal.code, "Model configuration changed while drafting questions",
+      { text_key: row.refusal.text_key ?? "form.ai.binding-changed", text_args: row.refusal.text_args });
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
-    if (problems.length) throw formErrors.answer_invalid(`有 ${problems.length} 题的回答不能提交`, undefined, { problems });
+    if (problems.length) throw formErrors.answer_invalid("Invalid answers to follow-up questions",
+      { key: "form.error.follow-up-answers", args: { count: problems.length } }, { problems });
     return { row, answers };
   };
   return {
@@ -141,14 +143,14 @@ export function createFormDrafting(ports: FormDraftPorts) {
       if (!row) return;
       row.pending?.retry.release();
       delete row.pending;
-      row.refusal = { code: error.code, message: error.message };
+      row.refusal = { code: error.code, text_key: error.text_key, text_args: error.text_args };
     },
     async draft(input: FormDraftRequest, form: FormRecord, call: Pick<ActionExecutionContext, "actor_id" | "audience" | "signal" | "beforeEffect">): Promise<FormDraftResult | Drafted> {
       expire();
       const id = input.interaction?.interaction_id;
       const prior = input.interaction ? answered(input, form, call.actor_id) : null;
       const request = prior ? prior.row.prompt : input.prompt.trim();
-      if (!request) throw formErrors.invalid("请写下要生成什么样的题目");
+      if (!request) throw formErrors.invalid("Question drafting request is empty", { key: "form.error.prompt-required" });
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
       // A write may fail after the model has answered. Retry that write for the same answers until it succeeds.
@@ -173,11 +175,11 @@ export function createFormDrafting(ports: FormDraftPorts) {
           ...(prior ? { retain_for_retry: true } : {}) });
       try {
         call.signal?.throwIfAborted();
-        if (id && kept.get(id) !== prior?.row) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+        if (id && kept.get(id) !== prior?.row) throw formErrors.invalid("Follow-up questions expired during drafting", { key: "form.error.follow-up-expired" });
         const reply = answer.value as FormDraftReply;
         let result: Drafted;
         if (answer.json_invalid) {
-          if (!answer.text.trim()) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+          if (!answer.text.trim()) throw formErrors.invalid("The model returned an empty draft", { key: "form.error.no-questions" });
           // P1-07: keep the whole answer as an editable draft even when it missed the requested structure.
           result = { status: "drafted", questions: [{ type: "text", title: answer.text, required: false }],
             raw: { raw_reply: answer.text, json_invalid: true, ...(answer.truncated ? { truncated: true } : {}) } };
@@ -193,7 +195,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
           return { status: "needs_input", interaction: { interaction_id, why, questions, ...(note ? { note } : {}) } };
         } else result = { status: "drafted", questions: drafted(reply.questions) };
         if (prior) {
-          if (!answer.retry) throw new ActionError("actions.unavailable", "无法复核这份回答，未写入题目");
+          if (!answer.retry) throw new ActionError("actions.unavailable", "Cannot recheck the draft answer before saving", { text_key: "common.error.unavailable" });
           prior.row.pending = { answers, result, retry: answer.retry };
         }
         return result;

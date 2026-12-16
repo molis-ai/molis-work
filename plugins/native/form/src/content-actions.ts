@@ -57,8 +57,8 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       if (!handoff.answer.retry) throw new ActionError("actions.unavailable", "Cannot recheck the handoff answer", { text_key: "common.error.unavailable" });
       await handoff.answer.retry.recheck();
     } else {
-      if (!model) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
-      if (!original) throw formErrors.invalid("收到的内容没有正文");
+      if (!model) throw new ActionError("actions.model_required", "No text model for the form handoff", { text_key: "common.error.model-required" });
+      if (!original) throw formErrors.invalid("Form handoff body is empty", { key: "form.error.handoff-empty" });
       const { materials, text_materials } = planPromptMaterials({ source: "form-handoff", title, body: original },
         "Form handoff", AGENT_TEXT_MATERIAL_CHARS);
       const answer = await model.complete({ prompt_id: "form.receive-questions", data: "", materials }, {
@@ -67,7 +67,7 @@ export function createFormContentHandlers(stores: FormStores, model?: Pick<Plugi
       const { text, value, json_invalid, truncated, retry } = answer;
       if (!value && !text.trim()) {
         retry?.release();
-        throw formErrors.invalid("模型没有提交结构化的问卷，交接尚未保存");
+        throw formErrors.invalid("The model returned no form for the handoff", { key: "form.error.handoff-no-form" });
       }
       handoff.answer = { text, value, json_invalid, truncated, retry };
       validateResult = answer.validateResult;

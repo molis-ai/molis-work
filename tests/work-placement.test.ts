@@ -43,7 +43,7 @@ function goalsAttachHandlers(inputs: ReturnType<typeof createGoalsInputActionHan
 import { SearchService, openTextSearchIndex } from "@molis-ai/molis-work-service-search";
 import { defineSearchEntriesAction, isObjectCopier, isObjectExporter, isObjectMover, isObjectPutter, isObjectRemover, type PlacementExport, type PlacementRecord } from "@molis-ai/molis-work-contracts/platform/actions";
 import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
-import { withPageText } from "./fixtures/page-text.js";
+import { pageText, withPageText } from "./fixtures/page-text.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
 
 const placementText = pageTextForPacks("zh", chinesePagePacks());
@@ -551,20 +551,21 @@ test("a form collects on this computer and through answer files, honestly", asyn
   form = forms.update(form.id, { questions: ["最常用的功能", "最希望改进的地方"].map(title => ({ title })), read_version: form.version });
   assert.deepEqual(form.questions.map(question => question.title), ["最常用的功能", "最希望改进的地方"]);
   const [q1, q2] = form.questions;
-  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /还没有开始收集/);
+  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-not-started" });
   form = forms.publish(form.id);
   forms.submit(form.id, { [q1!.id]: "团队空间", [q2!.id]: "权限分级" }, { source: "fill", requestId: "fill-1" });
   const answer = (answerId: string, value: string) => JSON.stringify({ format: FORM_ANSWER_FORMAT, form_id: form.id, form_version: form.version, answer_id: answerId,
     submitted_at: "2026-09-29T05:01:13.389Z", questions: form.questions, answers: { [q1!.id]: value, [q2!.id]: "" } });
-  const result = forms.importAnswers(form.id, [{ name: "王敏.json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
+  const result = withPageText("zh", ["form"], () => forms.importAnswers(form.id, [{ name: "王敏.json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
     { name: "王敏(1).json", content: answer("80286b63-0b52-4a4b-94c6-3f36410fbdbb", "移动端") },
     { name: "别的问卷.json", content: answer("11111111-2222-3333-4444-555555555555", "x").replace(form.id, "another-form") },
-    { name: "坏文件.json", content: "not json" }]);
+    { name: "坏文件.json", content: "not json" }]));
   assert.deepEqual([result.imported, result.skipped], [1, 1]);
-  assert.deepEqual(result.rejected.map(item => item.reason), ["这份答卷属于另一份问卷", "文件内容无法读取"]);
+  const words = pageText("zh", "form");
+  assert.deepEqual(result.rejected.map(item => item.reason), [words("form.error.file-wrong-form"), words("form.error.file-unreadable")]);
   form = forms.closeCollection(form.id);
   assert.equal(form.status, "closed");
-  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), /已停止收集/);
+  assert.throws(() => forms.submit(form.id, { [q1!.id]: "团队空间" }, { source: "fill" }), { code: "form.closed", text_key: "form.error.fill-stopped" });
   const submissions = forms.listSubmissions(form.id);
   assert.deepEqual(submissions.map(item => item.source).sort(), ["file", "fill"]);
   const csv = formResultsCsv(form, submissions);

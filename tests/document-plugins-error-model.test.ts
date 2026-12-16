@@ -24,6 +24,7 @@ import type { NativeHttpAnswer } from "./fixtures/native-http.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { openTestHome } from "./fixtures/test-home.js";
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 
 // specs/archive/repository-anti-corruption W3-02-D: the document plugins (Pages, PPT, Dataset, Form, Lingguang, Workflows) lose their route-error mappers and
@@ -320,7 +321,7 @@ test("real routes: a publish in an environment with no publisher is refused by t
   assert.deepEqual(ppt.get(draftDeck.id), draftDeck, "ppt: the refusal keeps the persisted draft unchanged");
   const { form: draft } = await formPorts.actions.invoke(formActions.create, { title: "原稿" });
   const answer = await formPorts.actions.invoke(formActions.promote, { id: draft.id }).then(() => null, (error: unknown) => actionErrorResponse(error));
-  assert.deepEqual([answer?.status, answer?.body.code], [409, "form.unavailable"], JSON.stringify(answer?.body));
+  assert.deepEqual([answer?.status, answer?.body.code, answer?.body.text_key], [409, "form.unavailable", "form.error.fixed-unavailable"], JSON.stringify(answer?.body));
   assert.deepEqual(form.get(draft.id), draft, "form: the refusal keeps the persisted draft unchanged");
 });
 

@@ -18,7 +18,7 @@ export function composePrompt(base: string, ...sections: readonly string[]): str
  */
 export function fillPrompt(body: string, params: Readonly<Record<string, string | number>>): string {
   return body.replace(/\{\{([a-z][a-z0-9_]*)\}\}/gu, (_place, name: string) => {
-    if (!Object.hasOwn(params, name)) throw promptErrors.invalid(`Prompt parameter ${name} has no value`, undefined, { parameter: name });
+    if (!Object.hasOwn(params, name)) throw promptErrors.invalid(`Prompt parameter ${name} has no value`, { key: "common.error.invalid" }, { parameter: name });
     return String(params[name]);
   });
 }
@@ -31,7 +31,7 @@ export const REPLY_LANGUAGE = internalPrompt("system:agent-host", "reply-languag
 
 export function replyLanguageLine(language: string): string {
   const name = language.trim();
-  if (!name) throw promptErrors.invalid("The reply language has no name");
+  if (!name) throw promptErrors.invalid("The reply language has no name", { key: "common.error.invalid" });
   return fillPrompt(REPLY_LANGUAGE.body, { language: name });
 }
 

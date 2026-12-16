@@ -1,8 +1,12 @@
 import { PERSONAL_SPACE_PROJECT_ID, type PartitionLabel } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { pageSize } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { readSubjectContext, pageCaller } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readSubjectContext, pageCaller, actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import {
+  ACTION_ERROR_TEXT_KEYS,
   ActionError,
+  actionErrorFromAvailability,
+  isSharedRefusalTextKey,
   SUBJECT_CONTEXT_TYPE,
   SUBJECT_REFERENCE_TYPE,
   isSearchEntriesSource,
@@ -105,7 +109,23 @@ const referenceOf = (view: ActionView) => ({ capability_id: view.capability_id, 
 const sameReference = (a: ActionReference, b: ActionReference) => a.capability_id === b.capability_id && a.provider_id === b.provider_id;
 const isReader = (view: ActionView) => view.action.input_type === SUBJECT_REFERENCE_TYPE && view.action.output_type === SUBJECT_CONTEXT_TYPE;
 const entryKey = (kind: string, id: string) => `${kind}\u0000${id}`;
-const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 300);
+type SearchFailure = Pick<ActionError, "code" | "text_key" | "text_args">;
+
+/** Indexing runs in the background. Keep the refusal without the source's diagnostic or translated text. */
+function searchFailure(error: unknown): SearchFailure {
+  if (!(error instanceof ActionError)) return { code: "actions.execution_failed", text_key: "common.error.internal" };
+  return { code: error.code, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(error)], text_args: error.text_args };
+}
+
+function failureReason(failure: SearchFailure): string {
+  // Search can read its own and shared words. A source's private keys belong to its own dictionary.
+  if (failure.text_key && (isSharedRefusalTextKey(failure.text_key) || failure.text_key.startsWith("workbench.search.")
+    || failure.text_key.startsWith("workbench.global-search."))) {
+    return tryUiText(failure.text_key, failure.text_args) ?? failure.code;
+  }
+  return tryUiText("workbench.search.error.source-unavailable") ?? failure.code;
+}
+
 function hasPendingDocuments(index: SearchIndexPort, sourceKey: string): boolean {
   for (const revision of index.revisions(sourceKey).values()) if (revision === null) return true;
   return false;
@@ -228,7 +248,7 @@ export function decodeSearchHitId(value: string) {
     const [, project, provider_id, capability_id, kind, id] = parsed as [string, string, string, string, string, string];
     if (!provider_id || !capability_id || !kind || !id) throw new Error();
     return { project_id: project || null, provider_id, capability_id, kind, id };
-  } catch { throw new ActionError("actions.input_invalid", "搜索结果标识无效，请重新搜索"); }
+  } catch { throw new ActionError("actions.input_invalid", "Invalid search hit ID", { text_key: "common.error.invalid" }); }
 }
 
 
@@ -301,7 +321,7 @@ export class SearchService {
 
   async query(access: SearchAccess, input: SearchQueryRequest): Promise<SearchQueryResponse> {
     const query = input.query.trim();
-    if (!query) throw new ActionError("actions.input_invalid", "请输入要搜索的内容");
+    if (!query) throw new ActionError("actions.input_invalid", "Search query is empty", { text_key: "workbench.knowledge.error.query-required" });
     const limit = pageSize(input.limit, DEFAULT_LIMIT);
     const scoped = searchScope(access.caller, input.scope);
     const observedAt = this.changeSeq;
@@ -338,7 +358,7 @@ export class SearchService {
     const revisions = new Map(this.changed);
     return authorizedSearchCatalog(this.options.index, access, this.options.onError, source => {
       const key = `${source.view.provider.project_id ?? ""}|${source.reference.provider_id}`, revision = revisions.get(key);
-      return () => { if (this.closed || this.changed.get(key) !== revision) throw new ActionError("actions.forbidden", "原资料来源已变化，请重新整理"); };
+      return () => { if (this.closed || this.changed.get(key) !== revision) throw new ActionError("actions.forbidden", "Source changed during organization", { text_key: "workbench.knowledge.error.source-changed" }); };
     });
   }
 
@@ -351,7 +371,7 @@ export class SearchService {
     const rebuildRef = { capability_id: searchActions.rebuild.capability_id, provider_id: SEARCH_PROVIDER_ID };
     const beforeEffect = (caller as Partial<ActionExecutionContext>).beforeEffect;
     const assertCurrent = () => {
-      if (this.closed) throw new ActionError("search.closed", "搜索服务已关闭");
+      if (this.closed) throw new ActionError("search.closed", "Search service closed", { text_key: "workbench.global-search.search-unavailable-right-now-try-again-shortly" });
       caller.signal?.throwIfAborted();
       requireSynchronous(caller.assert_authority_current?.());
     };
@@ -610,25 +630,26 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   access: SearchAccess, input: SearchOpenRequest, onRemove?: (sourceKey: string) => void): Promise<SearchOpenResponse> {
   const hit = decodeSearchHitId(input.hit_id);
   const hit_id = input.hit_id;
+  const otherProject = (): SearchOpenResponse => ({ state: "unavailable", hit_id, reason: tryUiText("workbench.search.error.other-project") ?? "actions.forbidden" });
   // A plugin opens only what its own space holds (batch 113 P3), as `searchScope` keeps its query there.
-  if (access.caller.audience === "plugin" && hit.project_id !== access.caller.project_id) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
+  if (access.caller.audience === "plugin" && hit.project_id !== access.caller.project_id) return otherProject();
   if (hit.project_id && hit.project_id !== access.caller.project_id) {
     // The person's own space answers them from any project, and so does every other project of this Home when the person acts directly
     // (BLIND-21), each read with the person's own access to it (its owner refuses a project that is not open). Nothing of another project
     // answers anyone else.
     const reachable = access.caller.audience === "user" && isDirectHuman(access.caller);
-    if (!reachable) return { state: "unavailable", hit_id, reason: "这条结果属于其他项目" };
+    if (!reachable) return otherProject();
     const signal = access.caller.signal;
     try {
       const own = (await owner(hit.project_id)).access;
       access = { ...own, caller: { ...own.caller, signal: signal && own.caller.signal ? AbortSignal.any([signal, own.caller.signal]) : signal ?? own.caller.signal } };
-    } catch (error) { signal?.throwIfAborted(); return { state: "unavailable", hit_id, reason: errorText(error) }; }
+    } catch (error) { signal?.throwIfAborted(); return { state: "unavailable", hit_id, reason: failureReason(searchFailure(error)) }; }
   }
   const views = await access.client.discover(access.caller);
   const source = entrySources(views, access.caller).find(candidate => candidate.project_id === hit.project_id && sameReference(candidate.reference, hit));
-  if (!source) return { state: "unavailable", hit_id, reason: "来源插件已停用、升级或当前没有读取权限" };
-  if (!source.view.availability.available) return { state: "unavailable", hit_id, reason: source.view.availability.reason };
-  if (!source.kinds.has(hit.kind)) return { state: "unavailable", hit_id, reason: "来源不再提供这类对象" };
+  if (!source) return { state: "unavailable", hit_id, reason: tryUiText("workbench.search.error.source-unavailable") ?? "actions.source_unavailable" };
+  if (!source.view.availability.available) return { state: "unavailable", hit_id, reason: failureReason(source.view.availability) };
+  if (!source.kinds.has(hit.kind)) return { state: "unavailable", hit_id, reason: tryUiText("workbench.search.error.kind-removed") ?? "actions.subject_unavailable" };
   const origin = { ...searchActions.open, provider_id: SEARCH_PROVIDER_ID };
   const nested = retainActionAuthority(access.caller, origin);
   const reader = views.find(view => isReader(view) && view.availability.available && view.provider.provider_id === hit.provider_id && view.action.subject_kinds.includes(hit.kind));
@@ -639,11 +660,11 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   if (reader) {
     try {
       const context = await access.client.invoke(nested, referenceOf(reader), { subject_id: hit.id }) as ActionSubjectContext & { open?: { surface: string; id: string } };
-      if (context.subject.kind !== hit.kind || context.subject.id !== hit.id) return { state: "unavailable", hit_id, reason: "对象读取结果与搜索结果不一致" };
+      if (context.subject.kind !== hit.kind || context.subject.id !== hit.id) return { state: "unavailable", hit_id, reason: tryUiText("workbench.search.error.result-changed") ?? "actions.subject_mismatch" };
       return { state: "ok", hit_id, subject: context.subject, open: context.open ?? indexed?.open ?? defaultOpen(source, hit.kind, hit.id), title: context.title, revision: context.revision };
     } catch (error) {
       access.caller.signal?.throwIfAborted();
-      refusal = errorText(error);
+      refusal = failureReason(searchFailure(error));
       // A permission/forbidden refusal never means the object was deleted:
       // never fall through to findEntry and prune the shared index or falsely report "missing".
       if (isPermissionRefusal(error)) return { state: "unavailable", hit_id, reason: refusal };
@@ -661,7 +682,9 @@ async function openSearchHit(options: Pick<SearchServiceOptions, "index" | "pers
   if (!entry) {
     options.index.remove(source.key, [{ kind: hit.kind, object_id: hit.id }]);
     onRemove?.(source.key);
-    return { state: "missing", hit_id, reason: refusal === null ? "这条内容已被删除" : "这条内容已被删除或归档" };
+    return { state: "missing", hit_id, reason: refusal === null
+      ? tryUiText("workbench.search.error.deleted") ?? "actions.missing"
+      : tryUiText("workbench.search.error.deleted-or-archived") ?? "actions.subject_unavailable" };
   }
   if (refusal !== null) return { state: "unavailable", hit_id, reason: refusal };
   return { state: "ok", hit_id, subject: entry.subject, open: entry.open ?? defaultOpen(source, hit.kind, hit.id), title: entry.title, revision: entry.revision };
@@ -756,7 +779,7 @@ export { confirmReferences, findReferenceCandidates, readReferences, type Refere
 async function authorizedSearchCatalog(index: Pick<SearchIndexPort, "sources" | "catalog" | "document">, access: SearchAccess,
   onError: SearchServiceOptions["onError"], capture: (source: SourceView) => () => void) {
   const project = access.caller.project_id;
-  if (!project) throw new ActionError("actions.scope_mismatch", "索引目录需要当前项目");
+  if (!project) throw new ActionError("actions.scope_mismatch", "Search catalog requires a project", { text_key: "common.error.forbidden" });
   const views = await access.client.discover(access.caller);
   const before = entrySources(views, access.caller).filter(source => source.project_id === project && source.view.availability.available);
   const authority = queryAuthority(access.caller, before, views, [], undefined, (error, where) => onError?.(error, where));
@@ -819,10 +842,10 @@ function entrySources(views: readonly ActionView[], caller: ActionCallContext): 
 /* ---------------- sources ---------------- */
 function searchScope(caller: ActionCallContext, scope: SearchScope | undefined): Scoped {
   const chosen = scope ?? "all";
-  if (chosen === "project" && !caller.project_id) throw new ActionError("actions.project_required", "当前没有打开项目，只能搜索个人内容");
+  if (chosen === "project" && !caller.project_id) throw new ActionError("actions.project_required", "Project search requires an open project", { text_key: "workbench.search.error.project-required" });
   // Every project of this Home is the person's own reach from ⌘K, and only theirs: an agent, workflow, MCP client, plugin page or
   // background task keeps the scopes it had (C-11).
-  if (chosen === "everywhere" && !(caller.audience === "user" && isDirectHuman(caller))) throw new ActionError("actions.forbidden", "只有本人能跨项目搜索");
+  if (chosen === "everywhere" && !(caller.audience === "user" && isDirectHuman(caller))) throw new ActionError("actions.forbidden", "Cross-project search requires the direct user", { text_key: "workbench.search.error.person-only" });
   // A plugin works in the one space it runs in: it searches that space only, never the person's Home-wide content (batch 113 P3).
   const own = chosen !== "project" && caller.audience !== "plugin";
   return { project: chosen !== "personal" && !!caller.project_id, personal: own, home: own, elsewhere: chosen === "everywhere" };
@@ -862,9 +885,10 @@ function searchStatuses(options: SearchServiceOptions, sources: readonly SourceV
       scope: source.project_id === null ? "home" as const : source.project_id === options.personalSpace ? "personal" as const : "project" as const, indexed_at: record?.synced_at ? new Date(record.synced_at).toISOString() : null,
       entries: record ? options.index.count(source.key) : 0 };
     const availability = source.view.availability;
-    if (!availability.available) return { ...base, state: availability.code === "actions.plugin_disabled" ? "disabled" as const : "unavailable" as const, reason: availability.reason, entries: 0 };
-    if (!record || record.state !== "ready") return { ...base, state: record?.state === "failed" ? "failed" as const : "indexing" as const, reason: record?.error ?? null };
-    if (record.error) return { ...base, state: "stale" as const, reason: record.error };
+    if (!availability.available) return { ...base, state: availability.code === "actions.plugin_disabled" ? "disabled" as const : "unavailable" as const, reason: failureReason(availability), entries: 0 };
+    const reason = record?.error ? failureReason(JSON.parse(record.error)) : null;
+    if (!record || record.state !== "ready") return { ...base, state: record?.state === "failed" ? "failed" as const : "indexing" as const, reason };
+    if (record.error) return { ...base, state: "stale" as const, reason };
     return { ...base, state: "ready" as const, reason: null };
   });
 }
@@ -899,8 +923,8 @@ async function syncSearchSource(
   try {
     const { access: owner, views } = await ownerOf();
     const live = views.find(view => sameReference(referenceOf(view), source.reference) && (view.provider.project_id ?? null) === (source.view.provider.project_id ?? null));
-    if (!live) throw new ActionError("actions.missing", "来源已从当前项目撤下");
-    if (!live.availability.available) throw new ActionError(live.availability.code, live.availability.reason);
+    if (!live) throw new ActionError("actions.missing", "Source withdrawn from this project", { text_key: "workbench.search.error.source-removed" });
+    if (!live.availability.available) throw actionErrorFromAvailability(live.availability);
     const nested = retainActionAuthority(owner.caller, source.reference);
     const readers = new Map<string, ActionReference>();
     for (const view of views) if (isReader(view) && view.availability.available && view.provider.provider_id === source.reference.provider_id) {
@@ -925,7 +949,7 @@ async function syncSearchSource(
       }
       let stillPending = false;
       for (let at = 0; at < pendingKeys.length; at += CONTEXT_BATCH) {
-        if (state.isClosed()) throw new ActionError("search.closed", "搜索服务已关闭");
+        if (state.isClosed()) throw new ActionError("search.closed", "Search service closed", { text_key: "workbench.global-search.search-unavailable-right-now-try-again-shortly" });
         if (isCleared()) return;
         const batch = pendingKeys.slice(at, at + CONTEXT_BATCH);
         const documents = (await Promise.all(batch.map(async key => {
@@ -962,22 +986,22 @@ async function syncSearchSource(
       }
       if (!moved) break;
       // The collection changed while it was being listed: start over from the new revision.
-      if (attempt >= SYNC_RESTARTS) throw new ActionError("search.source_moving", "来源内容在读取期间持续变化，稍后重试");
+      if (attempt >= SYNC_RESTARTS) throw new ActionError("search.source_moving", "Source kept changing during indexing", { text_key: "workbench.search.error.source-changing" });
       first = await list(null);
       if (isCleared()) return;
     }
     const seen = new Map<string, SearchEntry>();
     for (const entry of entries) {
-      if (!source.kinds.has(entry.subject.kind)) throw new ActionError("search.entry_invalid", "来源返回了未声明的对象种类");
+      if (!source.kinds.has(entry.subject.kind)) throw new ActionError("search.entry_invalid", "Search source returned an undeclared subject kind", { text_key: "common.error.invalid" });
       const key = entryKey(entry.subject.kind, entry.subject.id);
-      if (seen.has(key)) throw new ActionError("search.entry_invalid", "来源返回了重复的条目");
+      if (seen.has(key)) throw new ActionError("search.entry_invalid", "Search source returned a duplicate entry", { text_key: "common.error.invalid" });
       seen.set(key, entry);
     }
     const known = index.revisions(source.key);
     const changed = [...seen.values()].filter(entry => known.get(entryKey(entry.subject.kind, entry.subject.id)) !== entry.revision);
     let pending = false;
     for (let at = 0; at < changed.length; at += CONTEXT_BATCH) {
-      if (state.isClosed()) throw new ActionError("search.closed", "搜索服务已关闭");
+      if (state.isClosed()) throw new ActionError("search.closed", "Search service closed", { text_key: "workbench.global-search.search-unavailable-right-now-try-again-shortly" });
       if (isCleared()) return;
       const batch = changed.slice(at, at + CONTEXT_BATCH);
       const documents = await Promise.all(batch.map(entry => readSearchDocument(source, entry, readers.get(entry.subject.kind), owner, nested)));
@@ -998,7 +1022,7 @@ async function syncSearchSource(
     if (isCleared()) return;
     state.setPending(source.key, null);
     // Keep what was indexed; removals wait for a complete pass. The next query retries after a pause.
-    save({ state: previous?.collection_revision ? "ready" : "failed", error: errorText(error), checked_at: startedAt });
+    save({ state: previous?.collection_revision ? "ready" : "failed", error: JSON.stringify(searchFailure(error)), checked_at: startedAt });
     throw error;
   }
 }

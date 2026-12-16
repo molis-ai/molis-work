@@ -8,7 +8,7 @@ import type { PromptRegister } from "./register.js";
 import { PROMPT_EDITS_NAMESPACE } from "./schema.js";
 
 const HASH = new RegExp(PROMPT_HASH_PATTERN, "u");
-const invalid = () => new ActionError("actions.input_invalid", "提示词改写的同步内容无效");
+const invalid = () => new ActionError("actions.input_invalid", "Invalid synced prompt override", { text_key: "common.error.invalid" });
 const refuse = (): never => { throw invalid(); };
 
 function readKey(key: string): [string, string] {
@@ -39,11 +39,11 @@ export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: 
   const edits = new PromptEdits(db);
   const registered = (key: string): void => {
     const [owner, prompt] = readKey(key);
-    if (!prompts.has(owner, prompt)) throw new ActionError("actions.unavailable", "当前设备尚未登记这段提示词", { details: { sync_waiting: true } });
+    if (!prompts.has(owner, prompt)) throw new ActionError("actions.unavailable", "Prompt not registered on this device", { text_key: "workbench.prompts.error.device-missing", details: { sync_waiting: true } });
   };
   const assertEditable = (key: string): void => {
     readKey(key);
-    if (prompts.isInternal(key)) throw promptErrors.internal("系统使用的 Prompt 不能通过同步改写或重置", undefined, { key });
+    if (prompts.isInternal(key)) throw promptErrors.internal("Sync cannot change internal prompts", { key: "workbench.prompts.error.read-only" }, { key });
   };
   return personalConfigReplica(db, PROMPT_EDITS_NAMESPACE, { spaceId, authorize }, {
     maximumBytes: PROMPT_RECORD_BYTES,
@@ -66,7 +66,7 @@ export function promptEditsReplica(db: ReplicaDatabase, actor: string, spaceId: 
     readReceived: (key, value) => portable(value, key),
     apply(key, value) {
       const existing = edits.read(key);
-      if (existing && existing.actor_id !== actor) throw new ActionError("actions.forbidden", "提示词改写不属于当前账号");
+      if (existing && existing.actor_id !== actor) throw new ActionError("actions.forbidden", "Prompt override belongs to another account", { text_key: "common.error.forbidden" });
       assertEditable(key);
       if (value === null && !existing) return;
       registered(key);

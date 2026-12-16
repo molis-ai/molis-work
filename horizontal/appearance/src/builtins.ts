@@ -74,7 +74,7 @@ function loadBuiltins() {
   const skinFiles = readRegisteredDefinitions("skin", BASELINE_DEFINITIONS.skin, (source, row) => parseSkinFile(source, BASELINE_SPEC, { file: row.path }), problems);
   const fontFiles = readRegisteredDefinitions("font-scheme", BASELINE_DEFINITIONS.font, (source, row) => parseFontScheme(source, { file: row.path }), problems);
   const baselineSkin = skinFiles.get(identity(BASELINE_SKIN.ref)), baselineFont = fontFiles.get(identity(BASELINE_FONT.ref));
-  if (!baselineSkin || !baselineFont) throw appearanceErrors.baseline_unavailable("发行物的外观基线无法读取。", undefined, { problems });
+  if (!baselineSkin || !baselineFont) throw appearanceErrors.baseline_unavailable("Appearance baseline unavailable", { key: "common.error.internal" }, { problems });
 
   const verified = new Map<string, boolean>();
   const fonts = new Map([...fontFiles].flatMap(([key, file]) => {

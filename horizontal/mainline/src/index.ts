@@ -190,13 +190,13 @@ export async function readBackgroundTasks(caller: ActionCallContext, client: Act
  */
 export async function runBackgroundTaskCommand(caller: ActionCallContext, client: ActionClient, request: BackgroundTaskCommandRequest): Promise<BackgroundTaskCommandResult> {
   const views = await client.discover(caller), view = views.find(candidate => isTaskSource(candidate) && same(request.source, referenceOf(candidate)));
-  if (!view?.availability.available) throw mainlineErrors.source_changed("这个任务的提供方已不可用，请重新读取后台任务");
+  if (!view?.availability.available) throw mainlineErrors.source_changed("Background task provider unavailable", { key: "workbench.mainline.error.source-changed" });
   const source = referenceOf(view);
   const rows = await rowsFrom(caller, client, view, views);
   const task = rows?.find(row => row.subject.kind === request.subject.kind && row.subject.id === request.subject.id);
   const asked = { ...request.command, action: { ...request.command.action, provider_id: request.command.action.provider_id ?? source.provider_id } };
   const command = task?.commands.find(offered => isDeepStrictEqual(offered, asked));
-  if (!command) throw mainlineErrors.task_changed("任务已变化，或不再提供这条命令，请重新读取后再操作");
+  if (!command) throw mainlineErrors.task_changed("Background task no longer offers this command", { key: "workbench.mainline.error.task-changed" });
   const guarded: ActionCallContext = { ...caller, validate_authority: async reference => {
     await caller.validate_authority?.(reference);
     await caller.validate_authority?.(source);
@@ -210,14 +210,14 @@ export async function runBackgroundTaskCommand(caller: ActionCallContext, client
  * the provider supplies the action and input on this read. Only `revise` carries the person's words as `note`.
  */
 export async function decideBackgroundTask(caller: ActionExecutionContext, client: ActionClient, request: BackgroundTaskDecideRequest, reviews?: TaskReviewPorts): Promise<BackgroundTaskDecideResult> {
-  if ((request.role === "revise") !== (typeof request.note === "string" && request.note.trim().length > 0)) throw mainlineErrors.note_invalid("「改一下」要写上怎么改；同意和拒绝不带修改意见");
+  if ((request.role === "revise") !== (typeof request.note === "string" && request.note.trim().length > 0)) throw mainlineErrors.note_invalid("Only a revision requires a nonempty note", { key: "workbench.mainline.error.revision-note" });
   const views = await client.discover(caller), view = views.find(candidate => isTaskSource(candidate) && same(request.source, referenceOf(candidate)));
-  if (!view?.availability.available) throw mainlineErrors.source_changed("这个任务的提供方已不可用，请重新读取后台任务");
+  if (!view?.availability.available) throw mainlineErrors.source_changed("Background task provider unavailable", { key: "workbench.mainline.error.source-changed" });
   const source = referenceOf(view);
   const sourceAuthority = request.review_version && caller.retainAuthority?.([source]);
   const readTask = async () => (await rowsFrom(caller, client, view, views))?.find(row => sameSubject(row.subject, request.subject));
   const task = await readTask();
-  const changed = () => mainlineErrors.decision_changed("任务已不再问这一件，或不再给出这种回答，请重新读取后再操作");
+  const changed = () => mainlineErrors.decision_changed("Task decision or offered answer changed", { key: "workbench.mainline.error.decision-changed" });
   const held = task?.held_reviews;
   if (request.review_version !== undefined || held?.ids.includes(request.decision)) {
     if (!held?.ids.includes(request.decision) || !reviews || !sourceAuthority || !request.review_version || request.role === "revise" || request.note !== undefined) throw changed();
@@ -275,7 +275,7 @@ export async function gatherWorkEvents(caller: ActionCallContext, client: Pick<A
       if (!result) return { view, source }; // Still pending on a progressive display.
       const ids = new Set<string>();
       for (const event of result.events) {
-        if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "插件事项身份重复或超出已声明的对象类型");
+        if (ids.has(event.event_id) || !view.action.subject_kinds.includes(event.subject.kind)) throw new ActionError("actions.event_invalid", "Duplicate or undeclared event subject", { text_key: "common.error.conflict" });
         ids.add(event.event_id);
       }
       return { view, source, ...(result.revision === undefined ? {} : { revision: result.revision }), events: result.events.map(event => ({ ...event, id: JSON.stringify([source.provider_id, source.capability_id, event.event_id]), source, origin: result.source })) };
@@ -311,7 +311,7 @@ export async function readWorkLine(caller: ActionCallContext, client: ActionClie
   assertWorkEventWindow(window);
   const reader: ActionCallContext = { ...caller, query_only: true };
   const directory = await client.discover(reader);
-  if (itemId !== undefined && !items) throw mainlineErrors.source_unavailable("这里读不到主线的事项");
+  if (itemId !== undefined && !items) throw mainlineErrors.source_unavailable("Mainline items unavailable", { key: "workbench.mainline.error.items-unavailable" });
   const scope = itemId !== undefined ? await itemLineScope(caller, client, items!, itemId, directory) : undefined;
   const selected = source_plugin_uuid === undefined ? directory : directory.filter(view => view.provider.plugin_id === source_plugin_uuid && (view.provider.project_id ?? null) === source_partition_id);
   const [answers, wholeTable] = await Promise.all([gatherWorkEvents(reader, client, window, selected.filter(isWorkEventSource), slice), readBackgroundTasks(caller, client, selected, reviews)]);
@@ -419,7 +419,7 @@ export async function readWaiting(caller: ActionCallContext, client: ActionClien
 /** What a part of the `serves` relation returns: the events the task is done for now. Anything else is not the owner's answer. */
 function servesOf(output: unknown): ActionSubject[] {
   const serves = record(output) && Array.isArray(output.serves) ? output.serves.map(subjectOf) : null;
-  if (!serves || serves.includes(null)) throw mainlineErrors.owner_answer_invalid("任务的主人给出的回答读不了，请稍后重试");
+  if (!serves || serves.includes(null)) throw mainlineErrors.owner_answer_invalid("Invalid task relation response", { key: "workbench.mainline.error.owner-answer-invalid" });
   return serves as ActionSubject[];
 }
 
@@ -431,11 +431,11 @@ function servesOf(output: unknown): ActionSubject[] {
  * of the task's authority, budget or data scope is touched. With `item`, only the mainline's own `holds` relation changes.
  */
 export async function placeTask(caller: ActionExecutionContext, client: ActionClient, request: TaskPlaceRequest, items?: MainlineItemPorts): Promise<TaskPlaceResult> {
-  if (!request.to && !request.item) throw new ActionError("actions.input_invalid", "安放要说明为哪个事件办，或在哪件事项里");
+  if (!request.to && !request.item) throw new ActionError("actions.input_invalid", "Task placement needs an event or item target", { text_key: "common.error.invalid" });
   if (request.item) {
-    if ((request.item.kind === "item") !== (request.item.item_id !== undefined)) throw new ActionError("actions.input_invalid", "放进事项要说明哪一件；不归事项时不带事项");
-    if (!caller.permissions.includes(MAINLINE_ARRANGE_PERMISSION)) throw new ActionError("actions.forbidden", "缺少排列事项的权限");
-    if (!items) throw mainlineErrors.source_unavailable("这里读不到主线的事项");
+    if ((request.item.kind === "item") !== (request.item.item_id !== undefined)) throw new ActionError("actions.input_invalid", "Item placement target does not match its destination", { text_key: "common.error.invalid" });
+    if (!caller.permissions.includes(MAINLINE_ARRANGE_PERMISSION)) throw new ActionError("actions.forbidden", "Caller cannot arrange mainline items", { text_key: "common.error.forbidden" });
+    if (!items) throw mainlineErrors.source_unavailable("Mainline items unavailable", { key: "workbench.mainline.error.items-unavailable" });
   }
   // One discovery for the whole placement: the owner's serves parts, and the task table that says the caller sees the task.
   const directory = await client.discover(caller);
@@ -460,23 +460,23 @@ async function placeServes(caller: ActionCallContext, client: ActionClient, requ
   const { task, to } = request, reader: ActionCallContext = { ...caller, query_only: true };
   const parts = directory.filter(view => view.availability.available && view.action.placement_relation?.relation === TASK_SERVES_RELATION && view.action.subject_kinds.includes(task.kind));
   const owners = [...new Set(parts.map(view => view.provider.provider_id))];
-  if (owners.length > 1) throw mainlineErrors.relation_ambiguous("有不止一个提供方声明保管这类任务与事件的关系，无法安放", undefined, { owners });
+  if (owners.length > 1) throw mainlineErrors.relation_ambiguous("Multiple owners declare this task relation", { key: "common.error.conflict" }, { owners });
   const part = (role: TaskServesRole) => { const view = parts.find(candidate => candidate.action.placement_relation?.role === role); return view ? referenceOf(view) : null; };
   const list = part("list"), change = part(to.kind === "event" ? "bind" : to.kind === "new_event" ? "create" : "release");
-  if (!list || !change) throw mainlineErrors.task_not_placeable("这个任务的主人不提供这种安放");
-  if (to.kind === "event" ? !to.subject || !request.window : to.subject !== undefined) throw new ActionError("actions.input_invalid", "安放到事件要给出事件与当前的时间窗口，其余去处不带事件");
+  if (!list || !change) throw mainlineErrors.task_not_placeable("Task owner does not offer this placement", { key: "workbench.mainline.error.task-not-placeable" });
+  if (to.kind === "event" ? !to.subject || !request.window : to.subject !== undefined) throw new ActionError("actions.input_invalid", "Event placement requires an event and a time window", { text_key: "common.error.invalid" });
   const before = servesOf(await client.invoke(reader, list, { task }));
   if (to.kind === "event") {
     const event = to.subject!;
     const membership = await workLineContains(reader, client, { subject: event, window: request.window! }, directory);
-    if (!membership.on_line) throw mainlineErrors.event_unreadable("线上没有这个事件，或你读不到它");
+    if (!membership.on_line) throw mainlineErrors.event_unreadable("Event missing or unreadable on the work line", { key: "workbench.mainline.error.event-unreadable" });
     if (before.length === 1 && sameSubject(before[0]!, event)) return { task, serves: before };
   } else if (to.kind === "none" && !before.length) return { task, serves: [] };
   const writer = request.item ? withArrangePermission(caller) : caller;
   if (request.item) await caller.validate_permissions?.([MAINLINE_ARRANGE_PERMISSION]);
   const serves = servesOf(await client.invoke(writer, change, to.kind === "event" ? { task, event: to.subject } : { task }));
   const done = to.kind === "event" ? serves.length === 1 && sameSubject(serves[0]!, to.subject!) : to.kind === "none" ? serves.length === 0 : serves.length === 1;
-  if (!done) throw mainlineErrors.owner_answer_invalid("任务的主人没有按要求记下去处，请重新读取后再试");
+  if (!done) throw mainlineErrors.owner_answer_invalid("Task owner did not confirm placement", { key: "workbench.mainline.error.placement-unconfirmed" });
   return { task, serves };
 }
 

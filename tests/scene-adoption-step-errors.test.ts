@@ -476,12 +476,12 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
     return { preview: previewRes, applied: applyRes };
   });
 
-  // Stored errors keep raw debug message and structured text_key/text_args rather than baking adoption-time Chinese translations.
+  // Stored errors retain only the refusal code and its words. No diagnostic or adoption-time translation is saved.
   const stepKnown = applied.steps.find(s => s.part_id === "p-known")!;
   assert.equal(stepKnown.state, "failed");
   assert.deepEqual(stepKnown.error, {
     code: "actions.input_invalid",
-    message: "RAW_DEBUG_ENDPOINT_TOO_LONG_INTERNAL",
+    message: "actions.input_invalid",
     text_key: "common.input-mismatch.too_long",
     text_args: { field: "endpoint", limit: 64 },
   });
@@ -490,7 +490,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(stepPlugin.state, "failed");
   assert.deepEqual(stepPlugin.error, {
     code: "notes.quota_exceeded",
-    message: "RAW_DEBUG_PLUGIN_QUOTA_INTERNAL",
+    message: "notes.quota_exceeded",
     text_key: "notes.error.quota",
     text_owner: PLUGIN_OWNER,
     text_args: { max: 3 },
@@ -500,7 +500,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(stepUnknown.state, "failed");
   assert.deepEqual(stepUnknown.error, {
     code: "notes.sqlite_lock_0x99",
-    message: "RAW_DEBUG_SQLITE_LOCK_0x99",
+    message: "notes.sqlite_lock_0x99",
   });
 
   // Switch language zh -> en -> ja, re-read adoption each time, and verify rendered DOM shows active language without stale text or raw debug message!
@@ -546,7 +546,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(undoConflict.state, "failed");
   assert.deepEqual(undoConflict.error, {
     code: "actions.conflict",
-    message: "RAW_DEBUG_UNDO_LAYER_MOVED",
+    message: "actions.conflict",
     text_key: "common.error.conflict",
   });
 
@@ -554,7 +554,7 @@ for (const literal of [false, true]) test(`scene adoption and undo resolve refus
   assert.equal(undoUnknown.state, "failed");
   assert.deepEqual(undoUnknown.error, {
     code: "notes.revert_denied_raw",
-    message: "RAW_DEBUG_UNDO_OWNER_REFUSED",
+    message: "notes.revert_denied_raw",
   });
 
   const zhConflictWord = withPagePacks("zh", zhPacks, () => uiText.text("common.error.conflict"));

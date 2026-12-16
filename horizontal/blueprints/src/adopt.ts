@@ -16,7 +16,7 @@ export type AdoptionProgress = { preview_id: string; adoption_id: string; projec
 );
 
 export function assertCurrent(caller: Guard): void {
-  requireSynchronous(caller.assert_authority_current?.(), "采用授权检查必须同步完成");
+  requireSynchronous(caller.assert_authority_current?.(), "Adoption authority check must be synchronous");
   caller.signal?.throwIfAborted();
 }
 async function beforeWrite(caller: Guard): Promise<void> {
@@ -26,7 +26,7 @@ async function beforeWrite(caller: Guard): Promise<void> {
 
 function identity({ row, preview }: RecordView): Omit<BlueprintAdoptionApplyResult, "steps"> {
   if (!row.adoption_id) {
-    throw blueprintsErrors.step_conflict("此预览还没有采用", {
+    throw blueprintsErrors.step_conflict("Preview has not been applied", {
       key: "workbench.blueprints.error.preview-not-adopted",
     });
   }
@@ -54,7 +54,8 @@ function verifiedStep(part_id: string, plan: SettingPlan, current?: EffectiveSet
   return { part_id, state: "applied", outcome: "reused" };
 }
 function stepErrorOf(error: ActionError, plan: SettingPlan, owners: readonly DiscoveredSetting[]): BlueprintStepError {
-  const diagnostic = { code: error.code, message: error.message };
+  // The step contract requires a diagnostic token. Keep the code, never the provider’s raw message.
+  const diagnostic = { code: error.code, message: error.code };
   const key = error.text_key?.trim();
   if (!key) {
     const kind = platformErrorKind(error.code);
@@ -98,7 +99,7 @@ export class AdoptionExecution {
   private async change(scope: Guard, record: RecordView, step: StepRecord, next: BlueprintApplyStep | UndoStep, operation: "apply" | "undo", current?: PendingOwnerStatus) {
     await beforeWrite(scope);
     if (!this.store.writeStep(record.row.preview_id, step, next, operation)) {
-      throw blueprintsErrors.step_conflict("采用进度已变化，请重新读取", {
+      throw blueprintsErrors.step_conflict("Adoption progress changed", {
         key: "workbench.blueprints.error.adoption-progress-changed",
       });
     }
@@ -114,7 +115,7 @@ export class AdoptionExecution {
     const preview = this.store.load(caller, "preview_id", input.preview_id).preview;
     const selected = new Set(input.part_ids);
     if (selected.size !== input.part_ids.length || input.part_ids.some(id => !preview.parts.some(part => part.part_id === id))) {
-      throw blueprintsErrors.part_unsupported("请求包含未预览的部分", {
+      throw blueprintsErrors.part_unsupported("Selection includes an unpreviewed part", {
         key: "workbench.blueprints.error.part-not-previewed",
       });
     }
@@ -122,7 +123,7 @@ export class AdoptionExecution {
     const adoptionId = this.store.start(caller, preview, input.part_ids, input.request_id);
     const record = this.store.load(caller, "adoption_id", adoptionId);
     if (record.row.undo_request) {
-      throw blueprintsErrors.step_conflict("这次采用已开始撤销，请查看进度", {
+      throw blueprintsErrors.step_conflict("Adoption undo already started", {
         key: "workbench.blueprints.error.undo-already-started",
       });
     }
@@ -198,7 +199,7 @@ export class AdoptionExecution {
               state: "failed",
               error: {
                 code: "blueprints.dependency_unmet",
-                message: "Setting temporarily unreadable before write",
+                message: "blueprints.dependency_unmet",
                 text_key: "workbench.blueprints.error.setting-temporarily-unreadable-retry",
               },
             };
@@ -247,7 +248,7 @@ export class AdoptionExecution {
     const problem = (plan: SettingPlan | null) => ownerProblem(owners, plan);
     const pending = record.steps.filter(step => step.apply.state === "pending_verification");
     if (!record.row.undo_request && pending.length && pending.some(step => step.plan && !problem(step.plan))) {
-      throw blueprintsErrors.step_conflict("有一步的结果还没确认，请先继续核对，再撤销", {
+      throw blueprintsErrors.step_conflict("Unverified step blocks undo", {
         key: "workbench.blueprints.error.pending-verification-before-undo",
       });
     }
@@ -278,7 +279,7 @@ export class AdoptionExecution {
           current = (await access.read(plan.binding, [plan.key]))[0];
           assertCurrent(caller);
           if (!current || current.key !== plan.key) {
-            throw new ActionError("actions.output_invalid", "设置读回缺失", {
+            throw new ActionError("actions.output_invalid", "Missing setting readback", {
               text_key: "workbench.blueprints.error.setting-readback-missing",
             });
           }
@@ -296,7 +297,7 @@ export class AdoptionExecution {
             const saved = await access.write(plan.binding, { key: plan.key, layer: plan.layer, change: plan.previous,
               recovery: { undo_of: undoOf }, expected_revision: plan.undo_expected_revision ?? current.revision, request_id: requestId });
             if (saved.key !== plan.key) {
-              throw new ActionError("actions.output_invalid", "主人没有回执这项设置", {
+              throw new ActionError("actions.output_invalid", "Missing setting write receipt", {
                 text_key: "workbench.blueprints.error.owner-receipt-missing",
               });
             }

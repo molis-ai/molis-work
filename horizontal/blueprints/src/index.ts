@@ -2,7 +2,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, bindActionHandler, type ActionExecu
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { BLUEPRINTS_PROVIDER_ID, blueprintActions, blueprintsErrors, type BlueprintAdoptionTarget } from "@molis-ai/molis-work-contracts/services/blueprints";
 import { AdoptionExecution, assertCurrent, type AdoptionProgress } from "./adopt.js";
-import { previewSettings, type SettingsAccess } from "./preview.js";
+import { previewForReader, previewSettings, type SettingsAccess } from "./preview.js";
 import { AdoptionStore } from "./store.js";
 
 export { BLUEPRINTS_BASELINE, BLUEPRINTS_HOME_TABLES, BLUEPRINTS_STORE } from "./schema.js";
@@ -22,7 +22,7 @@ export interface BlueprintHostPorts {
 
 function assertAdopter(caller: ActionExecutionContext) {
   if (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" || !isDirectHuman(caller) || caller.host_plugin || caller.calling_plugin_uuid)
-    throw new ActionError("actions.forbidden", "场景设置只能由本人采用");
+    throw new ActionError("actions.forbidden", "Blueprint adoption requires the direct user", { text_key: "workbench.blueprints.error.person-only" });
   assertCurrent(caller);
 }
 
@@ -58,6 +58,7 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.library, async (input, caller) => {
       assertAdopter(caller);
       const library = store.library(caller, input), target = library.adoptions[0]?.target;
+      if (library.preview) previewForReader(library.preview);
       if (library.preview?.target.kind === "new_project" && target?.kind === "project") {
         library.target_created = await host.projectExists(target.project_id);
         assertAdopter(caller);
@@ -71,8 +72,8 @@ export function blueprintProvider(host: BlueprintHostPorts): ActionProviderRegis
     bindActionHandler(a.draftRead, (input, caller) => { assertCurrent(caller); return { draft: store.draft(caller, input.draft_id) }; }),
     bindActionHandler(a.preview, async (input, caller) => {
       assertAdopter(caller);
-      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("场景包的采用尚未开放");
-      if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "请在项目中查看");
+      if (input.source.kind !== "draft") throw blueprintsErrors.part_unsupported("Package adoption is not available", { key: "workbench.blueprints.error.package-unavailable" });
+      if (input.target.kind === "current_project" && !caller.project_id) throw new ActionError("actions.project_required", "Blueprint preview requires a project", { text_key: "workbench.blueprints.error.target-project-required" });
       const draft = store.draft(caller, input.source.draft_id);
       const access = await host.access(caller, input.target.kind === "current_project" ? caller.project_id : null, input.target);
       return previewSettings(store, access, caller, input, draft);

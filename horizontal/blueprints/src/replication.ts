@@ -5,7 +5,7 @@ import type { Blueprint } from '@molis-ai/molis-work-contracts/platform/blueprin
 
 const namespace = 'personal_blueprints';
 export const blueprintConfigJournal = personalConfigJournal(namespace, 'blueprint_drafts', row => `${row}.draft_id`, row => `${row}.project_id IS NULL`);
-const invalid = () => new ActionError('actions.input_invalid', '个人蓝图的同步内容无效');
+const invalid = () => new ActionError('actions.input_invalid', "Invalid synced personal blueprint", { text_key: "common.error.invalid" });
 const refuse = (): never => { throw invalid(); };
 const validId = (id: string) => /^[a-zA-Z0-9_.-]{1,200}$/u.test(id);
 
@@ -26,7 +26,7 @@ export function blueprintConfigReplica(db: ReplicaDatabase, actor: string, space
     readReceived: (_id, data) => portable(data),
     apply(id, data) {
       const existing = db.prepare('SELECT actor_id,project_id,revision FROM blueprint_drafts WHERE draft_id=?').get(id);
-      if (existing && (existing.actor_id !== actor || existing.project_id !== null)) throw new ActionError('actions.forbidden', '蓝图属于另一范围');
+      if (existing && (existing.actor_id !== actor || existing.project_id !== null)) throw new ActionError('actions.forbidden', "Blueprint belongs to a different scope", { text_key: "common.error.forbidden" });
       if (data === null) {
         db.prepare('DELETE FROM blueprint_drafts WHERE draft_id=? AND actor_id=? AND project_id IS NULL').run(id, actor);
         return;

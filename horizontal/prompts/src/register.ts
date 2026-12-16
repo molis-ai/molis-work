@@ -33,7 +33,7 @@ const sameSkillRefs = (left: readonly SkillRef[] | undefined, right: readonly Sk
 };
 
 function editBody(key: string, body: unknown): string {
-  if (!isPromptEditBody(body)) throw promptErrors.invalid("Prompt 不能为空；要回到原来的文字请用“恢复默认”", undefined, { key });
+  if (!isPromptEditBody(body)) throw promptErrors.invalid("Empty prompt override", { key: "workbench.prompts.error.empty" }, { key });
   return body;
 }
 
@@ -142,7 +142,7 @@ export class PromptRegister {
       if (ids.has(prompt.prompt_id)) problems.push(`Prompt ${prompt.prompt_id} is declared twice`);
       ids.add(prompt.prompt_id);
     }
-    if (problems.length) throw promptErrors.invalid(`${registration.owner_id}: ${problems.join("; ")}`, undefined, { owner_id: registration.owner_id });
+    if (problems.length) throw promptErrors.invalid("Invalid prompt registration", { key: "common.error.invalid" }, { owner_id: registration.owner_id });
     this.refresh(registration.owner_id, scope, registration, concurrent);
   }
 
@@ -188,7 +188,7 @@ export class PromptRegister {
   /** The declaration settings and calls without their own installation use. */
   definition(ownerId: string, promptId: string): PromptDefinition {
     const prompt = this.find(ownerId, promptId);
-    if (!prompt) throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key: promptKey(ownerId, promptId) });
+    if (!prompt) throw promptErrors.not_found("Prompt not registered", { key: "workbench.prompts.error.not-found" }, { key: promptKey(ownerId, promptId) });
     return prompt;
   }
 
@@ -211,7 +211,7 @@ export class PromptRegister {
   /** One of them. An internal prompt is answered as if it were not registered: that it exists is not settings' business. */
   view(key: string, locale?: string): PromptView {
     const { owner, prompt } = this.registered(key);
-    if (prompt.class === "internal") throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key });
+    if (prompt.class === "internal") throw promptErrors.not_found("Internal prompt is not accessible here", { key: "workbench.prompts.error.not-found" }, { key });
     return this.viewOf(owner, prompt, locale);
   }
 
@@ -249,7 +249,7 @@ export class PromptRegister {
     const key = promptKey(ownerId, promptId);
     const prompt = declared ? this.registeredDefault(ownerId, promptId, declared) : this.find(ownerId, promptId);
     if (!prompt) {
-      throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key });
+      throw promptErrors.not_found("Prompt not registered", { key: "workbench.prompts.error.not-found" }, { key });
     }
     // Internal by either account: an installation cannot open to edits what another one of the same owner keeps closed, nor the reverse.
     const closed = prompt.class === "internal" || (declared !== undefined && this.isInternal(key));
@@ -264,31 +264,31 @@ export class PromptRegister {
   prepare(request: PromptRequest): PreparedPrompt {
     const read = (promptId: string) => {
       const declared = request.declared?.find(item => item.prompt_id === promptId);
-      if (request.declared && !declared) throw promptErrors.not_found("没有登记这段 Prompt", undefined, { key: promptKey(request.owner_id, promptId) });
+      if (request.declared && !declared) throw promptErrors.not_found("Requested prompt is not declared", { key: "workbench.prompts.error.not-found" }, { key: promptKey(request.owner_id, promptId) });
       const prompt = declared ?? this.definition(request.owner_id, promptId);
-      if (prompt.kind !== "instruction") throw promptErrors.invalid("这段 Prompt 不是模型调用的指令", undefined, { key: promptKey(request.owner_id, promptId) });
+      if (prompt.kind !== "instruction") throw promptErrors.invalid("Prompt is not a model instruction", { key: "common.error.invalid" }, { key: promptKey(request.owner_id, promptId) });
       return { prompt, text: this.inForce(request.owner_id, promptId, declared) };
     };
     const own = read(request.prompt_id);
     const internal = (request.internal ?? []).map(prompt => {
-      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners", { key: "common.error.invalid" });
       return { prompt, text: this.inForce(prompt.owner_id, prompt.prompt_id, prompt) };
     });
     const before = (request.before ?? []).map(read);
     const parts = [...internal, ...before, own];
     const uses = new PromptSelection();
     for (const { text } of parts) {
-      if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call");
+      if (!uses.add(text.use)) throw promptErrors.invalid("A prompt cannot appear twice in one call", { key: "common.error.invalid" });
     }
     const selectInternal = (prompt: OwnedPrompt, params?: PromptParams) => {
-      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners");
+      if (prompt.class !== "internal") throw promptErrors.invalid("Only internal clauses may cross owners", { key: "common.error.invalid" });
       const { body, use } = this.inForce(prompt.owner_id, prompt.prompt_id, prompt);
       const text = params ? fillPrompt(body, params) : body;
       uses.add(use);
       return { key: use.key, body: text };
     };
     const offsets = request.material_notice_offsets ?? [];
-    if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.");
+    if (!validMaterialNotices(request.data, offsets)) throw promptErrors.invalid("The request does not contain the declared material notices.", { key: "common.error.invalid" });
     const notice = offsets.length ? selectInternal(MATERIALS_NOTICE) : undefined;
     const deferPages: PreparedPrompt["deferPages"] = (instructions, taskId, attachments) => {
       for (const key of instructions) uses.defer(key);
@@ -296,7 +296,7 @@ export class PromptRegister {
       if (taskId && notice) pages.set(taskId, offsets);
       for (const material of attachments ?? []) {
         const positions = material.material_notice_offsets;
-        if (!validMaterialNotices(material.text, positions)) throw promptErrors.invalid("The attachment does not contain the declared material notices.");
+        if (!validMaterialNotices(material.text, positions)) throw promptErrors.invalid("The attachment does not contain the declared material notices.", { key: "common.error.invalid" });
         if (positions?.length) pages.set(material.material_id, positions);
       }
       // All of the attachments and the task share one clause. An inline occurrence is already
@@ -322,7 +322,7 @@ export class PromptRegister {
       }
     }
     const followed = followedRefs.length ? request.methods?.(followedRefs) : [];
-    if (!followed) throw promptErrors.invalid("这段指令要照技能正文做，调用方没有提供技能正文", undefined, { key: promptKey(request.owner_id, request.prompt_id) });
+    if (!followed) throw promptErrors.invalid("Missing skill body for instruction", { key: "common.error.invalid" }, { key: promptKey(request.owner_id, request.prompt_id) });
     // Always validate `{{placeholder}}` markers on shipped defaults so unfilled placeholders never leak to models,
     // while leaving user-edited text untouched.
     const instructions = [...parts.map(({ prompt, text }) => ({
@@ -393,8 +393,8 @@ export class PromptRegister {
 
   private editable(key: string, by: PromptEditor): { owner: PromptOwnerRegistration; prompt: PromptDefinition } {
     const found = this.registered(key);
-    if (found.prompt.class === "internal") throw promptErrors.internal("这段 Prompt 由系统使用，不能改写", undefined, { key });
-    if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("没有修改这段 Prompt 的权限，这次没有改动", undefined, { key });
+    if (found.prompt.class === "internal") throw promptErrors.internal("Internal prompts are read-only", { key: "workbench.prompts.error.read-only" }, { key });
+    if (!by.mayEdit(key)) throw promptErrors.edit_not_allowed("Prompt edit permission denied", { key: "workbench.prompts.error.edit-denied" }, { key });
     return found;
   }
 

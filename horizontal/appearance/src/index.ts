@@ -20,7 +20,7 @@ export function createAppearanceOwner<Locale extends string>(home: string, optio
   let open = true;
   const listeners = new Set<() => void>();
   const assertOpen = () => {
-    if (!open) throw new ActionError("actions.host_closed", "Home 外观服务已关闭。");
+    if (!open) throw new ActionError("actions.host_closed", "Appearance service closed", { text_key: "common.error.unavailable" });
   };
   const selection = createSelection(home, assertOpen, () => {
     for (const listener of listeners) {

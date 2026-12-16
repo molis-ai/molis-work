@@ -52,7 +52,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
       return cached = { chosen: selection, projection: effective(selection, catalog) };
     } catch (error) {
       // Nothing to cache: the next read tries the block again.
-      const detail = error instanceof Error ? error.message : undefined;
+      const detail = error instanceof ActionError ? error.code : undefined;
       return { chosen: null, projection: { selection: catalog.baselineSelection, appearance: catalog.baseline,
         problems: [...catalog.problems, { code: "appearance.state_unreadable", subject: "home.db#appearance_selection", ...(detail ? { detail } : {}) }] } };
     }
@@ -68,7 +68,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
     assertOpen();
     const catalog = builtinAppearance();
     const { problems } = catalog.resolve(selection);
-    if (problems.length) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", undefined, { problems });
+    if (problems.length) throw appearanceErrors.selection_unavailable("Appearance selection no longer resolves", { key: "workbench.appearance.error.selection-unavailable" }, { problems });
     await caller.beforeEffect();
     // Runs again inside the write's transaction, so a call cancelled or revoked by then writes nothing (C-09).
     const check = () => {
@@ -87,7 +87,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
       }
     } catch (error) {
       if (error instanceof ActionError || aborted(error, caller)) throw error;
-      throw appearanceErrors.write_failed("外观未保存。", undefined, {});
+      throw appearanceErrors.write_failed("Failed to save appearance selection", { key: "workbench.appearance-entry.save-failed" }, {});
     }
     cached = { chosen: selection, projection: effective(selection, catalog) };
     changed();
@@ -111,7 +111,7 @@ export function createSelection(home: string, assertOpen: () => void, changed: (
     preview(selection: UiAppearanceSelection, locale: UiEnvironmentInput["locale"]) {
       assertOpen();
       const catalog = builtinAppearance(), { appearance, problems } = catalog.resolve(selection);
-      if (!appearance) throw appearanceErrors.selection_unavailable("这个外观组合已不可用。", undefined, { problems });
+      if (!appearance) throw appearanceErrors.selection_unavailable("Appearance selection no longer resolves", { key: "workbench.appearance.error.selection-unavailable" }, { problems });
       return display({ selection, appearance, problems: catalog.problems }, locale);
     },
 

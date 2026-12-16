@@ -66,7 +66,7 @@ async function itemSources(caller: ActionCallContext, client: ActionClient, port
 function sourceOf(sources: readonly ItemSource[], kind: string, part?: WorkItemPart): ItemSource {
   const source = sources.find(candidate => candidate.kind === kind);
   if (!source || (part && !source.parts[part])) {
-    throw mainlineErrors.source_unavailable("这种对象不能变成事项，或它的来源此刻不提供这一步", {
+    throw mainlineErrors.source_unavailable("Source does not offer item conversion", {
       key: "workbench.mainline.error.source-unavailable",
     });
   }
@@ -76,14 +76,14 @@ function sourceOf(sources: readonly ItemSource[], kind: string, part?: WorkItemP
 /** The object read once as the caller; one the caller cannot read is refused by its kind and never named back. */
 async function readable(caller: ActionCallContext, client: ActionClient, subject: ActionSubject, directory?: readonly ActionView[]): Promise<ActionSubjectContext> {
   if (subject.kind === WORK_ITEM_KIND) {
-    throw new ActionError("actions.input_invalid", "事项不能装进事项，也不能再设为事项", {
+    throw new ActionError("actions.input_invalid", "Cannot nest or reconvert a work item", {
       text_key: "workbench.mainline.error.nested-item-forbidden",
     });
   }
   try { return (await resolveActionSubject(client, { ...caller, query_only: true }, subject, directory)).context; }
   catch (error) {
     caller.signal?.throwIfAborted();
-    throw mainlineErrors.subject_unreadable("读不到这个对象，不能放进事项", {
+    throw mainlineErrors.subject_unreadable("Item subject is unreadable", {
       key: "workbench.mainline.error.subject-unreadable",
     }, { code: codeOf(error) });
   }
@@ -99,7 +99,7 @@ const sourceRequestId = (caller: ActionCallContext, requestId: string | undefine
 async function makeSource(caller: ActionExecutionContext, client: ActionClient, source: ItemSource, name: string, requestId: string): Promise<ActionSubject> {
   const result = await client.invoke(caller, source.parts.create!, { name, request_id: requestId }) as WorkItemCreateResult;
   if (result?.subject?.kind !== source.kind || typeof result.subject.id !== "string") {
-    throw mainlineErrors.owner_answer_invalid("来源插件给出的对象读不了，请稍后重试", {
+    throw mainlineErrors.owner_answer_invalid("Invalid subject from item provider", {
       key: "workbench.mainline.error.owner-answer-invalid",
     });
   }
@@ -158,7 +158,7 @@ function countsOf(mainline: Mainline, held: ReadonlyMap<string, ActionSubject[]>
 export async function readItemSubject(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: SubjectContextRequest): Promise<ActionSubjectContext> {
   const current = await withStore(caller, ports, store => store.itemWithRevision(request.subject_id));
   if (!current) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", {
+    throw mainlineErrors.item_missing("Mainline item not found", {
       key: "workbench.mainline.error.item-missing",
     });
   }
@@ -172,7 +172,7 @@ export async function readItemSubject(caller: ActionExecutionContext, client: Ac
 export async function readContents(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineContentsRequest): Promise<MainlineContentsResult> {
   const [item, page] = withStore(caller, ports, store => {
     const item = store.item(request.item_id);
-    if (!item) throw mainlineErrors.item_missing("主线上没有这件事项", {
+    if (!item) throw mainlineErrors.item_missing("Mainline item not found", {
       key: "workbench.mainline.error.item-missing",
     });
     return [item, store.heldPage(item.item_id, request, pageCaller(caller))] as const;
@@ -192,7 +192,7 @@ export async function readContents(caller: ActionExecutionContext, client: Actio
 export async function createItem(caller: ActionExecutionContext, client: ActionClient, ports: MainlineItemPorts, request: MainlineItemCreateRequest): Promise<MainlineItemResult> {
   const given = [request.name, request.from, request.create_as].filter(value => value !== undefined).length;
   if (given !== 1) {
-    throw new ActionError("actions.input_invalid", "新建事项要且只要给出名字、一个对象，或在来源里新建的种类与名字之一", {
+    throw new ActionError("actions.input_invalid", "Item creation requires exactly one source", {
       text_key: "workbench.mainline.error.create-input-invalid",
     });
   }
@@ -254,17 +254,17 @@ export const removeItem = (caller: ActionExecutionContext, ports: MainlineItemPo
 export const editGroups = (caller: ActionExecutionContext, ports: MainlineItemPorts, request: MainlineGroupEditRequest) =>
   arranged(caller, ports, store => {
     if (request.op !== "add" && !("group_id" in request && request.group_id)) {
-      throw new ActionError("actions.input_invalid", "要说明是哪一组", {
+      throw new ActionError("actions.input_invalid", "Group is required", {
         text_key: "workbench.mainline.error.group-required",
       });
     }
     if ((request.op === "add" || request.op === "rename") && !("name" in request && request.name)) {
-      throw new ActionError("actions.input_invalid", "要给出组名", {
+      throw new ActionError("actions.input_invalid", "Group name is required", {
         text_key: "workbench.mainline.error.group-name-required",
       });
     }
     if (request.op === "move" && !("index" in request && Number.isInteger(request.index))) {
-      throw new ActionError("actions.input_invalid", "要给出移到的位置", {
+      throw new ActionError("actions.input_invalid", "Group destination is required", {
         text_key: "workbench.mainline.error.group-index-required",
       });
     }
@@ -278,7 +278,7 @@ export const switchItem = (caller: ActionExecutionContext, ports: MainlineItemPo
 const targetsOf = (store: MainlineStore, subject: ActionSubject): PlacementRelationResult => ({ targets: store.holding(subject).map(asTarget) });
 function itemTarget(target: ActionSubject): string {
   if (target.kind !== WORK_ITEM_KIND) {
-    throw new ActionError("actions.input_invalid", "只能放进事项", {
+    throw new ActionError("actions.input_invalid", "Destination must be a work item", {
       text_key: "workbench.mainline.error.item-target-only",
     });
   }
@@ -343,7 +343,7 @@ export async function holdsCreate(caller: ActionExecutionContext, client: Action
 export async function checkItemPlacement(caller: ActionExecutionContext, ports: MainlineItemPorts, subject: ActionSubject,
   item: { kind: "item" | "none"; item_id?: string }, visible: () => Promise<boolean>): Promise<void> {
   if (!await visible()) {
-    throw mainlineErrors.subject_unreadable("读不到这个任务，不能放进事项", {
+    throw mainlineErrors.subject_unreadable("Task is unreadable", {
       key: "workbench.mainline.error.task-unreadable",
     });
   }
@@ -380,7 +380,7 @@ export interface ItemLineScope {
 export async function itemLineScope(caller: ActionCallContext, client: ActionClient, ports: MainlineItemPorts, itemId: string, directory: readonly ActionView[]): Promise<ItemLineScope> {
   const [item, held] = await withStore(caller, ports, store => [store.item(itemId), store.item(itemId) ? store.held(itemId) : []] as const);
   if (!item) {
-    throw mainlineErrors.item_missing("主线上没有这件事项", {
+    throw mainlineErrors.item_missing("Mainline item not found", {
       key: "workbench.mainline.error.item-missing",
     });
   }
@@ -399,7 +399,7 @@ export async function itemLineScope(caller: ActionCallContext, client: ActionCli
       const answer = (await client.invoke(reader, source.parts.next, { subjects: [item.source] }) as WorkItemNextResult).items.find(entry => subjectKey(entry.subject) === subjectKey(item.source!));
       // A start that names another provider's action (or omits provider_id) is not the source's own: it is left out, never run.
       if (answer?.next && answer.next.start && answer.next.start.action?.provider_id !== source.provider_id) {
-        throw mainlineErrors.owner_answer_invalid("下一步只能开始来源自己的动作", {
+        throw mainlineErrors.owner_answer_invalid("Next action must belong to the subject provider", {
           key: "workbench.mainline.error.next-owner-only",
         });
       }

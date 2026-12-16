@@ -67,12 +67,12 @@ export class StudioDrafts {
 
   /** The draft's folder and its build folder. The id is checked to be a UUID before it becomes a path segment (C-03). */
   folders(buildUuid: string): { draft: string; build: string } {
-    if (!isUuid(buildUuid)) throw studioErrors.draft_missing("没有这份草稿", undefined, { build_uuid: buildUuid });
+    if (!isUuid(buildUuid)) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     const base = ensurePlatformOwnerFilesBase(this.partitionRoot(), PLUGIN_STUDIO_OWNER);
     const folders = { draft: join(base, "drafts", buildUuid), build: join(base, "builds", buildUuid) };
     // The owner folder is checked by storage; nothing below it may be a link either, or a write or delete could follow it out.
     for (const path of [join(base, "drafts"), join(base, "builds"), folders.draft, folders.build]) {
-      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw studioErrors.build_path_escape("草稿文件夹是一个链接", undefined, { build_uuid: buildUuid });
+      if (lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink()) throw studioErrors.build_path_escape("Draft root is a symlink", { key: "workbench.plugin-studio.error.folder-link" }, { build_uuid: buildUuid });
     }
     return folders;
   }
@@ -102,7 +102,7 @@ export class StudioDrafts {
 
   get(buildUuid: string): StudioDraft {
     const found = withHomeDatabase(this.home, PLUGIN_STUDIO_HOME_TABLES, db => db.reader.prepare(`SELECT ${COLUMNS} FROM plugin_studio_drafts WHERE build_uuid = ?`).get(buildUuid));
-    if (!found) throw studioErrors.draft_missing("没有这份草稿", undefined, { build_uuid: buildUuid });
+    if (!found) throw studioErrors.draft_missing("Studio draft not found", { key: "workbench.plugin-studio.error.draft-missing" }, { build_uuid: buildUuid });
     return row(found);
   }
 
@@ -115,7 +115,7 @@ export class StudioDrafts {
   async build(buildUuid: string, call: Pick<StudioBuildInput, "signal" | "beforeEffect"> = {}): Promise<StudioBuildResult> {
     const { build_uuid } = this.get(buildUuid);
     const folders = this.folders(build_uuid);
-    const deleted = () => studioErrors.draft_missing("这份草稿在构建时被删除了", undefined, { build_uuid });
+    const deleted = () => studioErrors.draft_missing("Draft deleted during build", { key: "workbench.plugin-studio.error.draft-deleted" }, { build_uuid });
     const orphaned = async () => {
       if (this.exists(build_uuid)) return false;
       await rm(folders.build, { recursive: true, force: true });
@@ -143,13 +143,13 @@ export class StudioDrafts {
    */
   async package(buildUuid: string): Promise<{ bundle: PluginPackageBundle; build_ok: boolean }> {
     const draft = this.get(buildUuid), { build } = this.folders(draft.build_uuid);
-    const unbuilt = () => studioErrors.package_unbuilt("先成功构建一次：安装包要有 manifest.json 和 index.mjs", undefined, { build_uuid: draft.build_uuid });
+    const unbuilt = () => studioErrors.package_unbuilt("Package requires a build with manifest and entry", { key: "workbench.plugin-studio.error.build-first" }, { build_uuid: draft.build_uuid });
     // A successful build replaces the directory in one rename. Paths alone can't distinguish two generations.
     const generation = lstatSync(build, { bigint: true, throwIfNoEntry: false });
     if (!generation?.isDirectory()) throw unbuilt();
     const report = await readFile(join(build, "build-result.json"), "utf8").then(text => JSON.parse(text) as StudioBuildResult, () => null);
     if (!report || !report.outputs.includes(PLUGIN_PACKAGE_FILES.manifest) || !report.outputs.includes(PLUGIN_PACKAGE_FILES.entry)) throw unbuilt();
-    const changed = () => studioErrors.package_changed("打包时构建被换掉了，请再试一次", undefined, { build_uuid: draft.build_uuid });
+    const changed = () => studioErrors.package_changed("Build replaced during packaging", { key: "workbench.plugin-studio.error.package-changed" }, { build_uuid: draft.build_uuid });
     const read = async (path: string) => {
       // The build folder is the Host's own; a link is still never followed out of it.
       if (!(await lstat(join(build, path)).catch(() => null))?.isFile()) throw changed();

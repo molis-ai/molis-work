@@ -1,4 +1,5 @@
 import { builtinPluginUuid, SHELF_PLUGIN_ID, BUILDER_PLUGIN_ID } from "./fixtures/builtin-plugin-uuids.js";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { buildMolisWorkWebView } from "./fixtures/web-view.js";
 
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -1089,7 +1090,7 @@ test("PTY host attaches live sessions and refuses to spawn without a working dir
     );
     assert.throws(
       () => host.spawn({ panelId: "p1", command: "/bin/sh" }),
-      /工作目录/,
+      { code: "actions.unavailable", text_key: "workbench.runtime-host.error.directory-required" },
     );
     const started = host.spawn({
       panelId: "p1",
@@ -1167,7 +1168,9 @@ test("a spawn without a panel or without attachOnly is refused, and a command no
     assert.equal(served.pty.alive("page-start"), false);
 
     // The Host looks a name up on its PATH before anything is started (S-103 ⑤).
-    assert.throws(() => served.pty.spawn({ panelId: "missing", command: "molis-work-no-such-command", cwd: served.home }), /找不到命令/);
+    assert.throws(() => served.pty.spawn({ panelId: "missing", command: "molis-work-no-such-command", cwd: served.home }), {
+      code: "actions.unavailable", text_key: "workbench.runtime-host.error.command-missing", text_args: { command: "molis-work-no-such-command" },
+    });
     assert.equal(served.pty.alive("missing"), false);
   } finally {
     await served.close();
@@ -1299,9 +1302,10 @@ test("killing a terminal on the PTY channel stops its process on the server", as
     const attached = await startAndAttach(served, socket, { panelId: "kill", command: "/bin/cat" });
     assert.equal(attached.attached, true);
     socket.send(JSON.stringify({ type: "kill", panelId: "kill" }));
+    const closed = shippedPagePack("workbench", "zh").messages["workbench.runtime-host.error.terminal-gone"];
     const writeError = waitForPtyMessage(
       socket,
-      (value) => value.type === "error" && /终端进程不存在/.test(String(value.message ?? "")),
+      (value) => value.type === "error" && value.panelId === "kill" && value.message === closed,
       "write-after-kill",
     );
     socket.send(JSON.stringify({ type: "write", panelId: "kill", data: "x" }));

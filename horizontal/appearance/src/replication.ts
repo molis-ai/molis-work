@@ -9,7 +9,7 @@ import { builtinAppearance } from './builtins.js';
 import { isSelection, readAppearanceRowForWrite, writeAppearanceRow } from './state.js';
 
 const appearanceKey = 'appearance';
-const invalid = () => new ActionError('actions.input_invalid', '外观的同步选择无效');
+const invalid = () => new ActionError('actions.input_invalid', "Invalid synced appearance selection", { text_key: "common.error.invalid" });
 const refuse = (): never => { throw invalid(); };
 
 /** What the personal space syncs: the chosen selection, null while none was chosen. */
@@ -29,7 +29,7 @@ export function appearanceDocument(home: string, spaceId: string, actor: string,
   const check = () => {
     authorize();
     const space = readStorageSpace(home);
-    if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '外观不属于当前个人空间');
+    if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', "Appearance selection belongs to another personal space", { text_key: "common.error.forbidden" });
   };
   const received = (value: unknown) => {
     assertPortableConfig(value, 4096);
@@ -76,7 +76,7 @@ export function appearanceDocument(home: string, spaceId: string, actor: string,
     belongsToProject: () => false,
     apply(data, _key, value) {
       const chosen = value === null ? builtinAppearance().baselineSelection : received(value);
-      if (builtinAppearance().resolve(chosen).problems.length) throw new ActionError('actions.unavailable', '这套外观在当前设备不可用', { details: { sync_waiting: true } });
+      if (builtinAppearance().resolve(chosen).problems.length) throw new ActionError('actions.unavailable', "Synced appearance unavailable on this device", { text_key: "workbench.appearance.error.device-unavailable", details: { sync_waiting: true } });
       data.selection = chosen;
     },
   });

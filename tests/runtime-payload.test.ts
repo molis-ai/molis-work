@@ -430,16 +430,22 @@ test("AC-T1-03 and AC-T1-04 load without node-pty and report its absence at term
       const { isPtyNativeAvailable } = await import("./horizontal/runtime-host/dist/adapters/terminal-pty.js");
       const terminal = new MolisWorkPtyHost({ onData() {}, onExit() {} });
       assert.equal(terminal.alive("demo"), false);
-      assert.throws(() => terminal.spawn({ panelId: "demo" }), /缺少启动命令/);
+      assert.throws(() => terminal.spawn({ panelId: "demo" }), { code: "actions.input_invalid", text_key: "workbench.runtime-host.error.command-required" });
       assert.equal(loaded, 0);
+      let failure;
       assert.throws(() => terminal.spawn({
         panelId: "demo",
         command: process.execPath,
         cwd: process.env.MOLIS_WORK_HOME,
-      }), /缺少终端原生组件/);
+      }), error => {
+        failure = error;
+        return error.code === "actions.unavailable" && error.text_key === "workbench.runtime-host.error.terminal-unavailable";
+      });
       assert.deepEqual(isPtyNativeAvailable(), {
         available: false,
-        reason: "当前环境缺少终端原生组件，工作台的其他功能仍可使用。如需打开终端，请安装编译工具后重新构建，或使用预构建安装包。",
+        code: failure.code,
+        text_key: failure.text_key,
+        reason: failure.message,
       });
       assert.equal(loaded, 1);
 

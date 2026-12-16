@@ -41,7 +41,7 @@ interface Arrangement {
 }
 const DEFAULT_GROUPS: readonly MainlineGroupDefault[] = ["now", "next", "waiting"];
 const fresh = (): Arrangement => ({ groups: DEFAULT_GROUPS.map(name => ({ group_id: name, default: name, items: [] })), completed: [], current: null, recent: [] });
-const missing = () => mainlineErrors.item_missing("主线上没有这件事项");
+const missing = () => mainlineErrors.item_missing("Mainline item not found", { key: "workbench.mainline.error.item-missing" });
 // The Host holds the Home's exclusive writer lock (C-12). Only a live call blocks edits; a crash leaves its replay input, never a lock.
 const conversionsInFlight = new Set<string>();
 interface ConversionRequest extends WorkItemCreateInput { kind: string; provider_id: string }
@@ -51,7 +51,7 @@ const heldSubject = (row: Record<string, SQLOutputValue>): ActionSubject => ({ k
 
 function placeInGroup(arrangement: Arrangement, itemId: string, groupId?: string): void {
   const group = groupId === undefined ? arrangement.groups[0] : arrangement.groups.find(candidate => candidate.group_id === groupId);
-  if (!group) throw mainlineErrors.item_missing("主线上没有这一组");
+  if (!group) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
   group.items.push({ item_id: itemId, pinned: false });
 }
 
@@ -63,7 +63,7 @@ const itemOf = (row: ItemRow): WorkItem => ({ item_id: row.item_id, ...(row.name
 export class MainlineStore {
   constructor(private readonly db: DatabaseSync, private readonly actorId: string, private readonly projectId: string,
     private readonly now: () => string = () => new Date().toISOString()) {
-    if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "主线要在一个项目里，以本人身份读写");
+    if (!actorId || !projectId) throw new ActionError("actions.scope_mismatch", "Mainline access requires a person in a project", { text_key: "common.error.forbidden" });
   }
 
   // ---- reading ----------------------------------------------------------------------------------------------------------------------
@@ -150,7 +150,7 @@ export class MainlineStore {
 
   private checkIdle(itemId: string): string {
     const key = JSON.stringify([this.db.location(), this.actorId, this.projectId, itemId]);
-    if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", undefined, { current: this.read() });
+    if (conversionsInFlight.has(key)) throw mainlineErrors.conflict("Item conversion in progress", { key: "workbench.mainline.error.converting" }, { current: this.read() });
     return key;
   }
 
@@ -161,7 +161,7 @@ export class MainlineStore {
       const row = this.db.prepare("SELECT name, pending_conversions FROM mainline_items WHERE owner_actor_id = ? AND project_id = ? AND item_id = ?")
         .get(this.actorId, this.projectId, itemId) as { name: string | null; pending_conversions: string | null } | undefined;
       if (!row) throw missing();
-      if (!row.name) throw new ActionError("actions.input_invalid", "这件事项已经由对象变成，不能再变");
+      if (!row.name) throw new ActionError("actions.input_invalid", "Work item already has a source", { text_key: "workbench.mainline.error.already-converted" });
       const pending = JSON.parse(row.pending_conversions ?? "[]") as ConversionRequest[];
       const original = pending.find(entry => entry.kind === target.kind);
       if (original) {
@@ -189,7 +189,7 @@ export class MainlineStore {
 
   /** An object made into an item; one it already became is given back, wherever it is. */
   createFromSource(source: ActionSubject, groupId?: string): { item: WorkItem; created: boolean } {
-    if (source.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "事项不能再设为事项");
+    if (source.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot convert a work item to a work item", { text_key: "workbench.mainline.error.nested-item-forbidden" });
     const existing = this.itemOf(source);
     if (existing) return { item: existing, created: false };
     const item: WorkItem = { item_id: randomUUID(), source: { kind: source.kind, id: source.id }, created_at: this.now() };
@@ -203,10 +203,10 @@ export class MainlineStore {
   /** A light item becomes the object made for it: what it holds stays; its name is read from the source from now on. */
   convert(itemId: string, source: ActionSubject, originalName: string): WorkItem {
     return this.write(() => {
-      if (this.itemOf(source)) throw mainlineErrors.conflict("这个对象已经是另一件事项", undefined, { current: this.read() });
+      if (this.itemOf(source)) throw mainlineErrors.conflict("Subject is already another work item", { key: "workbench.mainline.error.already-item" }, { current: this.read() });
       const result = this.db.prepare("UPDATE mainline_items SET name = NULL, pending_conversions = NULL, source_kind = ?, source_id = ?, revision = revision + 1 WHERE owner_actor_id = ? AND project_id = ? AND item_id = ? AND name = ?")
         .run(source.kind, source.id, this.actorId, this.projectId, itemId, originalName);
-      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", undefined, { current: this.read() }) : missing();
+      if (!result.changes) throw this.item(itemId) ? mainlineErrors.conflict("Item changed during conversion", { key: "common.error.conflict" }, { current: this.read() }) : missing();
       return this.item(itemId)!;
     });
   }
@@ -216,7 +216,7 @@ export class MainlineStore {
       const { revision, arrangement } = this.arrangement();
       const item = this.item(itemId);
       if (!item) throw missing();
-      if (item.source) throw new ActionError("actions.input_invalid", "由对象变成的事项，名字向来源读，不在这里改");
+      if (item.source) throw new ActionError("actions.input_invalid", "Source owns the item name", { text_key: "workbench.mainline.error.rename-at-source" });
       const next = checkedName(name);
       if (next === item.name) return;
       this.checkIdle(itemId);
@@ -231,8 +231,8 @@ export class MainlineStore {
     this.write(arrangement => {
       const from = arrangement.groups.find(group => group.items.some(entry => entry.item_id === itemId));
       const to = arrangement.groups.find(group => group.group_id === groupId);
-      if (!from) throw this.item(itemId) ? new ActionError("actions.input_invalid", "已完成的事项要先放回，才能移动") : missing();
-      if (!to) throw mainlineErrors.item_missing("主线上没有这一组");
+      if (!from) throw this.item(itemId) ? new ActionError("actions.input_invalid", "Cannot move a completed item", { text_key: "workbench.mainline.error.restore-first" }) : missing();
+      if (!to) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
       const entry = from.items.splice(from.items.findIndex(candidate => candidate.item_id === itemId), 1)[0]!;
       const moved = { item_id: itemId, pinned: pinned ?? entry.pinned }, pins = to.items.filter(candidate => candidate.pinned).length;
       const at = moved.pinned ? Math.min(index, pins) : pins + Math.min(index, to.items.length - pins);
@@ -280,13 +280,13 @@ export class MainlineStore {
       const at = "group_id" in request ? arrangement.groups.findIndex(group => group.group_id === request.group_id) : -1;
       // Every edit but adding names its group: one without it (a misspelled `group_id` is dropped before here, batch 113 W1-b) is refused,
       // never taken as the last group.
-      if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("主线上没有这一组");
+      if (request.op !== "add" && at < 0) throw mainlineErrors.item_missing("Mainline group not found", { key: "workbench.mainline.error.group-missing" });
       if (request.op === "add") {
         arrangement.groups.splice(Math.min(request.index ?? arrangement.groups.length, arrangement.groups.length), 0, { group_id: randomUUID(), name: checkedName(request.name), items: [] });
       } else if (request.op === "rename") {
         arrangement.groups[at] = { ...arrangement.groups[at]!, name: checkedName(request.name) };
       } else if (request.op === "delete") {
-        if (arrangement.groups.length === 1) throw new ActionError("actions.input_invalid", "至少要留一组");
+        if (arrangement.groups.length === 1) throw new ActionError("actions.input_invalid", "Cannot remove the last group", { text_key: "workbench.mainline.error.last-group" });
         const [gone] = arrangement.groups.splice(at, 1), heir = arrangement.groups[Math.max(0, at - 1)]!;
         const pinnedFirst = (entries: MainlineGroup["items"]) => [...entries.filter(entry => entry.pinned), ...entries.filter(entry => !entry.pinned)];
         heir.items = pinnedFirst([...heir.items, ...gone!.items]);
@@ -303,7 +303,7 @@ export class MainlineStore {
     this.write(arrangement => {
       if (itemId !== null) {
         if (!arrangement.groups.some(group => group.items.some(entry => entry.item_id === itemId))) {
-          throw this.item(itemId) ? new ActionError("actions.input_invalid", "已完成的事项要先放回，才能切到它") : missing();
+          throw this.item(itemId) ? new ActionError("actions.input_invalid", "Cannot switch to a completed item", { text_key: "workbench.mainline.error.restore-first" }) : missing();
         }
         arrangement.recent = [itemId, ...arrangement.recent.filter(id => id !== itemId)];
       }
@@ -320,7 +320,7 @@ export class MainlineStore {
 
   /** Validate the destination before either the mainline or the task owner writes. */
   checkHold(itemId: string, subject: ActionSubject): void {
-    if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "事项不能装进事项");
+    if (subject.kind === WORK_ITEM_KIND) throw new ActionError("actions.input_invalid", "Cannot nest work items", { text_key: "workbench.mainline.error.nested-item-forbidden" });
     if (!this.item(itemId)) throw missing();
   }
 
@@ -352,7 +352,7 @@ export class MainlineStore {
 
 export function nonblankName(name: string): string {
   const trimmed = name.trim();
-  if (!trimmed) throw new ActionError("actions.input_invalid", "名字不能为空");
+  if (!trimmed) throw new ActionError("actions.input_invalid", "Empty item or group name", { text_key: "workbench.mainline.error.name-required" });
   return trimmed;
 }
 

@@ -5,7 +5,7 @@ import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
 import { storedTextRefOf, tryOwnedTextRef, type TextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 
-const invalid = () => new ActionError("actions.input_invalid", "审查的要求或证据无法对应到原目标和版本");
+const invalid = () => new ActionError("actions.input_invalid", "Review evidence or requirements do not match the target revision", { text_key: "common.error.invalid" });
 const key = (value: unknown): value is string => typeof value === "string" && value.length <= 2800 && value.trim().length > 0;
 const same = (a: unknown, b: unknown) => canonicalJsonText(a) === canonicalJsonText(b);
 type Owner = Extract<ReviewTarget["owner"], { scope: "project" }>;

@@ -21,14 +21,14 @@ export const HOME_LAYOUTS_SCHEMA_SQL = `
   );
 `;
 
-const invalid = (message: string) => new ActionError("actions.input_invalid", message);
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 const named = (value: unknown) => typeof value === "string" && value.length > 0;
 const counted = (value: unknown) => value === undefined || Number.isSafeInteger(value) && Number(value) >= 1;
 const pinned = (value: unknown) => value === undefined || Number.isSafeInteger(value) && Number(value) >= 0;
 
 /** A block as this version reads it: only the fields it names, so a block another version added a field to is kept as far as it is understood. */
 function blockOf(value: unknown): HomeBlock {
-  if (!isRecord(value) || (value.hidden !== undefined && value.hidden !== true)) throw invalid("首页块无效");
+  if (!isRecord(value) || (value.hidden !== undefined && value.hidden !== true)) throw invalid("Invalid home block");
   const hidden = value.hidden === true ? { hidden: true as const } : {};
   if (value.kind === "platform" && (HOME_PLATFORM_BLOCKS as readonly unknown[]).includes(value.block) && counted(value.count))
     return { kind: "platform", block: value.block as HomePlatformBlock, ...hidden, ...(value.count === undefined ? {} : { count: Number(value.count) }) };
@@ -39,21 +39,21 @@ function blockOf(value: unknown): HomeBlock {
     return { kind: "text", block_id: value.block_id as string, title: value.title, body: value.body, ...hidden };
   if (value.kind === "custom_page" && named(value.block_id) && named(value.asset_id) && typeof value.title === "string")
     return { kind: "custom_page", block_id: value.block_id as string, asset_id: value.asset_id as string, title: value.title, ...hidden };
-  throw invalid("首页块无效");
+  throw invalid("Invalid home block");
 }
 
 function rowOverrideOf(value: unknown): HomeRowOverride {
-  if (!isRecord(value) || !isRecord(value.subject) || !named(value.subject.kind) || !named(value.subject.id)) throw invalid("首页单条调整无效");
-  if (value.hidden !== undefined && value.hidden !== true) throw invalid("首页单条调整无效");
-  if (value.form !== undefined && !(PRESENTATION_FORM_KINDS as readonly unknown[]).includes(value.form)) throw invalid("首页单条调整无效");
-  if (!pinned(value.pinned_position)) throw invalid("首页单条调整无效");
+  if (!isRecord(value) || !isRecord(value.subject) || !named(value.subject.kind) || !named(value.subject.id)) throw invalid("Invalid home row override");
+  if (value.hidden !== undefined && value.hidden !== true) throw invalid("Invalid home row override");
+  if (value.form !== undefined && !(PRESENTATION_FORM_KINDS as readonly unknown[]).includes(value.form)) throw invalid("Invalid home row override");
+  if (!pinned(value.pinned_position)) throw invalid("Invalid home row override");
   const override: HomeRowOverride = {
     subject: { kind: value.subject.kind as string, id: value.subject.id as string },
     ...(value.hidden === true ? { hidden: true as const } : {}),
     ...(value.form !== undefined ? { form: value.form as FormKind } : {}),
     ...(value.pinned_position !== undefined ? { pinned_position: Number(value.pinned_position) } : {}),
   };
-  if (override.hidden === undefined && override.form === undefined && override.pinned_position === undefined) throw invalid("首页单条调整无效");
+  if (override.hidden === undefined && override.form === undefined && override.pinned_position === undefined) throw invalid("Invalid home row override");
   return override;
 }
 
@@ -65,14 +65,14 @@ const blockKey = (block: HomeBlock) =>
 
 /** A layout as this version keeps it; a block or row subject named twice is not a layout. */
 export function homeLayoutOf(value: unknown): HomeLayout {
-  if (!isRecord(value) || !Array.isArray(value.blocks)) throw invalid("首页排法无效");
+  if (!isRecord(value) || !Array.isArray(value.blocks)) throw invalid("Invalid home layout");
   const blocks = value.blocks.map(blockOf), keys = new Set(blocks.map(block => JSON.stringify(blockKey(block))));
-  if (keys.size !== blocks.length) throw invalid("首页排法里有重复的块");
+  if (keys.size !== blocks.length) throw new ActionError("actions.input_invalid", "Duplicate home block", { text_key: "workbench.surfaces.error.duplicate-block" });
   if (value.row_overrides !== undefined) {
-    if (!Array.isArray(value.row_overrides)) throw invalid("首页单条调整无效");
+    if (!Array.isArray(value.row_overrides)) throw invalid("Invalid home row override");
     const overrides = value.row_overrides.map(rowOverrideOf);
     const subjectKeys = new Set(overrides.map(item => JSON.stringify([item.subject.kind, item.subject.id])));
-    if (subjectKeys.size !== overrides.length) throw invalid("首页单条调整里有重复的对象");
+    if (subjectKeys.size !== overrides.length) throw invalid("Duplicate subject in home row overrides");
     return overrides.length ? { blocks, row_overrides: overrides } : { blocks };
   }
   return { blocks };
@@ -127,7 +127,7 @@ export function createHomeLayouts(database: SurfaceCorrectionsDatabase, { actor_
         const layout = state(found).layout ?? { blocks: [] };
         const rows = [...(layout.row_overrides ?? [])];
         const { subject } = input;
-        if (!subject && input.correction !== "reset") throw invalid("首页只支持逐项调整");
+        if (!subject && input.correction !== "reset") throw new ActionError("actions.input_invalid", "Home correction requires a subject", { text_key: "workbench.surfaces.error.one-at-a-time" });
         const at = rows.findIndex(row => subject && row.subject.kind === subject.kind && row.subject.id === subject.id);
         if (!subject) rows.length = 0;
         else if (input.correction === "reset") {

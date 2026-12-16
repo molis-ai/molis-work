@@ -197,7 +197,7 @@ test("OCL-11: only the shell through its door and plugins under their own prefix
   const plugin = pluginCaller("notes", "notes-install");
   assert.deepEqual(call(plugin, [{ fact: "notes.saved", outcome: "succeeded" }, { fact: "ui.stage", outcome: "succeeded" }]),
     { accepted: 1, rejected: [{ index: 1, code: "observation.fact_not_owned" }] });
-  assert.throws(() => call(agent(), [{ fact: "agent.x", outcome: "succeeded" }]), /observation\.reporter_unknown|只有/u);
+  assert.throws(() => call(agent(), [{ fact: "agent.x", outcome: "succeeded" }]), { code: "observation.reporter_unknown", text_key: "common.error.forbidden" });
   const owners = f.records().map(record => record.owner);
   assert.deepEqual(owners, [{ kind: "shell" }, { kind: "plugin", id: "notes" }]);
 });

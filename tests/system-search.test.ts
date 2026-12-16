@@ -1,4 +1,6 @@
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { existsSync, rmSync, statSync, writeFileSync } from "node:fs";
@@ -73,7 +75,7 @@ function register(service: ActionService, state: Source, provider: { provider_id
         state.lists += 1;
         state.onList?.();
         await state.hold;
-        if (state.fail) throw new ActionError("notes.broken", "笔记库暂时打不开");
+        if (state.fail) throw new ActionError("notes.broken", "Note store unavailable", { kind: "unavailable", text_key: "common.error.unavailable" });
         return [...state.notes.values()].map((note): SearchEntry => ({ subject: { kind: "note", id: note.id }, revision: String(note.version), title: note.title,
           summary: note.secret ? "（私密）" : "", updated_at: null, content: note.secret ? "summary" : "context", open: { surface: "notes", id: note.id } }));
       }),
@@ -427,14 +429,16 @@ test("open verifies the object: a deleted one is reported and leaves the index",
   const missing = await f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: hit.hit_id });
   assert.equal(missing.state, "missing");
   assert.deepEqual(ids(await ask(f, owner("a"), "临时")), []);
-  await assert.rejects(f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: "not-a-hit" }), (error: { code?: string }) => error.code === "actions.input_invalid");
+  await assert.rejects(f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: "not-a-hit" }), { code: "actions.input_invalid", text_key: "common.error.invalid" });
 });
 
 test("open on a listed object whose reader refuses reports it unavailable and keeps it searchable; only the owner's listing proves it gone", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const f = await fixture(t);
   const notes = source([
     { id: "open", title: "预算 公开", body: "正文", version: 1 },
-    { id: "locked", title: "预算 加密", body: "", version: 1, secret: true, refuse: { code: "actions.subject_unavailable", text: "文档已加密锁定，解锁后才能读取" } },
+    { id: "locked", title: "预算 加密", body: "", version: 1, secret: true, refuse: new ActionError("actions.subject_unavailable", "Note locked", { text_key: "common.error.forbidden" }) },
   ]);
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
   const first = await ask(f, owner("a"), "预算");
@@ -442,7 +446,7 @@ test("open on a listed object whose reader refuses reports it unavailable and ke
   const hit = first.hits.find(candidate => candidate.subject.id === "locked")!;
   const refused = await f.search.open({ client: f.actions, caller: owner("a") }, { hit_id: hit.hit_id });
   assert.equal(refused.state, "unavailable", "the owner still lists it: it is locked, not deleted");
-  assert.match(refused.state === "unavailable" ? refused.reason : "", /加密锁定/);
+  assert.equal(refused.state === "unavailable" && refused.reason, pack.messages["common.error.forbidden"]);
   // The source's own listing is unchanged, so the next pass must not need a change to bring the hit back.
   const lists = notes.lists;
   f.tick(61_000);
@@ -541,6 +545,8 @@ test("Ruling A1 (P1-02): permission refusals during search.open return unavailab
 });
 
 test("a failing source keeps what it had, reports it, and recovers", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const f = await fixture(t);
   const notes = source([{ id: "kept", title: "稳定内容", body: "索引里保留的正文", version: 1 }]);
   register(f.actions, notes, { provider_id: "notes-a", project_id: "a" });
@@ -552,7 +558,14 @@ test("a failing source keeps what it had, reports it, and recovers", async t => 
   assert.deepEqual(ids(failing), ["kept"], "a failed pass never deletes");
   assert.equal(failing.status, "partial");
   assert.equal(failing.sources[0]!.state, "stale");
-  assert.match(failing.sources[0]!.reason ?? "", /打不开/);
+  assert.deepEqual(JSON.parse(f.index.sources()[0]!.error!), { code: "notes.broken", text_key: "common.error.unavailable" });
+  assert.equal(failing.sources[0]!.reason, pack.messages["common.error.unavailable"]);
+  const ja = shippedPagePack("workbench", "ja");
+  const restore = installTextForTest({ locale: "ja", packs: [ja] });
+  try {
+    const status = await f.search.status({ client: f.actions, caller: owner("a") }, {});
+    assert.equal(status.sources[0]!.reason, ja.messages["common.error.unavailable"]);
+  } finally { restore(); }
   notes.fail = false;
   f.tick(11_000);
   const recovered = await ask(f, owner("a"), "保留");
@@ -744,6 +757,8 @@ test("BRC-04 · a background window replaces an older foreground listing before 
 });
 
 test("RAC-129-SEARCH: close during a held listing preserves the old index and clock receiver, while another service remains independent", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   let first: SearchService | undefined;
   const a = await fixture(t, { clock(this: unknown) { assert.equal(this, first); return 1_000_000; } });
   first = a.search;
@@ -766,7 +781,7 @@ test("RAC-129-SEARCH: close during a held listing preserves the old index and cl
   await closed;
   assert.deepEqual(ids(answer), ["kept"], "the newly listed body cannot be indexed after close; the previous body stays");
   assert.equal(answer.status, "partial");
-  assert.match(answer.sources[0]!.reason ?? "", /关闭/);
+  assert.equal(answer.sources[0]!.reason, pack.messages["workbench.global-search.search-unavailable-right-now-try-again-shortly"]);
   assert.deepEqual(ids(await ask(b, owner("a"), "保留")), ["other"]);
 });
 

@@ -244,7 +244,7 @@ test("the person's edit is kept apart from the default: saved, the last save win
   let clock = 0;
   const definitions = registry(() => new Date(Date.UTC(2026, 8, 28, 0, 0, clock++)));
   const key = `${ASSISTANT_PLUGIN_ID}/assistant-base`;
-  assert.throws(() => definitions.prompts.save(key, "   ", allowedEditor("web-user")), /不能为空/);
+  assert.throws(() => definitions.prompts.save(key, "   ", allowedEditor("web-user")), { code: "prompts.invalid", text_key: "workbench.prompts.error.empty", details: { key } });
   const original = "行一  行二🌿\n".repeat(6000) + "全文结束";
   const saved = definitions.prompts.save(key, original, allowedEditor("web-user"));
   assert.deepEqual([saved.effective, saved.body, saved.user?.revision, saved.user?.base_hash, saved.default_updated], ["user", original, 1, BASE_HASH, false]);
@@ -278,7 +278,9 @@ test("the person's edit is kept apart from the default: saved, the last save win
   assert.deepEqual([reset.effective, reset.body, reset.user], ["default", "新的默认", undefined]);
   // The reset is the ledger's third revision: the next save is the fourth.
   assert.equal(definitions.prompts.save(key, "再改一次。", allowedEditor("web-user")).user?.revision, 4);
-  assert.throws(() => definitions.prompts.prepare({ owner_id: ASSISTANT_PLUGIN_ID, prompt_id: "assistant-base", data: "", caller: "test", language: "English" }), /不是模型调用的指令/);
+  assert.throws(() => definitions.prompts.prepare({ owner_id: ASSISTANT_PLUGIN_ID, prompt_id: "assistant-base", data: "", caller: "test", language: "English" }), {
+    code: "prompts.invalid", text_key: "common.error.invalid", details: { key },
+  });
 });
 
 function reply(text: string): Response {

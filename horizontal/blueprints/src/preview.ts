@@ -50,7 +50,7 @@ export async function readOwnerValues(access: SettingsAccess, wanted: readonly P
 async function readCandidates(access: SettingsAccess, wanted: ReadonlySet<string>, caller: ActionExecutionContext) {
   const declared = (await access.discover()).filter(item => wanted.has(item.entry.key));
   if (new Set(declared.map(item => item.entry.key)).size !== declared.length) {
-    throw blueprintsErrors.step_conflict("多个提供方声明了同一个设置，请先检查安装", {
+    throw blueprintsErrors.step_conflict("Multiple providers declare the same setting", {
       key: "workbench.blueprints.error.duplicate-setting-provider",
     });
   }
@@ -58,11 +58,11 @@ async function readCandidates(access: SettingsAccess, wanted: ReadonlySet<string
   return new Map<string, ObservedSetting>(declared.map(item => [item.entry.key, { ...item, current: values.get(item.entry.key) }]));
 }
 
-function currentValue(current: EffectiveSetting | undefined, unavailable?: string): BlueprintCurrentValue {
+function currentValue(current: EffectiveSetting | undefined): BlueprintCurrentValue {
   if (!current || current.state === "unavailable") {
     return {
       state: "unavailable",
-      reason: current?.reason ?? unavailable ?? tryUiText("workbench.blueprints.error.setting-temporarily-unreadable") ?? "暂时读不到此设置",
+      reason: "actions.unavailable",
     };
   }
   return { state: "present", value: current.value, revision: current.revision, origin: null, setting_source: current.source, ...(current.value_unavailable && { value_unavailable: current.value_unavailable }) };
@@ -71,28 +71,28 @@ function currentValue(current: EffectiveSetting | undefined, unavailable?: strin
 export async function previewSettings(store: AdoptionStore, access: SettingsAccess, caller: ActionExecutionContext,
   input: BlueprintAdoptionPreviewInput, draft: BlueprintDraftResult["draft"]): Promise<BlueprintAdoptionPreviewResult> {
   if (input.upgrade_of || input.source.kind !== "draft") {
-    throw blueprintsErrors.part_unsupported("场景包版本升级尚未开放", {
+    throw blueprintsErrors.part_unsupported("Blueprint package upgrades are not available", {
       key: "workbench.blueprints.error.upgrade-not-available",
     });
   }
   if (input.target.kind === "current_project" && !caller.project_id) {
-    throw blueprintsErrors.part_unsupported("请选择目标项目", {
+    throw blueprintsErrors.part_unsupported("Missing target project", {
       key: "workbench.blueprints.error.target-project-required",
     });
   }
   if (draft.source.revision !== input.source.revision) {
-    throw blueprintsErrors.step_conflict("草稿已经修改，请重新查看", {
+    throw blueprintsErrors.step_conflict("Blueprint draft revision changed", {
       key: "workbench.blueprints.error.draft-changed",
     });
   }
   const problems = inspectBlueprint(draft.blueprint, { source: "draft" });
-  if (problems.length) throw blueprintsErrors.part_unsupported(problems[0]!.reason);
+  if (problems.length) throw blueprintsErrors.part_unsupported("Blueprint draft failed validation", { key: "workbench.blueprints.error.draft-invalid" });
   const all = new Map(draft.blueprint.parts.map(part => [part.part_id, part]));
   const changes = new Map(input.changes?.map(change => [change.part_id, change]));
   const selected = new Set(input.part_ids);
   if (changes.size !== (input.changes?.length ?? 0) || selected.size !== input.part_ids.length
     || input.part_ids.some(id => !all.has(id)) || [...changes.keys()].some(id => !selected.has(id))) {
-    throw blueprintsErrors.part_unsupported("请检查所选部分是否重复或已离开当前草稿", {
+    throw blueprintsErrors.part_unsupported("Duplicate or missing blueprint part", {
       key: "workbench.blueprints.error.invalid-part-selection",
     });
   }
@@ -100,7 +100,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     const next = changes.get(part.part_id)?.proposal;
     if (!next) return part;
     if (next.kind !== part.proposal.kind || next.kind === "setting" && part.proposal.kind === "setting" && next.key !== part.proposal.key) {
-      throw blueprintsErrors.part_unsupported("只能修改同一部分和设置的建议", {
+      throw blueprintsErrors.part_unsupported("Proposal changes the original target", {
         key: "workbench.blueprints.error.change-target-mismatch",
       });
     }
@@ -108,7 +108,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
   });
   if (changes.size) {
     const [problem] = inspectBlueprint({ ...draft.blueprint, parts: edited }, { source: "draft" });
-    if (problem) throw blueprintsErrors.part_unsupported(problem.reason);
+    if (problem) throw blueprintsErrors.part_unsupported("Edited blueprint failed validation", { key: "workbench.blueprints.error.draft-invalid" });
   }
   const parts = edited.filter(part => selected.has(part.part_id));
   const found = await readCandidates(access, new Set(parts.flatMap(part => part.proposal.kind === "setting" ? [part.proposal.key] : [])), caller);
@@ -119,7 +119,7 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
       affected_step_ids: draft.blueprint.steps.filter(step => step.part_ids.includes(part_id)).map(step => step.step_id) };
     const change = changes.get(part_id), owner = proposal.kind === "setting" ? found.get(proposal.key) : undefined;
     if (change?.selection || change?.action && (!owner || canonicalJsonText(change.action) !== canonicalJsonText(owner.binding.write))) {
-      throw blueprintsErrors.part_unsupported("只能选择预览中列出的设置主人", {
+      throw blueprintsErrors.part_unsupported("Setting owner not in preview", {
         key: "workbench.blueprints.error.owner-not-in-preview",
       });
     }
@@ -127,14 +127,14 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
     const { current, binding, entry } = owner;
     const title = "literal" in entry.title ? entry.title : { ...entry.title, owner: owner.text_owner };
     const summary = entry.summary && ("literal" in entry.summary ? entry.summary : { ...entry.summary, owner: owner.text_owner });
-    const details = { ...result, title, ...(entry.device_only && { device_only: entry.device_only }), ...(summary && { summary }), candidates: [{ kind: "owner" as const, action: binding.write, subject: { kind: "setting", id: entry.key }, current: currentValue(current, owner.unavailable_reason ? undefined : owner.unavailable) }],
+    const details = { ...result, title, ...(entry.device_only && { device_only: entry.device_only }), ...(summary && { summary }), candidates: [{ kind: "owner" as const, action: binding.write, subject: { kind: "setting", id: entry.key }, current: currentValue(current) }],
       consequences: entry.consequence ?? [] };
     if (!entry.layers.includes(layer) || input.target.kind === "personal" && layer === "project") return { ...details, decision: "skip", reason: "scope_mismatch" };
     if (!current || current.state === "unavailable") return { ...details, decision: "skip", reason: owner.unavailable_reason ?? "owner_unavailable" };
     const previous = previousValue(current, layer);
     if (!previous) return { ...details, decision: "skip", reason: "owner_unavailable" };
     try {
-      assertJsonMatches(entry.schema, proposal.value, (_kind, message) => { throw blueprintsErrors.part_unsupported(message); });
+      assertJsonMatches(entry.schema, proposal.value, () => { throw blueprintsErrors.part_unsupported("Proposal does not match the setting schema", { key: "common.error.invalid" }); });
     } catch (error) {
       if (error instanceof Error && "code" in error && error.code === "blueprints.part_unsupported") {
         const type = entry.schema.type;
@@ -156,5 +156,15 @@ export async function previewSettings(store: AdoptionStore, access: SettingsAcce
   await caller.beforeEffect();
   caller.assert_authority_current?.(); caller.signal?.throwIfAborted();
   store.savePreview(caller, preview, draft.blueprint.title, plans);
+  return previewForReader(preview);
+}
+
+/** Only the response carries the explanation. The saved preview keeps the reason code. */
+export function previewForReader(preview: BlueprintAdoptionPreviewResult): BlueprintAdoptionPreviewResult {
+  for (const part of preview.parts) for (const candidate of part.candidates) {
+    if (candidate.kind === "owner" && candidate.current.state === "unavailable") {
+      candidate.current.reason = tryUiText("workbench.blueprints.error.setting-temporarily-unreadable") ?? candidate.current.reason;
+    }
+  }
   return preview;
 }

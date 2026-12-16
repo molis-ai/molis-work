@@ -402,7 +402,9 @@ test("S-predecessor-read install preview shows predecessor info and opt-in grant
 
   // Non-human caller cannot invoke inheritPredecessorGrants (C-05).
   const pluginCaller: PermissionCaller = { principal: { kind: "plugin", plugin_uuid: successor2 }, project_id: PROJECT_A };
-  await assert.rejects(() => inheritPredecessorGrants(permissions.service, baseManifest({ plugin_uuid: successor2, supersedes: PREDECESSOR_UUID }), pluginCaller), /只有本人|forbidden|权限/);
+  await assert.rejects(() => inheritPredecessorGrants(permissions.service, baseManifest({ plugin_uuid: successor2, supersedes: PREDECESSOR_UUID }), pluginCaller), {
+    code: "actions.forbidden", text_key: "workbench.permissions.error.edit-person-only", details: { floor: "C-05" },
+  });
 });
 
 test("S-predecessor-read writes zero grants on failed, refused, or cancelled install and reloads supersedes plugin after post-commit consent (C-09, S-80, S-82)", async t => {

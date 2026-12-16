@@ -192,28 +192,31 @@ export function applyReviewsToRun(base: EvaluationRunView, reviews: readonly Eva
   };
 }
 
-function normalizeMetricsTimestamp(raw: string, endOfDay: boolean, label: string): string {
+function normalizeMetricsTimestamp(raw: string, endOfDay: boolean): string {
+  const invalid = () => evaluationErrors.invalid("Invalid metrics timestamp", {
+    key: endOfDay ? "workbench.evaluation.error.end-invalid" : "workbench.evaluation.error.start-invalid", args: { value: raw },
+  });
   const trimmed = raw.trim();
   if (/^\d{4}-\d{2}-\d{2}$/u.test(trimmed)) {
     const expanded = endOfDay ? `${trimmed}T23:59:59.999Z` : `${trimmed}T00:00:00.000Z`;
     const ms = Date.parse(expanded);
     if (!Number.isFinite(ms) || !new Date(ms).toISOString().startsWith(trimmed)) {
-      throw evaluationErrors.invalid(`${label}：${raw}`);
+      throw invalid();
     }
     return new Date(ms).toISOString();
   }
   const ms = Date.parse(trimmed);
   if (!Number.isFinite(ms)) {
-    throw evaluationErrors.invalid(`${label}：${raw}`);
+    throw invalid();
   }
   return new Date(ms).toISOString();
 }
 
 export function normalizeMetricsWindow(input: EvaluationMetricsSummarizeInput): EvaluationMetricsSummarizeInput {
-  const since = input.since !== undefined ? normalizeMetricsTimestamp(input.since, false, "指标汇总起始时间不合法") : undefined;
-  const until = input.until !== undefined ? normalizeMetricsTimestamp(input.until, true, "指标汇总结束时间不合法") : undefined;
+  const since = input.since !== undefined ? normalizeMetricsTimestamp(input.since, false) : undefined;
+  const until = input.until !== undefined ? normalizeMetricsTimestamp(input.until, true) : undefined;
   if (since !== undefined && until !== undefined && Date.parse(since) > Date.parse(until)) {
-    throw evaluationErrors.invalid("指标汇总 since 不能晚于 until");
+    throw evaluationErrors.invalid("Metrics window starts after its end", { key: "workbench.observation.error.time-order" });
   }
   return {
     ...input,
@@ -237,7 +240,7 @@ export class EvaluationStore {
   }
 
   private use<T>(work: (db: DatabaseSync) => HomeDatabaseResult<T>): T {
-    if (this.closed) throw evaluationErrors.store_unavailable("评测库已关闭");
+    if (this.closed) throw evaluationErrors.store_unavailable("Evaluation store closed", { key: "common.error.unavailable" });
     let reached = false;
     try {
       return withHomeDatabase<T>(this.home, EVALUATION_HOME_TABLES, ({ writer }) => {
@@ -246,7 +249,7 @@ export class EvaluationStore {
       });
     } catch (error) {
       if (reached) throw error;
-      throw evaluationErrors.store_unavailable(error instanceof Error ? error.message : "评测库无法打开");
+      throw evaluationErrors.store_unavailable("Failed to open evaluation store", { key: "common.error.unavailable" });
     }
   }
 
@@ -257,7 +260,7 @@ export class EvaluationStore {
         db.prepare("SELECT frozen_digest FROM evaluation_samples WHERE sample_id = ? AND version = ?").all(input.sample_id, input.version),
       )[0];
       if (existing && existing.frozen_digest !== frozenDigestOfSample(input)) {
-        throw evaluationErrors.sample_version_immutable(`样本 ${input.sample_id}@${input.version} 已冻结，修改预期或条件须升版本号`);
+        throw evaluationErrors.sample_version_immutable("Evaluation sample version is immutable", { key: "workbench.evaluation.error.frozen", args: { version: input.version } });
       }
     });
   }
@@ -270,7 +273,7 @@ export class EvaluationStore {
       )[0];
       if (existing) {
         if (existing.frozen_digest !== digest) {
-          throw evaluationErrors.sample_version_immutable(`样本 ${input.sample_id}@${input.version} 已冻结，修改预期或条件须升版本号`);
+          throw evaluationErrors.sample_version_immutable("Evaluation sample version is immutable", { key: "workbench.evaluation.error.frozen", args: { version: input.version } });
         }
         if (hold.holdId !== null && (existing.hold_id !== hold.holdId || existing.held_record_count !== hold.heldCount)) {
           db.prepare("UPDATE evaluation_samples SET hold_id = ?, held_record_count = ? WHERE sample_id = ? AND version = ?")
@@ -512,12 +515,12 @@ export class EvaluationStore {
   appendReview(review: EvaluationHumanReview): EvaluationRunView {
     return this.use(db => {
       const row = rowsAs<StoredRunRow>(db.prepare("SELECT * FROM evaluation_runs WHERE run_id = ?").all(review.run_id))[0];
-      if (!row) throw evaluationErrors.not_found(`评测运行 ${review.run_id} 不存在`);
+      if (!row) throw evaluationErrors.not_found(`Evaluation run not found: ${review.run_id}`, { key: "workbench.evaluation.error.run-missing" });
       const base = JSON.parse(row.run_json) as EvaluationRunView;
       if (review.expectation_id !== null) {
         const matches = base.expectation_results.filter(exp => exp.expectation_id === review.expectation_id);
-        if (matches.length > 1) throw evaluationErrors.invalid("评测预期编号重复，无法单独复查");
-        if (!matches.length) throw evaluationErrors.not_found(`评测运行 ${review.run_id} 中不存在预期 ${review.expectation_id}`);
+        if (matches.length > 1) throw evaluationErrors.invalid("Duplicate expectation IDs in review", { key: "workbench.evaluation.error.review-ambiguous" });
+        if (!matches.length) throw evaluationErrors.not_found(`Expectation ${review.expectation_id} missing from run ${review.run_id}`, { key: "workbench.evaluation.error.expectation-missing" });
       }
       return homeTransaction(db, () => {
         db.prepare(

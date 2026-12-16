@@ -1,3 +1,5 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -45,6 +47,8 @@ test("PMAT-13 knowledge.glob lists matching files in the linked folder and skips
 
 test("PMAT-13 knowledge.read, outline and grep take a workspace file; grep finds lines in the files a glob matches", async t => {
   const f = await knowledgeWorkspace(t);
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const access = f.access(f.agent());
   const [index] = (await f.knowledge.glob(access, { pattern: "src/index.ts" })).files;
   const read = await f.knowledge.read(access, { subject: index!.subject });
@@ -53,7 +57,10 @@ test("PMAT-13 knowledge.read, outline and grep take a workspace file; grep finds
   assert.equal((await f.knowledge.outline(access, { subject: index!.subject })).title, "src/index.ts");
   const grep = await f.knowledge.grep(access, { pattern: "内测通行证", glob: "**/*" });
   assert.deepEqual(grep.matches.map(match => [match.subject.id, match.line]).sort(), [["ws1:src/index.ts", 2], ["ws1:src/lib/util.ts", 1]]);
-  assert.deepEqual(grep.unread.map(item => [item.subject.id, item.reason]), [["ws1:src/logo.png", "这是二进制文件，没有文字可读"]]);
+  assert.deepEqual(grep.unread.map(item => [item.subject.id, item.reason]), [["ws1:src/logo.png", pack.messages["workbench.knowledge.error.binary"]]]);
+  await assert.rejects(f.knowledge.read(access, { subject: grep.unread[0]!.subject }), {
+    code: "knowledge.unreadable", text_key: "workbench.knowledge.error.binary",
+  });
   assert.equal((await f.knowledge.grep(access, { pattern: "x" })).catalog, true, "with neither subjects nor glob, grep looks through the catalog (PMAT-29)");
 });
 

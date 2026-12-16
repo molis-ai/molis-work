@@ -41,7 +41,7 @@ export function isApprovalRuleScope(scope: unknown): scope is ProjectApprovalRul
 function decodeRule({ scope_json, requires_person, row_ref, ...row }: RuleRow): ProjectApprovalRule {
   let scope: unknown;
   try { scope = JSON.parse(scope_json); } catch { scope = undefined; }
-  if (!isApprovalRuleScope(scope)) throw new ActionError("actions.execution_failed", "项目审批规则无法读取", {
+  if (!isApprovalRuleScope(scope)) throw new ActionError("actions.execution_failed", "Failed to read project approval rule", { text_key: "common.error.internal",
     kind: "internal",
     details: { storage: { table: "project_approval_rules", column: "scope_json", row_ref } },
   });
@@ -77,24 +77,24 @@ export function projectApprovalRules(db: SqliteDatabase, projectId: string) {
     return { revision: revisionOf(projectId, owner, visible.filter(active)), rules: visible };
   };
   const commit = (change: RuleChange, actorId: string, at: string, assertCurrent: () => void, owner?: ApprovalRuleOwner): ProjectApprovalRules => {
-    if (!db.inTransaction) throw new ActionError("actions.forbidden", "审批规则需要在当前项目事务中保存");
+    if (!db.inTransaction) throw new ActionError("actions.forbidden", "Approval rule requires the current project transaction", { text_key: "common.error.forbidden" });
     const current = read(false, owner);
     // SUP-07 / D6: local approval-rule edits use last-write-wins (replacing/withdrawing keeps full row history for undo).
-    if (!actorId.trim()) throw new ActionError("actions.input_invalid", "保存审批规则需要操作者");
+    if (!actorId.trim()) throw new ActionError("actions.input_invalid", "Missing approval rule actor", { text_key: "common.error.invalid" });
     // The reason is optional (user 2026-12-06): a rule saved without one keeps an empty reason, and the rule it replaces or withdraws an empty change reason.
     const reason = change.reason?.trim() ?? "";
     requireSynchronous(assertCurrent());
     if (change.kind === "withdraw") {
       const row = current.rules.find(rule => rule.id === change.id && active(rule));
-      if (!row) throw new ActionError("actions.missing", "找不到有效的审批规则");
+      if (!row) throw new ActionError("actions.missing", "Active approval rule not found", { text_key: "workbench.permissions.error.rule-missing" });
       db.prepare(`UPDATE project_approval_rules SET state = 'withdrawn', revision = revision + 1,
         changed_by = ?, changed_at = ?, change_reason = ? WHERE project_id = ? AND id = ?`).run(actorId, at, reason, projectId, change.id);
     } else {
-      if (!isApprovalRuleScope(change.scope)) throw new ActionError("actions.input_invalid", "审批规则的范围不明");
+      if (!isApprovalRuleScope(change.scope)) throw new ActionError("actions.input_invalid", "Invalid approval rule scope", { text_key: "workbench.permissions.error.rule-scope" });
       const scope = scopeKey(change.scope);
       const { last } = db.prepare<[string], { last: number }>(`SELECT coalesce(max(rule_order), 0) AS last
         FROM project_approval_rules WHERE project_id = ?`).get(projectId)!;
-      if (!Number.isSafeInteger(last + 1)) throw new ActionError("actions.conflict", "项目审批规则已达到可保存数量上限");
+      if (!Number.isSafeInteger(last + 1)) throw new ActionError("actions.conflict", "Approval rule order exhausted", { text_key: "workbench.permissions.error.rule-limit" });
       db.prepare(`UPDATE project_approval_rules SET state = 'replaced', revision = revision + 1,
         changed_by = ?, changed_at = ?, change_reason = ? WHERE project_id = ? AND scope_json = ? AND state = 'active'`)
         .run(actorId, at, reason, projectId, scope);

@@ -68,6 +68,23 @@ test("a page handover sends directly with stable keys without touching the perso
   assert.notEqual(keys[1], keys[3], "the last character of a long message id still counts");
 });
 
+test("a late handover cannot send or attach to the next draft, even on returning to the same work", async () => {
+  const opened = Promise.withResolvers<void>();
+  const tray = { files: [], materialRevision: 0 };
+  const sent: string[] = [];
+  const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
+    session: { signal: new AbortController().signal }, tray, editorState: { sending: 0 },
+    choices: { ensureExecutors: async () => {} }, heading: { aboutObject: () => { tray.materialRevision++; return opened.promise; } },
+    composer: { say: (text: string) => sent.push(text) }, materials: { paintMats: noop }, targeting: {},
+  });
+  const first = delegate({ message_id:"handover", text:"from the page", materials:[{ title:"first", text:"original" }] });
+  tray.materialRevision += 2; // Leave and reopen the original conversation.
+  opened.resolve();
+  await first;
+  assert.deepEqual(sent, []);
+  assert.deepEqual(tray.files, []);
+});
+
 test("the viewing label is translated as one sentence for each language", () => {
   for (const [locale, title, expected] of [["zh", "需求说明", "正在看：需求说明"], ["en", "Notes", "Viewing: Notes"]] as const) {
     const read = pageText(locale);
@@ -132,7 +149,7 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const removed: string[] = [], released: string[] = [];
   const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
-    session, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
+    session, streaming: () => false, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
   const list = { loadWorks, read: () => structuredClone(session.works), edit: (id: string, draft: string, draft_revision: number) => {
     session.curId = id;

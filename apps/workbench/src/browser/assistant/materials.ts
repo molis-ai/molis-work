@@ -56,6 +56,9 @@ export function createMaterials({
     if (active === draft) return;
     contextStrip?.dismiss();
     if (active) {
+      // A page handover in flight belongs to this editor, even if we later
+      // return to the very same conversation after visiting another one.
+      tray.materialRevision++;
       picks.set(active, { files: tray.files, joined: new Set(tray.joined), removed: tray.removed });
       const kept = picks.get(draft);
       picks.delete(draft);

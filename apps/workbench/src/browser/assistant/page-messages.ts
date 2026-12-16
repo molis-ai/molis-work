@@ -82,11 +82,10 @@ export function createPageMessages({
   const bring = (message: PageMessage) => {
     const items: Material[] = message.materials.length || !message.object ? message.materials : [{ kind: "object", title: message.object.title || message.object.id }];
     items.forEach((item, index) => {
-      let material = tray.files.find(file => file.title === item.title && file.text === item.text && file.url === item.url
-        && file.object?.kind === message.object?.kind && file.object?.id === message.object?.id && file.object?.version === message.object?.version
-        && file.source?.surface === message.source.surface && file.source?.plugin_id === message.source.plugin_id);
+      const material_id = "msg-" + message.message_id + "-" + index;
+      let material = tray.files.find(file => file.material_id === material_id);
       if (!material) {
-        material = { material_id: "msg-" + message.message_id + "-" + index, kind: item.kind || "text", title: item.title, text: item.text,
+        material = { material_id, kind: item.kind || "text", title: item.title, text: item.text,
           explicit: true, source: message.source, ...(message.object ? { object: message.object } : {}), ...(item.url ? { url: item.url } : {}) };
         tray.files.push(material);
       }
@@ -108,14 +107,38 @@ export function createPageMessages({
   };
   const showOffer = (message: PageMessage, unconfirmed: boolean) => display.stepRow?.offer(message, unconfirmed);
   const samePlace = () => {
-    const revision = tray.materialRevision, project = session.project?.id;
-    return () => !session.signal.aborted && project === session.project?.id && tray.materialRevision === revision;
+    const revision = tray.materialRevision, project = session.project?.id, page = editorState.boundPage;
+    return () => !session.signal.aborted && project === session.project?.id && page === editorState.boundPage && tray.materialRevision === revision;
+  };
+  const listed = (id: string) => session.works.some(work => work.work_id === id);
+  const findWork = async (id: string) => {
+    const current = samePlace();
+    await listing.loadWorks(true);
+    if (!current()) return false;
+    if (listed(id)) return true;
+    host.showToast?.(readText(listing.problem() ? "workbench.assistant-list.failed" : "workbench.assistant-stream.closed"), true);
+    return false;
+  };
+  const take = async (message: PageMessage, fill: (text: string) => void) => {
+    if (message.work_id) {
+      if (!listed(message.work_id) && !await findWork(message.work_id)) return;
+      composer.askAssistant();
+      const opened = switchTo(message.work_id), current = samePlace();
+      await opened;
+      if (!current()) return;
+    }
+    bring(message);
+    if (message.text) fill(input.value ? input.value + "\n" + message.text : message.text);
+    setPanel(true);
+    typeableOrCap(input, session.signal);
   };
   const delegate = async (message: PageMessage) => {
-    const current = samePlace();
     if (editorState.sending) { showOffer(message, false); return; }
-    if (message.work_id && session.works.some((work) => work.work_id === message.work_id)) await switchTo(message.work_id);
-    else await heading.aboutObject(message.work_id ? null : message.object);
+    if (message.work_id && !listed(message.work_id) && !await findWork(message.work_id)) return;
+    if (message.work_id) composer.askAssistant();
+    const opened = message.work_id ? switchTo(message.work_id) : heading.aboutObject(message.object);
+    let current = samePlace();
+    await opened;
     if (!current()) return;
     const named = message.text ? await pageRequestKey(message.message_id) : undefined;
     if (!current()) return;
@@ -126,7 +149,9 @@ export function createPageMessages({
         && currentWork.executor.plugin_id === message.executor
         && (!session.project || currentWork.scope?.project_id === session.project.id);
       if (currentWork && !sameCarrier) {
-        await heading.startNew();
+        const started = heading.startNew();
+        current = samePlace();
+        await started;
         if (!current()) return;
       }
       if (session.project && targeting.nextScope !== "project") targeting.nextScope = "project";
@@ -152,14 +177,16 @@ export function createPageMessages({
   document.addEventListener("molis:assistant-open", async (event) => {
     const raw = (event as CustomEvent<Open>).detail;
     const detail: Partial<Open> = raw && typeof raw === "object" ? raw : {};
-    const before = document.activeElement, current = samePlace();
+    const before = document.activeElement;
     const named = typeof detail.work_id === "string" && detail.work_id ? detail.work_id : "";
-    if (named && !session.works.some((work) => work.work_id === named)) await listing.loadWorks(true);
-    if (!current()) return;
-    // The work on show reads itself again, so a card just placed in it shows now.
-    if (named && session.works.some((work) => work.work_id === named)) await (named === session.curId ? reload().then(poll) : switchTo(named));
-    else if (detail.new === true || named) await heading.startNew();
-    if (!current()) return;
+    if (named) {
+      if (!listed(named) && !await findWork(named)) return;
+      // Switching mounts the destination editor synchronously. Attach the
+      // person's selection to that draft now, independent of stream latency.
+      composer.askAssistant();
+      if (named === session.curId) void reload().then(poll);
+      else void switchTo(named);
+    } else if (detail.new === true) void heading.startNew();
     const source = detail.source && typeof detail.source.surface === "string" && detail.source.surface
       ? { surface: detail.source.surface, title: typeof detail.source.title === "string" && detail.source.title ? detail.source.title : detail.source.surface, ...(typeof detail.source.plugin_id === "string" && detail.source.plugin_id ? { plugin_id: detail.source.plugin_id } : {}) } : null;
     // What was in hand goes in the strip with the object it came from, so the work is linked under it; no words are
@@ -223,5 +250,5 @@ export function createPageMessages({
     }
   }, { signal: session.signal });
 
-  return { tidyMessage, bring, bringRound, delegate };
+  return { tidyMessage, take, bringRound, delegate };
 }

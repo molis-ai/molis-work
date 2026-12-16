@@ -382,7 +382,7 @@ export function createAssistant(host: Host) {
   });
   display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.
-    reply: (message) => threadReply.replyToThread(message), take: async (message) => { if (message.work_id && session.works.some((work) => work.work_id === message.work_id)) await switchTo(message.work_id); messages.bring(message); if (message.text) starters.setWords(message.text); setPanel(true); input.focus(); },
+    reply: (message) => threadReply.replyToThread(message), take: message => messages.take(message, starters.setWords),
     other: (id) => {
       const object = session.view!.objects.find((one) => "open:" + one.subject.kind + ":" + one.subject.id === id), last = session.view!.rounds[session.view!.rounds.length - 1];
       if (object) conversation.showObject(object);
@@ -472,11 +472,12 @@ export function createAssistant(host: Host) {
   // cannot interrupt typing or a later navigation while that read is pending.
   const requested = requestedWork();
   queueMicrotask(() => {
-    const initial = session.curId, project = session.project?.id;
+    const initial = session.curId, project = session.project?.id, place = tray.materialRevision;
     void listing.loadWorks().then(() => {
       drafts.worksArrived();
-      if (lifetime.signal.aborted) return;
-      if (requested && project === session.project?.id && initial === session.curId && !input.value && !session.curEvent) {
+      if (lifetime.signal.aborted || project !== session.project?.id) return;
+      const restored = editorState.draftRestoredMount && editorState.draftRestoredMount === editorState.mountedEditor;
+      if (requested && place === tray.materialRevision && initial === session.curId && (!input.value || restored) && !session.curEvent) {
         setPanel(true);
         if (listing.problem()) { setWorks(true, false); return; }
         if (!session.works.some(work => work.work_id === requested)) {
@@ -546,7 +547,7 @@ export function createAssistant(host: Host) {
 
       setWorks(false, false);
       void showWork(store.get(scoped("current")));
-      if (announcing) void listing.loadWorks();
+      void listing.loadWorks();
       if (panel && !panel.hidden) restoreList();
       if (panel && !panel.hidden) void choices.ensureExecutors();
     },

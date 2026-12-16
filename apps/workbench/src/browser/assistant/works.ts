@@ -37,13 +37,19 @@ export function createWorks({
       return read;
     }
     if (!fresh) return worksRead;
-    if (!worksAgain) worksAgain = worksRead.then(() => { worksAgain = null; return loadWorks(); });
+    if (!worksAgain) {
+      const generation = worksGeneration;
+      worksAgain = worksRead.then(() => {
+        if (generation !== worksGeneration) return;
+        worksAgain = null;
+        return loadWorks();
+      });
+    }
     return worksAgain;
   };
   const readWorks = async (at: string, generation: number) => {
+    const current = session.curId, found = new Map<string, AssistantWork>();
     try {
-      const current = session.curId;
-      const found = new Map<string, AssistantWork>();
       let cursor: string | null = null;
       do {
         const page: { items: AssistantWork[]; next_cursor: string | null } = await api("/works", "GET", undefined, cursor ? at + "?cursor=" + encodeURIComponent(cursor) : at);
@@ -52,27 +58,6 @@ export function createWorks({
         cursor = page.next_cursor;
       } while (cursor);
       if (generation !== worksGeneration || at !== worksAt || at !== host.route("/api/assistant/works") || !island.isConnected) return;
-      failure = undefined;
-      // A first receipt can open a work while this older listing is in flight.
-      if (session.curId && session.curId !== current && !found.has(session.curId)) {
-        void loadWorks(true);
-        return;
-      }
-      const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
-      const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
-      session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
-      for (const id of drafts.keys()) if (id !== session.curId && !found.has(id)) release(id);
-      // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
-      if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
-      if (session.curId && !found.has(session.curId)) { removed(session.curId); return; }
-      // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
-      const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
-      if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }
-      const currentWork = session.curId ? session.works.find((work) => work.work_id === session.curId) : null;
-      if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
-        queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
-      }
-      paintList(); paintAim(); info.paintSum(); heading.drawHead();
     } catch (error) {
       if (generation !== worksGeneration || at !== host.route("/api/assistant/works") || !island.isConnected) return;
       failure = error;
@@ -83,7 +68,29 @@ export function createWorks({
         heading.paintEmpty();
       }
       paintList();
+      return;
     }
+    failure = undefined;
+    // A first receipt can open a work while this older listing is in flight.
+    if (session.curId && session.curId !== current && !found.has(session.curId)) {
+      void loadWorks(true);
+      return;
+    }
+    const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
+    const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
+    session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
+    for (const id of drafts.keys()) if (id !== session.curId && !found.has(id)) release(id);
+    // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
+    if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
+    if (session.curId && !found.has(session.curId)) { removed(session.curId); return; }
+    // An event in front takes the conversation about it once there is one (said elsewhere), unless words are being written here.
+    const about = !session.curId && session.curEvent && !String(input.value || "").trim() ? heading.aboutEvent(heading.eventOf()!.subject) : null;
+    if (about) { session.curId = about.work_id; remember(); queueMicrotask(() => { if (session.curId === about.work_id && !session.view) reload().then(poll); }); }
+    const currentWork = session.curId ? session.works.find((work) => work.work_id === session.curId) : null;
+    if (!streaming() && currentWork && session.view && session.view.work.work_id === session.curId && (currentWork.revision !== session.view.work.revision || currentWork.state !== session.view.work.state || currentWork.updated_at !== session.view.work.updated_at)) {
+      queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
+    }
+    paintList(); paintAim(); info.paintSum(); heading.drawHead();
   };
 
   return { loadWorks, problem: () => failure };

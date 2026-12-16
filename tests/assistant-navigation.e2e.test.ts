@@ -95,3 +95,29 @@ test("D-41: a failed list can be refreshed, focus survives a repeated read, only
   await page.setViewport(600, 900); await page.setViewport(1440, 900);
   assert.equal(await evaluate(`${nav}.hidden`), true);
 });
+
+test("a page bringing a material to A cannot leave it on B when A's stream opens late", { timeout: 90_000 }, async t => {
+  const page = await sendBrowser(t, true, [], {}, chrome);
+  if (!page) return;
+  const { evaluate, waitFor } = page;
+  const a = await seedWork(page, "收材料的工作"), b = await seedWork(page, "另一件工作");
+  await openWork(page, b);
+  await putInput(page, "B 的草稿", "B 的原文");
+  const files = `Array.from(document.querySelectorAll("[data-strip-key^='file:']"), item => item.innerText)`;
+  await waitFor(`${files}.length === 1`);
+  const expected = await evaluate(files);
+  const barrier = await sendBarrier(page, [{ urlPattern: `*/api/assistant/works/${a}/stream`, requestStage: "Request" }]);
+  try {
+    await evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', {detail: {
+      work_id: '${a}', materials: [{ title:'只属于 A 的材料', text:'不应自动加到 B' }]
+    }}))`);
+    await barrier.next();
+    await openWork(page, b);
+    await waitFor(`${about} === '${b}' && ${field}.value === "B 的草稿" && document.querySelector('[data-assistant-thread] .assistant-msg--user')?.textContent === '另一件工作'`);
+    assert.deepEqual(await evaluate(files), expected);
+    assert.equal(page.model!.requests.length, 2);
+  } finally { await barrier.close(); }
+  await openWork(page, a);
+  await waitFor(`${files}.length === 1`);
+  assert.ok(await evaluate(`${files}[0].includes('只属于 A 的材料')`));
+});

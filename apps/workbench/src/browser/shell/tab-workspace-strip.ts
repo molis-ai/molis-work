@@ -182,7 +182,7 @@ export function createStrip(
     const flexTabs = [...scroll.querySelectorAll<HTMLElement>('.tab-item:not([data-pinned]):not([data-tab-kind="plugin"])')].filter(
       (tab) => !tab.closest<HTMLElement>('.tab-group[data-collapsed="true"], .is-tab-drag-source'),
     );
-    const slot = scroll.querySelector<HTMLElement>("[data-tab-reorder-slot]:not([data-tab-slot-leaving], .is-group)");
+    const slot = scroll.querySelector<HTMLElement>("[data-tab-reorder-slot]:not(.is-group)");
     const flexNodes = slot ? flexTabs.concat(slot) : flexTabs;
     const clearShare = () => {
       scroll.style.removeProperty("--tab-share-width");
@@ -194,7 +194,7 @@ export function createStrip(
     const scrollBox = getComputedStyle(scroll);
     let reserved = Number.parseFloat(scrollBox.paddingLeft) + Number.parseFloat(scrollBox.paddingRight) || 0;
     // A closing slot and the dragged tab's old place are on their way to nothing; they take no room.
-    const gone = (el: Element) => el.hasAttribute?.("data-tab-slot-leaving") || el.classList?.contains("is-tab-drag-source");
+    const gone = (el: Element) => el.classList?.contains("is-tab-drag-source");
     // Nor does a tab or a group that is not drawn (a narrow window draws only the current tab).
     const drawn = (el: HTMLElement) => !el.matches(".tab-group,.tab-item") || el.getClientRects().length > 0;
     const scrollKids = [...scroll.children].filter((child) => !gone(child) && drawn(child as HTMLElement));

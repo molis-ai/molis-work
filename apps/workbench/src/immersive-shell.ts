@@ -3,7 +3,7 @@ import { listArg, t as uiText, icon as glyph, renderButton, renderMenuItem, rend
 import { renderPluginEventRecovery } from "./plugin-event-recovery.js";
 import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
-import { renderBarCircles } from "@molis-ai/molis-work-design-system";
+import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
 import { renderWorkLine } from "./work-line-parts.js";
 import { renderSideTools, type SideTab } from "./side-panel.js";
@@ -286,11 +286,12 @@ export { renderProjectHome } from "./project-home.js";
  */
 export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitives, "icon">, options: { home?: boolean } = {}): string {
   const label = options.home ? uiText("workbench.immersive-shell.search-everywhere") : uiText("workbench.immersive-shell.search-project");
-  const scopes = `<div class="global-search-scopes" data-global-search-scopes role="group" aria-label="${uiText("workbench.immersive-shell.search-scope")}">
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="everywhere" aria-pressed="true">${uiText("workbench.immersive-shell.everywhere")}</button>
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="project" aria-pressed="false"${options.home ? " hidden" : ""}>${uiText("workbench.immersive-shell.project")}</button>
-        <button type="button" class="global-search-scope-option" data-global-search-scope-option="personal" aria-pressed="false">${uiText("workbench.immersive-shell.personal-2")}</button>
-      </div>`;
+  // Where to look, as one segmented choice; the palette's script keeps the pressed one (browser/shell/global-search.ts).
+  const scopes = `<div class="global-search-scopes" data-global-search-scopes>${renderToggleGroup({ label: uiText.text("workbench.immersive-shell.search-scope"), items: [
+    { value: "everywhere", label: uiText.text("workbench.immersive-shell.everywhere"), current: true, attrs: { "data-global-search-scope-option": "everywhere" } },
+    { value: "project", label: uiText.text("workbench.immersive-shell.project"), attrs: { "data-global-search-scope-option": "project", hidden: Boolean(options.home) } },
+    { value: "personal", label: uiText.text("workbench.immersive-shell.personal-2"), attrs: { "data-global-search-scope-option": "personal" } },
+  ] })}</div>`;
   return `<dialog class="global-search-dialog" data-global-search-dialog aria-label="${label}">
     <form class="global-search-shell" data-global-search-form>
       <div class="global-search-field">${icon("search")}<input class="global-search-query" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="global-search-results" data-global-search placeholder="${uiText("workbench.immersive-shell.search")}" aria-label="${label}" autocomplete="off" enterkeyhint="search">${options.home ? "" : "<kbd>⌘K</kbd>"}<button type="button" class="mw-btn mw-btn--ghost mw-btn--icon-only" data-global-search-close aria-label="${uiText("common.control.close")}">${icon("x")}</button></div>

@@ -39,7 +39,7 @@ function settingsContextHref(
 /**
  * The 项目 circle's panel (decision 101; docs/design/whole-product `switch`): one list — 个人空间 first, then the projects, the
  * current one with how much waits in it and its matters under it — and, below, the matters' own page, the settings and the two
- * ways to a project that is not listed. The matters are the page's to draw (browser/mainline-switcher.ts, `[data-project-matters]`).
+ * ways to a project that is not listed; search, for a hand with no keyboard. The matters are the page's to draw (browser/mainline-switcher.ts, `[data-project-matters]`).
  */
 function renderProjectPanel(
   currentProject: WebProjectNavigation | null,
@@ -58,6 +58,8 @@ function renderProjectPanel(
   };
   const settings = currentProject ? `<a class="mw-menu__item" href="/projects/${encodeURIComponent(currentProject.project_id)}/settings" data-directory-open="project-settings">${icon("tune")}<span>${uiText("workbench.settings-navigation.project-settings")}</span></a>` : "";
   return `<p class="bar-panel__label">${uiText("workbench.settings-navigation.projects")}</p><div class="project-panel-list">${[personal, ...all.filter(project => project.project_id !== "personal")].map(row).join("")}</div><hr>`
+    // Search is ⌘K from anywhere; here it is a row too, for a hand with no keyboard.
+    + `<button class="mw-menu__item" type="button" data-global-search-open>${icon("search")}<span>${uiText("workbench.immersive-shell.search")}</span><span class="mw-menu__shortcut" aria-hidden="true">⌘K</span></button>`
     + `${settings}<a class="mw-menu__item" href="/onboarding?mode=new-project">${icon("plus")}<span>${uiText("workbench.settings-navigation.new-project")}</span></a><a class="mw-menu__item" href="${manageHref}">${icon("grid")}<span>${uiText("workbench.settings-navigation.all-projects")}</span></a>`;
 }
 

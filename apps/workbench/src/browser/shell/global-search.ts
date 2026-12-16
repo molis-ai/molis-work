@@ -280,7 +280,9 @@ export const createGlobalSearch = (host: SearchHost) => {
     scopeBar.hidden = scopes.length < 2;
     scopeBar.querySelectorAll<HTMLElement>("[data-global-search-scope-option]").forEach((button) => {
       button.hidden = !scopes.includes(button.dataset.globalSearchScopeOption!);
-      button.setAttribute("aria-pressed", String(button.dataset.globalSearchScopeOption === scope));
+      const on = button.dataset.globalSearchScopeOption === scope;
+      button.setAttribute("aria-pressed", String(on));
+      button.classList.toggle("is-current", on);
     });
   };
   const render = () => {
@@ -323,6 +325,13 @@ export const createGlobalSearch = (host: SearchHost) => {
         : "";
     const noContent = query && !content.length && remote.status === "done" && !incomplete;
     // Asking the Assistant is a separate, explicit button: it is not a result, and Enter on no results starts nothing.
+    // Nothing in a narrower scope: the next place to look is everywhere, one press away.
+    const widen =
+      noContent && scope !== "everywhere" && scopes.includes("everywhere")
+        ? '<button class="mw-btn mw-btn--ghost global-search-ask" type="button" data-global-search-widen>' +
+          escapeHtml(globalThis.t.text("workbench.global-search.look-everywhere")) +
+          "</button>"
+        : "";
     const ask =
       noContent && typeof askAssistant === "function"
         ? '<button class="mw-btn mw-btn--ghost global-search-ask" type="button" data-global-search-ask>' +
@@ -353,7 +362,7 @@ export const createGlobalSearch = (host: SearchHost) => {
       results.innerHTML =
         waiting || incomplete
           ? retryButton
-          : '<p class="global-search-empty">' + escapeHtml(globalThis.t.text("workbench.global-search.no-matching-items")) + "</p>" + ask;
+          : '<p class="global-search-empty">' + escapeHtml(globalThis.t.text("workbench.global-search.no-matching-items")) + "</p>" + widen + ask;
       input.removeAttribute("aria-activedescendant");
       return;
     }
@@ -409,8 +418,8 @@ export const createGlobalSearch = (host: SearchHost) => {
           "</button>"
         : "") +
       // Tools matched but content did not: say so about content only, not as if nothing matched.
-      (ask
-        ? '<p class="global-search-empty">' + escapeHtml(globalThis.t.text("workbench.global-search.no-content-matches")) + "</p>" + ask
+      (ask || widen
+        ? '<p class="global-search-empty">' + escapeHtml(globalThis.t.text("workbench.global-search.no-content-matches")) + "</p>" + widen + ask
         : "");
     paintSelection();
     presentDrawn();
@@ -827,10 +836,8 @@ export const createGlobalSearch = (host: SearchHost) => {
     noteSearchActivity(500);
     resetQuery();
   });
-  scopeBar?.addEventListener("click", (event) => {
-    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-global-search-scope-option]");
-    if (!button || !scopes.includes(button.dataset.globalSearchScopeOption!)) return;
-    scope = button.dataset.globalSearchScopeOption!;
+  const chooseScope = (next: string) => {
+    scope = next;
     try {
       sessionStorage.setItem("molis-work:search-scope", scope);
     } catch {
@@ -838,6 +845,10 @@ export const createGlobalSearch = (host: SearchHost) => {
     }
     resetQuery();
     input.focus();
+  };
+  scopeBar?.addEventListener("click", (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLElement>("[data-global-search-scope-option]");
+    if (button && scopes.includes(button.dataset.globalSearchScopeOption!)) chooseScope(button.dataset.globalSearchScopeOption!);
   });
   const aim = (event: MouseEvent) => {
     const hit = (event.target as HTMLElement).closest<HTMLElement>("[data-global-search-hit]");
@@ -866,6 +877,11 @@ export const createGlobalSearch = (host: SearchHost) => {
     if ((event.target as HTMLElement).closest<HTMLElement>("[data-global-search-more]")) {
       event.preventDefault();
       void search(true);
+      return;
+    }
+    if ((event.target as HTMLElement).closest<HTMLElement>("[data-global-search-widen]")) {
+      event.preventDefault();
+      chooseScope("everywhere");
       return;
     }
     if ((event.target as HTMLElement).closest<HTMLElement>("[data-global-search-ask]")) {

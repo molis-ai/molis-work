@@ -16,6 +16,7 @@ import { createPluginWorkbench } from "./plugin-workbench.js";
 import { bindNavigation } from "./navigation-presentation.js";
 import { createBarMenus } from "./bar-menus.js";
 import { mountPluginPanel } from "./plugin-panel.js";
+import { trackWindowActive } from "./window-active.js";
 import { createBarTools } from "./bar-tools.js";
 import { mountDirectory } from "./directory-entry.js";
 import { mount as mountContext } from "../contextual/entry.js";
@@ -276,6 +277,7 @@ export function mountShell(ui: ShellUi) {
     startEntries: () => projectStarts,
   });
   createBarTools();
+  trackWindowActive();
   const directory = mountDirectory(page);
   // An object named by reference (an address written by objectLink, a result named on a card): its owner's reader says where it opens (the object-open action).
   const openObject = (subject: { kind: string; id: string }) =>

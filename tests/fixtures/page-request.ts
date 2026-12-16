@@ -13,3 +13,13 @@ export function pageRequest(ports: RequestPorts, createElement: (tag: string) =>
     setTimeout: (run, ms) => setTimeout(run, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
   return Object.assign(call, { text: view.text, show: view.show, toast: view.toast });
 }
+
+/**
+ * The failure view's `show` for a test whose fake page has no real elements: the words `createUiFailureView` would put in the target, a
+ * page's own `Error` in its words and anything else in the fallback (the view's controls, such as the diagnostic ID, are left out).
+ */
+export function showFailureWords(target: { textContent: string | null }, failure: unknown, fallback?: string): void {
+  const own = failure as { name?: unknown; message?: unknown } | null | undefined;
+  if (own?.name === "AbortError") { target.textContent = ""; return; }
+  target.textContent = own?.name === "Error" && typeof own.message === "string" && own.message ? own.message : fallback ?? "";
+}

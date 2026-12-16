@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -110,10 +111,7 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
     const open = (url: string) => { opened.push(url); };
     let url = "", click!: (event: unknown) => Promise<void>;
     const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
-      // The shared failure view (`createUiFailureView`): a page's own `Error` shows its words, anything else the fallback.
-      molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: (node: { textContent: string }, failure: unknown, fallback: string) => {
-        const own = failure as { name?: unknown; message?: unknown } | null;
-        node.textContent = own?.name === "Error" && typeof own.message === "string" && own.message ? own.message : fallback; } }),
+      molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: showFailureWords }),
       molisWorkOpenExternalUrl: external ? open : undefined };
     const card = assistantModule("connection", globals).createConnection({ thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
     const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };

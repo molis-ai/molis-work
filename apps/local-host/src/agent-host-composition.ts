@@ -100,6 +100,7 @@ export interface AgentHostComposition {
   readonly inference: PrologueInferenceClient;
   readonly savedHistory: Awaited<ReturnType<typeof createPrologueNodeAdapter>>["savedHistory"];
   mcpLibrary(): Promise<AgentMcpLibrary | undefined>;
+  holdExternalMcpTool: ReturnType<typeof createExternalMcpDirectory>["holdTool"];
   refreshExternalMcp(owner: AgentSkillOwner): Promise<void>;
   readonly agentHost: AgentHost;
   /** What `services.reviews` needs of the Agent runtime and the project's folders (batch 109-2); the runtime starts on first use. */
@@ -243,7 +244,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
@@ -485,10 +486,10 @@ async function startAuthority(
     actions: async (runtimeId, validate, session, skillRound, memory) => {
       const runtimeMemory = memory ? { plugin_id: pluginId, current_scene: memory.current_scene, class_restrictions: structuredClone(memory.class_restrictions) } : undefined;
       // `actor_id` selects the Agent's grants in this project. `principal` keeps the originating plugin, whose live permission decision
-      // must also allow every action. A read-only round sees only the project's read queries. The session is checked by the Host,
+      // must also allow every action. A read-only round admits project reads and registered Home MCP tools only. The session is checked by the Host,
       // never one read from the request or the tool input: it scopes what the tools write and who is recorded as author (`agent:<runtime>:<session>`).
       const source = reads || report ? scopedRoundHost(localHost, view => reads === true && view.operation === "query"
-        && view.action.effect === "read" && view.action.scope === "project") : localHost;
+        && view.action.effect === "read" && (view.action.scope === "project" || localHost.connectorMcp?.hasTool(view) === true)) : localHost;
       // `skill_round` is the Host's word about this round (§2.3): the grant resolution gets it, so the round's own reads of `system.skills` need
       // no separate 对外接入 grant, and the handler context gets it only on those calls. A tool call into any other
       // plugin's action never carries it, and nothing in the tool input can set it (S-skill-delegation §2.6). The round's memory scene and

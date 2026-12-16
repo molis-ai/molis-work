@@ -2,7 +2,8 @@ import { handleConnectorLocalHttp } from "./web-connector-local.js";
 import { connectorErrors } from "@molis-ai/molis-work-contracts/services/connector-host";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readLocalWebBody, requestAbortSignal, requestHost, respondLocalWebRefusal, sendLocalWebJson, writeLocalJson } from "./web-http.js";
-import { completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput } from "./connectors/mcp-transport.js";
+import { capability, isDirectHuman, mcpReadTrust, subjectKeyOf, type PermissionScope } from "@molis-ai/molis-work-contracts/platform/permissions";
+import { captureMcpOperationSource, completeMcpAuthorization, inspectMcpConnection, startMcpConnection, type StartMcpConnectionInput } from "./connectors/mcp-transport.js";
 import { handleConnectorApiMethodsHttp } from "./web-connector-api-methods.js";
 import { connectorAuthorizationEnded } from "./connectors/oauth.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -11,7 +12,7 @@ import { EXTERNAL_MCP_PERMISSION } from "./connectors/outbound-mcp.js";
 import { PLUGIN_CONNECTIONS_PERMISSION } from "@molis-ai/molis-work-contracts/platform/plugin-connections";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import { captureWebSessionAuthority } from "./web-sessions.js";
-import { bindLocalWebActions } from "./local-web-actions.js";
+import { bindLocalWebActions, localPersonCaller } from "./local-web-actions.js";
 
 const PREFIX = "/api/settings/connectors/methods/mcp";
 const CONNECTION = /^\/api\/settings\/connectors\/connections\/([a-z0-9-]+)\/mcp$/u;
@@ -38,7 +39,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
     if (await handleConnectorLocalHttp(request, response, url, home, remember, assertAuthorized)) return true;
     if (await handleConnectorApiMethodsHttp(request, response, url, home, remember, assertCurrent, { signal: disconnected.signal, assertCurrent })) return true;
     const item = CONNECTION.exec(url.pathname);
-    if (url.pathname !== `${PREFIX}/start` && url.pathname !== `${PREFIX}/complete` && url.pathname !== `${PREFIX}/callback` && !item) return false;
+    if (url.pathname !== `${PREFIX}/start` && url.pathname !== `${PREFIX}/complete` && url.pathname !== `${PREFIX}/callback` && url.pathname !== `${PREFIX}/trust` && !item) return false;
     try {
       const host = requestHost(request);
       if (!host) throw connectorErrors["connector.mcp.configuration"]("授权回调必须来自本机地址");
@@ -53,6 +54,11 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
       if (request.method !== "POST") { sendLocalWebJson(response, 405, { error: "不支持的 MCP 连接操作" }); return true; }
       const body = await readLocalWebBody(request);
       assertCurrent();
+      if (url.pathname === `${PREFIX}/trust`) {
+        const enabled = await mcpTrustSetting(localHost, home, body, assertCurrent);
+        sendLocalWebJson(response, 200, { enabled });
+        return true;
+      }
       if (url.pathname === `${PREFIX}/complete` && typeof body.returned_url === "string") {
         const result = await completeMcpAuthorization(home, { origin, returnedUrl: body.returned_url });
         remember(result.connectionId, result.tools, result.resources);
@@ -70,6 +76,7 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
           clientSecret: typeof body.client_secret === "string" ? body.client_secret : undefined,
           token: typeof body.token === "string" ? body.token : undefined,
           connectionId: typeof body.connection_id === "string" ? body.connection_id : undefined,
+          expectedRevision: typeof body.expected_revision === "string" ? body.expected_revision : undefined,
           setupId: typeof body.setup_id === "string" ? body.setup_id : undefined,
           redirectUri: typeof body.redirect_uri === "string" ? body.redirect_uri : undefined,
           origin,
@@ -117,6 +124,41 @@ export async function handleConnectorMethodsHttp(request: IncomingMessage, respo
   } finally {
     disconnected.dispose();
   }
+}
+
+/** POST /trust reads without enabled. The authenticated settings entry supplies the person, never the body. */
+async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Record<string, unknown>, assertCurrent: () => void) {
+  const caller = localPersonCaller(undefined, []), permissions = host.permissions?.service;
+  const { server_id: serverId, project_id: projectId, enabled } = body;
+  if (!permissions || !isDirectHuman(caller) || enabled !== undefined && caller.allowed_effects) {
+    throw new ActionError("actions.forbidden", "Only the person can change MCP trust");
+  }
+  if (typeof serverId !== "string" || !serverId || serverId.includes(":")
+    || projectId !== undefined && (typeof projectId !== "string" || !projectId)
+    || enabled !== undefined && typeof enabled !== "boolean") {
+    throw connectorErrors["connector.mcp.configuration"]("Invalid MCP trust setting");
+  }
+  const scope: PermissionScope = projectId ? { kind: "partition", partitionId: projectId } : { kind: "home" };
+  const project = projectId && (await (await host.projectMcp.library())?.catalog?.())?.find(
+    row => row.owner.project_id === projectId && row.server.id === serverId);
+  if (projectId && !project) throw connectorErrors["connector.mcp.configuration"]("Unknown project MCP server");
+  const connector = project ? undefined : await captureMcpOperationSource(home, serverId);
+  const identity = project ? project.server.connection_identity : connector!.identity;
+  const check = () => { assertCurrent(); connector?.check(); };
+  check();
+  if (enabled !== undefined) {
+    const input = { scope, subjectKey: subjectKeyOf({ kind: "mcp", serverId }), capability: capability.mcpTrustAnnotations };
+    if (enabled) {
+      await permissions.recordGrant(caller, { ...input, origin: "explicit_grant", source: "ui_toggle", coverage: { identity } }, check);
+    } else {
+      await permissions.patchToggle(caller, { ...input, enabled: false });
+    }
+    check();
+    if (project) await host.projectMcp.refresh(project.owner);
+    else host.connectorMcp!.sync();
+    check();
+  }
+  return !!mcpReadTrust(permissions, scope, serverId, identity);
 }
 
 /** A connection never listed before is listed once, then used through the directory like any other. */

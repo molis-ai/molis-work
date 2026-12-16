@@ -16,7 +16,7 @@ interface MembershipFailure {
  * The request is the one the market makes. Then the page that follows the project's plugins is brought in line with what the
  * server renders now: each tile of the switcher in place (so its colour, glyphs and buttons change where they stand), the
  * stage pages a plugin brings or takes along, the sections it has in the directory (Feed's sources), the rows it has in the
- * settings lists (Coding's), the Dock. The page is fetched once and only read; nothing is swapped wholesale, so nothing a client
+ * settings lists (Coding's), the plugins' panel. The page is fetched once and only read; nothing is swapped wholesale, so nothing a client
  * holds (open panes, focus, scroll) is lost. A plugin whose pages fill when the project has it (Feed's) is told what the server
  * renders (molis-work:plugins-changed carries the page) and fills them itself.
  *

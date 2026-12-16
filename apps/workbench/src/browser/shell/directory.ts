@@ -9,8 +9,8 @@ const ROWS = 60;
 
 /** One plugin's answer as the Host hands it on (`/api/directory/list`): its words resolved, or that it could not be read just now. */
 type Group =
-  | { plugin: string; unreadable?: false; sections: { title?: string; rows: DirectoryListRow[] }[]; more: number }
-  | { plugin: string; unreadable: true };
+  | { plugin: string; unreadable?: boolean; sections: { title?: string; rows: DirectoryListRow[] }[]; more: number }
+  | { plugin: string; unreadable: true; sections?: undefined };
 
 /**
  * The directory's words (decisions 101, 104): the project's home and the person's own plugins, then one group for each plugin a page of
@@ -32,10 +32,11 @@ export function mountDirectoryList(host: DirectoryListHost) {
 
   const mark = (row: DirectoryListRow) =>
     row.state
-      ? `<i class="mw-text-dir__state" data-state="${row.state}" role="img" aria-label="${t.text(row.state === "waiting" ? "workbench.work-line.waiting-for-you" : "workbench.directory.under-way")}"></i>`
+      ? `<i class="mw-text-dir__state" data-state="${row.state === "waiting" ? "waiting" : "running"}" role="img" aria-label="${t.text(row.state === "waiting" ? "workbench.work-line.waiting-for-you" : "workbench.directory.under-way")}"></i>`
       : "";
   const rowOf = (plugin: string, row: DirectoryListRow, current: boolean): TextDirectoryRow => ({
-    label: row.title,
+    // A row's name is the owner's; one it left empty still reads as a row.
+    label: row.title.trim() || t.text("workbench.index.untitled"),
     live: Boolean(row.state),
     current,
     mark: mark(row),
@@ -52,8 +53,9 @@ export function mountDirectoryList(host: DirectoryListHost) {
     const shown = groups.map((place): TextDirectoryGroup => {
       const answer = known.get(place.surface),
         rows: TextDirectoryRow[] = [];
+      // A read that failed says so above what was last known, with a way to try again.
       if (answer?.unreadable) rows.push({ label: t.text("workbench.directory.unreadable"), attrs: { "data-directory-retry": "" } });
-      else if (answer) {
+      if (answer?.sections) {
         for (const section of answer.sections) {
           if (section.title && section.rows.length) rows.push({ label: section.title, as: "heading" });
           rows.push(...section.rows.map((row) => rowOf(place.surface, row, front.plugin === place.surface && front.item === row.id)));
@@ -83,7 +85,7 @@ export function mountDirectoryList(host: DirectoryListHost) {
       for (const plugin of plugins) if (!groups.some((group) => group.plugin === plugin)) known.delete(plugin);
     } catch {
       if (signal.aborted) return;
-      for (const plugin of plugins) if (!known.has(plugin)) known.set(plugin, { plugin, unreadable: true });
+      for (const plugin of plugins) known.set(plugin, { ...(known.get(plugin) ?? { plugin }), unreadable: true } as Group);
     }
     draw();
   };

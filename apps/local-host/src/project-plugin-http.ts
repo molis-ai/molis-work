@@ -325,7 +325,7 @@ export async function handleInstalledPluginHttp(request: IncomingMessage, respon
     assertCurrent();
     const document = installedPluginPage({ home: options.homeDirectory, actorId: options.actorId ?? "web-user", projectId: options.projectId,
       prefix, release, scope: "project", running: current, selection: installedPageSelection(record, options.projectId, current, owner,
-        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface }  : undefined) });
+        side && viewId !== null ? { view_id: viewId, surface: side.mount.surface } : undefined) });
     if (projection) {
       sendLocalWebJson(response, 200, document);
       return true;

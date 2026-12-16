@@ -99,7 +99,7 @@ export function createNavigation(
     return openWorkbenchSurface(surface, itemId, title, directoryTabMode());
   };
 
-  /* Opening a plugin's place from any entry (the switcher, the Dock, a strip's plugin tab, ?openSurface=) is this one call, so
+  /* Opening a plugin's place from any entry (the plugins' panel, a directory group, a strip's plugin tab, ?openSurface=) is this one call, so
        no entry presses another's button (specs/product-flow-governance §4.6.2, 口径 8). The origin is the switcher's entry for it,
        when there is one: its place in the directory decides whether the directory column opens. */
   const openSurfaceEntry = (surface: string, origin: HTMLElement | null = null, clickEvent?: MouseEvent) => {

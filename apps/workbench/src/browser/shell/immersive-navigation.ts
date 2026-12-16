@@ -97,6 +97,9 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     toggle.focus({ preventScroll: true });
   });
   addEventListener("resize", place);
+  // The right column widened or narrowed by hand: the room the directory has changes with it.
+  const column = document.getElementById("side-panel");
+  if (column) new ResizeObserver(() => place()).observe(column);
   // A block that opens has what is under the floating list; the list steps back for it.
   document.addEventListener("molis:side-shown", (event) => {
     if ((event as CustomEvent<{ open: boolean }>).detail.open) hideDirectory();

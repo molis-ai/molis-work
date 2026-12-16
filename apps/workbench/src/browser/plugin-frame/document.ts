@@ -23,7 +23,7 @@ export function renderedFrameText(page: ParentNode, root: HTMLElement): string |
   const selectors = root.dataset.pluginContribution ? "[data-plugin-contribution]" : "[data-work-surface]";
   const keys = root.dataset.pluginContribution
     ? ["pluginOwner", "pluginContribution", "pluginSurface", "pluginSlot", "pluginProducer"] as const
-    : ["workSurface", "directoryPanel"] as const;
+    : ["workSurface"] as const;
   const matches = [...page.querySelectorAll<HTMLElement>(selectors)].filter(candidate =>
     !candidate.hasAttribute("data-pane-clone")
     && keys.every(key => candidate.dataset[key] === root.dataset[key]) && candidate.querySelector(":scope > script[data-plugin-document]"));

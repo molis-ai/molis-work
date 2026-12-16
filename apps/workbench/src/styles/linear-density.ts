@@ -16,7 +16,6 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench [data-tab-reorder-slot] { height: 26px; border-radius: 6px; }
   body.immersive-workbench .tab-item[data-pinned] { width: 28px; min-width: 28px; max-width: 28px; }
   body.immersive-workbench .tab-add-button { width: 26px; height: 26px; }
-  body.immersive-workbench .tab-pane-close { top: 4px; width: 22px; height: 26px; }
   body.immersive-workbench .immersive-plugin-stage > .desktop-work-surface:not(.plugin-stage-shell, .immersive-home) { padding: 16px clamp(14px, 3%, 28px); }
   body.immersive-workbench .immersive-plugin-stage > .plugin-stage-shell { padding: 0; overflow: hidden; }
   body.immersive-workbench .plugin-market-body { padding: 16px clamp(16px, 3%, 28px) 32px; }

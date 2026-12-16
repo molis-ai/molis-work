@@ -57,6 +57,9 @@ export function createLayout({ paintStrip, syncComposer, side, sideToggle, displ
   const changed = () => { if (!panel.hidden) paintLayout(); };
   window.addEventListener("resize", changed, { passive: true });
   document.addEventListener("molis:side-shown", changed);
+  // The person widens or narrows the right column: the conversation's room follows.
+  const column = document.getElementById("side-panel");
+  if (column) new ResizeObserver(changed).observe(column);
   island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("pointerdown", (event) => { if (!beside && display.drawerOpen && !sideToggle?.contains(event.target as Node)) { display.drawerOpen = false; paintLayout(); } });
   return { spacious, paintLayout, sideOpen };
 }

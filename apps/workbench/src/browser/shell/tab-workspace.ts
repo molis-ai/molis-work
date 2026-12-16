@@ -897,7 +897,8 @@ export function createTabWorkspace(host: TabHost) {
   const sidePane = createSidePane({
     ops,
     getState: () => state,
-    save: panes.persist,
+    // A block opened while one pane is shown alone ends that (settleSolo, in apply); otherwise only the layout is kept.
+    save: () => (state.solo ? panes.apply() : undefined, panes.persist()),
     remember: pluginGroups.keep,
     removed: removedPlugin,
     gone: goneRecord,

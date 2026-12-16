@@ -113,9 +113,9 @@ async function main() {
     const link = `[data-plugin-strip] [data-plugin-id="${id}"]`;
     if (!await evaluate(`!!document.querySelector(${JSON.stringify(link)})`)) return null;
     await evaluate(`window.__vux.longtasks.length = 0; window.__vux.events.length = 0;`);
-    // A plugin not kept in the Dock is reached through the switcher's list, as a person would.
+    // A plugin is reached through the plugins' panel, as a person would.
     const point = await evaluate(`(async () => { let el = document.querySelector(${JSON.stringify(link)});
-      if (!el.getClientRects().length) { document.querySelector('[data-plugin-picker-toggle]')?.click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); el = document.querySelector(${JSON.stringify(link)}); }
+      if (!el.getClientRects().length) { document.querySelector('[data-bar-menu=plugins]')?.click(); await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); el = document.querySelector(${JSON.stringify(link)}); }
       // The switcher opens with motion: measure where the entry comes to rest, or the press lands beside it.
       await Promise.all(document.getAnimations().filter(a => Number.isFinite(a.effect?.getComputedTiming().endTime)).map(a => a.finished.catch(() => {})));
       const box = el.getBoundingClientRect(), x = box.x + box.width / 2, y = box.y + box.height / 2;

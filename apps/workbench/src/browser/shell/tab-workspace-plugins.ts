@@ -161,7 +161,7 @@ export function createOpenings(
     workspace.surfaceShows.set(plugin, "page");
     if (had) workspace.places.notePlace();
   };
-  /* What is already open opens where it is (recall, PFG-24; §4.6.2 口径 8): every way of opening (the Dock, ＋, the switcher, a
+  /* What is already open opens where it is (recall, PFG-24; §4.6.2 口径 8): every way of opening (the plugins' panel, ＋, the directory, a
      link) ends here. Another pane holding it takes the focus, or the right side shows it, and the person hears where it went.
      Answers true when the right side took it, so the caller opens nothing more. */
   const recall = (plugin: string, itemId?: string) => {

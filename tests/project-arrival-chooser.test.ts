@@ -37,7 +37,7 @@ test("the chooser is the arrival frame: titlebar, stage, and the resident bar, o
   assert.ok(label && block?.split(">")[0]!.includes(`aria-label="${label}"`), "the tasks tool and block share an accessible name");
   assert.ok(tool?.includes('aria-pressed="false"'));
   assert.ok(block?.split("</section>")[0]!.includes('data-side-body="tasks"'));
-  assert.match(html, /<div class="workbench-bar arrival-bar" data-dock data-bar="chooser"/);
+  assert.match(html, /<div class="workbench-bar arrival-bar" data-bar="chooser"/);
   assert.match(html, /data-act="new" aria-label="新建项目"/, "a phone shows only the icon, so the link carries its name");
   assert.match(html, /data-assistant-island|mw-composer__input/, "the bar's centre is the assistant");
   assert.match(html, /<main class="arrival-stage" id="stage"><div class="stage-split chooser" data-view="chooser"/);

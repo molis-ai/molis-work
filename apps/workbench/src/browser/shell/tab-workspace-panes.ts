@@ -314,7 +314,7 @@ export function createPanes(
         workspace.exclusiveEl.hidden = true;
         [...workspace.exclusiveEl.children].forEach((child) => workspace.pool.append(child));
       }
-      // However the cover went away (a tab, the Dock, history), its category column goes with it.
+      // However the cover went away (a tab, the bar, history), its category column goes with it.
       workspace.places.leaveCoverDirectory();
       workspace.ops.normalizeLayout(workspace.state);
       // 独看 ends once the focus goes to another pane or the right side opens; the side it collapsed comes back.

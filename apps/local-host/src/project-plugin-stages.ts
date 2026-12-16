@@ -329,6 +329,7 @@ export async function readRuntimeStageData(state: ProjectPluginState, shown: rea
     views[key] = null;
     // The Home renderer uses this presence mark for installed packages and opens their own authorized page.
     if (!owner) continue;
+    // A stage whose declared surfaces do not hold together is left out here, before anything of it is read.
     try { stageSurfaceDescriptors(owner.entry.manifest, owner.view); }
     catch (error) { hostLog.warn("plugins", "stage_surface_invalid", error, { plugin_id: entry.manifest.plugin_uuid }); continue; }
     // A hidden stage needs no data. Open pages read from the pinned provider when their frame becomes visible.

@@ -281,7 +281,7 @@ declare global {
   interface Window { molisPluginFrames: typeof globalThis.molisPluginFrames }
   /** The bar's receivers (composer-parent.ts): the framed page in front that takes words, or none. */
   var molisBarReceivers: { front(): BarReceiver | null } | undefined;
-  /** Set by the bar (the Dock island's composer): told when the receiver in front may have changed. */
+  /** Set by the bar (the one input's composer): told when the receiver in front may have changed. */
   var molisBarReceiverChanged: (() => void) | undefined;
   var molisPlacement: {
     paintBar(slot: HTMLElement): Promise<void>;

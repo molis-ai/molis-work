@@ -1,7 +1,8 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionView, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectoryListSource, type DirectoryList, type DirectoryListInput, type DirectoryListRow } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
-import { actionErrorResponse } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorResponse, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { hostLog } from "./host-log.js";
 import { pluginTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { RunningPluginText, RunningRelease } from "./running-plugin-text.js";
 import { directoryWordResolver } from "./ui-text-provider.js";
@@ -12,6 +13,7 @@ import { responseAbortSignal } from "./web-entry-actions.js";
 export type WorkbenchDirectoryGroup = { readonly plugin: string; readonly sections: ReadonlyArray<{ readonly title?: string; readonly rows: readonly DirectoryListRow[] }>; readonly more: number }
   | { readonly plugin: string; readonly unreadable: true };
 
+const ROOM = 200;
 const ownerOf = (view: ActionView) => view.provider.plugin_id ?? view.provider.provider_id;
 
 /**
@@ -25,16 +27,19 @@ export async function handleWorkbenchDirectoryHttp(request: IncomingMessage, res
   try {
     const body = await readBody(request), signal = responseAbortSignal(response), client = actions(signal);
     const asked = Array.isArray(body.plugins) ? body.plugins.filter((id): id is string => typeof id === "string") : [];
-    const limit = typeof body.limit === "number" && Number.isSafeInteger(body.limit) && body.limit > 0 ? body.limit : 60;
+    // The directory has room for a few screens of rows; whatever a plugin answers is kept to it, the rest counted.
+    const limit = typeof body.limit === "number" && Number.isSafeInteger(body.limit) && body.limit > 0 ? Math.min(body.limit, ROOM) : ROOM;
     const sources = (await client.discover()).filter(view => isDirectoryListSource(view.action) && view.availability.available && asked.includes(ownerOf(view)));
     const groups = await Promise.all(sources.map(async (view): Promise<WorkbenchDirectoryGroup> => {
       const plugin = ownerOf(view);
       try {
-        const list = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, { limit });
-        return { plugin, more: list.more, sections: await wordsOf(view, list, running) };
+        const answer = await client.invoke<DirectoryListInput, DirectoryList>({ capability_id: view.capability_id, provider_id: view.provider.provider_id, operation: view.operation, action: view.action }, { limit });
+        const list = directoryList(answer.sections, limit);
+        return { plugin, more: answer.more + list.more, sections: await wordsOf(view, list, running) };
       } catch (error) {
         if (signal.aborted) throw error;
-        if (!(error instanceof ActionError)) throw error;
+        // One plugin that fails leaves the others be: its group says it could not be read, with a way to try again.
+        if (!(error instanceof ActionError)) hostLog.warn("plugins", "directory_list_failed", error, { plugin_id: plugin });
         return { plugin, unreadable: true };
       }
     }));

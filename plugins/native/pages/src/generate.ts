@@ -133,7 +133,8 @@ export async function generatePagesFromMaterials(stores: PagesStores, caller: Ge
       Object.assign(error, { message: EMPTY_DRAFT, text_key: generationWords.empty });
       failure = "empty";
     } else if (error instanceof ActionError && error.code === "pages.body_too_large") failure = "too_large";
-    else if (!(error instanceof Error)) failure = "failed";
+    // Any other failure is kept as one Pages says in words; its message stays for developers only.
+    else failure ??= "failed";
     const message = error instanceof Error ? error.message : "Document generation failed";
     try {
       const failed = await stores.write(caller, store => store.failGeneration(request, { failure, message, answer: answer?.flags }));

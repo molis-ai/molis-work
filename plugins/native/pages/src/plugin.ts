@@ -3,7 +3,7 @@ import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { pagesCollection } from "./replication.js";
 import { createPagesSyncContent } from "./sync-content.js";
 import { bindPluginActionRoute, projectRouteFields } from "@molis-ai/molis-work-plugin-sdk";
-import { ActionError, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, isSharedRefusalTextKey, type ActionAvailability, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDefinition, PluginMaterialsClient, PluginRouteRequest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pagesManifest } from "./manifest.js";
 import { createPagesActionHandlers, pagesActions, PAGES_SUBJECT_KIND, type PagesActionPorts } from "./actions.js";
@@ -110,7 +110,13 @@ async function prepareImport(materials: PluginMaterialsClient | undefined, files
     caller.signal?.throwIfAborted();
     // Read by its code, not its class: another copy of the contracts makes another class.
     const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(`Document reader refused the import (${code})`, { key: "pages.import.failed" });
+    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) {
+      // A reason the platform names in shared words (an encrypted or oversized file, say) reaches the person as it is; any other
+      // reads as Pages' own sentence.
+      const key = (error as { text_key?: unknown }).text_key;
+      if (typeof key === "string" && isSharedRefusalTextKey(key)) throw error;
+      throw pagesErrors.invalid(`Document reader refused the import (${code})`, { key: "pages.import.failed" });
+    }
     throw error;
   }
 }

@@ -38,6 +38,22 @@ export function platformRefusal<E extends object>(error: E): E {
   return error;
 }
 
+/**
+ * A platform service's client as a plugin is given it: what it refuses is the platform's own refusal (`platformRefusal`), so it keeps its
+ * words when the plugin lets it through. Only the Host wraps its own clients; a plugin cannot vouch for what it raises itself.
+ */
+export function platformClient<T extends object>(client: T): T {
+  const vouch = (error: unknown): unknown => error instanceof ActionError ? platformRefusal(error) : error;
+  const wrapped = Object.fromEntries(Object.entries(client).map(([name, value]) => [name, typeof value !== "function" ? value
+    : (...args: unknown[]) => {
+      try {
+        const result: unknown = value.apply(client, args);
+        return result instanceof Promise ? result.catch((error: unknown) => { throw vouch(error); }) : result;
+      } catch (error) { throw vouch(error); }
+    }]));
+  return Object.freeze(wrapped) as T;
+}
+
 /** `activation` is the running instance whose actions pass this door. */
 export function pluginRefusalDoor(textPrefix: string, activation: object): PluginRefusalDoor {
   const mayName = (key: unknown): boolean => typeof key !== "string" || pluginMayNameTextKey(key, textPrefix);

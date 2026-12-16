@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactOperations, pluginArtifactErrors, type PluginArtifactOperationsInput } from "@molis-ai/molis-work-module-artifacts";
-import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import type { CopyOutTypes } from "./artifact-type-registry.js";
 
 /** The 成果库 and process items of one open project, as the Host holds them; undefined while that project is not open. */
@@ -35,7 +35,7 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
     return { client, allows: copy ? copy.allows : () => true };
   };
   const refused = (): never => { throw pluginArtifactErrors.plugin_denied("Home plugins can only read project artifacts", { key: "common.error.forbidden" }); };
-  return Object.freeze<PluginArtifactClient>({
+  return platformClient<PluginArtifactClient>({
     // A version its producer did not mark reads as absent, as one of another project would.
     read: reference => {
       const { client, allows } = forCall(), record = client.read(reference);

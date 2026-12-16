@@ -88,6 +88,8 @@ export interface SentError {
  * The plugin's side only carries the ref; a ref it made up, or one sent back with other fields, finds nothing.
  */
 const platformRefs = new WeakMap<Error, string>();
+/** Shared with contracts' `PLATFORM_REFUSAL_REF` by the symbol registry: this module imports nothing. */
+const PLATFORM_REFUSAL_REF = Symbol.for("molis.work.platformRefusalRef");
 let issueRef: ((error: Error) => string | undefined) | undefined;
 let resolveRef: ((ref: string, sent: SentError) => Error | undefined) | undefined;
 export function platformErrorsAs(issue: (error: Error) => string | undefined, resolve: (ref: string, sent: SentError) => Error | undefined): void {
@@ -412,7 +414,10 @@ export function receiveError(sent: SentError): Error {
   const error = sent.code !== undefined ? coded(sent) : Object.assign(new Error(sent.message), { name: sent.name });
   if (sent.callback_id !== undefined) callbackIds.set(error, sent.callback_id);
   // Only the side that carries refs keeps one; the Host resolves its own or finds nothing.
-  if (typeof sent.platform_ref === "string" && !resolveRef) platformRefs.set(error, sent.platform_ref);
+  if (typeof sent.platform_ref === "string" && !resolveRef) {
+    platformRefs.set(error, sent.platform_ref);
+    Object.defineProperty(error, PLATFORM_REFUSAL_REF, { value: sent.platform_ref });
+  }
   return error;
 }
 

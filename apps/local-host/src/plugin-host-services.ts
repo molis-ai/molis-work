@@ -30,7 +30,7 @@ import {
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction, platformClient, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
@@ -380,7 +380,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
   const actions = pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) });
   const wiring = options.wiring;
-  const artifacts = artifactService.client;
+  const artifacts = platformClient(artifactService.client);
   return Object.freeze({ ...context,
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),
     project_id: options.project_id,
@@ -408,7 +408,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...sceneServices(options, manifest, context, assertActive),
       storage: options.privateStorageFor(context, manifest),
       artifacts,
-      ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: artifactService.process } : {}),
+      ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: platformClient(artifactService.process) } : {}),
       ...(parts.fixedVersions === undefined ? {} : { fixedVersions: parts.fixedVersions }),
       ui: ui.client,
       interaction: pluginInteraction,

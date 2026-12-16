@@ -13,6 +13,7 @@ import { installProducers } from "./fixtures/installed-producers.js";
 import { codingSessions, noEffect } from "./fixtures/coding-sessions.js";
 import { openTestShelfStore } from "./shelf-direct-actions.js";
 import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { pageText } from './fixtures/page-text.js';
 
 test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves edited copies on retry and saves the copy into project knowledge", async t => {
   const home = mkdtempSync(join(tmpdir(), "shelf-results-"));
@@ -110,7 +111,7 @@ test("SCC-03: Shelf lists and receives a genuine fixed Coding report, preserves 
   // The artifact owner refuses an unavailable version with its own code (W3-02-I25), and Shelf passes it on as the owner's.
   const unavailableRefusal=await request(path,{reference:{version_uuid:unavailableVersion.version_uuid},expected_fingerprint:priorUnavailable.body.fingerprint});
   refused(unavailableRefusal,'artifacts.plugin_incompatible');
-  assert.match(String(unavailableRefusal.body.error),/已失效/,'the person is told in words, not the reason token');
+  assert.equal(unavailableRefusal.body.error,pageText('zh')('workbench.artifacts.error.version-unavailable'),'the person is told in the artifact owner\'s words, not the reason token');
   assert.equal((await shelf.snapshot()).materials.length,before+1);
   library.artifacts.commands.archiveVersion({project_id:projectId,actor_id:'web-user',...reference});
   refused(await read(),'artifacts.plugin_incompatible'); refused(await request(path,confirmation),'artifacts.plugin_incompatible');

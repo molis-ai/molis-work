@@ -25,11 +25,10 @@ export const reportedTask = ({ title, outcome, origin }: Pick<import("./assistan
  * reader refuses any field a reference does not have, so nothing else rides on it.
  */
 export function savedFailure(error: unknown): AssistantWords {
-  const failure = assistantFailure(error);
-  const { text_key, text_args } = failure;
-  const own = text_key && (isSharedRefusalTextKey(text_key) || !refusingActivation(error) && text_key.startsWith("workbench."));
-  return { owner: "workbench", key: own ? text_key : ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)],
-    ...(own && text_args ? { args: textArgs(text_args) } : {}) };
+  const failure = assistantFailure(error), { text_key } = failure;
+  const own = text_key !== undefined && (isSharedRefusalTextKey(text_key) || !refusingActivation(error) && text_key.startsWith("workbench."));
+  return own ? { owner: "workbench", key: failure.text_key!, ...(failure.text_args ? { args: textArgs(failure.text_args) } : {}) }
+    : { owner: "workbench", key: ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)] };
 }
 
 export type SavedFailure = ReturnType<typeof savedFailure>;

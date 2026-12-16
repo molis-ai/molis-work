@@ -56,6 +56,13 @@ platformErrorsAs(error => {
   return refusingActivation(original) ? original : platformRefusal(original);
 });
 
+/** A route body a plugin answered with that names a Host refusal it was handed (`platform_ref`): that refusal, as the Host raised it. */
+export function restoredPlatformRefusal(body: unknown): ActionError | undefined {
+  if (!isRecord(body) || typeof body.platform_ref !== "string") return undefined;
+  const original = sentRefusals.get(body.platform_ref)?.deref();
+  return original && original.code === body.code ? original : undefined;
+}
+
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
 receiveErrorsAs(sent => {
   const textArgs = readTextArgs(sent.text_args);

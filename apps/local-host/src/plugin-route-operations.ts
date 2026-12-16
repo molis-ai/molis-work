@@ -16,7 +16,8 @@ import { answerPluginRouteStream } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
 import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { runningPluginText } from "./running-plugin-text.js";
-import { localizeWebErrorBody } from "./ui-error-words.js";
+import { localizeActionErrorResponse, localizeWebErrorBody, resolveActionErrorText } from "./ui-error-words.js";
+import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -47,6 +48,11 @@ interface RuntimePluginRouteControls {
   readBody?(request: IncomingMessage, maxBytes: number): Promise<unknown>;
   /** Ends this call (its `execution.signal`): a streamed route uses it when the plugin stops or its progress overflows. */
   stop?(): void;
+  /**
+   * The route is a platform module's (Shelf), not a plugin's: a refusal it passes on from another platform owner may answer in the Host's
+   * words. A plugin's route never may, since a plugin could name the Host's words for its own failure.
+   */
+  platformWords?: boolean;
 }
 
 /** A transport envelope, removed before the plugin's Action input is built. No business parameters decide authorship. */
@@ -248,7 +254,13 @@ export async function answerPluginRoute(target: RoutedInstallation, pluginId: st
       "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "no-store" });
     response.end(bytes);
   // A failure reads with the dictionary of the plugin that answered: its own words, or the platform's for its code; never its message.
-  } else writeLocalJson(response, result.status, withPluginInteraction(localizeWebErrorBody(result.status, result.body, undefined, words())));
+  // A Host refusal the plugin handed back as it was given reads as the Host raised it.
+  } else {
+    const restored = result.status >= 400 ? restoredPlatformRefusal(result.body) : undefined;
+    const body = restored ? localizeActionErrorResponse(restored).body : localizeWebErrorBody(result.status, result.body, undefined, words());
+    const hostWords = !restored && controls.platformWords && result.status >= 400 ? resolveActionErrorText(result.body) : null;
+    writeLocalJson(response, result.status, withPluginInteraction(hostWords !== null ? { ...(body as object), error: hostWords } : body));
+  }
   return true;
 }
 

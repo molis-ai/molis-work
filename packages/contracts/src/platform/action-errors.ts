@@ -62,6 +62,13 @@ export interface ActionErrorOptions {
 
 const ACTION_ERROR_BRAND = Symbol.for("molis.work.ActionError");
 
+/**
+ * On a Host refusal a plugin in another process was handed: the Host's ref for it (`extension-host/marshal.ts` sets it with the same
+ * registry key). A body the plugin answers with carries it as `platform_ref`, so the Host's exit can tell its own refusal by it and
+ * read the Host's words; the ref never leaves the Host.
+ */
+export const PLATFORM_REFUSAL_REF = Symbol.for("molis.work.platformRefusalRef");
+
 export class ActionError extends Error {
   // `declare`: no own field unless the error was given one, so a plain error stays `{ name, code, message }`.
   declare readonly kind?: ActionErrorKind;

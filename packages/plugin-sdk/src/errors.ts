@@ -1,5 +1,5 @@
 import { isRecord } from "./json-value.js";
-import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_CODE, PLATFORM_REFUSAL_REF, ACTION_ERROR_KIND_NAMES, ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
@@ -43,6 +43,8 @@ export interface ActionErrorBody {
   readonly recovery?: ActionRecovery;
   /** The Host's diagnostic number of the call, stamped by the Host's exits, never by this SDK. */
   readonly call_id?: string;
+  /** A Host refusal this plugin hands back as it was given (`PLATFORM_REFUSAL_REF`): the Host's exit reads it and removes it. */
+  readonly platform_ref?: string;
 }
 
 export interface ActionErrorBodyOptions {
@@ -118,6 +120,7 @@ export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions 
     ...(isRecord(failure.details) ? { details: { ...failure.details } } : {}),
     ...words,
     ...(isActionRecovery(failure.recovery) ? { recovery: failure.recovery } : {}),
+    ...(typeof (error as Record<symbol, unknown> | null)?.[PLATFORM_REFUSAL_REF] === "string" ? { platform_ref: (error as Record<symbol, string>)[PLATFORM_REFUSAL_REF] } : {}),
   };
 }
 

@@ -12,7 +12,7 @@ import { InstallLocks } from "./install-locks.js";
 import { recordInstallConsents, type PluginConsentLedger } from "./consent-ledger.js";
 import { pluginActionProvider, type PluginRuntimeActions } from "./action-provider.js";
 export { registerPluginOffHere } from "./action-provider.js";
-export { platformRefusal, refusalFromAvailability, refusingActivation } from "./plugin-refusal-door.js";
+export { platformClient, platformRefusal, refusalFromAvailability, refusingActivation } from "./plugin-refusal-door.js";
 import { outsidePluginAction } from "./action-scope.js";
 import { OfferedContributions } from "./offered-contributions.js";
 import { MemoryPluginRuntimeRepository } from "./memory-repository.js";

@@ -316,7 +316,8 @@ function bodyWords(record: Record<string, unknown>, status: number, locale: stri
 /** A `{ error, code?, ... }` HTTP error body in the reader's words; `reader` is the dictionary of the plugin whose route answered, when one did. */
 export function localizeWebErrorBody(status: number, value: unknown, localeOverride?: string | null, reader?: PluginTextReader | null): unknown {
   if (status < 400 || typeof value !== "object" || value === null || Array.isArray(value)) return value;
-  const record = value as Record<string, unknown>;
+  // A Host refusal's ref (`platform_ref`) is the Host's own; it never leaves (`restoredPlatformRefusal` reads it first).
+  const { platform_ref: _ref, ...record } = value as Record<string, unknown>;
   if (typeof record.error !== "string") return value;
   return { ...record, ...bodyWords(record, status, localeOverride ?? activeLocale() ?? pageLocale(), reader) };
 }

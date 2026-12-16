@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -97,7 +98,7 @@ test("a native run refuses a package the scan marked incomplete, by its mark and
     workspaces: async () => [{ workspace_id: "ws", canonical_path: home, realpath_verified: true, display_name: "Test" }], executable: () => "/known/codex", writable: async () => true });
   const input = { task: "Use it", workspace_id: "ws", request_id: "d1a2b3d4-4333-4222-b555-987654321014" };
   await assert.rejects(ports.launch(contentWith([{ ...skill, incomplete: true }]), input), (error: unknown) => error instanceof ActionError
-    && error.code === "characters.invalid" && error.text_key === "workbench.characters.error.incomplete" && error.text_args?.skills === skill.name);
+    && error.code === "characters.invalid" && error.text_key === "workbench.characters.error.incomplete" && isDeepStrictEqual(error.text_args?.skills, { kind: "list", items: [skill.name] }));
   assert.equal(spawned.length, 0);
   // Only reads like the scan's note: not marked, so it starts.
   await ports.launch(contentWith([{ ...skill, reason: "部分资源未读取，详见发现警告；使用前需在原生环境核对。" }]), input);

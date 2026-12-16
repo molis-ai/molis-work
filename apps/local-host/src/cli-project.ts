@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { existsSync, realpathSync } from "node:fs";
 import path from "node:path";
@@ -93,7 +92,7 @@ function catalogProjectNamed(home: string, wanted: string): { readonly project_i
   const matches = byId ? [byId] : projects.filter(project => project.display_name === wanted);
   if (matches.length === 0) throw new ActionError("actions.missing", "Project not found", { text_key: "workbench.cli.protocol-project-unknown", text_args: { project: wanted } });
   if (matches.length > 1) {
-    throw new ActionError("actions.subject_ambiguous", "Ambiguous project name", { text_key: "workbench.cli.protocol-project-ambiguous", text_args: { project: wanted, candidates: format.list.text(matches.map(project => project.project_id)) } });
+    throw new ActionError("actions.subject_ambiguous", "Ambiguous project name", { text_key: "workbench.cli.protocol-project-ambiguous", text_args: { project: wanted, candidates: { kind: "list", items: matches.map(project => project.project_id) } } });
   }
   return { project_id: matches[0]!.project_id, database_path: matches[0]!.database_path };
 }

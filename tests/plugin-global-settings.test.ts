@@ -1169,11 +1169,10 @@ test("P2-13: settings plugin-entries refusal (L549) and ambiguous settings slug 
       body: { plugin_id: pluginId, project_id: project.project_id, scope: "project", key: "k", layer: "project", change: { set: "x" }, expected_revision: "1", request_id: `refuse-${locale}` },
     });
     assert.equal(writeRefusal.status, 403);
-    const writeBody = await writeRefusal.json() as { code?: string; error?: string };
+    const writeBody = await writeRefusal.json() as { code?: string; error?: string; text_key?: string };
     assert.equal(writeBody.code, "actions.forbidden", `${locale}: plugin-page transport refusal returns structured error code`);
-    if (locale !== "zh") {
-      assert.equal(writeBody.error, messages["common.error.forbidden"], `${locale}: transport refusal localized from dictionary`);
-    }
+    assert.equal(writeBody.text_key, "workbench.plugin-page.error.access", `${locale}: the refusal names the plugin page's own words`);
+    assert.equal(writeBody.error, messages["workbench.plugin-page.error.access"], `${locale}: transport refusal localized from dictionary`);
 
     // L549 defense-in-depth route guard: a request already bound as a plugin page reaches refuseLocalWebRequest -> 403 host.request_refused localized across zh/en/ja.
     const req = new IncomingMessage(new Socket());

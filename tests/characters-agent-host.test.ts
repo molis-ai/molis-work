@@ -128,7 +128,7 @@ test("incompatible imported skills and other project scopes fail before a Run st
       skills: [{ id: "s", name: "special", description: "", path: "/tmp/config/s", compatibility: issue === "native" ? "native-only" : "portable",
         files: [{ path: "SKILL.md", encoding: "utf8", content: "skill" }] }] };
     await assert.rejects(f.host.start("probe", f.request, f.authority), issue === "native"
-      ? { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-incompatible", text_args: { skills: "special" } }
+      ? { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-incompatible", text_args: { skills: { kind: "list", items: ["special"] } } }
       : { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-project" });
     assert.equal(f.captured.length, 0);
   }

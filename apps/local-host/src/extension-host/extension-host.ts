@@ -26,6 +26,7 @@ import { encode, isAsyncRef, receiveErrorsAs, refOf, sendLifetimesAs } from "./m
 import { Peer, type CallScope } from "./peer.js";
 import type { CallMessage, FromWorker, ToExtensionHost } from "./protocol.js";
 import { isRecord } from "@molis-ai/molis-work-contracts/platform/json";
+import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * How long a plugin may leave the Host's main thread blocked on it without a word (no answer, no call back): the one wait this bounds is
@@ -42,13 +43,16 @@ const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as cons
 
 const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
-receiveErrorsAs(sent => new ActionError(sent.code!, sent.message, {
-  ...(sent.kind && kinds.has(sent.kind) ? { kind: sent.kind as ActionErrorKind } : {}),
-  ...(isRecord(sent.details) ? { details: sent.details } : {}),
-  ...(sent.text_key ? { text_key: sent.text_key } : {}),
-  ...(isRecord(sent.text_args) ? { text_args: sent.text_args as Record<string, string | number> } : {}),
-  ...(isActionRecovery(sent.recovery) ? { recovery: sent.recovery } : {}),
-}));
+receiveErrorsAs(sent => {
+  const textArgs = readTextArgs(sent.text_args);
+  return new ActionError(sent.code!, sent.message, {
+    ...(sent.kind && kinds.has(sent.kind) ? { kind: sent.kind as ActionErrorKind } : {}),
+    ...(isRecord(sent.details) ? { details: sent.details } : {}),
+    ...(sent.text_key ? { text_key: sent.text_key } : {}),
+    ...(textArgs ? { text_args: textArgs } : {}),
+    ...(isActionRecovery(sent.recovery) ? { recovery: sent.recovery } : {}),
+  });
+});
 
 sendDatabaseBridges();
 sendLifetimesAs(handleLifetime);

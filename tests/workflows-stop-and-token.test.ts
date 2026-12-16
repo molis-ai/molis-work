@@ -70,7 +70,7 @@ test("a run a judgment held back keeps its reason and verdict when it is read ag
     assert.equal(held.status, "stopped");
     assert.equal(held.stopped.from, 0);
     assert.equal(held.stopped.verdict.choice, "skip");
-    assert.match(held.stopped.reason, /skip/);
+    assert.equal(held.stopped.reason, "judgment");
     assert.deepEqual(state.received, [], "held content reaches nothing");
 
     // The reason and the rule's answer are recorded on the step that was held back, and only there.

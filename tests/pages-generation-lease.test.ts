@@ -60,7 +60,7 @@ test("releasing a reopened Home attempt cannot release the same request in anoth
   } finally { reopened.close(); second.close(); }
 });
 
-test("Pages renders its own generation failures on read and keeps an identical external message literal", async t => {
+test("Pages renders its own generation failures on read and never shows an external message, even one spelled like its own words", async t => {
   const home = mkdtempSync(join(tmpdir(), "pages-generation-language-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const store = openPagesStore(home, record.project_id);
@@ -86,7 +86,7 @@ test("Pages renders its own generation failures on read and keeps an identical e
       const word = pageText(locale, "pages");
       const receipts = withPagePacks(locale, [shippedPagePack("pages", locale)], () => reopened.generations().items);
       assert.deepEqual(Object.fromEntries(receipts.map(row => [row.request_id, row.error])), {
-        "no-model": word("pages.generate.missing-model"), interrupted: word("pages.generate.interrupted"), external,
+        "no-model": word("pages.generate.missing-model"), interrupted: word("pages.generate.interrupted"), external: word("pages.editor.could-not-write"),
         "too-large": word("pages.error.body-too-large", { limit: 1_500_000 }),
       });
       assert.ok(receipts.every(row => row.status === "failed" && !row.document_id && row.instructions === record.instructions && !("text_key" in row) && !("failure" in row)));

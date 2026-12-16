@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantErrors } from "./assistant-errors.js";
 import { workPartition } from "./assistant-service-shared.js";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -225,7 +224,7 @@ export class AssistantOffers {
       if (reason !== "invalid") return REFUSALS[reason]();
       const questions = card.missing.filter(item => !values[item.field]).map(item => item.question);
       if (questions.length && Object.keys(values).every(field => card.editable.includes(field) || card.missing.some(item => item.field === field)))
-        return assistantErrors.invalid("Card answers missing", { key: "workbench.assistant.error.card-questions", args: { questions: format.list.text(questions) } });
+        return assistantErrors.invalid("Card answers missing", { key: "workbench.assistant.error.card-questions", args: { questions: { kind: "list", items: questions } } });
       return assistantErrors.invalid("Card field cannot be changed", { key: "workbench.assistant.error.card-fields" });
     };
     const storeFor = (assertCurrent?: () => void) => {

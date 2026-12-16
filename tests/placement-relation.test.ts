@@ -201,7 +201,7 @@ test("RAC-639 two providers declaring a relation onto the same kind in one direc
   // Both provider ids stay in the details. The person sees their names in a localized list.
   await assert.rejects(serviceOver(t, directory(both, calls)).attachTargets("q4", NOTE), {
     code: "placement.relation_ambiguous", details: { relation: "topic", providers },
-    text_args: { providers: new Intl.ListFormat("zh", { style: "narrow", type: "conjunction" }).format(titles) },
+    text_args: { providers: { kind: "list", items: titles } },
   });
   // A second provider that is not enabled here is not a competitor: the enabled one keeps the relation alone.
   const disabled = [...owner("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", FIVE), ...owner("a36a3beb-3382-44f1-ada6-9e3afdbb06ae", "topic", FIVE, FIVE), reader("36c0caec-8f06-4e7a-b6a8-e3842d06334e", "note"), reader("d0b39fa6-fa2b-4c6d-aec1-a2f880b55c87", "topic", "话题")];

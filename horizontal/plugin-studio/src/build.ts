@@ -6,6 +6,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "nod
 import { fileURLToPath } from "node:url";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { manifestAdvisories, manifestSvgIconPaths, parseJson, type ManifestAdvisory } from "@molis-ai/molis-work-plugin-sdk";
 import { build, type Message, type Plugin } from "esbuild";
 import { studioErrors } from "./errors.js";
@@ -41,7 +42,7 @@ export type StudioBuildCode =
 export interface StudioBuildMessage { code: StudioBuildCode; file?: string; line?: number; text: string }
 
 /** Refusals in the saved report have no rendered text. The build action resolves them in the caller's language. */
-type StudioBuildFailure = Omit<StudioBuildMessage, "text"> & { text_key: string; text_args?: Readonly<Record<string, string | number>> };
+type StudioBuildFailure = Omit<StudioBuildMessage, "text"> & { text_key: string; text_args?: TextArgs };
 
 export interface StudioBuildResult<Failure = StudioBuildFailure> {
   ok: boolean;

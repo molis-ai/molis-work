@@ -146,7 +146,11 @@ test("Host uses configured model transport and never fabricates text on failure"
   const complete = hostCompleteText({ env: { MINIMAX_API_KEY: "test-key" }, resolveInference: async () => ({ completeTextResult: async (input: {model:string}) => { assert.equal(input.model, "MiniMax-M3"); return { value: "真实接口形状", configuredModel: input.model, state: "completed", run_ref: { kind: "run", id: "fixture", revision: 1 }, reportedModels: [], usage: [] }; } }) as never });
   assert.equal(await complete!("input"), "真实接口形状");
   const failed = hostCompleteText({ env: { MINIMAX_API_KEY: "test-key" }, resolveInference: async () => ({ completeTextResult: async () => { throw Object.assign(new Error("private error"), { status: 500 }); } }) as never });
-  await assert.rejects(failed!("input"), /模型返回 500/);
+  await assert.rejects(failed!("input"), (error: unknown) => {
+    assert.partialDeepStrictEqual({ ...(error as object) }, { code: "model_provider.provider_failed", text_key: "common.error.model-unavailable", recovery: "retry", status: 500 });
+    assert.doesNotMatch(String((error as Error).message), /private error/, "the provider's own words stay out of the failure");
+    return true;
+  });
   assert.equal(hostCompleteText({ env: {} }), undefined);
   assert.equal(typeof assistantModule("island").createAssistant, "function");
   assert.equal(typeof new Function("return (" + inboxWorkbench.clientFactory! + ")")(), "function", "the registered Inbox owner factory parses");

@@ -1,5 +1,6 @@
 import { isRecord, type SettingsWriteReceipt } from "@molis-ai/molis-work-plugin-sdk";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { readTextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { shelfPreferenceKey, type ShelfPreferenceKey } from "./preference-keys.js";
 import type { ShelfClipboardRecord, ShelfDeviceSettings, ShelfItemRecord, ShelfJobRecord } from './contract.js';
 import { defaultShelfDeviceSettings, isCurrentShelfSettings } from './settings.js';
@@ -53,7 +54,7 @@ function validFailure(value: unknown): boolean {
   return value === null || (isRecord(value) && typeof value.code === "string"
     && (value.text_key === undefined || typeof value.text_key === "string")
     && (value.text_args === undefined || (isRecord(value.text_args)
-      && Object.values(value.text_args).every(arg => typeof arg === "string" || typeof arg === "number"))));
+      && Object.keys(readTextArgs(value.text_args) ?? {}).length === Object.keys(value.text_args).length)));
 }
 export function readCurrentCatalog(value: unknown): CatalogFile {
   const raw = value as Partial<CatalogFile> | null;

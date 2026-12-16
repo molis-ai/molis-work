@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ACCEPTANCE_PROVIDER_ID, acceptanceActions as acceptanceContract, type AcceptanceView } from "@molis-ai/molis-work-contracts/modules/acceptance";
 import { ActionError, pinProvider, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentDelegatedAcceptance, AgentDelivery, AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -65,7 +64,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
     const subject = acceptanceSubjectOf(now), before = (await port.invoke(acceptanceActions.read, { subjects: [subject] })).views[0]!;
     const ids = new Set(before.requirements.map(item => item.id));
     const unknown = [...input.checks.map(check => check.requirement_id), ...(input.touched ?? [])].find(id => !ids.has(id));
-    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", "Delivery names an unknown requirement", { key: "workbench.assistant.error.requirement-missing", args: { item: unknown, items: format.list.text([...ids]) } });
+    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", "Delivery names an unknown requirement", { key: "workbench.assistant.error.requirement-missing", args: { item: unknown, items: { kind: "list", items: [...ids] } } });
     if (before.round && !input.touched) throw delegationError("invalid", "deliveryTouched", "Follow-up delivery lacks changed requirements", { key: "workbench.assistant.error.delivery-changes" });
     // A requirement this round did not touch keeps what was found and decided on the version it stands on: a check of it against
     // the new version would only read as out of date.

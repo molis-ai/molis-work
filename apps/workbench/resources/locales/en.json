@@ -10131,7 +10131,7 @@
     "workbench.web.error.cloud-recycle": "The project trash is only available in cloud spaces.",
     "workbench.web.error.copy-pending": "The project is still being copied. It can’t be trashed or restored yet.",
     "workbench.web.error.search-query": "Enter what you want to search for on the web.",
-    "workbench.web.error.assets": "The page couldn’t load. Refresh it and try again.",
+    "workbench.web.error.page-load": "The page couldn’t load. Refresh it and try again.",
     "workbench.web.error.catalog-project": "The selected project couldn’t be found. Return to the capability library and choose again.",
     "workbench.web.error.confirm-plan": "Review the plan and choose whether to continue.",
     "workbench.web.error.connection-missing": "This project connection couldn’t be found. Check the connection settings.",

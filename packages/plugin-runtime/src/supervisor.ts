@@ -1,6 +1,7 @@
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { currentPluginInstance } from "./supervisor-instance.js";
 import type {
   PluginContribution,
@@ -92,7 +93,7 @@ export interface PluginSupervisorState {
   /** Stable code for a failed or blocked Plugin. Null while it is healthy. */
   code: string | null;
   text_key?: string;
-  text_args?: Readonly<Record<string, string | number>>;
+  text_args?: TextArgs;
   /** Resolved at read time when a UI language is active. Never retained by the supervisor. */
   message: string | null;
   /** Safe numeric store-version mismatch fields (`found`, `expected`, `recorded_version`, `declared_version`), never paths or raw error strings. */

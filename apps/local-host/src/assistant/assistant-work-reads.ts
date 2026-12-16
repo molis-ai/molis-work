@@ -1,7 +1,7 @@
 import { assistantWords, reportedTask, scheduledMessage } from "./assistant-saved-text.js";
 import { readWorkbenchRef, readWorkbenchText } from "../ui-error-words.js";
 import type { RelatedInput } from "./assistant-action-schema.js";
-import { format, textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { textArgs, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AssistantMethodSelection } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { SkillCatalogEntry, SkillPick, SkillBodyReadResult, SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
@@ -236,7 +236,7 @@ export class AssistantWorkReads {
     }]);
     if (refused.length) {
       const skills = refused.map(({ name, reason }) => readWorkbenchText(SKILL_REFUSALS[reason], undefined, textArgs({ name })));
-      throw assistantErrors.invalid("Selected skills unavailable", { key: "workbench.assistant.error.skills-unavailable", args: { skills: format.list.text(skills) } },
+      throw assistantErrors.invalid("Selected skills unavailable", { key: "workbench.assistant.error.skills-unavailable", args: { skills: { kind: "list", items: skills } } },
         { refused });
     }
     const skills = results.filter(result => result.ok);

@@ -133,8 +133,10 @@ test("BLIND-15 v1 --project names a project of the Home by id or name, and a nam
       assert.equal(error.code, "actions.subject_ambiguous");
       assert.equal(error.text_key, "workbench.cli.protocol-project-ambiguous");
       assert.equal(error.text_args?.project, "同名");
-      const candidates = error.text_args?.candidates;
-      return typeof candidates === "string" && candidates.includes(twinA!.project_id) && candidates.includes(twinB!.project_id);
+      const candidates = error.text_args?.candidates as { kind?: string; items?: readonly string[] } | undefined;
+      assert.equal(candidates?.kind, "list");
+      assert.deepEqual([...candidates?.items ?? []].sort(), [twinA!.project_id, twinB!.project_id].sort(), "each project of that name is named by its id");
+      return true;
     });
     await assert.rejects(run("--project", "没有这个"), {
       code: "actions.missing", text_key: "workbench.cli.protocol-project-unknown", text_args: { project: "没有这个" },

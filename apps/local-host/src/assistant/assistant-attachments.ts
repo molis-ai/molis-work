@@ -1,7 +1,6 @@
 export { OFFICE_ARCHIVE_LIMITS, type OfficeArchiveLimits } from "../office-archive-limits.js";
 import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, type AssistantMaterial, type AssistantMaterialText } from "@molis-ai/molis-work-contracts/services/assistant";
 import { materialTypeOf, type MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { randomUUID } from "node:crypto";
 import { assistantErrors } from "./assistant-errors.js";
 import { checkHeldImages, checkMaterials } from "./assistant-send-materials.js";
@@ -141,7 +140,7 @@ export class AssistantMaterialAccess {
       await letGo();
       const issues = attached.text?.issues.slice(0, 2);
       if (issues?.length) throw assistantErrors.invalid("Attachment extraction reported issues", {
-        key: "workbench.assistant.error.file-issues", args: { title: name, issues: format.list.text(issues) },
+        key: "workbench.assistant.error.file-issues", args: { title: name, issues: { kind: "list", items: issues } },
       });
       throw assistantErrors.invalid("No text extracted from attachment", { key: "workbench.assistant.error.file-empty", args: { title: name } });
     }

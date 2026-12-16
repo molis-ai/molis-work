@@ -117,6 +117,8 @@
     "workflows.handoff.judgment-hold-choice": "The result “{choice}” is outside the allowed results, so nothing was handed over.",
     "workflows.handoff.judgment-hold-no-choice": "The result “None” is outside the allowed results, so nothing was handed over.",
     "workflows.handoff.judgment-hold-review": "This judgment needs a person’s confirmation. Nothing was handed over.",
+    "workflows.handoff.stopped-unconfirmed": "The workflow stopped. This step was sent, but its result isn’t confirmed yet. Check the destination; it won’t be sent again automatically.",
+    "workflows.handoff.stopped-returned": "The workflow stopped. This step returned a result, which is kept. It won’t go on to the next station.",
     "workflows.handoff.kept": "Another AI result for this step, not handed on",
     "workflows.handoff.retry-station": "Try this step again",
     "workflows.handoff.retry-station-hint": "Once the content is ready, you can judge it again. If it passes, it goes to the next station.",

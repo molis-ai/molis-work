@@ -11,7 +11,6 @@ import { createPagesLandingHandlers, definePagesLandingActions } from "./landing
 import { assertPagesBodySize } from "./document.js";
 import { blocksFromMarkdown } from "./paste-markdown.js";
 import { exceedsCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pagesErrors } from "./error.js";
 import { PAGES_ARTIFACT_TYPE_ID, PAGES_ARTIFACT_SCHEMA_VERSION, PAGES_PLUGIN_ID, type PagesBody, type PagesFolder, type PagesRecord, type PagesGenerationRecord } from "./contract.js";
 import type { PagesAiResult } from "./ai.js";
@@ -229,7 +228,7 @@ async function diffFixedVersions(ports: PagesActionPorts, input: InferActionInpu
 function continuedFiles(file: ReturnType<typeof importedDocumentFile>): PagesImportFile[] {
   if (!file || !(file.stored ? file.text?.trim() : materialFormatOf(file.filename)?.document)) {
     throw pagesErrors.unsupported("No readable document in the imported version", {
-      key: "pages.error.version-unsupported", args: { formats: format.list.text(documentExtensions) },
+      key: "pages.error.version-unsupported", args: { formats: { kind: "list", items: documentExtensions } },
     });
   }
   return [file.stored ? { name: file.filename.replace(/\.[^.]*$/u, "") + ".md", data: Buffer.from(file.text!, "utf8").toString("base64") }
@@ -436,7 +435,7 @@ function written<T extends PagesCreate | PagesUpdate>(input: T, caller: ActionCa
   try { pagesSchema.nodeFromJSON(rest.body).check(); }
   catch {
     const names = Object.keys(pagesSchema.nodes).filter(name => name !== "doc" && name !== "text");
-    throw pagesErrors.invalid(`Invalid body. Use markdown or these nodes: ${format.list.text(names)}`, { key: "pages.error.body-format" });
+    throw pagesErrors.invalid(`Invalid body. Use markdown or these nodes: ${names.join(", ")}`, { key: "pages.error.body-format" });
   }
   return rest;
 }

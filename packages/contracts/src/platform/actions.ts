@@ -16,7 +16,7 @@ import type { ActionExecutionPolicy } from "./action-execution.js";
 import type { ActionDelegationDeclaration } from "./action-delegation.js";
 import type { ActionDelegationSource, ActionPersonEntry } from "./action-source.js";
 export { delegationPersonEntry } from "./action-source.js";
-import type { OwnedTextRef, TextRef, UiLanguageTag } from "./ui-text.js";
+import type { OwnedTextRef, TextArgs, TextRef, UiLanguageTag } from "./ui-text.js";
 import type { ActionResultView } from "./action-result.js";
 import type { SubjectOfferChoice } from "./action-offers.js";
 export * from "./background-tasks.js";
@@ -600,7 +600,7 @@ export type ActionAvailability = { readonly available: true } | {
    * page shows `text_key` through `t()` when there is one, and the Kernel carries both onto the `ActionError` it raises from this refusal.
    */
   readonly text_key?: string;
-  readonly text_args?: Readonly<Record<string, string | number>>;
+  readonly text_args?: TextArgs;
 };
 
 /** Single conversion from an unavailable `ActionAvailability` to an `ActionError`, preserving `kind`, `text_key`, and `text_args`. */

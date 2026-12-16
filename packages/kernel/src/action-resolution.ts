@@ -1,6 +1,7 @@
 import { ActionError, actionErrorFromAvailability, type ActionAvailability, type ActionErrorKind, type ActionProvider } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { compareCodeUnits } from "@molis-ai/molis-work-contracts/platform/json";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /**
  * The one answer to "which registration does this reference mean" (batch 113 W1-f). Several providers may register the same
@@ -18,7 +19,7 @@ export interface ActionCandidate {
 export type ActionResolution =
   | { readonly kind: "found"; readonly descriptor: HostCapabilityDescriptor }
   | { readonly kind: "ambiguous"; readonly candidates: readonly ActionCandidate[] }
-  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: Readonly<Record<string, string | number>> };
+  | { readonly kind: "refused"; readonly code: string; readonly reason: string; readonly error_kind?: ActionErrorKind; readonly text_key?: string; readonly text_args?: TextArgs };
 
 export interface ActionResolutionSource {
   /** Every registration with this exact identity and version, in any project. */

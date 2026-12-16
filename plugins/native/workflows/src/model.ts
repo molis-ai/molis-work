@@ -135,9 +135,13 @@ export interface WorkflowVerdict {
 export type WorkflowStepStatus = "pending" | "current" | "done";
 
 /** Why a judgment held this step's content back. The step keeps it, so the run reads the same after a reload. */
+/** Why a step holds the run: a judgment kept the content back (its `verdict` says how), the person stopped the run while a dispatched
+ * station's result was unconfirmed, or after the station had returned a real result. The page words it; no sentence is stored. */
+export type WorkflowHoldReason = "judgment" | "unconfirmed" | "returned";
+
 export interface WorkflowHold {
   readonly at: string;
-  readonly reason: string;
+  readonly reason: WorkflowHoldReason;
   readonly verdict?: WorkflowVerdict;
 }
 
@@ -275,7 +279,7 @@ export interface WorkflowInstance {
   readonly chain: WorkflowChain;
   readonly steps: readonly WorkflowStep[];
   /** Why a run stopped before its last station, when a judgment held the content back. Read from the held step, never stored apart from it. */
-  readonly stopped?: { readonly at: string; readonly from: number; readonly reason: string; readonly verdict?: WorkflowVerdict };
+  readonly stopped?: { readonly at: string; readonly from: number; readonly reason: WorkflowHoldReason; readonly verdict?: WorkflowVerdict };
   readonly created_at: string;
   readonly updated_at: string;
 }

@@ -99,7 +99,8 @@ function handoffBox(page: WorkflowsPage, run: Run, index: number) {
           ? uiText.text("workflows.handoff.judgment-hold-review")
           : verdict.choice === null ? uiText.text("workflows.handoff.judgment-hold-no-choice")
             : uiText.text("workflows.handoff.judgment-hold-choice", { choice: verdict.choice })) : "";
-        const note = `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span translate="no">${esc(reason)}</span>`}</span></p>`;
+        const stoppedWords = esc(uiText.text(reason === "unconfirmed" ? "workflows.handoff.stopped-unconfirmed" : "workflows.handoff.stopped-returned"));
+        const note = `<p class="wf-handoff__note is-held">${ico("pause")}<span>${verdict ? `<span>${explanation}</span> · ${verdictHtml(verdict)}` : `<span>${stoppedWords}</span>`}</span></p>`;
         // A judgment's own hold: the person may run that station's judgment again (`workflows.instances.retry`).
         if (chain.links[index]?.kind !== "judgment" || step.pending) return note;
         const busy = ui.busy && ui.busy.index === index;

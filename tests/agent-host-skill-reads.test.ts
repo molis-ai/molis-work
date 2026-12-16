@@ -1,4 +1,4 @@
-import { format, installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { installTextForTest, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -216,10 +216,10 @@ test("SKL-16: two Skills that cannot be read are both said, each with its reason
     : skill.skill_id === "skill-2" ? { ok: false, ref: skill, reason: "connection_missing", detail: "Google Calendar" } : body(skill));
   await assert.rejects(host.start("probe", startRequest([ref(1), ref(2), ref(3)]), { manifest, authorizedDirectories: [DIRECTORY], skillCatalog: catalog }),
     { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-refused",
-      text_args: { skills: format.list.text([
+      text_args: { skills: { kind: "list", items: [
         uiText.text("workbench.agent-host.error.skill-off", { name: "skill-1" }),
         uiText.text("workbench.agent-host.error.skill-service", { name: "skill-2", service: "Google Calendar" }),
-      ]) } }, "the list gives both reasons and the service, and leaves out the readable skill");
+      ] } } }, "the list gives both reasons and the service, and leaves out the readable skill");
   assert.equal(seen.length, 0, "the Runtime never starts");
 });
 

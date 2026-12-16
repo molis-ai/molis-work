@@ -1,7 +1,7 @@
 import { syncErrorKey } from "./sync-error-keys.js";
 import { isActionRecovery, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
-import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
+import { readTextArgs, type OwnedTextRef, type TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
 import { MODEL_FAILURE_TEXT_KEYS, modelFailureRecovery, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { actionErrorResponse, isRecord, syncReasonText, type ActionErrorBody } from "@molis-ai/molis-work-plugin-sdk";
@@ -336,14 +336,8 @@ function workbenchHasKey(key: string): boolean {
 }
 
 function actionErrorTextArgs(raw: unknown): TextArg[] | undefined {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
-  const entries: Record<string, string | number> = {};
-  for (const [name, value] of Object.entries(raw as Record<string, unknown>)) {
-    if (typeof value === "string" || typeof value === "number") {
-      entries[name] = value;
-    }
-  }
-  return Object.keys(entries).length ? textArgs(entries) : undefined;
+  const args = readTextArgs(raw);
+  return args ? textArgs(args) : undefined;
 }
 
 /** A route response body carries no trusted owner, so it can name only shared refusal words. */

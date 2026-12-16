@@ -177,7 +177,7 @@ function desiredClaudeEntry(desired: DesiredConnection): Record<string, unknown>
 
 function inspectClaudeConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
   if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
-  const root = parseJsonObject(contents, "Claude Code");
+  const root = parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["claude-code"]);
   const servers = objectOrEmpty(root.mcpServers);
   const entry = servers["molis-work"];
   if (entry == null) {
@@ -194,14 +194,14 @@ function inspectClaudeConfig(contents: string | null, desired: DesiredConnection
 }
 
 function connectClaudeConfig(contents: string | null, desired: DesiredConnection): string {
-  const root = contents == null ? {} : parseJsonObject(contents, "Claude Code");
+  const root = contents == null ? {} : parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["claude-code"]);
   const servers: Record<string, unknown> = { ...objectOrEmpty(root.mcpServers), "molis-work": desiredClaudeEntry(desired) };
   return replaceTopLevelJsonProperty(contents, root, "mcpServers", servers);
 }
 
 function removeClaudeConfig(contents: string | null): string | null {
   if (contents == null) return null;
-  const root = parseJsonObject(contents, "Claude Code");
+  const root = parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["claude-code"]);
   const servers = { ...objectOrEmpty(root.mcpServers) };
   delete servers["molis-work"];
   return replaceTopLevelJsonProperty(contents, root, "mcpServers", servers);
@@ -223,7 +223,7 @@ function desiredOpenCodeEntry(desired: DesiredConnection): Record<string, unknow
 
 function inspectOpenCodeConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
   if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
-  const root = parseJsoncObject(contents, "OpenCode");
+  const root = parseJsoncObject(contents, RUNTIME_DISPLAY_NAMES.opencode);
   const mcpServers = objectOrEmpty(root.mcp);
   const entry = mcpServers["molis-work"];
   if (entry == null) {
@@ -242,13 +242,13 @@ function inspectOpenCodeConfig(contents: string | null, desired: DesiredConnecti
 function connectOpenCodeConfig(contents: string | null, desired: DesiredConnection): string {
   const root = contents == null
     ? { $schema: "https://opencode.ai/config.json" }
-    : parseJsoncObject(contents, "OpenCode");
+    : parseJsoncObject(contents, RUNTIME_DISPLAY_NAMES.opencode);
   return editJsoncEntry(contents, root, "mcp", "molis-work", desiredOpenCodeEntry(desired));
 }
 
 function removeOpenCodeConfig(contents: string | null): string | null {
   if (contents == null) return null;
-  const root = parseJsoncObject(contents, "OpenCode");
+  const root = parseJsoncObject(contents, RUNTIME_DISPLAY_NAMES.opencode);
   return editJsoncEntry(contents, root, "mcp", "molis-work");
 }
 
@@ -268,7 +268,7 @@ function desiredPiEntry(desired: DesiredConnection): Record<string, unknown> {
 
 function inspectPiConfig(contents: string | null, desired: DesiredConnection): ConfigInspection {
   if (contents == null) return { state: "absent", summary: "未配置 Molis Work MCP", entryFingerprint: null };
-  const root = parseJsonObject(contents, "Pi Agent");
+  const root = parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["pi-agent"]);
   const servers = objectOrEmpty(root.mcpServers);
   const entry = servers["molis-work"];
   if (entry == null) {
@@ -285,14 +285,14 @@ function inspectPiConfig(contents: string | null, desired: DesiredConnection): C
 }
 
 function connectPiConfig(contents: string | null, desired: DesiredConnection): string {
-  const root = contents == null ? {} : parseJsonObject(contents, "Pi Agent");
+  const root = contents == null ? {} : parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["pi-agent"]);
   const servers: Record<string, unknown> = { ...objectOrEmpty(root.mcpServers), "molis-work": desiredPiEntry(desired) };
   return replaceTopLevelJsonProperty(contents, root, "mcpServers", servers);
 }
 
 function removePiConfig(contents: string | null): string | null {
   if (contents == null) return null;
-  const root = parseJsonObject(contents, "Pi Agent");
+  const root = parseJsonObject(contents, RUNTIME_DISPLAY_NAMES["pi-agent"]);
   const servers = { ...objectOrEmpty(root.mcpServers) };
   delete servers["molis-work"];
   return replaceTopLevelJsonProperty(contents, root, "mcpServers", servers);

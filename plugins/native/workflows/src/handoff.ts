@@ -96,8 +96,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     const verdict = await judge(reach, link, handed);
     if (!verdict.passed) {
       const at = new Date().toISOString();
-      const reason = verdict.status === "needs_review" ? "判断需要人确认，这一次没有交过去" : `判断结果是「${verdict.choice ?? "无"}」，不在可以交过去的结果里`;
-      return { stopped: await scope.commit(caller, store => store.saveInstance(current, holdInstance(current, from, { at, reason, verdict }))) };
+      return { stopped: await scope.commit(caller, store => store.saveInstance(current, holdInstance(current, from, { at, reason: "judgment", verdict }))) };
     }
     output = handed; actor = "judgment"; judged = verdict;
     rule = link.judgment!.title ?? link.judgment!.capability_id;

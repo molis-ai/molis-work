@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { createHash } from "node:crypto";
 import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -288,7 +287,7 @@ export class ComputerDesk implements DeskContext {
       readWorkbenchText(name === "accessibility" ? "workbench.side-panel-computer.accessibility"
         : name === "screen_recording" ? "workbench.side-panel-computer.screen-recording" : "workbench.side-panel-computer.input-monitoring"));
     if (missing.length) return refused("driver-unavailable", "System permission missing", {
-      key: "workbench.settings-assistant.still-missing-system-permissions", args: { permissions: format.list.text(missing) },
+      key: "workbench.settings-assistant.still-missing-system-permissions", args: { permissions: { kind: "list", items: missing } },
     });
     const presence = this.presence(status);
     if (presence.locked || presence.away) return refused("screen-locked", "Screen locked or person absent", { key: "workbench.computer.error.locked" });

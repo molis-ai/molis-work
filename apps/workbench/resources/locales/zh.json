@@ -9536,7 +9536,7 @@
     "workbench.web.error.cloud-recycle": "项目回收站仅在云空间中可用。",
     "workbench.web.error.copy-pending": "项目还没复制完成，暂时不能移入回收站或恢复。",
     "workbench.web.error.search-query": "请输入要在网页中搜索的内容。",
-    "workbench.web.error.assets": "页面暂时无法加载，请刷新后再试。",
+    "workbench.web.error.page-load": "页面暂时无法加载，请刷新后再试。",
     "workbench.web.error.catalog-project": "找不到所选项目，请返回能力库重新选择。",
     "workbench.web.error.confirm-plan": "请先查看方案，再选择是否继续。",
     "workbench.web.error.connection-missing": "找不到这个项目的连接，请检查连接设置。",

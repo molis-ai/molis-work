@@ -235,7 +235,7 @@ export class WorkflowsStore {
     const at = new Date().toISOString();
     const pending = current.steps[current.current]?.pending;
     const next = pending?.attempted_at ? holdInstance(current, current.current, { at,
-      reason: "流程已停止；已派出步骤的结果尚未确认，请到目标核对，不会自动重派。" }) : { ...current, status: "stopped" as const, updated_at: at };
+      reason: "unconfirmed" }) : { ...current, status: "stopped" as const, updated_at: at };
     return this.saveInstance(current, next);
   }
 }
@@ -253,7 +253,7 @@ export function recordStoppedDelivery(store: WorkflowsStore, expected: WorkflowI
   const at = nextUpdatedAt(latest.updated_at);
   const next = advanceInstance({ ...latest, status: "active" }, from, handoff, arrived, at, arrival);
   return store.saveInstance(latest, { ...next, status: "stopped", steps: next.steps.map((step, index) => index === from
-    ? { ...step, held: { at, reason: "流程已停止；这一项已经返回真实结果，内容保留，不会继续下一站。" } } : step) });
+    ? { ...step, held: { at, reason: "returned" } } : step) });
 }
 
 function chainJson(chain: WorkflowChain): string {

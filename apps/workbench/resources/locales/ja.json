@@ -9391,7 +9391,7 @@
     "workbench.web.error.cloud-recycle": "プロジェクトのゴミ箱はクラウドスペースでのみ使えます。",
     "workbench.web.error.copy-pending": "プロジェクトのコピーが完了していないため、ゴミ箱への移動や復元はできません。",
     "workbench.web.error.search-query": "ウェブで検索する語句を入力してください。",
-    "workbench.web.error.assets": "ページを読み込めませんでした。更新してもう一度お試しください。",
+    "workbench.web.error.page-load": "ページを読み込めませんでした。更新してもう一度お試しください。",
     "workbench.web.error.catalog-project": "選んだプロジェクトが見つかりません。機能ライブラリに戻って選び直してください。",
     "workbench.web.error.confirm-plan": "まず内容を確認し、続けるかどうかを選んでください。",
     "workbench.web.error.connection-missing": "プロジェクトの接続が見つかりません。接続設定を確認してください。",

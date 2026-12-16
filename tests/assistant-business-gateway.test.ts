@@ -1532,7 +1532,7 @@ test("a suggested action becomes a card that runs exactly what it shows, once, a
     assert.equal(again.status, "done", "a second click reports the first outcome");
     assert.deepEqual(JSON.parse(JSON.stringify(f.notes.prepare("SELECT body FROM notes").all())), [{ body: "会后 24 小时内发纪要" }]);
     // Only the declared fields can change, and a missing one must be given.
-    await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-questions", text_args: { questions: "笔记写什么？" } });
+    await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-questions", text_args: { questions: { kind: "list", items: ["笔记写什么？"] } } });
     await assert.rejects(f.service.offers.runCard(sent.work.work_id, asking.card_id, { revision: asking.revision, values: { other: "x" } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-fields" });
     // Switched off after it was suggested: the card says so and runs nothing else in its place.
     f.store.setActionEnabled("web-user", actionKey({ capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }), false);
@@ -1555,7 +1555,7 @@ test("a moment on a card is picked, not typed: the field says so, the exact inst
     const card = done.cards[0]!;
     assert.equal(card.status, "needs-input");
     assert.deepEqual(card.fields.find(field => field.key === "remind_at"), { key: "remind_at", label: "提醒时间", value: "", editable: true, input: "datetime" });
-    await assert.rejects(f.service.offers.runCard(sent.work.work_id, card.card_id, { revision: card.revision, values: { remind_at: "" } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-questions", text_args: { questions: "什么时候提醒你？" } });
+    await assert.rejects(f.service.offers.runCard(sent.work.work_id, card.card_id, { revision: card.revision, values: { remind_at: "" } }), { code: "assistant.invalid", text_key: "workbench.assistant.error.card-questions", text_args: { questions: { kind: "list", items: ["什么时候提醒你？"] } } });
     const ran = await f.service.offers.runCard(sent.work.work_id, card.card_id, { revision: card.revision, values: { remind_at: "2026-10-01T01:00:00.000Z" } });
     assert.equal(ran.status, "done");
     assert.deepEqual(f.seen, [{ text: "给财务回邮件", remind_at: "2026-10-01T01:00:00.000Z" }], "the exact instant runs");

@@ -325,7 +325,7 @@ test("progress summary uses this Goal cursor, goes stale on new facts, and ignor
         assert.ok(error instanceof ActionError);
         assert.equal(error.code, "goals.event_report.unknown_progress_field");
         assert.equal(error.text_key, "goals.error.event-report.unknown-progress-field");
-        assert.deepEqual(error.text_args, { fields: new Intl.ListFormat("en", { style: "narrow" }).format(["unexpected", "extra"]) });
+        assert.deepEqual(error.text_args, { fields: { kind: "list", items: ["unexpected", "extra"] } });
         assert.deepEqual(error.details, { fields: ["unexpected", "extra"] });
         return true;
       },

@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { installerErrors, installerFailure } from "./errors.js";
 import { randomUUID } from "node:crypto";
@@ -154,7 +153,7 @@ export class MolisWorkUninstallService {
       const conflicts = await inspectPurgeInventory(this.homeDirectory,
         [...prepared.purgeDataPaths, ...prepared.ownedPaths, ...(prepared.webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath);
       if (conflicts.length) throw installerErrors["installer.uninstall.plan_stale"]("Purge inventory changed after preview",
-        { key: "workbench.installer.error.purge-plan-stale", args: { conflicts: format.list.text(conflicts) } });
+        { key: "workbench.installer.error.purge-plan-stale", args: { conflicts: { kind: "list", items: conflicts } } });
     }
 
     const catalogInspection = await this.options.projects.inspect();

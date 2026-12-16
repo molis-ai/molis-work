@@ -16,7 +16,7 @@ import type { OAuthClientAuth, OAuthContextDeclaration, OAuthGrant, OAuthIdentit
 import { type ConnectorCallControl, type ConnectorMethodOption, type ConnectorRequestService, connectorErrors, connectorGatewayBase } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { actionErrorKind, controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
 import { type OAuthPlaceholder, isDeclaredOAuth, oauthCodePointOrder, oauthDeclarableHeader, oauthFillPlaceholders, oauthPathPlaceholders, oauthPathSegment, oauthPlaceholder, oauthPointerTokens, oauthPublicHostName, oauthSettingValueFault, oauthTenantOriginUnder, oauthUrlTemplate, oauthValueTemplate } from "@molis-ai/molis-work-plugin-sdk/oauth";
-import { format, NO_FAVICON_LINK, escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { NO_FAVICON_LINK, escapeHtml, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { assertSecretStoreWritable, createFileSecretStore, readProductEnv, rollbackPreservingError, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { activeReleaseProfile } from "../active-release-profile.js";
@@ -501,7 +501,7 @@ export function resolveOAuthSettings(service: ConnectorRequestService | undefine
       continue;
     }
     switch (oauthSettingValueFault(setting, value, service?.tenant?.domain)) {
-      case "enum": throw oauthDeclarationErrors.setting_invalid("OAuth setting is not an allowed value", { key: "workbench.connector-oauth.setting-enum", args: { label: word(setting.label), values: format.list.text(setting.enum!) } });
+      case "enum": throw oauthDeclarationErrors.setting_invalid("OAuth setting is not an allowed value", { key: "workbench.connector-oauth.setting-enum", args: { label: word(setting.label), values: { kind: "list", items: setting.enum! } } });
       case "pattern": throw oauthDeclarationErrors.setting_invalid("OAuth setting does not match the pattern", { key: "workbench.connector-oauth.setting-pattern", args: { label: word(setting.label) } });
       case "path": throw oauthDeclarationErrors.setting_invalid("Invalid OAuth path segment", { key: "workbench.connector-oauth.setting-path", args: { label: word(setting.label) } });
       case "tenant": throw oauthDeclarationErrors.target_refused("Invalid OAuth tenant setting", { key: "workbench.connector-oauth.setting-tenant", args: { label: word(setting.label) } });

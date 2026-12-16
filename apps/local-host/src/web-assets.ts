@@ -221,7 +221,7 @@ export function createLocalWebAssets(ports: {
     }
     // A compaction that failed, or a send that threw, answers this request; the failed compaction is not kept (above).
     if (asset instanceof Promise) return asset.then(ready => sendAsset(request, response, ready)).catch((error: unknown) => {
-      if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.assets" }));
+      if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.page-load" }));
       else response.destroy(error instanceof Error ? error : undefined);
       return true as const;
     });

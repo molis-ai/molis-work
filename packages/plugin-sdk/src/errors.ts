@@ -2,6 +2,7 @@ import { isRecord } from "./json-value.js";
 import { ACTION_ERROR_CODE, ACTION_ERROR_KIND_NAMES, ActionError, isActionErrorKind, isActionRecovery, platformErrorKind, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { trySharedUiText } from "./ui/text.js";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
+import { readTextArgs, type TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 
 // One error model (specs/archive/repository-anti-corruption W3-02): the transport derives the status from the failure's kind, and every
 // entry writes the same body, { error, code, details? }. Failures are read by shape, never by `instanceof`: a Runtime bundle or the
@@ -37,7 +38,7 @@ export interface ActionErrorBody {
   /** The shared words the failure names for itself (`ActionError` `text_key`/`text_args`), so an exit on the far side of a process or
    * HTTP boundary can still answer in the page's language. */
   readonly text_key?: string;
-  readonly text_args?: Readonly<Record<string, string | number>>;
+  readonly text_args?: TextArgs;
   /** The next step the failure offers the person (`ActionError` `recovery`), so a page across a process or HTTP boundary offers the same one. */
   readonly recovery?: ActionRecovery;
   /** The Host's diagnostic number of the call, stamped by the Host's exits, never by this SDK. */
@@ -120,13 +121,11 @@ export function actionErrorBody(error: unknown, options: ActionErrorBodyOptions 
   };
 }
 
-/** The failure's own words, kept only as a key and plain string or number arguments. */
+/** The failure's own words, kept only as a key and the arguments `TextArgs` allows. */
 function textOf(source: { text_key?: unknown; text_args?: unknown } | undefined): Pick<ActionErrorBody, "text_key" | "text_args"> {
   if (typeof source?.text_key !== "string" || source.text_key === "") return {};
-  const args = isRecord(source.text_args)
-    ? Object.fromEntries(Object.entries(source.text_args).filter(([, value]) => typeof value === "string" || typeof value === "number")) as Record<string, string | number>
-    : {};
-  return { text_key: source.text_key, ...(Object.keys(args).length ? { text_args: args } : {}) };
+  const args = readTextArgs(source.text_args);
+  return { text_key: source.text_key, ...(args ? { text_args: args } : {}) };
 }
 
 export function actionErrorResponse(error: unknown, options: ActionErrorBodyOptions = {}): { status: number; body: ActionErrorBody } {

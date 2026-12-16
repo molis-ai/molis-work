@@ -3,7 +3,7 @@ import type { AgentManifest, AgentSkillDefinition } from "@molis-ai/molis-work-c
 import type { SkillRef, SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import type { AgentRoundSkill, AgentRunSkillRead } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { skillCatalogActions, type SkillBodyReadAnswer, type SkillBodyReadResult, type SkillCatalogEntry, type SkillConnectionBinding, type SkillResourceContent, type SkillReadRefusal } from "@molis-ai/molis-work-contracts/services/skills";
-import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
 import { agentErrors } from "./errors.js";
 
@@ -122,7 +122,7 @@ async function catalogSkills(refs: readonly SkillSelection[], input: RoundSkills
     return [uiText.text(skillRefusals[result && !result.ok ? result.reason : "not_current"], { name })];
   });
   if (refused.length) throw agentErrors.capability_unavailable("Selected skills could not be loaded", {
-    key: "workbench.agent-host.error.skills-refused", args: { skills: format.list.text(refused) },
+    key: "workbench.agent-host.error.skills-refused", args: { skills: { kind: "list", items: refused } },
   });
   return refs.flatMap(ref => {
     const key = skillSelectionKey(ref), entry = entryOf.get(key), result = bodyOf.get(key);

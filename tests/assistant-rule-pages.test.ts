@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import assert from "node:assert/strict";
@@ -38,7 +39,8 @@ async function setup(t: TestContext, options: Parameters<typeof openTestHome>[1]
 }
 
 const missingPage = (page: string) => (error: unknown) => error instanceof ActionError && error.code === "assistant.invalid"
-  && error.text_key === "workbench.assistant.error.pages-missing" && error.text_args?.missing === page && String(error.text_args.pages).includes("home");
+  && error.text_key === "workbench.assistant.error.pages-missing" && isDeepStrictEqual(error.text_args?.missing, { kind: "list", items: [page] })
+  && (error.text_args?.pages as { items?: readonly string[] } | undefined)?.items?.includes("home") === true;
 
 const addByAction = (home: TestHome, input: object) => home.host.homeActionClient().invoke(person,
   { capability_id: "assistant.rules.add", provider_id: ASSISTANT_RULES_PROVIDER }, input) as Promise<{ rules: AssistantRule[] }>;

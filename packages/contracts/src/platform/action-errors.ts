@@ -2,13 +2,15 @@
 // The code says whose error it is: `<owner>.<reason>`, the owner's name first. The kind says what sort of failure it is, and the
 // transport (plugin SDK `actionHttpStatus`) derives its status from the kind, so no plugin keeps a status table of its own.
 
+import type { TextArgs } from "./ui-text.js";
+
 /** The sorts of failure, each with one HTTP status in the plugin SDK. 401, 410, 415 and 422 have no kind: they misdescribe who failed. */
 export const ACTION_ERROR_KIND_NAMES = ["invalid", "forbidden", "not_found", "conflict", "too_large", "rate_limited", "cancelled", "internal", "upstream", "unavailable", "timeout"] as const;
 export type ActionErrorKind = (typeof ACTION_ERROR_KIND_NAMES)[number];
 
 export interface ActionErrorText {
   readonly key: string;
-  readonly args?: Readonly<Record<string, string | number>>;
+  readonly args?: TextArgs;
 }
 
 /**
@@ -37,8 +39,8 @@ export interface ActionErrorOptions {
   readonly details?: Readonly<Record<string, unknown>>;
   /** Optional platform/workbench locale key resolved at the Host error edge in the active language. */
   readonly text_key?: string;
-  /** Optional placeholder values for `text_key` (plain string or number arguments). */
-  readonly text_args?: Readonly<Record<string, string | number>>;
+  /** Placeholder values for `text_key`. A list, number or date is formatted where the words are shown, in the reader's language, never at the raise. */
+  readonly text_args?: TextArgs;
   /** The next step this failure offers; without one, the step its platform code implies (`platformErrorRecovery`), if any. */
   readonly recovery?: ActionRecovery;
   readonly cause?: unknown;
@@ -51,7 +53,7 @@ export class ActionError extends Error {
   declare readonly kind?: ActionErrorKind;
   declare readonly details?: Readonly<Record<string, unknown>>;
   declare readonly text_key?: string;
-  declare readonly text_args?: Readonly<Record<string, string | number>>;
+  declare readonly text_args?: TextArgs;
   declare readonly recovery?: ActionRecovery;
 
   constructor(readonly code: string, message: string, options: ActionErrorOptions = {}) {

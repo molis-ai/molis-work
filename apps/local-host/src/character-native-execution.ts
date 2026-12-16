@@ -1,4 +1,3 @@
-import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readWorkbenchText, resolveActionErrorText } from "./ui-error-words.js";
 import { charactersStore } from "./characters-store.js";
@@ -86,7 +85,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       if (!content.import_snapshot) throw characterErrors.invalid("Native execution requires an imported character", { key: "workbench.characters.error.not-imported" });
       const snapshot = content.import_snapshot;
       const incomplete = snapshot.skills.filter(skill => skill.incomplete);
-      if (incomplete.length) throw characterErrors.invalid("Incomplete skill resources prevent native execution", { key: "workbench.characters.error.incomplete", args: { skills: format.list.text(incomplete.map(skill => skill.name)) } });
+      if (incomplete.length) throw characterErrors.invalid("Incomplete skill resources prevent native execution", { key: "workbench.characters.error.incomplete", args: { skills: { kind: "list", items: incomplete.map(skill => skill.name) } } });
       if (typeof input.task !== "string" || !input.task.trim()) throw characterErrors.invalid("Empty native task", { key: "workbench.characters.must-enter-task" });
       if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("Invalid native request id", { key: "common.error.invalid" });
       const workspace = (await options.workspaces()).find(item => item.workspace_id === input.workspace_id);

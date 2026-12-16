@@ -7,7 +7,7 @@ import type { AgentActionReviewControl, AgentRuntimeAdapter, AgentScheduleCapabi
 import { RUN_MISSED_GRACE_MS, assertRunsWindow, withinRunsWindow,
   type RunDecided, type RunDecision, type RunsOverview, type RunsWindow, type ScheduledRun } from "@molis-ai/molis-work-contracts/platform/actions";
 import { assistantRoundOpen, assistantStateUnknown, type AssistantFollowUp, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantRuleInput, type AssistantSavedText, type AssistantWorkState } from "@molis-ai/molis-work-contracts/services/assistant";
-import { dateArg, format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { dateArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AddFollowUpInput } from "./assistant-action-schema.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { assistantWords, savedFailure } from "./assistant-saved-text.js";
@@ -343,7 +343,7 @@ export class AssistantFollowUps<W extends FollowUpWork> {
     if (input && input.kind !== "pause" && Array.isArray(input.surfaces)) {
       const named = new Set(ruleId ? this.ports.rules().find(rule => rule.rule_id === ruleId)?.surfaces : []);
       const missing = [...new Set(input.surfaces)].filter((page): page is string => typeof page === "string" && !installed.has(page) && !named.has(page));
-      if (missing.length) throw assistantErrors.invalid("Rule refers to unavailable pages", { key: "workbench.assistant.error.pages-missing", args: { missing: format.list.text(missing), pages: format.list.text([...installed].sort()) } });
+      if (missing.length) throw assistantErrors.invalid("Rule refers to unavailable pages", { key: "workbench.assistant.error.pages-missing", args: { missing: { kind: "list", items: missing }, pages: { kind: "list", items: [...installed].sort() } } });
     }
     return this.saveRule(input, ruleId);
   }

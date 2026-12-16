@@ -581,6 +581,6 @@ test("saved history refuses a foreign Runtime before selecting its session stora
     await rig.supervisor.start([{ definition: definitionFor(rig, { ...manifest, agent, prompts: declarationsOf([agentPrompt("reader", "Read.")]) }) }]);
     const history = rig.services[PRODUCER]?.savedHistory;
     assert.ok(history);
-    await assert.rejects(history.read("unregistered-runtime", "same-session-id"), { code: "actions.unavailable", message: "当前 Runtime 不支持可携带历史" });
+    await assert.rejects(history.read("unregistered-runtime", "same-session-id"), { code: "actions.unavailable", text_key: "common.error.unavailable" });
   } finally { rig.close(); }
 });

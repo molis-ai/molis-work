@@ -42,7 +42,7 @@ export interface PluginFixedVersionsPorts {
 export function canonicalJsonBytes(value: unknown): Uint8Array {
   let payload;
   try { payload = normalizeArtifactPayload(value); }
-  catch { throw new ActionError("actions.input_invalid", "固定的内容不是可往返的 JSON"); }
+  catch { throw new ActionError("actions.input_invalid", "Fixed content cannot round-trip through JSON", { text_key: "common.error.invalid" }); }
   return new TextEncoder().encode(canonicalArtifactJson(payload));
 }
 
@@ -71,10 +71,10 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
   const readRecords = () => { gate.read("storage:private"); };
   const readScope = () => {
     const scope = gate.read("storage:private");
-    if (!scope) throw new ActionError("actions.forbidden", "读取固定版本的正文需要当前项目中的插件调用");
+    if (!scope) throw new ActionError("actions.forbidden", "Reading fixed content requires a plugin call in the project", { text_key: "common.error.forbidden" });
     return scope;
   };
-  const missing = () => new ActionError("actions.not_found", "找不到这个固定版本");
+  const missing = () => new ActionError("actions.not_found", "Fixed version not found", { text_key: "workbench.browser-ui.artifact-version-not-found" });
   const open = (versionUuid: AssetUuid): BlobHandle => {
     const { caller } = readScope(), access = { homeDirectory: ports.homeDirectory, permissions: ports.permissions };
     if (reader.get(versionUuid)) return openAssetBlob(access, caller, versionUuid);
@@ -98,10 +98,10 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       // A write fence of the call (C-09): an action's own `beforeEffect`; a job or scene was already checked by the gate.
       const beforeEffect = () => "beforeEffect" in caller && typeof caller.beforeEffect === "function" ? caller.beforeEffect() : Promise.resolve();
       const declared = produces.find(type => type.artifact_type_id === input.artifact_type_id && type.schema_version === input.schema_version);
-      if (!declared) throw new ActionError("actions.forbidden", "这个类型不在插件申报的成果类型里");
-      if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "要说明固定的是哪个对象");
+      if (!declared) throw new ActionError("actions.forbidden", "Plugin did not declare the artifact type", { text_key: "common.error.forbidden" });
+      if (!input.object_kind || !input.object_id) throw new ActionError("actions.input_invalid", "Fixed version lacks an object kind or ID", { text_key: "common.error.invalid" });
       const { content } = input;
-      if ("bytes" in content && localRefs(input.object_kind).length) throw new ActionError("actions.input_invalid", "声明了 local_refs 的对象要固定 JSON 内容");
+      if ("bytes" in content && localRefs(input.object_kind).length) throw new ActionError("actions.input_invalid", "Objects with local references require JSON content", { text_key: "common.error.invalid" });
       const snapshot = "json" in content ? portable(input.object_kind, content.json) : null;
       const bytes = "json" in content ? canonicalJsonBytes(snapshot!.json) : content.bytes;
       const mediaType = "json" in input.content ? JSON_MEDIA_TYPE : input.content.media_type;
@@ -150,15 +150,15 @@ export function pluginFixedVersionsFor(ports: PluginFixedVersionsPorts): PluginF
       readScope();
       const version = reader.get(versionUuid);
       if (!version) throw missing();
-      if (version.artifact_type_id !== artifactTypeId || version.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "固定版本与内容类型不匹配");
+      if (version.artifact_type_id !== artifactTypeId || version.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "Fixed version has the wrong content type", { text_key: "common.error.invalid" });
       return version.sha256 === digest(canonicalJsonBytes(portable(version.object_kind, current).json));
     },
     async readJson(versionUuid, artifactTypeId) {
       const handle = open(versionUuid);
-      if (handle.info.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "这个固定版本不是 JSON 内容");
+      if (handle.info.media_type !== JSON_MEDIA_TYPE) throw new ActionError("actions.input_invalid", "Fixed version does not contain JSON", { text_key: "common.error.invalid" });
       const local = reader.get(versionUuid);
       const type = local?.artifact_type_id ?? recordedPublishing(ports.homeDirectory, partition, versionUuid)?.publication.version.snapshot.type;
-      if (type !== artifactTypeId) throw new ActionError("actions.input_invalid", "固定版本与内容类型不匹配");
+      if (type !== artifactTypeId) throw new ActionError("actions.input_invalid", "Fixed version has the wrong content type", { text_key: "common.error.invalid" });
       return JSON.parse(new TextDecoder().decode(await handle.bytes()));
     },
   });

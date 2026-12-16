@@ -1,4 +1,5 @@
 import { outlivesCall } from "./extension-host/handle-lifetimes.js";
+import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
@@ -134,8 +135,11 @@ export function createPluginModelPort(
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
           // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`ui-error-words.ts`).
           const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
-          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
-            undefined, empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
+          const reason = provider?.code.slice("model_provider.".length);
+          const key = reason && Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : "common.error.upstream";
+          const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(
+            empty ? "Model returned no text" : "Plugin model request failed", { key },
+            empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
           if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;
@@ -198,7 +202,7 @@ function resolved(
       ...(system ? { before: system } : {}),
     });
   } catch (error) {
-    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`${error.message}：在 Manifest 的 prompts 里声明这段指令`);
+    if (error instanceof ActionError && ["prompts.not_found", "prompts.invalid"].includes(error.code)) throw pluginModelErrors.model_instruction_refused(`Plugin prompt is missing or invalid (${error.code})`, { key: "common.error.invalid" });
     throw error;
   }
 }

@@ -150,11 +150,12 @@ test("ISSUE-04 ISSUE-05 cancellation, revocation, async bodies and failures leav
     escaped = tx; tx.run("UPDATE issues SET title='async' WHERE id=?", [issue.id]); await resume.promise;
     tx.run("DELETE FROM issues WHERE id=?", [issue.id]);
   }), { code: "actions.async_required" });
-  assert.throws(() => escaped!.run("DELETE FROM issues WHERE id=?", [issue.id]), /事务已结束/u);
+  assert.throws(() => escaped!.run("DELETE FROM issues WHERE id=?", [issue.id]), { code: "actions.forbidden", text_key: "common.error.forbidden" });
   resume.resolve(); await new Promise<void>(resolve => setImmediate(resolve));
   assert.equal(store.read(issue.id).title, original.title);
-  assert.throws(() => connection.client.get("UPDATE issues SET title='bypass' RETURNING id"), /读取仅接受/u);
-  assert.throws(() => connection.client.all("ATTACH DATABASE ':memory:' AS other"), /跨库/u);
+  const readOnly = { code: "actions.forbidden", text_key: "common.error.forbidden", details: { reason: "read_statement_required" } };
+  assert.throws(() => connection.client.get("UPDATE issues SET title='bypass' RETURNING id"), readOnly);
+  assert.throws(() => connection.client.all("ATTACH DATABASE ':memory:' AS other"), readOnly);
   assert.equal(store.read(issue.id).title, original.title);
   connection.close(); assert.throws(() => store.read(issue.id), { code: "actions.plugin_unavailable" });
 });

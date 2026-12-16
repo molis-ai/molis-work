@@ -4,7 +4,7 @@ import type { PluginDevelopmentInput, PluginDevelopmentResult } from "@molis-ai/
 import type { PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { pluginErrors } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { format, inspectLocaleSet } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { definitionOrigin, installIdentity, loadDevelopmentLocalePacks, loadDevelopmentPlugin, PluginRuntime, readDevelopmentManifest, refuseLocaleProblems, type PluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { ensureStorageSpace } from "@molis-ai/molis-work-storage";
 import { pluginHomeFor } from "./home-side.js";
@@ -12,7 +12,8 @@ import { partitionPluginScope } from "./partition-plugin-assembly.js";
 import { PluginHostExecutor, type PluginHostExecutorOptions } from "./plugin-executor.js";
 import { HOST_CODE_OWNERS } from "./host-code-owners.js";
 import { pluginChanged, type PluginManifestView } from "./effective-plugin-manifests.js";
-import { runDevelopmentText } from "./web-locale.js";
+import { hasHostUiText, installHostUiText } from "./ui-text-provider.js";
+import { activeLocale, runDevelopmentText } from "./web-locale.js";
 
 /** Who the development run acts as: the Host fixes it for this door, so a caller's arguments never name it. */
 export const PLUGIN_DEVELOPMENT_ACTOR_ID = "local-plugin-developer";
@@ -52,11 +53,18 @@ async function developmentLanguages(directory: string, manifest: PluginManifest,
 function developmentLocale(manifest: PluginManifest, requested: string | undefined): string | null {
   const declared = manifest.ui?.locales;
   if (declared === undefined) {
-    if (requested !== undefined) throw new ActionError("actions.input_invalid", `插件没有声明 ui.locales，不能用 --locale ${requested}：先在 Manifest 写 ui.locales 并加上 locales/<语言>.json`);
+    if (requested !== undefined) throw new ActionError("actions.input_invalid", "Requested a locale for a plugin without locale files", { text_key: "workbench.plugin-development.error.no-locales", text_args: { requested } });
     return null;
   }
   if (requested === undefined) return declared.default;
-  if (!declared.available.includes(requested)) throw new ActionError("actions.input_invalid", `插件没有声明语言 ${requested}，可选的是：${declared.available.join("、")}`);
+  if (!declared.available.includes(requested)) {
+    // The CLI checks the language before opening the development environment.
+    if (!hasHostUiText()) installHostUiText();
+    const available = runDevelopmentText(activeLocale() ?? declared.default, () => format.list.text(declared.available));
+    throw new ActionError("actions.input_invalid", "Requested plugin locale is not declared", {
+      text_key: "workbench.plugin-development.error.unsupported-locale", text_args: { requested, available },
+    });
+  }
   return requested;
 }
 
@@ -89,7 +97,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
   let release: (() => void) | undefined;
   let result: Omit<PluginDevelopmentResult, "installation">;
   const ended = new AbortController();
-  const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new ActionError("actions.plugin_unavailable", "开发插件已停止"); };
+  const current = () => { ended.signal.throwIfAborted(); if (runtime.get(id)?.state !== "running") throw new ActionError("actions.plugin_unavailable", "Development plugin stopped", { text_key: "common.error.plugin-unavailable" }); };
   const control = { signal: ended.signal, current, beforeEffect: async () => current() };
   try {
     release = options.bindInstallation?.({ alive: () => true, effectiveManifests: () => inEffect() ? [definition.manifest] : [], knownPluginIds: () => [definition.manifest.plugin_uuid] },
@@ -97,7 +105,7 @@ async function developPlugin(input: PluginDevelopmentInput, options: Parameters<
       () => { const record = runtime.get(id); return record && ["installed", "starting", "running"].includes(record.state) ? record.grants : undefined; });
     await runtime.start(id);
     const contribution = runtime.contribution(id);
-    if (!contribution) throw pluginErrors.contribution_unredeemed("Plugin 启动后没有返回 contribution");
+    if (!contribution) throw pluginErrors.contribution_unredeemed("Plugin start returned no contribution", { key: "common.error.invalid" });
     let health: PluginDevelopmentResult["health"];
     let poll: PluginDevelopmentResult["poll"];
     const source = definition.manifest.integrations?.find(entry => entry.kind === "source");

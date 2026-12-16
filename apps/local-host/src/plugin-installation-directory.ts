@@ -21,7 +21,7 @@ export function openPluginInstallationDirectory(db: PluginRuntimeDatabase, recor
     return { install_id: record.install_id, installation_generation: record.installation_generation, plugin_id: record.plugin_id,
       publisher_id: record.publisher_id, name: declared?.name ?? record.plugin_id, state: record.state };
   };
-  const current = () => { if (!active) throw new ActionError("actions.forbidden", "插件安装目录已关闭"); };
+  const current = () => { if (!active) throw new ActionError("actions.forbidden", "Plugin installation directory is closed", { text_key: "common.error.forbidden" }); };
   const client: InstallationDirectoryClient = Object.freeze({
     list: () => { current(); return records.list().filter(record => record.state !== "uninstalled").map(view); },
     get: (installId: string) => { current(); const record = records.get(installId); return record ? view(record) : null; },
@@ -82,14 +82,14 @@ export function pluginInstallationsFor(manifest: PluginManifest, context: Plugin
     const scope = currentPluginInvocation();
     assertCapturedPluginActionCurrent(scope, context);
     // A Home instance's call carries the project it was made from: only a project instance is held to its own.
-    if (projectId !== null && scope && scope.caller.project_id !== projectId) throw new ActionError("actions.forbidden", "安装查询不属于这个项目");
+    if (projectId !== null && scope && scope.caller.project_id !== projectId) throw new ActionError("actions.forbidden", "Installation query belongs to another project", { text_key: "common.error.forbidden" });
   };
   return Object.freeze({
     list: () => { check(); return source.list(); },
     get: (id: string) => { check(); return source.get(id); },
     projects: () => {
       check();
-      if (projectId !== null || homeDirectory === undefined) throw new ActionError("actions.forbidden", "只有 Home 一半能查询本插件装在哪些项目");
+      if (projectId !== null || homeDirectory === undefined) throw new ActionError("actions.forbidden", "Only the Home instance can list the plugin's projects", { text_key: "common.error.forbidden" });
       return pluginInstalledProjects(homeDirectory, manifest.plugin_uuid);
     },
   });

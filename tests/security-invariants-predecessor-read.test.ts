@@ -243,10 +243,11 @@ test("S-predecessor-read enforces partition isolation, nonexistent/other-space r
   try {
     writer.prepare("INSERT INTO notes (id, body) VALUES (?, ?)").run("n2", "live-wal-write");
     assert.equal(readerA.get("SELECT body FROM notes WHERE id = ?", ["n2"])?.body, "live-wal-write", "WAL concurrent read sees predecessor commit without blocking writer");
-    assert.throws(() => readerA.all("INSERT INTO notes (id, body) VALUES ('n3', 'nope')"), /SELECT 或 WITH/);
-    assert.throws(() => readerA.all("DELETE FROM notes"), /SELECT 或 WITH/);
-    assert.throws(() => readerA.all("PRAGMA writable_schema = ON"), /SELECT 或 WITH/);
-    assert.throws(() => readerA.all(`ATTACH DATABASE '${dbFileA}' AS stolen`), /SELECT 或 WITH/);
+    const readOnly = { code: "actions.forbidden", text_key: "common.error.forbidden", details: { reason: "read_statement_required" } };
+    assert.throws(() => readerA.all("INSERT INTO notes (id, body) VALUES ('n3', 'nope')"), readOnly);
+    assert.throws(() => readerA.all("DELETE FROM notes"), readOnly);
+    assert.throws(() => readerA.all("PRAGMA writable_schema = ON"), readOnly);
+    assert.throws(() => readerA.all(`ATTACH DATABASE '${dbFileA}' AS stolen`), readOnly);
   } finally {
     writer.close();
     handleA.dispose();

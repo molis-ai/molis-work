@@ -34,14 +34,14 @@ import { typedActionClient } from "./fixtures/typed-actions.js";
 const TERMINAL = "terminal:run", WORKSPACE = "workspace:read";
 type Where = "project";
 type Use = (own: PluginHostServices, caller: ActionExecutionContext) => unknown;
-type Outcome = { outcome: string; message?: string; value?: unknown };
+type Outcome = { outcome: string; text_key?: string; message?: string; value?: unknown };
 type Fixture = Awaited<ReturnType<typeof serveHomeRuntime>>;
 type Project = Awaited<ReturnType<Fixture["project"]>>;
 
 /**
  * One plugin, in each partition (its project half). The half offers: `run`, a user command that declares terminal:run; `undeclared`, a user command
  * that does not; `query`, a user query that declares it; `others`, a command for Agents, workflows, MCP and plugins that declares it. The test says
- * what the next call does (`use`), and the action answers with what came back or the code and message it was refused with.
+ * what the next call does (`use`), and the action answers with what came back or the refusal it received.
  */
 function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: boolean } = {}) {
   const id = testPluginUuid(`com.example.${name}`), halves: readonly Where[] = ["project"];
@@ -72,7 +72,10 @@ function launchProbe(name: string, options: { terminal?: boolean; ownerFiles?: b
     return { actions: Object.values(actions[where]).map(action => ({ ...action, handle: async (caller: ActionExecutionContext): Promise<Outcome> => {
       const use = next; next = undefined;
       try { return { outcome: "ok", value: await use!(context.services!, caller) ?? null }; }
-      catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
+      catch (error) {
+        if (error instanceof ActionError && error.text_key) return { outcome: error.code, text_key: error.text_key };
+        return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) };
+      }
     } })) };
   } });
   const definitions = Object.fromEntries(halves.map(where => [where, half(where)])) as Record<Where, PluginDefinition>;
@@ -637,7 +640,7 @@ test("RAC-2556 S-103 revoking terminal:run or workspace:read, or cancelling the 
     // with the call's own abort. The checks between the awaits are defence in depth: this proves one of them refuses before the spawn.
     // The cancellation's answer is the DOMException the abort raises: its raw `code` is ABORT_ERR (20).
     assert.deepEqual(answer, invalidation === "cancel" ? { outcome: String(DOMException.ABORT_ERR), message: "This operation was aborted" }
-      : { outcome: "actions.forbidden", message: "此插件实例已停止，请重新打开" }, invalidation);
+      : { outcome: "actions.forbidden", text_key: "common.error.plugin-unavailable" }, invalidation);
     await nothingRan(f, marker, panelOf(install.install_id, project.project_id, key), invalidation);
   }
 });
@@ -1092,15 +1095,21 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
       held.release.resolve();
       const answer = await pending; await invalidated; await finished.promise;
       const expected = invalidation === "cancel" ? { outcome: String(DOMException.ABORT_ERR), message: "This operation was aborted" }
-        : { outcome: "actions.forbidden", message: "此插件实例已停止，请重新打开" };
+        : { outcome: "actions.forbidden", text_key: "common.error.plugin-unavailable" };
       // A regrant re-registers the probe's own actions, and the kernel checks a query's registration before handing back its result:
       // the probe's answer (which carries the service's refusal) is itself refused. The service's own refusal is checked below.
       const answered = invalidation === "cancel" ? expected : { outcome: "actions.provider_changed", message: "能力已重新加载，不能继续原副作用" };
       assert.deepEqual(answer, answered, invalidation);
       assert.ok(observed instanceof Error && "code" in observed);
       assert.equal(String(observed.code), expected.outcome, "the service itself refuses; the kernel did not merely hide a list result");
-      assert.equal(observed.message, expected.message); assert.equal(value, undefined, "neither rows nor an empty list escaped");
-      if (invalidation === "cancel") assert.strictEqual(observed, controller.signal.reason, "the original cancellation wins even if the read fails");
+      assert.equal(value, undefined, "neither rows nor an empty list escaped");
+      if (invalidation === "cancel") {
+        assert.equal(observed.message, expected.message);
+        assert.strictEqual(observed, controller.signal.reason, "the original cancellation wins even if the read fails");
+      } else {
+        assert.ok(observed instanceof ActionError);
+        assert.equal(observed.text_key, expected.text_key);
+      }
       await f.withCatalog({ homeDirectory: f.home }, catalog => assert.deepEqual(catalog.terminalPanels.listIds(project.project_id), []));
     } finally { held.release.resolve(); gate = undefined; }
   }

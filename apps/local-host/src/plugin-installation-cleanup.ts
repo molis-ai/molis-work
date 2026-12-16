@@ -102,7 +102,7 @@ function hasImageSlots(home: string, record: Pick<PluginInstanceRecord, "install
 
 /** The synchronous install boundary: verify the KV owner is available before touching files, then finish the person's non-retaining cleanup. */
 export function discardInstallationOwnerData(scope: PluginOwnerFilesScope, record: PluginInstanceRecord, cleanup: PluginInstallationCleanup, deleteInstallationData?: (installId: string) => void): void {
-  if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Plugin 的宿主没有本安装的 KV 数据清理能力，暂不能重装");
+  if (!record.retain_private_data && !deleteInstallationData) throw pluginErrors.state_invalid("Cannot reinstall without installation storage cleanup", { key: "workbench.plugin-install.error.cleanup-unavailable" });
   if (scope.home) {
     // The folder named for its UUID only when it is this installation's (S-64, `cleanup.owner_files`), in the Home and every partition.
     if (cleanup.owner_files) removePluginOwnerFiles(scope.home.directory, record.plugin_id);

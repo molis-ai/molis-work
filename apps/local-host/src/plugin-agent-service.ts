@@ -1,4 +1,5 @@
 import { ActionError, type RetainedActionAuthority } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FAILURE_TEXT_KEYS } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, type AgentRunHandle, type AgentRunView, type AgentRuntimeAdapter, type AgentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -24,30 +25,30 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       const input = structuredClone(given), scope = currentPluginInvocation();
       if (!scope || !inPluginInstance(scope, context) || scope.caller.project_id !== caller.project_id || pluginInvocationReadOnly(scope)
         || "scene" in scope || "definition" in scope && (scope.definition.operation !== "command" || scope.definition.action.scheduling !== "concurrent" || !scope.definition.action.permissions.includes(permission))) {
-        throw new ActionError("actions.forbidden", "Agent 必须由本插件声明权限的并行动作或后台作业启动");
+        throw new ActionError("actions.forbidden", "Agent run requires a permitted concurrent command or background job", { text_key: "common.error.forbidden" });
       }
       const role = manifest.agent?.roles.find(item => item.role_id === input.role_id);
-      if (!role) throw new ActionError("actions.forbidden", "插件没有声明这个 Agent 角色");
+      if (!role) throw new ActionError("actions.forbidden", "Plugin did not declare the agent role", { text_key: "common.error.forbidden" });
       if (typeof input.task !== "string" || !input.task.trim() || typeof input.title !== "string" || !input.title.trim()
         || input.workspace_id !== undefined && (typeof input.workspace_id !== "string" || !input.workspace_id)
         || input.timeout_ms !== undefined && (!Number.isSafeInteger(input.timeout_ms) || input.timeout_ms <= 0)) {
-        throw new ActionError("actions.input_invalid", "Agent 任务、标题、工作区或时限无效");
+        throw new ActionError("actions.input_invalid", "Invalid agent task, title, workspace or timeout", { text_key: "common.error.invalid" });
       }
       const reports = input.report_action !== undefined;
-      if (reports && (typeof input.report_action !== "string" || !input.report_action)) throw new ActionError("actions.input_invalid", "报告动作名称无效");
+      if (reports && (typeof input.report_action !== "string" || !input.report_action)) throw new ActionError("actions.input_invalid", "Invalid agent report action name", { text_key: "common.error.invalid" });
       const reads = role.execution === "read-only";
       if (reports && (role.execution !== undefined && !reads || role.workspace === "none")) {
-        throw new ActionError("actions.forbidden", "报告动作只用于可使用工具的只读角色");
+        throw new ActionError("actions.forbidden", "Agent reporting requires a read-only role with tools", { text_key: "common.error.forbidden" });
       }
       let continuation: RetainedActionAuthority | undefined;
       let authorityScope = scope;
       const check = () => {
         caller.assertActive();
-        if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
+        if (!pluginActivationOpen(context)) throw new ActionError("actions.forbidden", "Plugin installation stopped or lost its grant", { text_key: "workbench.plugins.error.access-lost" });
         context.requireGrant(permission);
         const current = record();
         if (!active || !generation || !current || current.installation_generation !== generation || current.state !== "running") {
-          throw new ActionError("actions.forbidden", "Agent 所属的插件安装已经停止或撤权");
+          throw new ActionError("actions.forbidden", "Plugin installation stopped or lost its grant", { text_key: "workbench.plugins.error.access-lost" });
         }
         assertCapturedPluginActionCurrent(authorityScope, context);
       };
@@ -60,7 +61,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         // Events cover Home revocations and the activation's end; this interval covers the calling action's pull-only authority (`assert_authority_current`, e.g. a delegation), which only asking can notice.
         monitor: { intervalMs: 100, check } });
       const clock = input.timeout_ms === undefined ? undefined
-        : createExecutionLifetime({ timeout: { milliseconds: input.timeout_ms, reason: new ActionError("actions.timeout", "后台 Agent 在插件给的时限内没有答完") } });
+        : createExecutionLifetime({ timeout: { milliseconds: input.timeout_ms, reason: new ActionError("actions.timeout", "Background agent exceeded the plugin timeout", { text_key: "common.error.timeout" }) } });
       const assertCurrent = () => { lifetime.assertActive(); check(); };
       const beforeEffect = async () => {
         assertCurrent();
@@ -78,7 +79,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       };
       try {
         const runtime = pluginAgentRuntime(home);
-        if (!runtime) throw new ActionError("actions.connection_required", "此 Home 的 Agent 服务尚未接通");
+        if (!runtime) throw new ActionError("actions.connection_required", "Agent service is not connected", { text_key: "common.error.unavailable" });
         await beforeEffect(); await lifetime.wait(runtime.ready); assertCurrent();
         let report: unknown;
         const reported = () => report !== undefined;
@@ -89,12 +90,12 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
         })); assertCurrent();
         let workspace: AgentWorkspace;
         if (role.workspace === "none" || role.workspace === "business") {
-          if (input.workspace_id !== undefined) throw new ActionError("actions.input_invalid", "此角色不接收工作区");
+          if (input.workspace_id !== undefined) throw new ActionError("actions.input_invalid", "Agent role does not accept a workspace", { text_key: "common.error.invalid" });
           workspace = { workspace: role.workspace };
         } else {
           // What names no folder runs in the default directory (SSC-17); a named read-only folder is refused when the round starts (SSC-15).
           const chosen = input.workspace_id ? prepared.workspaces.find(item => item.workspace_id === input.workspace_id) : prepared.output;
-          if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "这个项目没有授权的工作区");
+          if (!chosen?.realpath_verified) throw new ActionError("actions.forbidden", "Project has no verified workspace for the agent", { text_key: "workbench.plugin-agent.error.workspace-required" });
           workspace = { directory: { canonical_path: chosen.canonical_path, realpath_verified: true } };
         }
         const result = await runPreparedAgent(runtime, caller, input, workspace, { ...prepared.authority, beforeStart: beforeEffect, assertBeforeStart: assertCurrent, beforeDispatch: beforeEffect, assertBeforeDispatch: assertCurrent, revocationSignal: lifetime.signal }, { signal: lifetime.signal, deadline: clock?.signal }, assertCurrent, reads || reports, reported,
@@ -114,7 +115,7 @@ export function pluginAgentsFor(home: PluginPlatformHome | null | undefined, man
       } finally { if (!retained) release(); clock?.dispose(); }
     },
   });
-  return { client, dispose() { active = false; for (const controller of controllers) controller.abort(new ActionError("actions.forbidden", "插件已停止")); controllers.clear(); } };
+  return { client, dispose() { active = false; for (const controller of controllers) controller.abort(new ActionError("actions.forbidden", "Agent plugin stopped", { text_key: "common.error.plugin-unavailable" })); controllers.clear(); } };
 }
 
 async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPluginCaller, input: PluginAgentRunInput, workspace: AgentWorkspace,
@@ -150,14 +151,14 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     const answered = submitted !== undefined || reported();
     // Keep an accepted answer when the following turn fails. Cancellation and revocation still end delivery.
     if (view.phase !== "completed" && !(view.phase === "failed" && answered)) {
-      const diagnostic = view.stop_reason || `Agent run ended ${view.phase}`;
       // A model call the provider failed reads as a single call's does: the Host's exits give the words and the step from the reason.
-      if (view.model_failure) throw pluginModelErrors.model_failed(diagnostic, undefined, { reason: `model_provider.${view.model_failure}` });
-      throw new ActionError("actions.execution_failed", diagnostic);
+      if (view.model_failure) throw pluginModelErrors.model_failed(`Agent model call failed: ${view.model_failure}`,
+        { key: MODEL_FAILURE_TEXT_KEYS[view.model_failure] }, { reason: `model_provider.${view.model_failure}` });
+      throw new ActionError("actions.execution_failed", `Agent run ended in phase ${view.phase}`, { text_key: "common.error.internal" });
     }
     const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
     // A reporting round may finish with just its tool call. Its receipt and its reply are independent.
-    if (input.report_action === undefined && !submitted && !text.trim()) throw new ActionError("actions.output_invalid", "Agent wrote no reply text");
+    if (input.report_action === undefined && !submitted && !text.trim()) throw new ActionError("actions.output_invalid", "Agent wrote no reply text", { text_key: "common.error.internal" });
     return { session, run: handle.ref, phase: "completed", text, ...(submitted ? { submitted_result: submitted } : {}) };
   } finally {
     // Cleanup controls only the handle created above. Revocation cannot prevent stopping that run.

@@ -418,9 +418,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     }
     const undeclared = devIn("fr", "state-fr");
     assert.equal(undeclared.status, 1, undeclared.stderr);
-    assert.equal(JSON.parse(undeclared.stderr).code, "actions.input_invalid");
-    assert.match(undeclared.stderr, /fr/);
-    assert.match(undeclared.stderr, /en、zh、ja/, "the error lists the languages it can draw in");
+    const unsupported = JSON.parse(undeclared.stderr);
+    assert.equal(unsupported.code, "actions.input_invalid");
+    assert.equal(unsupported.text_key, "workbench.plugin-development.error.unsupported-locale");
+    assert.deepEqual(unsupported.text_args, { requested: "fr",
+      available: formatMessage("{languages}", textArgs({ languages: listArg(["en", "zh", "ja"]) }), "en") }, "the error lists the languages it can draw in");
     // BL-plugin-dev-state-dir-before-locale-check: the language is checked before the state directory is made, so a refusal leaves none behind.
     assert.equal(existsSync(join(directory, "state-fr")), false, "a refused --locale makes no state directory");
     // The CLI checks each declared language, even when drawing in a different language.
@@ -459,8 +461,10 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     writeFileSync(join(project, "index.mjs"), "export default {};\n");
     const noLanguages = devIn("en", "state-unlocalized");
     assert.equal(noLanguages.status, 1, noLanguages.stderr);
-    assert.equal(JSON.parse(noLanguages.stderr).code, "actions.input_invalid");
-    assert.match(noLanguages.stderr, /ui\.locales/);
+    const missingLanguages = JSON.parse(noLanguages.stderr);
+    assert.equal(missingLanguages.code, "actions.input_invalid");
+    assert.equal(missingLanguages.text_key, "workbench.plugin-development.error.no-locales");
+    assert.deepEqual(missingLanguages.text_args, { requested: "en" });
     assert.equal(existsSync(join(directory, "state-unlocalized")), false);
     writeFileSync(manifestPath, originalManifest);
     writeFileSync(join(project, "index.mjs"), original);

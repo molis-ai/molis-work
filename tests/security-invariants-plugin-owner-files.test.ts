@@ -546,7 +546,8 @@ m_plugin_owner_files_registration_test("SHF-IO-S07 actual project platform refus
   const home = mkdtempSync(m_plugin_owner_files_registration_join(tmpdir(), "owner-files-project-")), probe = ownerFilesProbe("project-owner", "project");
   const project = ownerFilesProject(home);
   t.after(async () => { await project.close(); m_plugin_owner_files_registration_rmSync(home, { recursive: true, force: true }); });
-  await m_plugin_owner_files_registration_assert.rejects(project.platform.start([probe.entry()]), /项目插件/u);
+  await m_plugin_owner_files_registration_assert.rejects(project.platform.start([probe.entry()]),
+    { code: "plugin.declaration_invalid", kind: "invalid", text_key: "common.error.invalid" });
   m_plugin_owner_files_registration_assert.equal(probe.contexts.length, 0); m_plugin_owner_files_registration_assert.equal(m_plugin_owner_files_registration_existsSync(m_plugin_owner_files_registration_join(home, "plugin-files")), false);
   const bare = ownerFilesProbe("project-owner", "project");
   m_plugin_owner_files_registration_assert.deepEqual((await project.platform.start([{ definition: bare.withoutFiles() }])).running, [bare.id]);

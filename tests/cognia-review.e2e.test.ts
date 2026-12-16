@@ -29,6 +29,7 @@ test("Cognia shows the original selection error and marks an unsupported citatio
     await waitFor("document.querySelector('[data-cognia-select]')");
     const pack = new URL(`../plugins/native/cognia/locales/${locale}.json`, import.meta.url);
     const words = JSON.parse(readFileSync(pack, "utf8")).messages;
+    assert.equal(await evaluate("document.querySelector('[data-cognia-search]').placeholder"), words["cognia.search.placeholder"]);
     const question = "What does the source say?  保留问题";
     const before = (await web.get<{ drafts: Draft[] }>(path)).drafts;
     await click("[data-cognia-action=query]");

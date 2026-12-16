@@ -16,7 +16,6 @@ import {
   createCodingPlugin,
   createCodingTimeline,
 } from "@molis-ai/molis-work-plugin-coding";
-import { COGNIA_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-cognia";
 import {
   WORKFLOWS_CLIENT_FACTORY_SCRIPT,
   WORKFLOWS_DATABASE,
@@ -415,8 +414,9 @@ test("Cognia P2: switching domain, source, or clearing filters immediately clear
   };
   g.molisWorkRequest = async (url: string) => api(url);
 
-  const factory = Function(`return (${COGNIA_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
+  const { default: factory } = await import("../plugins/native/cognia/dist/client.mjs");
   factory({
+    root,
     scope: { alive: true, signal: new AbortController().signal, own() {}, assertCurrent() {} },
     pluginRoute: (tail: string) => `/api/plugins/cognia${tail}`,
     route: (tail: string) => tail,

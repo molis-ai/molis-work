@@ -97,3 +97,19 @@ export async function ownedReferences(read: ReferenceReader | undefined, owner: 
   }));
   return { answers: owned, refused: refused.sort((a, b) => a.question - b.question) };
 }
+
+/** Keep only the person's words and chosen labels from the SDK receipt. The diagnostic excerpt may end mid-JSON. */
+export function answeredWords(receipt: string): string[][] | undefined {
+  let parsed: { kind?: unknown; value?: unknown; picked?: unknown } | null;
+  try { parsed = JSON.parse(receipt); } catch { return; }
+  if (parsed?.kind === "text" && (typeof parsed.value === "string" || typeof parsed.value === "boolean")) return [[String(parsed.value)]];
+  if (parsed?.kind !== "questionnaire" || !Array.isArray(parsed.picked)) return;
+  return parsed.picked.map((one: { labels?: unknown; other?: unknown; value?: unknown } | null) => {
+    if (!one) return [];
+    if (typeof one.value === "string" || typeof one.value === "number") return [String(one.value)];
+    if (Array.isArray(one.value)) return one.value.flatMap(ref => typeof ref?.label === "string" ? [ref.label] : []);
+    const labels = Array.isArray(one.labels) ? one.labels.filter((label): label is string => typeof label === "string") : [];
+    if (typeof one.other === "string" && one.other) labels.push(one.other);
+    return labels;
+  });
+}

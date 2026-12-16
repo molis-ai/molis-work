@@ -39,6 +39,10 @@ export interface AgentTurnView {
   text: string;
   /** Localized presentation for an empty notice only; never authorship, authority or a model instruction. */
   notice?: "peer-update" | "subagent-input" | "task-unavailable";
+  /** An empty update from the recipient session itself, verified against the original envelope. */
+  self_update?: true;
+  /** This notice is a verified report for a subagent activity in this run. Its text is the original report. */
+  report_for?: string;
   /** Observation time; null when the original replay has no recorded time. */
   at: string | null;
   /** Relative presentation order within this Run, reconstructed from its events. */
@@ -50,21 +54,34 @@ export interface AgentTurnView {
 export type AgentToolActivityState = "started" | "completed" | "failed" | "unknown";
 
 export interface AgentToolActivity {
+  /** A returned Skill invocation, on its original tool call. Reading a Skill is not an invocation. */
+  skill?: {
+    id: string; revision: number; name?: string;
+    mode: "inline" | "fork"; source: "model" | "person" | "derived"; status: "succeeded" | "failed";
+  };
+  /** The exact attempt that started this child step, which may outlive this round. */
+  child_run?: AgentRunRef;
   /** Frozen material identified by a successful content read. */
   read_material_id?: string;
   call_id: string;
   name: string;
+  /** Provider named in the structured capability call. A display hint only, never a grant. */
+  provider_id?: string;
   /** Safe target summary (path, command, query). Never raw credentials. */
   target: string;
   /** The round used its desktop surface for this activity. */
   surface?: "desktop";
   state: AgentToolActivityState;
   summary: string;
+  /** The action owner's structured failure kind, recorded with the code, never extracted from the receipt's text. */
+  error_kind?: import("../platform/action-errors.js").ActionErrorKind;
   /** Why a tool did not run, recorded by its owner or original approval receipt. */
   failure_reason?: "declined" | "not-authorized" | "interrupted" | "unavailable";
   /** The verified command receipt's end; absent means no readable receipt. */
   command_end?: number | "cancelled" | "timed-out" | "signal";
-  /** Bounded execution evidence, shown only when the user expands the activity. */
+  /** Original answers or selected labels grouped by question (decision 91). Only from a successful ask-user receipt. */
+  answers?: readonly (readonly string[])[];
+  /** Execution preview, bounded independently of the person's input (L5-16). */
   output?: string;
   output_truncated?: boolean;
   /** On a display copy only: lines of output left out because the surface never shows them. */

@@ -141,7 +141,7 @@ function refusedStep(text: string, errorCode = "HOST_RESPONSE_INVALID", name = "
   const state = emptyPrologueStreamState();
   for (const event of [{ type: "tool-call", call: { id: "c", name, input: {} } },
     { type: "tool-result", callId: "c", name, text, outcome: "failed", errorCode }] as PrologueEvent[]) applyRunEvent(state, event, "2026-10-10T00:00:00.000Z");
-  applyToolFailures(state.activity, { reasons: {}, codes: hostCode ? { c: hostCode } : {} });
+  applyToolFailures(state.activity, hostCode ? { c: { code: hostCode } } : {});
   return presentActivity(state.activity, undefined)[0]!;
 }
 const hostRefused = (code: string, words: string) => refusedStep(`HOST_RESPONSE_INVALID: ${code}: ${words}`, "HOST_RESPONSE_INVALID", "change-reversible", code);
@@ -163,6 +163,18 @@ test("a refused step is classified from the code recorded with it, with the fiel
   // Even in the exact shape the Host writes, words with no stored code are not read back for one.
   const unrecorded = refusedStep("HOST_RESPONSE_INVALID: actions.forbidden: 不能这样做");
   assert.deepEqual([unrecorded.error_code, unrecorded.failure], ["HOST_RESPONSE_INVALID", undefined]);
+});
+
+test("a provider's error kind survives unrelated wording or no output and never attaches to an ambiguous id", () => {
+  const state = emptyPrologueStreamState();
+  const step = { call_id: "first", name: "read-capability", target: "item.reader", state: "failed" as const,
+    output: "actions.forbidden: wrong suggestion", summary: "", at: null };
+  const duplicate = { ...step, call_id: "duplicate" };
+  state.activity.push(step, { ...step, call_id: "second", output: "" }, duplicate, { ...duplicate, state: "completed" });
+  applyToolFailures(state.activity, { first: { code: "plugin.unreachable", kind: "not_found" },
+    second: { kind: "forbidden" }, duplicate: { kind: "invalid" } });
+  assert.deepEqual(presentActivity(state.activity, undefined).map(item => item.failure?.kind), ["not_found", "forbidden", undefined, undefined]);
+  assert.equal(state.activity[0]!.output, step.output);
 });
 
 test("why a step did not happen comes from how it ended and its code, never from its words", () => {

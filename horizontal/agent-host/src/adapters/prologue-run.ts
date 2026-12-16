@@ -1023,7 +1023,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
       ...(input.provenance.frozen.execution === "read-only" ? { posture: "read-only" as const } : {}) });
     const resolveHostTool = (tool: string) => toolOverrides.get(tool) ?? prologueToolName(tool);
     const methods = inlineMethods(runtime, state.registeredMethods, input.skills ?? [],
-      hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool);
+      hostSystemTools(input).filter(tool => !excludedHostTools.has(tool) || toolOverrides.has(tool)), resolveHostTool, input.provenance.frozen.skills);
     // Admission binds the reader before the SDK starts the child. Its observer must use the same
     // selection, even if several children were given the same role and frozen documents.
     const { childRoots, childRoles, childInstructions, childMaterials, roleless } = await childSetup(deps, input, actionTools?.names ?? [], work);

@@ -485,6 +485,8 @@ test("subtask original requests deliver once, continue the same child and surviv
       ["notice", "", "subagent-input"], ["notice", "Ordinary peer text", undefined],
       ...Array.from({ length: 6 }, () => ["notice", "", "peer-update"]),
     ], "each historical attempt keeps its own summary; incomplete and foreign facts cannot expose model protocol");
+    assert.deepEqual(parentView.turns.slice(1, 1 + displayEnvelopes.length).flatMap((turn, index) => turn.self_update ? [displayEnvelopes[index]!.ref] : []),
+      [malformed[1]!.ref], "only an authenticated update from the same session is eligible for grouping with its automatic opening");
     await f.adapter.close();
     const changedRuntime = await createRuntime({ app: { appId: "447ce6ba-36b1-4820-9f7b-4935d04de356", appVersion: "1.0.0" }, host: inspector, preset: "local-agent" });
     const changedSession = await changedRuntime.sessions.open(childSession.ref); assert.ok(changedSession);

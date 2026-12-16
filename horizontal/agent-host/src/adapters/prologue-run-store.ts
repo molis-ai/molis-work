@@ -8,6 +8,7 @@ import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { PrologueAdapterPorts, PrologueControlPort, PrologueModelConfiguration, PrologueRunPort, PrologueRunTiming, PrologueRuntimePort } from "./prologue-ports.js";
 import { observeRun, type RoundObserver, type RunObservationStart } from "./prologue-run-observation.js";
 import {
+  ACTIVITY_PREVIEW_CHARS,
   applyRunEvent,
   prologuePhaseOf,
   replaceActivity,
@@ -401,7 +402,7 @@ export class PrologueRunStore {
       if (record) {
         const rawDetail = `effect_id=${event.effectRef.id}: ${error instanceof Error ? error.message : String(error)}`;
         // R8 L5-16: keep only the same diagnostic excerpt as tool activity in prologue-stream.
-        const detail = rawDetail.slice(0, 16_384);
+        const detail = rawDetail.slice(0, ACTIVITY_PREVIEW_CHARS);
         record.state.activity.push({
           call_id: `approval-mirror-${event.pendingRef.id}`,
           sequence: record.state.next_sequence++,

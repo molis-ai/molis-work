@@ -93,11 +93,14 @@ export function createPageMessages({
     });
     materials.paintMats();
   };
-  /** A round taken up again: the materials it named by an object go back on the tray (a pasted one is not kept by the round). */
+  /**
+   * A round taken up again: the materials it named by an object go back on the tray. A pasted one is not kept by the round, and a
+   * draft the round read is the draft as it was then: neither comes back.
+   */
   const bringRound = (round: Round) => {
     for (const item of round.materials) {
       const object = item.object;
-      if (!object || tray.files.some(file => file.object?.kind === object.kind && file.object?.id === object.id && file.object?.version === object.version)) continue;
+      if (!object || item.draft || tray.files.some(file => file.object?.kind === object.kind && file.object?.id === object.id && file.object?.version === object.version)) continue;
       tray.files.push({ ...item, explicit: true });
     }
     materials.paintMats();

@@ -215,7 +215,8 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * block box (a form's error line) it is the gap and the place to wrap, and in the flex toast it collapses so the toast's own gap
  * stays the only one; with no button nothing follows the message. After it comes the one next step the failure names
  * (`recovery`), when there is one to offer: a link to the model settings or the service connections, which the platform owns,
- * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. A toast with a
+ * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. The two settings
+ * addresses are written here because the body cannot import: tests/ui-request-client.test.ts holds them to `ACTION_RECOVERY_SETTINGS`. A toast with a
  * step stays like one with an ID, and hiding it takes both away, so nothing hidden stays reachable by keyboard. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {

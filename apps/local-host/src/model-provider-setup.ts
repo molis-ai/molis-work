@@ -177,9 +177,11 @@ function modelCheckFailure(error: unknown): string {
 
 function httpReason(status: number, why: string | undefined): string {
   if (why === "key_rejected") return uiText.text("workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", { status });
+  if (why === "permission_denied") return uiText.text("workbench.model-provider-setup.service-denied-model-permission-status", { status });
+  if (why === "quota_exhausted") return uiText.text("workbench.model-provider-setup.service-says-quota-used-up-status", { status });
   if (status === 404) return uiText.text("workbench.model-provider-setup.service-could-not-find-address-model-404-check");
   if (status === 400 || status === 422) return uiText.text("workbench.model-provider-setup.service-did-not-accept-request-status-model-id", { status });
-  // A throttle and an exhausted account read the same here (`MODEL_PROVIDER_REASONS`).
+  // A bare 429 can be a throttle or an account out of credit (`MODEL_PROVIDER_REASONS`): the words say both.
   if (why === "rate_limited") return uiText.text("workbench.model-provider-setup.service-says-there-too-many-requests-quota-used");
   if (status >= 500) return uiText.text("workbench.model-provider-setup.service-had-error-status-try-again-later", { status });
   return uiText.text("workbench.model-provider-setup.service-refused-request-status", { status });

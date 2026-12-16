@@ -476,7 +476,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
     state.runSessions.set(childRun.run_id, childRun.session_id); state.runRefs.set(childRun.run_id, observed.run.ref);
     if (granted) state.runRoots.set(childRun.run_id, granted.rootRef);
     const bridgeFailed = async () => {
-      const reason = "子任务的宿主审查或归属记录失败，已停止执行；请核对原工具结果后继续";
+      const reason = "Host review or ownership record of the subtask failed; it was stopped";
       const errors = state.subagentBridgeErrors.get(observed.parentRun.id) ?? {};
       errors[childRun.run_id] = reason;
       state.subagentBridgeErrors.set(observed.parentRun.id, errors);
@@ -486,7 +486,7 @@ function watchChild(deps: RunDeps, input: PrologueStartInput, index: SessionInde
           const attempt = saved.attempts.find(attempt => attempt.run_id === observed.parentRun.id)!;
           attempt.subagent_errors = { ...attempt.subagent_errors, [childRun.run_id]: reason };
         });
-      } catch { errors[childRun.run_id] = reason + "；失败原因未能持久保存，请保留当前记录"; }
+      } catch { errors[childRun.run_id] = reason + " (this record could not be saved)"; }
     };
     let bridgeDone = false;
     let unsubBridge: (() => void) | undefined;

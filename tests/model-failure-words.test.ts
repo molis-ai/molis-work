@@ -87,11 +87,21 @@ test("each reason a provider fails a call for reaches the web exit with its own 
   assert.deepEqual([other.status, other.body.code, other.body.error], [500, "actions.execution_failed", words["common.error.internal"]]);
 });
 
+test("104-2 each provider reason offers the step that fixes it, and never a retry where sending again cannot help", () => {
+  assert.deepEqual(Object.fromEntries(Object.keys(MODEL_FAILURE_TEXT_KEYS).map(reason => [reason, modelFailureRecovery(reason as ModelProviderCheckReason) ?? null])), {
+    key_rejected: "open_model_settings", permission_denied: "open_model_settings", quota_exhausted: "open_model_settings",
+    request_refused: "open_model_settings", keyless_remote: "open_model_settings", check_failed: "open_model_settings",
+    rate_limited: "retry", provider_failed: "retry", unreachable: "retry", timed_out: "retry", response_invalid: "retry",
+    context_overflow: "adjust_materials", content_refused: null, output_truncated: null,
+  });
+});
+
 test("a plugin's model call the provider refuses keeps plugin.model_failed, names the reason and reaches the web exit in its words", { timeout: 120_000 },
   async t => {
     const f = await modelRuntimeFixture(t);
-    for (const [status, reason] of [[401, "key_rejected"], [403, "permission_denied"], [404, "request_refused"], [429, "rate_limited"],
-      [503, "provider_failed"]] as const) {
+    // The Host offers only a step that repeats nothing: it cannot tell whether the plugin's action wrote anything before the call failed.
+    for (const [status, reason, step] of [[401, "key_rejected", "open_model_settings"], [403, "permission_denied", "open_model_settings"],
+      [404, "request_refused", "open_model_settings"], [429, "rate_limited", undefined], [503, "provider_failed", undefined]] as const) {
       f.answer(async () => ({ text: "", status }));
       const failure = await f.invoke(async model => (await f.complete(model, {})).text).then(() => assert.fail("the call was to fail"), (error: PluginModelFailure) => error);
       assert.equal(failure.code, "plugin.model_failed", String(status));
@@ -101,8 +111,7 @@ test("a plugin's model call the provider refuses keeps plugin.model_failed, name
       const post = await atTheWebExit(t, { failure, copied: receiveError(sendError(failure)) });
       for (const exit of ["failure", "copied"]) {
         const answer = await post(exit);
-        assert.deepEqual([answer.body.code, answer.body.error, answer.body.recovery], ["plugin.model_failed", wordsOf(reason), modelFailureRecovery(reason)],
-          `${status} ${exit}`);
+        assert.deepEqual([answer.body.code, answer.body.error, answer.body.recovery], ["plugin.model_failed", wordsOf(reason), step], `${status} ${exit}`);
       }
     }
     // A plugin naming the Host's model words for its own refusal is stripped of them at its door.

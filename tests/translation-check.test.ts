@@ -400,6 +400,10 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
       'export const b = () => errs.bad("msg", { key: "alpha.error.typo" });',
       'export const c = (k) => ({ text_key: "alpha.error." + k });',
       'export const d = () => ({ text_key: "alpha.error.known" });',
+      // The message can be anything that names it: words read for it, a variable, a concatenation.
+      'export const e = (why) => errs.bad(ui.text("alpha.page.open"), { key: "alpha.error.read-message" });',
+      'export const f = (why) => errs.bad(why, { key: "alpha.error.variable-message" });',
+      'export const g = (why) => errs.bad("failed: " + why, { key: "alpha.error.joined-message" });',
     ].join("\n"),
     // CJS require tryUiText
     "src/cjs.js": [
@@ -410,6 +414,8 @@ test("P1-28 literal text_key and TextRef.key are validated in both repository mo
   const issues = checkPluginTranslations({ files: Object.keys(pluginFiles), read: f => pluginFiles[f] ?? null }, pluginManifest);
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.missing" && i.blocking), JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.error.typo" && i.blocking), JSON.stringify(issues));
+  for (const key of ["alpha.error.read-message", "alpha.error.variable-message", "alpha.error.joined-message"])
+    assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === key && i.blocking), key + " " + JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_missing_key" && i.key === "alpha.page.absent" && i.blocking), JSON.stringify(issues));
   assert.ok(issues.some(i => i.code === "ui.locale_dynamic_key" && i.prefix === "alpha.error."), JSON.stringify(issues));
   assert.ok(!issues.some(i => i.key === "alpha.error.known"), JSON.stringify(issues));

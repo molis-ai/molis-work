@@ -2,7 +2,7 @@ import { ActionError, type RetainedActionAuthority } from "@molis-ai/molis-work-
 import type { HostPluginCaller } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PluginAgentClient, PluginAgentRunInput, PluginAgentRunResult, PluginInstanceRecord, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { isTerminalAgentPhase, type AgentRunHandle, type AgentRunView, type AgentRuntimeAdapter, type AgentWorkspace } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, markPluginActionChecked, pluginActivationOpen, pluginInvocationReadOnly } from "@molis-ai/molis-work-plugin-runtime";
+import { assertCapturedPluginActionCurrent, currentPluginInvocation, inPluginInstance, markPluginActionChecked, pluginActivationOpen, pluginInvocationReadOnly, pluginModelErrors } from "@molis-ai/molis-work-plugin-runtime";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { PROLOGUE_RUNTIME_ID } from "@molis-ai/molis-work-service-agent-host";
 import type { AgentHostComposition } from "./agent-host-composition.js";
@@ -149,10 +149,15 @@ async function runPreparedAgent(runtime: AgentHostComposition, caller: HostPlugi
     const submitted = view.submitted_result;
     const answered = submitted !== undefined || reported();
     // Keep an accepted answer when the following turn fails. Cancellation and revocation still end delivery.
-    if (view.phase !== "completed" && !(view.phase === "failed" && answered)) throw new ActionError("actions.execution_failed", view.stop_reason || `Agent 以 ${view.phase} 结束`);
+    if (view.phase !== "completed" && !(view.phase === "failed" && answered)) {
+      const diagnostic = view.stop_reason || `Agent run ended ${view.phase}`;
+      // A model call the provider failed reads as a single call's does: the Host's exits give the words and the step from the reason.
+      if (view.model_failure) throw pluginModelErrors.model_failed(diagnostic, undefined, { reason: `model_provider.${view.model_failure}` });
+      throw new ActionError("actions.execution_failed", diagnostic);
+    }
     const text = [...view.turns].reverse().find(turn => turn.kind === "assistant")?.text ?? "";
     // A reporting round may finish with just its tool call. Its receipt and its reply are independent.
-    if (input.report_action === undefined && !submitted && !text.trim()) throw new ActionError("actions.output_invalid", "Agent 没有写出正文");
+    if (input.report_action === undefined && !submitted && !text.trim()) throw new ActionError("actions.output_invalid", "Agent wrote no reply text");
     return { session, run: handle.ref, phase: "completed", text, ...(submitted ? { submitted_result: submitted } : {}) };
   } finally {
     // Cleanup controls only the handle created above. Revocation cannot prevent stopping that run.

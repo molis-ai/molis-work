@@ -404,8 +404,8 @@ test("PWA-14 「告诉助理怎么改」 returns the rewritten fields whole and 
   const none = await harness(null);
   try {
     await assert.rejects(none.call(none.person, skillWorkshopActions.runTrial, { scope: "project", fields: fields("周报整理"), case: KNOWN }),
-      refused("actions.connection_required"), "no text model says where to set one up");
-    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.connection_required"));
+      refused("actions.model_required"), "no text model says where to set one up");
+    await assert.rejects(none.call(none.person, skillWorkshopActions.revise, { scope: "project", fields: fields("周报整理"), instruction: "改一下" }), refused("actions.model_required"));
   } finally { await none.close(); }
 });
 

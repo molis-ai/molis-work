@@ -1,5 +1,5 @@
 import { syncErrorKey } from "./sync-error-keys.js";
-import { isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isActionRecovery, isSharedRefusalTextKey, platformErrorKind, pluginMayNameTextKey, ACTION_ERROR_TEXT_KEYS } from "@molis-ai/molis-work-contracts/platform/actions";
 import { refusingActivation } from "@molis-ai/molis-work-plugin-runtime";
 import type { OwnedTextRef, TextArg } from "@molis-ai/molis-work-contracts/platform/ui";
 import { TEAM_POLICY_DENIED } from "@molis-ai/molis-work-contracts/platform/storage";
@@ -416,12 +416,17 @@ function modelFailureKey(code: unknown, details: unknown): CommonErrorKey | unde
   return reason ? MODEL_FAILURE_TEXT_KEYS[reason] : undefined;
 }
 
-/** A plugin's model call the provider failed, in the Host's words for its reason and with the step the reason offers; null for any other body. */
-export function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown }, localeOverride?: string | null):
+/**
+ * A plugin's model call the provider failed, in the Host's words for its reason; null for any other body. The plugin's own step goes
+ * first: it knows what its action already did. Without one the Host offers only a step that repeats nothing, never `retry`: it cannot
+ * tell whether the action wrote anything before its model call failed.
+ */
+export function pluginModelFailure(body: { readonly code?: unknown; readonly details?: unknown; readonly recovery?: unknown }, localeOverride?: string | null):
   Pick<ActionErrorBody, "error" | "recovery"> | null {
   const reason = body.code === "plugin.model_failed" ? modelFailureReasonOf(body.code, body.details) : undefined;
   if (!reason) return null;
-  const recovery = modelFailureRecovery(reason);
+  const named = modelFailureRecovery(reason);
+  const recovery = isActionRecovery(body.recovery) ? body.recovery : named === "retry" ? undefined : named;
   return { error: readErrorWord(MODEL_FAILURE_TEXT_KEYS[reason], localeOverride), ...(recovery ? { recovery } : {}) };
 }
 
@@ -678,7 +683,7 @@ export function localizeActionErrorResponse(error: unknown, localeOverride?: str
   const response = actionErrorResponse(error);
   const words = webRefusalWords(error, response, localeOverride);
   if (words !== null) {
-    const recovery = response.body.recovery ?? pluginModelFailure(response.body)?.recovery;
+    const recovery = pluginModelFailure(response.body)?.recovery ?? response.body.recovery;
     return { status: response.status, body: { ...response.body, error: words, ...(recovery ? { recovery } : {}) } };
   }
   const localized = localizeWebErrorBody(response.status, response.body, localeOverride) as ActionErrorBody;

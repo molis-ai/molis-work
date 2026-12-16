@@ -132,7 +132,7 @@ function drawResult(_L: Translate, node: HTMLElement, child: Child) {
 /** A failure reads in plain words from its structured facts; the runtime's own reason is for developers and is not shown. */
 function drawError(ports: SubagentCardPorts, node: HTMLElement, child: Child) {
   const explained = ports.timeline.explainFailure?.(child);
-  if (!explained && !child.error) return;
+  if (!explained && child.state !== "failed") return;
   let error = node.querySelector<HTMLElement>(".coding-child-error");
   if (!error) {
     error = el("p", "", "coding-child-error");
@@ -196,7 +196,7 @@ function drawBudget(ports: SubagentCardPorts, node: HTMLElement, run: CardsRun, 
   ].filter(Boolean).join(" · ");
   const pastAttempts = budget.prior_attempts?.map(item => {
     const stateWord = states[item.state] || item.state;
-    const detail = item.reason || item.error || (item.source ? sources[item.source] : "") || "";
+    const detail = item.reason || (item.source ? sources[item.source] : "") || "";
     return {
       state: (item.state === "completed" ? "done" : item.state === "cancelled" ? "stopped" : "failed") as "done" | "stopped" | "failed",
       text: uiText.text("coding.card.budget.past-line", { attempt: item.attempt, state: stateWord, detail: detail ? " · " + detail : "" }),

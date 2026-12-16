@@ -293,7 +293,10 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const revision = prompts.uses("system:agent-host/review.revise");
     assert.equal(revision.length, decision === "reject" ? 1 : 0);
     if (decision === "reject") assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
-    if (decision === "bridge-failure") assert.match(before[0]!.error!, /宿主审查或归属记录失败/u);
+    if (decision === "bridge-failure") {
+      assert.equal(before[0]!.stop_category, "outcome-unknown", "the person is told to check before going on, in words read from the category");
+      assert.equal(before[0]!.error, "Host review or ownership record of the subtask failed; it was stopped", "the error is the developers' diagnostic");
+    }
     if (escaped) assert.ok(before[0]!.activity!.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;

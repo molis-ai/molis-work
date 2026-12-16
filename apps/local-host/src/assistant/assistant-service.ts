@@ -376,7 +376,7 @@ export class AssistantService {
         const kept = draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
         const cause = assistantFailure(error);
         const failure = uncertain ? assistantErrors.pending_request(`${cause.message.replace(/。$/u, "")}。原输入可能已受理，请先核对这次请求再发送`) : cause;
-        throw new ActionError(failure.code, failure.message, { kind: failure.kind, cause: failure,
+        throw new ActionError(failure.code, failure.message, { kind: failure.kind, cause: failure, ...(failure.recovery ? { recovery: failure.recovery } : {}),
           details: { ...failure.details, work: this.reads.publicWork(kept, await this.reads.stateSafely(kept)) } });
       }
       throw assistantFailure(error);

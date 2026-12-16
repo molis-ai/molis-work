@@ -26,9 +26,11 @@ export function classifyContextModelFailure(error: unknown, needsModel = false):
   const code = typeof rec?.code === "string" ? rec.code : undefined;
   switch (code) {
     case "model_provider.key_rejected":
+    case "model_provider.permission_denied":
     case "model_provider.keyless_remote":
     case "invalid_api_key": return "auth";
     case "model_provider.rate_limited":
+    case "model_provider.quota_exhausted":
     case "rate_limit_exceeded":
     case "insufficient_quota": return "rate_limit";
     case "model_provider.response_invalid":

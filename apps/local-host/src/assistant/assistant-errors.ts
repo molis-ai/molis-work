@@ -8,6 +8,9 @@ export const assistantErrors = defineErrorCodes("assistant", {
   invalid: "invalid", authority: "invalid", empty_reply: "invalid", limit: "invalid", unsupported: "invalid", failed: "invalid",
   character_unavailable: "invalid", executor_unavailable: "invalid", model_missing: "invalid", runtime_busy: "invalid",
   setting_conflict: "conflict", setting_invalid: "invalid", cancelled: "cancelled",
+}, {
+  // No model is fixed in the model settings; a request that may already be accepted is checked before anything is sent again.
+  model_missing: "open_model_settings", pending_request: "check_result", needs_check: "check_result",
 });
 
 // Business callers retain the original error code. Only the reason and configured limit

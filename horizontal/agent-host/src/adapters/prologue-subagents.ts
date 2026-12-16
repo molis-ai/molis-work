@@ -174,7 +174,8 @@ function childView(
     },
     ...(provenance.errors?.[child.run.id] || latest.stop_reason ? { error: provenance.errors?.[child.run.id] ?? latest.stop_reason } : {}),
     ...(latest.error_code ? { error_code: latest.error_code } : {}),
-    ...(latest.stop_category ? { stop_category: latest.stop_category } : {}),
+    // A subtask the Host stopped because it could not review or record what it did ended with an outcome nobody has checked.
+    ...(provenance.errors?.[child.run.id] ? { stop_category: "outcome-unknown" as const } : latest.stop_category ? { stop_category: latest.stop_category } : {}),
     ...(latest.model_failure ? { model_failure: latest.model_failure } : {}),
   };
 }

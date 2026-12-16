@@ -24,5 +24,6 @@ export function assistantFailure(error: unknown): ActionError {
       );
     }
     const failure = localizeActionErrorResponse(error).body;
-    return new ActionError(failure.code, failure.error, { kind: actionErrorKind(error), details: failure.details, cause: error });
+    return new ActionError(failure.code, failure.error, { kind: actionErrorKind(error), details: failure.details, cause: error,
+      ...(failure.recovery ? { recovery: failure.recovery } : {}) });
 }

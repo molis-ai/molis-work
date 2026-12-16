@@ -328,14 +328,15 @@ const readsWords = (callee: ts.Expression, sayAliases?: Set<string>, reference?:
   return false;
 };
 /**
- * The words of a `defineErrorCodes` raiser, `errors.reason(message, { key, args? }, details?)`: the second argument after a written
- * message, on a call of a member of the owner's raisers (a bare function call such as `api("unlink", { key })` passes data).
+ * The words of a `defineErrorCodes` raiser, `errors.reason(message, { key, args? }, details?)`: the second argument after the
+ * message, on a call of a member of the owner's raisers (a bare function call such as `api("unlink", { key })` passes data). The
+ * message is whatever names it (a literal, a template, a variable, words read for it, a concatenation), never a record.
  */
 function raisedWords(call: ts.Node, argument: ts.Expression): call is ts.CallExpression {
   if (!ts.isCallExpression(call) || call.arguments.length < 2 || call.arguments.length > 3 || call.arguments[1] !== argument) return false;
   if (!ts.isPropertyAccessExpression(call.expression) && !ts.isElementAccessExpression(call.expression)) return false;
-  const message = call.arguments[0];
-  return ts.isStringLiteral(message) || ts.isNoSubstitutionTemplateLiteral(message) || ts.isTemplateExpression(message);
+  const message = call.arguments[0]!;
+  return !ts.isObjectLiteralExpression(message) && !ts.isArrayLiteralExpression(message) && !ts.isSpreadElement(message);
 }
 
 function isTextKey(

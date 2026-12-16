@@ -164,6 +164,17 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     response: ["coding.failure.response", "coding.failure.response.hint"],
     refused: ["coding.failure.refused", "coding.failure.refused.hint"],
     truncated: ["coding.failure.truncated", "coding.failure.truncated.hint"],
+    guardrail: ["coding.failure.guardrail", "coding.failure.guardrail.hint"],
+    "guardrail-error": ["coding.failure.guardrail-error", "coding.failure.guardrail-error.hint"],
+    protected: ["coding.failure.protected", "coding.failure.protected.hint"],
+    storage: ["coding.failure.storage", "coding.failure.storage.hint"],
+    memory: ["coding.failure.memory", "coding.failure.memory.hint"],
+    "compaction-cancelled": ["coding.failure.compaction-cancelled", "coding.failure.compaction-cancelled.hint"],
+    unconfirmed: ["coding.failure.unconfirmed", "coding.failure.unconfirmed.hint"],
+    question: ["coding.failure.question", "coding.failure.question.hint"],
+    suggestion: ["coding.failure.suggestion", "coding.failure.suggestion.hint"],
+    supplement: ["coding.failure.supplement", "coding.failure.supplement.hint"],
+    interrupted: ["coding.failure.interrupted", "coding.failure.interrupted.hint"],
   } as const;
   type FailureKind = keyof typeof FAILURE_KEYS;
   // Why the provider failed a model call is the platform's reading (`model_failure`, the same for a single call); Coding only says it.
@@ -179,14 +190,27 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
     RESOURCE_LIMIT_EXCEEDED: "too-large",
     CONTEXT_COMPACTION_INVALID: "compaction",
   };
-  const STOP_CATEGORY_FAILURE: Readonly<Partial<Record<AgentStopCategory, FailureKind>>> = {
+  // Every end that is not a plain stop or cancel has its words (those two only restate the round's title).
+  const STOP_CATEGORY_FAILURE: Readonly<Record<Exclude<AgentStopCategory, "stopped" | "cancelled">, FailureKind>> = {
     "model-idle": "quiet",
     "time-limit": "timeout",
     "compaction-failed": "compaction",
+    "compaction-cancelled": "compaction-cancelled",
     "room-full": "room",
     "turn-limit": "turns",
     budget: "budget",
     "model-error": "provider",
+    "model-failed": "provider",
+    "memory-permission": "memory",
+    interrupted: "interrupted",
+    guardrail: "guardrail",
+    "guardrail-error": "guardrail-error",
+    "outcome-unknown": "unconfirmed",
+    "path-protected": "protected",
+    "storage-unavailable": "storage",
+    "question-unreadable": "question",
+    "suggestion-unreadable": "suggestion",
+    "supplement-unavailable": "supplement",
   };
   /**
    * Explain a failed run or subagent strictly from its structured fields: the provider's reason, the runtime's code, the stop's
@@ -200,7 +224,8 @@ export function codingTimelineWords(readText: (text: string, values?: Record<str
       if (code.startsWith("CREDENTIAL_")) return "credential";
       if (code.startsWith("CONTEXT_COMPACTION")) return "compaction";
     }
-    return input.stop_category ? STOP_CATEGORY_FAILURE[input.stop_category] ?? null : null;
+    const category = input.stop_category;
+    return category && category !== "stopped" && category !== "cancelled" ? STOP_CATEGORY_FAILURE[category] : null;
   };
   const explainFailure = (input: FailureFacts) => {
     const kind = failureKindOf(input);

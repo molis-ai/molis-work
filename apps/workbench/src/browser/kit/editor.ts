@@ -1,4 +1,5 @@
 import { skillScenes } from "./scenes.js";
+import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillPlaceholders } from "@molis-ai/molis-work-contracts/services/skill-placeholders";
@@ -90,7 +91,8 @@ export interface Workshop {
   running?: string;
   runFailure?: string;
   /** The code of the failed try, so only a missing model offers the model-settings link. */
-  runFailureCode?: string;
+  /** The next step the replay's failure names (`recovery`): the model settings get a button. */
+  runFailureStep?: ActionRecovery | null;
   caseForm?: CaseForm;
   caseErrors: Partial<Record<keyof SkillCaseFields, string>>;
   saving?: boolean;

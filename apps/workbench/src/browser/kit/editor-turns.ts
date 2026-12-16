@@ -36,14 +36,14 @@ export function editorTurns(c: WritingContext) {
   async function replay(w: Workshop, caseId: string): Promise<void> {
     const known = w.cases.find(item => item.case_id === caseId);
     if (w.running || !known) return;
-    w.running = caseId; w.runFailure = undefined; w.runFailureCode = undefined; w.side = "try"; if (w.tab !== "edit") w.tab = "try";
+    w.running = caseId; w.runFailure = undefined; w.runFailureStep = undefined; w.side = "try"; if (w.tab !== "edit") w.tab = "try";
     draw();
     const tried = JSON.stringify(sentFields(w.fields));
     try {
       const result = await runTrial(project, w, caseFieldsOf(known));
       if (view.workshop === w) w.trial = { case_id: caseId, result, fields: tried };
     } catch (cause) {
-      w.runFailureCode = failureOf(cause).code;
+      w.runFailureStep = failureOf(cause).recovery;
       w.runFailure = messageOf(cause);
     } finally { w.running = undefined; }
     if (view.workshop === w) draw(w.runFailure ? "sk-side" : "sk-replay");

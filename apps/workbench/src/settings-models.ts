@@ -100,7 +100,9 @@ const STATUS_RING: Record<ModelProviderStatus, StateRingState> = { ready: "ready
 /** A failed check's reason (`ModelProviderCheck.code`) in the person's words, with the ring and tone it shows in. */
 const CHECK_FAILURES: Readonly<Record<string, readonly [() => string, StateRingState, MwStatusTone]>> = {
   "model_provider.key_rejected": [() => uiText.text("workbench.settings-models.check-key-rejected"), "failed", "blocked"],
-  // The model path reports the status only, so a throttle and an exhausted account read the same (§13.2, user 11-05).
+  "model_provider.permission_denied": [() => uiText.text("workbench.settings-models.check-permission-denied"), "failed", "blocked"],
+  // An account the provider says is out of credit has its own reason; a bare 429 can still be either, so it says both (§13.2, user 11-05).
+  "model_provider.quota_exhausted": [() => uiText.text("workbench.settings-models.check-quota-exhausted"), "failed", "attention"],
   "model_provider.rate_limited": [() => uiText.text("workbench.settings-models.check-rate-limited"), "retrying", "hold"],
   "model_provider.request_refused": [() => uiText.text("workbench.settings-models.check-request-refused"), "failed", "attention"],
   "model_provider.provider_failed": [() => uiText.text("workbench.settings-models.check-provider-failed"), "failed", "attention"],

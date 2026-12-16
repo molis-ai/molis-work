@@ -3,7 +3,7 @@ import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { AgentRunUsage, AgentSubagentBudgetView, AgentSubagentView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { el, errorMessage } from "./dom.js";
-import type { PagePorts } from "./types.js";
+import type { FailureExplanation, PagePorts } from "./types.js";
 import { subtaskDescription } from "./subtask-words.js";
 
 const text = uiText.text;
@@ -46,6 +46,8 @@ export interface SubagentPorts extends PagePorts {
   readonly openConversation: (session: string, run: string, child: string) => Promise<void>;
   readonly openIntegration: (id: string, runId: string, child: Child) => Promise<void> | void;
   readonly usageSummary: (usage: ChildUsage) => string;
+  /** A failed subtask in plain words, from its structured facts (the timeline's reading); its `error` is for developers. */
+  readonly explainFailure: (child: Child) => FailureExplanation | null;
   /** Puts a rework instruction for a subagent in the composer. */
   readonly prepareRework: (id: string, runId: string, child: Child, notes: string) => Promise<void>;
 }
@@ -75,6 +77,10 @@ const edits = (child: Child) => [...new Set((child.activity || []).filter(item =
 /** Subtasks of one role look alike; the directory each worked in tells them apart. */
 const heading = (panel: Panel, child: Child) => (panel.ports.roleName(child.role_id) || child.role_name) + (child.workspace_path ? text("common.punctuation.in-parens", { value: child.workspace_path.split("/").pop() ?? "" }) : "");
 
+const failureLine = (panel: Panel, child: Child) => {
+  const explained = child.state !== "completed" && child.state !== "running" ? panel.ports.explainFailure(child) : null;
+  return explained ? el("p", explained.title + text("coding.timeline.colon") + explained.hint) : null;
+};
 const resultBox = (child: Child) => {
   const body = el("div");
   body.className = "coding-turn";
@@ -101,7 +107,8 @@ const column = (panel: Panel, child: Child) => {
   const tokens = child.usage?.tokens;
   if (tokens) box.append(el("p", text("coding.sub.usage", { tokens: format.number((tokens.input || 0) + (tokens.output || 0)) })));
   if (child.result) box.append(resultBox(child));
-  if (child.error) box.append(el("p", text("coding.sub.error", { error: child.error })));
+  const failure = failureLine(panel, child);
+  if (failure) box.append(failure);
   return box;
 };
 
@@ -235,7 +242,7 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
     ].filter(Boolean).join(" · ");
     const pastAttempts = budget.prior_attempts?.map(item => {
       const stateWord = panel.stateText(item.state);
-      const detail = item.reason || item.error || (item.source ? sources[item.source] : "") || "";
+      const detail = item.reason || (item.source ? sources[item.source] : "") || "";
       return {
         state: (item.state === "completed" ? "done" : item.state === "cancelled" ? "stopped" : "failed") as "done" | "stopped" | "failed",
         text: text("coding.card.budget.past-line", { attempt: item.attempt, state: stateWord, detail: detail ? " · " + detail : "" }),
@@ -253,7 +260,8 @@ function outcome(panel: Panel, row: HTMLElement, child: Child) {
     row.append(wrap);
   }
   if (child.result) row.append(resultBox(child));
-  if (child.error) row.append(el("p", text("coding.sub.error", { error: child.error })));
+  const failure = failureLine(panel, child);
+  if (failure) row.append(failure);
   for (const activity of child.activity || []) row.append(el("p", activity.name + " · " + activity.state));
   if (child.usage) row.append(el("p", text("coding.sub.own-usage", { usage: panel.ports.usageSummary(child.usage) }), "coding-sub-usage"));
   if (child.verdict) {

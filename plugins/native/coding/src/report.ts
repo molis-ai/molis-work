@@ -3,6 +3,7 @@ import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { materialLabel, methodLabel } from "./material-labels.js";
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { codingReportStepsMarkdown, type CodingReportSteps } from "./report-steps.js";
+import { codingTimelineWords } from "./timeline-words.js";
 import { codingReportInputsMarkdown } from "./report-inputs.js";
 import { roundRequest, type CodingRunView } from "./rounds.js";
 import { activeLeafSteps } from "./recovery-parts.js";
@@ -102,6 +103,8 @@ export function createCodingExecutionReport(input: {
   const phase = (value: string) => codingText(REPORT_PHASE[value as keyof typeof REPORT_PHASE]);
   // The opening and subsequent material blocks use the same transport role. Only the receipt names the request.
   const task = roundRequest(run) || codingText("coding.turn.request-unavailable");
+  // Why the round ended, in the same words its card says; the run's `stop_reason` is for developers.
+  const failure = run.phase === "completed" ? null : codingTimelineWords(codingText).explainFailure(run);
   const modelAnswer = run.turns.filter(turn => turn.kind === "assistant").map(turn => turn.text).join("\n\n");
   const supplemental = codingReportInputsMarkdown(run, literal);
   const commandEvidence = input.commands.map(({ call_id, output }) => {
@@ -170,7 +173,7 @@ export function createCodingExecutionReport(input: {
     ...(input.goal_source_error ? { goal_source_error: structuredClone(input.goal_source_error) } : {}),
     frozen: structuredClone(frozen), usage: structuredClone(run.usage), commands: structuredClone(input.commands),
     body_markdown: [
-      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: phase(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${run.stop_reason ? `\n${literal(run.stop_reason)}` : ""}`),
+      section(codingText("coding.report.doc.status"), `${codingText("coding.report.doc.status-body", { phase: phase(run.phase) })}\n${codingText("coding.report.doc.status-ended", { ended: run.ended_at ?? codingText("coding.report.doc.ended-unrecorded") })}${failure ? `\n${failure.title}${codingText("coding.timeline.colon")}${failure.hint}` : ""}`),
       section(codingText("coding.report.doc.delivered-heading"), deliveredSummary),
       section(codingText("coding.report.doc.verified-heading"), verifiedSummary),
       section(codingText("coding.report.doc.remaining-heading"), remainingSummary),

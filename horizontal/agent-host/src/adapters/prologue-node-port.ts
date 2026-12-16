@@ -656,7 +656,7 @@ async function continueSubagentAttempt(
   }
   if (rootRef) state.runRoots.set(newRunId, rootRef);
   const bridgeFailed = async () => {
-    const failReason = "子任务的宿主审查或归属记录失败，已停止执行；请核对原工具结果后继续";
+    const failReason = "Host review or ownership record of the subtask failed; it was stopped";
     const errors = state.subagentBridgeErrors.get(parentRun.run_id) ?? {};
     errors[newRunId] = failReason;
     state.subagentBridgeErrors.set(parentRun.run_id, errors);
@@ -667,7 +667,7 @@ async function continueSubagentAttempt(
         if (attempt) attempt.subagent_errors = { ...attempt.subagent_errors, [newRunId]: failReason };
       });
     } catch {
-      errors[newRunId] = failReason + "；失败原因未能持久保存，请保留当前记录";
+      errors[newRunId] = failReason + " (this record could not be saved)";
     }
   };
   let continuedDone = false;

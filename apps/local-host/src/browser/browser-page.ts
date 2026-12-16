@@ -458,7 +458,7 @@ export class BrowserPage {
     const result = await connection.send("Page.navigate", { url }, top.sessionId, undefined, () => {
       requireSynchronous(assertCurrent?.());
       if (this.top !== top || this.connection !== connection) {
-        throw browserErrors.load_failed("Original page is no longer available.", undefined, { key: "common.error.unavailable" });
+        throw browserErrors.load_failed("Original page is no longer available.", { key: "common.error.unavailable" });
       }
       requireSynchronous(onDispatch?.());
       navigation = ++this.navigation; sent = true;

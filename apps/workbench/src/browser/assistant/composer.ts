@@ -10,7 +10,7 @@ import { createAttachments } from "./attachments.js";
 import type { createCatalog } from "./catalog.js";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
-import type { createDrafts, Draft, Flight } from "./drafts.js";
+import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
 import type { createLayout } from "./layout.js";
@@ -180,7 +180,7 @@ export function createComposer({
       "after-run": answering ? why : queue };
   };
   let composer: ComposerHandle | null = null, mountedFor: string | null = null, draftHere: Draft | null = null;
-  let painted = "", inFlight: Flight | null = null;
+  let painted = "";
   /* One input (unified-input-voice §10.3, O2): a framed page in front that takes words (Coding's session) is the receiver; the
      bar mounts the composer on its options, and the Assistant's own parts around the box step aside while it is. */
 
@@ -211,7 +211,7 @@ export function createComposer({
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor };
     const before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
-    editorState.sending += 1; inFlight = mine; if (id) drafts.going.set(id, mine);
+    editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
       const outcome = await submit(sent, before, projectOnce);
       const settleProjectSend = async () => {
@@ -233,7 +233,7 @@ export function createComposer({
       } };
       return outcome;
     } finally {
-      editorState.sending -= 1; if (inFlight === mine) inFlight = null;
+      editorState.sending -= 1;
       if (id && drafts.going.get(id) === mine) {
         drafts.going.delete(id);
         drafts.later.delete(id);
@@ -280,10 +280,13 @@ export function createComposer({
       if (!drafts.draftAdapters.has(mountedFor)) drafts.draftAdapters.set(mountedFor, globalThis.molisWorkDiscussion.draftAdapter(display.discussionThreadId));
       draftHere = drafts.draftAdapters.get(mountedFor)!;
     } else draftHere = drafts.draftFor(session.curId);
+    materials.bindDraft(draftHere);
     painted = shown();
     // The SDK keys retained attachments and unconfirmed sends by adapter identity.
     // It awaits write() for persistence. Only prepare() consumes the work's revision.
     composer = window.molisComposer!(compose, { kind: "ai", entry: "assistant", labels: words, draft: { adapter: draftHere as ComposerDraftAdapter },
+      notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines")),
+      newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),
       near: () => { const page = materials.pageObject(); return page ? { kind: page.object.kind, id: page.object.id, plugin_id: page.context.plugin_id } : null; },
@@ -301,6 +304,12 @@ export function createComposer({
     if (!window.molisComposer) return;
     const page = display.discussionMode ? null : pageInFront();
     const desiredMount = composerKey();
+    // Once the first message has a work, its editor is still the very same draft.
+    if (!page && !display.discussionMode && draftHere && mountedFor !== desiredMount && draftHere === drafts.draftAdapters.get(desiredMount)) {
+      editorState.mountedEditor = mountedFor = desiredMount;
+      editorState.handedOver = false;
+      painted = "";
+    }
     // The person opened another receiver: the composer moves now, even with a Send on its way (its outcome is the Host's and the
     // thread's). A new work's first Send moving it to that work waits until the composer has settled the Send.
     if ((page ? editorState.boundPage !== page : mountedFor !== desiredMount) && !(editorState.sending && editorState.handedOver && !page)) {

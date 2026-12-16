@@ -231,6 +231,7 @@ export function createRender({
       thread.append(box);
     }
     info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work);
+    conversation.pending.draw();
     const latest = rounds.at(-1);
     if (!reading.show()) {
       if (conversation.nearBottom()) conversation.scrollOwner()?.pin();

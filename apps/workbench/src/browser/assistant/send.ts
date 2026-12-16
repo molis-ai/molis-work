@@ -14,15 +14,15 @@ import type {
 } from "./types.js";
 
 type Body = AssistantSendInput & { materials: AssistantMaterial[] };
-type Stored = { id: string; target: string; route: string; work: string | null };
+type Stored = { page: string; id: string; target: string; route: string; work: string | null };
 export type ProjectOnce = WorkItem | false | null;
 export interface Extra {
   named?: string; request_id?: string; written_by?: "page"; projectOnce?: ProjectOnce;
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
 }
 export interface Intent {
-  body: Body; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
-  target: string; route: string; character?: AssistantCharacter | null; materialProject: string | null;
+  body: Body; drafted?: boolean; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
+  target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
 }
 export interface SendError extends Problem { checkSend(): Promise<"sent" | "not-sent" | "unknown"> }
@@ -62,6 +62,8 @@ export function createSend({
 
   // Only a read-only receipt proving non-delivery admits a retry. The durable
   // key arbitrates delayed requests. Equal words on another page never do.
+  const page = crypto.randomUUID();
+  const unsentSlot = () => scoped("unsent") + ":" + encodeURIComponent(session.curId || (session.curEvent ? "event:" + session.curEvent : "new"));
   const retryable = new Map<string, Intent>();
   const unsent = (key: string): Partial<Stored> => { try { return JSON.parse(store.get(key) || "null") || {}; } catch { return {}; } };
   const forgetIntent = (intent: { body: { request_id: string }; unsentKey: string }) => {
@@ -84,17 +86,28 @@ export function createSend({
   // SKL-11: the same sentence again with the Skills picked in the panel. The person did not type it a second time, so it goes out as the page's.
   const redoWithSkills = (work: AssistantWork, round: Round, named: NonNullable<Round["skills"]>) => api("/send", "POST", { work_id: work.work_id, request_id: crypto.randomUUID(), text: round.text, written_by: "page", auto_skills: false,
     materials: named.map((skill, index) => ({ material_id: "redo-skill-" + index, kind: "method", title: readText("workbench.assistant-composer.method-title", { name: skill.name }), explicit: true, method: { kind: "skill", ref: skill.ref } })) }).then(reload).then(poll, showError);
+  function enterWork(intent: Intent, work: AssistantWork) {
+    if (!intent.work) {
+      if (intent.drafted) drafts.promote(work.work_id, error => { if (session.curId === work.work_id) showError(error); });
+      editorState.handedOver = true;
+      session.askedIn = work.work_id;
+    }
+    session.curId = work.work_id;
+    conversation.pending.draw();
+    remember();
+  }
   async function acceptSent(res: AssistantSendResult, intent: Intent) {
+      conversation.pending.settle(intent.body.submission_id!, intent.projectOnce ? undefined : res);
       forgetIntent(intent);
       if (landed?.work_id === res.work.work_id) landed = null;
       const visible = sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
       retainSent(res.work); materials.takeMaterials(intent, visible);
       if (visible && !intent.projectOnce) {
         session.justSent = { work: res.work.work_id, run: res.run_id, request: intent.body.request_id };
-        if (!intent.work) { editorState.handedOver = true; session.askedIn = res.work.work_id; } session.curId = res.work.work_id; remember();
+        enterWork(intent, res.work);
         if (targeting.pendingChar === intent.character) targeting.pendingChar = undefined;
         if (targeting.nextChar === intent.character) targeting.nextChar = undefined;
-        await reload();
+        await reload().catch(showError);
       }
       // A new conversation receipted after the person moved to another item is still that item's: it is what comes back there (MLN-16).
       if (!visible && !intent.work && !intent.projectOnce && intent.current) store.set(intent.current, res.work.work_id);
@@ -113,9 +126,12 @@ export function createSend({
     const route = intent.route.replace(/\/send$/, "/requests/" + encodeURIComponent(intent.body.request_id));
     const result = await api<Receipt>("", "GET", undefined, route);
     if (result.state === "sent") {
-      if (!ownsReceipt(result.result, intent)) { forgetIntent(intent); recoveredWork(result.result.work); return "not-sent"; }
+      if (!ownsReceipt(result.result, intent)) { conversation.pending.settle(intent.body.submission_id!); forgetIntent(intent); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
-    } else if (result.state === "not-sent") retryable.set(intent.body.request_id, intent);
+    } else if (result.state === "not-sent") {
+      conversation.pending.settle(intent.body.submission_id!);
+      retryable.set(intent.body.request_id, intent);
+    }
     return result.state === "sent" && !consumed ? "not-sent" : result.state;
   }
   // After refresh only the old key survived, not its attachment snapshot. Reading it never consumes the current draft.
@@ -136,8 +152,34 @@ export function createSend({
       code: UI_HOST_CLIENT_CODES.outcomeUnknown, checkSend: () => check().then(state => state === "unknown" ? "unknown" : "not-sent") });
     return state === "sent";
   }
+  // A refresh can lose the in-memory Check button even for an empty box.
+  // Read the original receipt in place, without submitting or clearing the new draft.
+  function previousReceipt(repaint: () => void) {
+    const key = unsentSlot(), stored = unsent(key);
+    if (!stored.id || stored.page === page) return;
+    let checking = false;
+    const current = () => key === unsentSlot() && stored.work === (session.curId || null) && stored.target === sendTarget()
+      && stored.route === host.route("/api/assistant/send") && unsent(key).id === stored.id;
+    const check = async () => {
+      if (checking || !current()) return;
+      checking = true; repaint();
+      try {
+        const sent = await recoverSend(stored as Stored, key);
+        if (!sent && current()) store.set(key, JSON.stringify({ ...stored, page }));
+        if (key === unsentSlot() && stored.target === sendTarget()) {
+          host.showToast?.(sent ? readText("workbench.assistant-send.received") : readText("workbench.composer.checked-it-did-not-arrive-your-text-is"));
+          if (sent && stored.work) await reload().catch(showError);
+        }
+      } catch { if (current()) host.showToast?.(readText("workbench.assistant-send.check-first"), true); }
+      finally { checking = false; repaint(); }
+    };
+    return () => current() && unsent(key).page !== page && !editorState.sending
+      ? { text: checking ? readText("workbench.assistant-send.checking") : readText("workbench.assistant-send.previous"), tone: "info" as const,
+        ...(!checking ? { action: { label: readText("workbench.composer.check"), run: check } } : {}) }
+      : null;
+  }
   async function post(text: string, extra: Extra = {}): Promise<Result> {
-    const target = sendTarget(), route = host.route("/api/assistant/send"), unsentKey = scoped("unsent") + ":" + encodeURIComponent(session.curId || (session.curEvent ? "event:" + session.curEvent : "new")), kept = unsent(unsentKey);
+    const target = sendTarget(), route = host.route("/api/assistant/send"), unsentKey = unsentSlot(), kept = unsent(unsentKey);
     const submission = extra.named || extra.request_id || crypto.randomUUID();
     const recovering = !extra.named && kept.id && kept.work === (session.curId || null) && kept.target === target && kept.route === route;
     const body: Body = { text, request_id: recovering ? kept.id! : submission, submission_id: submission,
@@ -170,9 +212,10 @@ export function createSend({
     // Said in an event's tab with no conversation yet: a new work in this project, done for that event (WLN-12).
     if (!extra.projectOnce && !session.curId && session.curEvent && session.project) { body.scope = session.project.id; body.for_event = heading.eventOf()!.subject; }
     const rejected = recovering && kept.id ? retryable.get(kept.id) : undefined;
-    const again = rejected && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
+    const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
+    const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
     const intent: Intent = again ? again
-      : { body, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, materialProject: session.project?.id ?? null, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+      : { body, drafted, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
     if (recovering && !again) {
       if (await recoverSend(kept as Stored, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.
@@ -180,25 +223,37 @@ export function createSend({
     }
     const consumed = intent.target === target && intent.route === route;
     const here = () => sendTarget() === intent.target && host.route("/api/assistant/send") === intent.route;
-    // The work a new work's Send made is where the words are now: the composer moves to it without writing them anywhere else.
-    const chooseSent = (work: AssistantWork) => { if (!intent.work) { editorState.handedOver = true; session.askedIn = work.work_id; } session.curId = work.work_id; remember(); };
     // A refused draft save has not submitted anything and must not discard an older uncertain request key.
-    if (extra.before) { const revision = await extra.before; if (!again && !extra.projectOnce && typeof revision === "number") intent.body.draft_revision = revision; }
-    session.problem = null; setPanel(true); conversation.scrollOwner()?.toLatest();
+    session.problem = null; setPanel(true);
+    if (drafted) {
+      conversation.pending.start(intent.body.submission_id!, intent.body.request_id, text, here);
+      if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
+    }
+    if (extra.before) {
+      try {
+        const revision = await extra.before;
+        if (!again && !extra.projectOnce) intent.body.draft_revision = revision;
+      } catch (error) {
+        conversation.pending.settle(intent.body.submission_id!);
+        // No Send was attempted. Only the draft write could be uncertain.
+        throw new Error((error as Error).message);
+      }
+    }
     retryable.delete(intent.body.request_id);
-    store.set(intent.unsentKey, JSON.stringify({ work: intent.work || null, id: intent.body.request_id, target: intent.target, route: intent.route }));
+    store.set(intent.unsentKey, JSON.stringify({ page, work: intent.work || null, id: intent.body.request_id, target: intent.target, route: intent.route }));
     try {
       const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.route);
-      if (!ownsReceipt(res, intent)) { forgetIntent(intent); recoveredWork(res.work); return { consumed: false }; }
+      if (!ownsReceipt(res, intent)) { conversation.pending.settle(intent.body.submission_id!); forgetIntent(intent); recoveredWork(res.work); return { consumed: false }; }
       return { ...await acceptSent(res, intent), consumed };
      } catch (cause) {
       const error = cause as SendError;
       error.checkSend = () => checkSent(intent, consumed);
-      if (![UI_HOST_CLIENT_CODES.outcomeUnknown, "assistant.pending_request"].includes(error.code!)) forgetIntent(intent);
+      if ([UI_HOST_CLIENT_CODES.outcomeUnknown, "assistant.pending_request"].includes(error.code!)) conversation.pending.settle(intent.body.submission_id!, "unknown");
+      else { conversation.pending.settle(intent.body.submission_id!); forgetIntent(intent); }
       const data = error.body?.details || {}, recovery = error.recovery ?? error.body?.recovery, visible = here();
       if (data.work) retainSent(data.work);
       if (visible) {
-        if (data.work && !intent.projectOnce) chooseSent(data.work);
+        if (data.work && !intent.projectOnce) enterWork(intent, data.work);
         if (data.action || recovery === "open_model_settings") session.problem = { ...error, name: error.name, message: error.message, action: data.action, recovery };
         if (session.curId) await reload(); else renderer.render();
       }
@@ -206,5 +261,5 @@ export function createSend({
     } finally { poll(); }
   }
 
-  return { reaskQuestion, redoWithSkills, post };
+  return { reaskQuestion, redoWithSkills, post, previousReceipt };
 }

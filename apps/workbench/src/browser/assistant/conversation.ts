@@ -1,3 +1,4 @@
+import { pendingMessages } from "./pending.js";
 import type { RecordElement } from "./step-row.js";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type {
@@ -49,6 +50,7 @@ export function createConversation({
   // The side panel claims the request (preventDefault); unclaimed, the object opens in its own surface as before.
   // The highlighter is shared with the server and describes only the DOM operations it uses.
   const folds = historyFolds();
+  const pending = pendingMessages(thread, session, readText, kit.spinner);
   const { bindMore, growCode, paint: paintCode } = createAssistantCodeGrow(globalThis.t.text, figure => searchableCode(figure as unknown as HTMLElement)) as unknown as {
     bindMore(figure: HTMLElement): void; paint(figure: HTMLElement): void;
     growCode(kept: Element, next: Element): boolean;
@@ -311,11 +313,16 @@ export function createConversation({
       }
     }
     if (!round.turns.some((turn) => turn.kind === "user")) {
-      const own = keyed(node, "data-entry", "task", () => el("div", "assistant-msg assistant-msg--user"));
+      const own = keyed(node, "data-entry", "task", () => pending.take(round.submission_id) ?? el("div", "assistant-msg assistant-msg--user"));
       setText(own, round.text);
       put(own);
       if (carried) { put(carried); carried = null; }
-    } else node.querySelector<HTMLElement>(':scope > [data-entry="task"]')?.remove();
+    } else {
+      const early = node.querySelector<HTMLElement>(':scope > [data-entry="task"]');
+      const opening = round.turns.find(turn => turn.kind === "user" && !turn.steer);
+      if (early && opening) early.dataset.entry = "t:" + opening.turn_id;
+      else early?.remove();
+    }
     // Keep the first step's position while explanations and answers stay in
     // their original order. Superseding a call updates its row in place.
     const run = entries.flatMap(entry => entry.turn ? [] : [entry.item]);
@@ -326,7 +333,9 @@ export function createConversation({
         const turn = entry.turn;
         // Words the Host wrote (a timed round, a work going on when its sub-tasks came back) are not shown as the person's; a supplement is the person's, whoever wrote the round.
         const kind = turn.kind === "user" ? (round.written_by === "host" && !turn.steer ? "host" : "user") : turn.kind === "assistant" ? "assistant" : "note";
-        const bubble = keyed(node, "data-entry", entry.key, () => el("div", "assistant-msg assistant-msg--" + kind));
+        const bubble = keyed(node, "data-entry", entry.key, () =>
+          (kind === "user" ? pending.take(turn.steer ? undefined : round.submission_id, turn.steer?.key) : undefined)
+          ?? el("div", "assistant-msg assistant-msg--" + kind));
         // A reply is the Assistant's own object: what the person selects in it is in hand, named by the work it belongs to.
         if (kind === "assistant") {
           const replyId = work.work_id + ":" + round.run_id + ":" + turn.turn_id;
@@ -358,7 +367,7 @@ export function createConversation({
         }
         if (kind === "user") {
           const sent = session.justSent;
-          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === sent.request : round.run_id === sent.run);
+          const fresh = sent?.work === work.work_id && (turn.steer ? turn.steer.key === "send." + sent.request : round.run_id === sent.run);
           if (fresh || live) bubble.dataset.fresh = "";
           if (!bubble.hasAttribute("data-fresh")) folds.observe(bubble);
           const more = bubble.nextElementSibling;
@@ -408,6 +417,6 @@ export function createConversation({
   };
 
   const reset = () => { sources.reset(); lastBubble = undefined; fills.clear(); folds.reset(); session.justSent = undefined; };
-  const dispose = () => { reset(); sources.dispose(); scrollOwner()?.dispose(); };
-  return { reset, dispose, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
+  const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
+  return { reset, dispose, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fills, drawn, bindText };
 }

@@ -36,7 +36,7 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   const sender = assistantModule("send", globals).createSend({ ...shared, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
     drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
     targeting: {}, choices: {}, materials: { pageContext: () => ({}), sendMaterials: () => [], takeMaterials: noop },
-    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: noop }, conversation: { scrollOwner: noop },
+    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: noop }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
   });
   await sender.reaskQuestion(work, { run_id: "r" }, { pending_id: "q" });
   await sender.redoWithSkills(work, { text: "redo" }, []);

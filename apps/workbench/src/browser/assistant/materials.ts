@@ -11,7 +11,8 @@ import { createSideContext } from "./side-context.js";
 import type { createSideKit } from "./side-kit.js";
 import { el } from "./stage.js";
 import { createSurroundings } from "./surroundings.js";
-import type { ReadText, Session, Tray, Api, Project } from "./types.js";
+import type { Draft } from "./drafts.js";
+import type { ReadText, Session, Tray, Api } from "./types.js";
 import { createUsagePane } from "./usage.js";
 import { createWorkObjects } from "./work-objects.js";
 
@@ -47,14 +48,27 @@ export function createMaterials({
   let contextStrip: ReturnType<typeof createContextStrip> | null = null;
   let lastSurface: HTMLElement | null = null;
 
-  const filesByProject = new Map<string | null, AssistantMaterial[]>();
-  const changeMaterialProject = (next: Project | null) => {
+  // Page picks and Skill chips belong to the same editor as dropped files.
+  // The draft adapter survives a first receipt and is released with its owner.
+  const picks = new WeakMap<Draft, Pick<Tray, "files" | "joined" | "removed">>();
+  let active: Draft | undefined;
+  const bindDraft = (draft: Draft) => {
+    if (active === draft) return;
+    if (active) {
+      picks.set(active, { files: tray.files, joined: tray.joined, removed: tray.removed });
+      const kept = picks.get(draft);
+      picks.delete(draft);
+      tray.files = kept?.files ?? [];
+      tray.joined = kept?.joined ?? new Set();
+      tray.removed = kept?.removed ?? new Set();
+      tray.sel = null;
+      lastSurface = null;
+    }
+    active = draft;
+  };
+  const changeMaterialProject = () => {
     tray.materialRevision++;
-    if (tray.files.length) filesByProject.set(session.project?.id ?? null, tray.files);
-    const key = next?.id ?? null;
-    tray.files = filesByProject.get(key) ?? [];
-    filesByProject.delete(key);
-    tray.sel = null; lastSurface = null; tray.removed.clear(); tray.joined.clear();
+    tray.sel = null; lastSurface = null;
   };
 
   const visible = (node: HTMLElement | null) => Boolean(node && node.isConnected && node.getClientRects().length && !node.closest<HTMLElement>("[hidden]"));
@@ -160,7 +174,10 @@ export function createMaterials({
     const page = item.key === "object" ? pageObject() : null;
     if (page && tray.joined.has(objectKey(page.object))) tray.joined.delete(objectKey(page.object));
     else if (item.key === "selection" && tray.sel && tray.sel.externalSession && tray.joined.has("selection")) tray.joined.delete("selection");
-    else if (item.key.startsWith("file:")) tray.files = tray.files.filter((file) => "file:" + file.material_id !== item.key); else tray.removed.add(item.key);
+    else if (item.key.startsWith("file:")) {
+      const at = tray.files.findIndex(file => "file:" + file.material_id === item.key);
+      if (at >= 0) tray.files.splice(at, 1);
+    } else tray.removed.add(item.key);
   }
   const stripNode = island.querySelector<HTMLElement>("[data-assistant-context-strip]");
   const sideContext = createSideContext({ readText, el, tile: kit.tile, glyph: kit.glyph, group: kit.group, sideAct: kit.sideAct, paintBlock: kit.paintBlock, keepFocus: kit.keepFocus, sidePanelHere: conversation.sidePanelHere, readBack: conversation.readBack, openObject: kit.openObject, objectState: kit.objectState, objectTitle: kit.objectTitle, objectDetail: kit.objectDetail, objectGlyph: kit.objectGlyph, surfaceName: kit.surfaceName, addFiles,
@@ -216,16 +233,14 @@ export function createMaterials({
     return list;
   };
   const takeMaterials = (sent: Intent, sameTarget: boolean) => {
-    if (sent.materialProject === (session.project?.id ?? null)) tray.files = tray.files.filter(file => !sent.files.includes(file));
-    else if (filesByProject.has(sent.materialProject)) {
-      const kept = filesByProject.get(sent.materialProject)!.filter(file => !sent.files.includes(file));
-      if (kept.length) filesByProject.set(sent.materialProject, kept);
-      else filesByProject.delete(sent.materialProject);
+    for (const selected of sent.files) {
+      const at = sent.tray.indexOf(selected);
+      if (at >= 0) sent.tray.splice(at, 1);
     }
     if (tray.sel === sent.selection) tray.sel = null;
     if (sameTarget) { sent.removed.forEach(key => tray.removed.delete(key)); sent.joined.forEach(key => tray.joined.delete(key)); }
     paintMats();
   };
 
-  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, sendMaterials, pageObject, visible, forgetRelated, belongsToWork, changeMaterialProject };
+  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, sendMaterials, pageObject, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
 }

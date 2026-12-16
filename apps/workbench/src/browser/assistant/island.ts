@@ -532,7 +532,7 @@ export function createAssistant(host: Host) {
     setProject: (next: Project | null) => {
       const chosen = next?.id ? next : null;
       if (chosen?.id === session.project?.id) { session.project = chosen; paintAim(); info.paintSum(); return; }
-      subtasks.closeSubtask(); materials.changeMaterialProject(chosen); session.project = chosen; session.eventTabs = []; targeting.nextChar = undefined; targeting.talkDraft = ""; targeting.nextScope = session.project ? "project" : "personal";
+      subtasks.closeSubtask(); materials.changeMaterialProject(); session.project = chosen; session.eventTabs = []; targeting.nextChar = undefined; targeting.talkDraft = ""; targeting.nextScope = session.project ? "project" : "personal";
       targeting.nextExec = "assistant"; targeting.nextMode = ""; choices.resetChoosers();
       catalog.resetCatalog();
 

@@ -55,7 +55,23 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
   const makeDraft = (id: string | null): Draft => {
     if (!id) {
       const key = newDraftKey();
-      if (!host.teamComposerDrafts) return { read: async () => store.get(key) || "", write: async (text) => store.set(key, text || null) };
+      if (!host.teamComposerDrafts) {
+        // Compare the version we actually read or wrote. Another window may
+        // have started a new draft with exactly the same words.
+        let saved: string | null = null;
+        return {
+          async read() {
+            saved = store.get(key);
+            return saved ? JSON.parse(saved).text : "";
+          },
+          async write(text) {
+            saved = text ? JSON.stringify({ edit: crypto.randomUUID(), text }) : null;
+            store.set(key, saved);
+            if (store.get(key) !== saved) throw new Error("Assistant draft storage rejected the edit");
+          },
+          async sent() { if (saved && saved === store.get(key)) store.set(key, null); },
+        };
+      }
       const route = host.route("/api/assistant/composer-draft");
       const change = (draft: Partial<Change>) => api<Saved>("", "POST", { key, ...draft }, route);
       let pending: Promise<Saved> | undefined, queued: { draft: Change } | undefined;
@@ -157,5 +173,20 @@ export function createDrafts({ newDraftKey, store, host, api, session, getDraft,
     void getDraft()?.capture?.(input.value, base).catch(() => undefined);
   });
 
-  return { writing, draftFor, going, later, draftAdapters, worksArrived };
+  // Keep the editor, its selection and its file references alive across the first receipt.
+  // Subsequent saves belong to the new work. Flush only the draft we just moved.
+  const promote = (id: string, onFailure: (error: unknown) => void) => {
+    const key = newDraftKey(), adapter = draftAdapters.get(key);
+    if (!adapter || adapter !== getDraft() || draftAdapters.has(id)) return;
+    const next = input.value;
+    const saved = adapter.sent;
+    draftAdapters.delete(key);
+    delete adapter.capture;
+    Object.assign(adapter, makeDraft(id));
+    draftAdapters.set(id, adapter);
+    // Keep the local recovery copy if the destination cannot save the newer text.
+    void (next ? adapter.write(next) : Promise.resolve()).then(() => saved?.()).catch(onFailure);
+  };
+
+  return { writing, draftFor, promote, going, later, draftAdapters, worksArrived };
 }

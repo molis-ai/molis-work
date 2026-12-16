@@ -229,7 +229,7 @@ export function installEventCards(host: WorkBarHost, line: EventCardLine): { mou
   // (Lists parked there are the lists' own: they stand in the same page, so the page counts what stands in it.)
   const showSide = () => {
     const none = !side?.querySelector(":scope > .side-parked-card");
-    if (tab) tab.hidden = none;
+    tab?.toggleAttribute("hidden", none);
     if (side) side.dataset.empty = String(none);
     // The last one left: the block has nothing to say.
     if (none) document.dispatchEvent(new CustomEvent("molis:side-open", { detail: { tab: "conversation", close: true }, cancelable: true }));

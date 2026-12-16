@@ -7,7 +7,7 @@ import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
 import { molisWorkHostProjectReference, pluginImageNamespace, withConnectorConnections } from "@molis-ai/molis-work-app-local-host";
 import type { ArtifactContinueResult, ArtifactPinResult } from "@molis-ai/molis-work-contracts/platform/actions";
 import { imagesManifest } from "@molis-ai/molis-work-plugin-images";
-import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -17,6 +17,35 @@ import { holdImageCardStill, httpsImageProvider, pickImageAccountOnCard } from "
 // SYS-15-B1 / SYS-15-V2: accepted background generation, visible pixels and a real browser download.
 const PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=";
 
+test("Images returns focus to New after leaving the composer with Enter", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome });
+  if (!browser) return;
+  const { command, origin, projectId, sessionId, navigate } = browser;
+  const plugin = builtinPluginUuid("images");
+  const { click, evaluate, waitFor } = await pluginFrameBrowser(t, browser, plugin);
+  await browser.setViewport(390, 844);
+  await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${plugin}` }, sessionId));
+  await click("[data-images-new]");
+  await waitFor("document.hasFocus() && document.activeElement.matches('[data-images-prompt]')");
+  await command("Input.insertText", { text: "Unsent idea" }, sessionId);
+  const key = async (name: "Tab" | "Enter", shift = false) => {
+    const event = { key: name, code: name, windowsVirtualKeyCode: name === "Tab" ? 9 : 13, modifiers: shift ? 8 : 0 };
+    await command("Input.dispatchKeyEvent", { ...event, ...(name === "Tab" ? { type: "rawKeyDown" } : { type: "keyDown", text: "\r" }) }, sessionId);
+    await command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, sessionId);
+  };
+  const onBack = "document.hasFocus() && document.activeElement.matches('[data-images-back]')";
+  for (let step = 0; step < 7 && !await evaluate(onBack); step++) await key("Tab", true);
+  assert.equal(await evaluate(onBack), true);
+  await key("Enter");
+  await waitFor("document.querySelector('[data-images-new]').checkVisibility() && !document.querySelector('[data-images-prompt]').checkVisibility()");
+  assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images-new]:focus-visible')"), true);
+  await key("Tab");
+  assert.equal(await evaluate("document.hasFocus() && document.activeElement.matches('[data-images=directory] [data-images-refresh]')"), true);
+  await key("Tab", true);
+  await key("Enter");
+  await waitFor("document.activeElement.matches('[data-images-prompt]') && document.activeElement.value === 'Unsent idea'");
+});
+
 for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "en"]] as const) test(`RAC-58 Images ${locale} ${width}px: revoked and missing selections stay explicit, then user chooses and generates`, { timeout: 90_000 }, async t => {
   const previous = process.env.MOLIS_WORK_SECRET_BACKEND;
   process.env.MOLIS_WORK_SECRET_BACKEND = "file"; resetSecretStoreCache();
@@ -25,6 +54,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
   const provider = await httpsImageProvider(t, async (req, res) => { for await (const _ of req) {} calls++; res.writeHead(200, { "content-type": "application/json" }); res.end(JSON.stringify({ data: [{ b64_json: PNG }] })); });
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   const { homeDirectory, origin, projectId, command, sessionId, navigate } = browser;
+  // The destination shows the person's project name verbatim, including the demo project's Chinese name.
+  if (locale === "en") await browser.web.post(`/api/settings/projects/${projectId}/rename`, { display_name: "Image studio" });
   const { evaluate, waitFor, click, clientReady } = await pluginFrameBrowser(t, browser, builtinPluginUuid("images"));
   const baseUrl = `${provider.origin}/v1`;
   const auth = withConnectorConnections(homeDirectory, store => store.createToken({ serviceId: "model-api", displayName: "图像测试账号", token: "fixture-only-image-key" }));
@@ -46,14 +77,20 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   }
   await browser.waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("images")}'`);
-  // The frame's server-rendered document shows before its client has started: wait for the client (its request globals) before
-  // calling the plugin's API from inside it.
   await clientReady();
   await waitFor("document.querySelector('[data-images-history-empty] strong') && typeof molisWorkControlHeaders === 'function'");
   assert.equal(await evaluate("document.querySelector('[data-images-history-empty] strong').textContent"), locale === "en" ? "No images yet" : "还没有图片");
   assert.equal(await evaluate("document.querySelector('[data-images-prompt]').placeholder"), locale === "en"
     ? "For example: A desk at dawn, coffee and an open book, sunlight from the left, film photography, warm tones."
     : "例如：清晨的书桌，一杯咖啡和翻开的书，阳光从左侧照入，胶片摄影，暖色调。");
+  const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
+  assert.ok(text.includes(locale === "zh" ? "描述你想要的图片" : "Describe your image"));
+  if (locale === "en") {
+    assert.ok(text.includes("Image studio"));
+    const labels = await evaluate<string>(`[...document.querySelectorAll("[data-images=workbench] [placeholder], [data-images=workbench] [aria-label], [data-images=workbench] [title]")]
+      .flatMap(control => ["placeholder", "aria-label", "title"].map(name => control.getAttribute(name))).join(" ")`);
+    assert.doesNotMatch(text + labels, /\p{Script=Han}/u, "the initial English page and its controls use the selected locale");
+  }
   const { connection: chosen } = await api("POST", "/connections", { name: "当前生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
   pinImageAccountByCard(homeDirectory, chosen, auth.connection_id);
   const { connection: backup } = await api("POST", "/connections", { name: "备用生图服务", api_format: "openai-images", base_url: baseUrl, model: "fixture" });
@@ -122,6 +159,10 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
     const caller = await browser.localHost.localPersonContext(ref);
     const { items: [job] } = await api("GET", "/jobs");
     assert.ok(job);
+    await click("[data-images-back]");
+    assert.equal(await evaluate("document.activeElement.matches('[data-images-new]')"), true, "generating a result keeps New as the return target");
+    await click('[data-images-job="' + job.id + '"]');
+    await waitFor("document.querySelector('[data-images-result]')?.checkVisibility()");
     for (const [kind, subject_id, label] of [
       ["image_job", job.id, "修改后的提示词"], ["generated_image", job.id + "/" + job.images[0]!.id, "图册封面"],
     ] as const) {
@@ -153,10 +194,7 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await reopen(label);
       assert.notEqual((await api("GET", "/jobs/" + open.id)).job.prompt, label);
       if (kind === "image_job") {
-        await pluginFrameInitScript(t, browser, `window.molisWorkbenchPluginFactories = new Proxy({}, { set(target, key, factory) {
-          target[key] = host => { window.imageDrafts = host.drafts; return factory(host); };
-          return true;
-        } });`);
+        browser.observePageClient(imagesManifest.plugin_uuid, "window.imageDrafts = host.drafts;");
         await navigate(() => command("Page.reload", {}, sessionId));
         await clientReady();
         await waitFor("document.querySelector(" + JSON.stringify(row) + ")");
@@ -214,6 +252,8 @@ for (const [width, locale] of [[1440, "zh"], [390, "zh"], [1440, "en"], [390, "e
       await api("POST", "/jobs/" + open.id + "/edit", { prompt: "另一处保存的描述" });
       await click("[data-images-workspace] [data-images-refresh]");
       await waitFor("document.querySelector(" + JSON.stringify(row + " strong") + ")?.textContent === '另一处保存的描述'");
+      await click("[data-images-back]");
+      assert.equal(await evaluate("document.activeElement.dataset.imagesJob"), open.id, "return to the refreshed row that opened this copy");
       await reopen("另一处保存的描述");
     }
     assert.equal(calls, 1, "saving or editing a local copy never generates again");
@@ -230,6 +270,9 @@ test("the image service picker fills its form from model-provider templates in J
   await browser.waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]')`);
   if (await browser.evaluate("document.body.dataset.desktopSurface") !== builtinPluginUuid("images")) await browser.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("images")}"]`);
   await clientReady();
+  const text = await evaluate<string>("document.querySelector('[data-images=workbench]').textContent");
+  assert.ok(text.includes("画像を生成"));
+  assert.doesNotMatch(text, /images\.(?:compose|service|history|account|result)\./);
   await click("[data-images-new]");
   await click("[data-images-connection-empty] [data-images-connections]");
   await waitFor("document.querySelector('[data-images-dialog]').open");

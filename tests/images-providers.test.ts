@@ -1,10 +1,12 @@
+import { pageClientScript } from "./fixtures/page-client-script.js";
+import { pageTextScript } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
 import vm from "node:vm";
 import type { ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
-import { IMAGES_CLIENT_FACTORY_SCRIPT, imagesActions as actions, imagesErrors, type ImageGeneration, type ImageProviderRequest } from "@molis-ai/molis-work-plugin-images";
+import { imagesActions as actions, imagesErrors, type ImageGeneration, type ImageProviderRequest } from "@molis-ai/molis-work-plugin-images";
 import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { imageRuntimeFixture } from "./fixtures/images-runtime.js";
 
@@ -318,15 +320,10 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     setTimeout: (fn: () => void) => { void fn; return 0; },
     clearTimeout() {},
     Option: class { constructor(readonly text: string) {} },
-    t: {
-      text: (key: string) => key === "images.compose.unconfirmed"
-        ? "提交结果未确认。再点一次生成会沿用刚才的请求，不会重复创建新任务。"
-        : key,
-    },
     document: {
       documentElement: makeNode(),
+      querySelector: () => null,
       addEventListener() {},
-      querySelector: (sel: string) => sel === "[data-images=workbench]" ? root : null,
       createElement: () => makeNode(),
     },
     location: { origin: "http://127.0.0.1:4173", pathname: "/projects/project-a/" },
@@ -334,6 +331,7 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
   win.window = win;
   win.globalThis = win;
   const ctx = vm.createContext(win);
+  vm.runInContext(pageTextScript("zh", "images"), ctx);
   vm.runInContext(UI_REQUEST_CLIENT_SCRIPT, ctx);
   const realRequest = (win as { molisWorkRequest: (...args: unknown[]) => Promise<unknown> }).molisWorkRequest;
   (win as { molisWorkRequest: (...args: unknown[]) => Promise<unknown> }).molisWorkRequest = async (...args: unknown[]) => {
@@ -355,8 +353,9 @@ test("RAC-143: accepted Images POST with malformed JSON keeps its pending key; r
     assertCurrent() {},
     abortSignal: () => new AbortController().signal,
   };
-  const mount = vm.runInContext(`(${IMAGES_CLIENT_FACTORY_SCRIPT})`, ctx) as (host: unknown) => void;
+  const mount = vm.runInContext(pageClientScript("images"), ctx) as (host: unknown) => void;
   mount({
+    root,
     pluginId: "9be7b865-e8f0-45b5-9a69-56d79237ad94",
     projectId: () => "project-a",
     pluginRoute: (path: string) => prefix + path,

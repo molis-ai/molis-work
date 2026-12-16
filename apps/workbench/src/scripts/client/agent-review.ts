@@ -42,7 +42,12 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   const saveChoice=(id,value)=>{choices.set(id,value);try{if(value)sessionStorage.setItem(choiceKey(id),JSON.stringify(value));else sessionStorage.removeItem(choiceKey(id));}catch{/* The answer stays for this page only. */}};
   const deckCards=deck=>[...deck.querySelectorAll('[data-deck-card]')];
   const cardId=card=>card.dataset.agentReviewItem;
-  const cardChoice=card=>{const saved=readChoice(cardId(card));return saved && saved.version===card.dataset.agentReviewVersion?saved.choice:null;};
+  const cardChoice=card=>{
+    const saved=readChoice(cardId(card));
+    if(!saved || saved.version!==card.dataset.agentReviewVersion)return null;
+    // A restored draft and answer must still agree before the summary can submit them.
+    return saved.choice==='later' || (saved.choice==='note')===Boolean(noteOf(card).trim())?saved.choice:null;
+  };
   const noteOf=card=>card.querySelector('[data-deck-other]')?.value || '';
   const labelOf=card=>card.querySelector('.agent-review-card__q')?.textContent.replace(/\\s+/g,' ').trim() || '';
   const STATE_WORD={approve:()=>deckT("workbench.agent-review.deck-state-approve"),always:()=>deckT("workbench.agent-review.deck-state-always"),skip:()=>deckT("workbench.agent-review.deck-state-skip"),
@@ -91,7 +96,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
     for(const card of cards){
       const id=cardId(card),choice=cardChoice(card),fallback=card.dataset.deckDefault,blocked=submitting||busy.has(id);
       card.hidden=page!==id;card.setAttribute('aria-busy',String(busy.has(id)));
-      card.querySelectorAll('.agent-review-op').forEach(button=>{button.setAttribute('aria-pressed',String(choice===button.dataset.deckChoice));button.classList.toggle('is-default',!choice && button.dataset.deckChoice===fallback);button.disabled=blocked;});
+      card.querySelectorAll('.agent-review-op').forEach(button=>{button.setAttribute('aria-pressed',String(choice===button.dataset.deckChoice));button.classList.toggle('is-default',!choice && button.dataset.deckChoice===fallback);button.disabled=blocked || Boolean(noteOf(card).trim());});
       const other=card.querySelector('[data-deck-other]'),send=card.querySelector('[data-deck-choice=note]');
       if(other){other.disabled=blocked;other.closest('.agent-review-other')?.classList.toggle('is-on',choice==='note');}
       if(send)send.disabled=blocked || !other?.value.trim();
@@ -210,7 +215,13 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         if(event.target.matches('[data-agent-review-feedback]')){
           const row=event.target.closest('[data-agent-review-item]');saveFeedback(row.dataset.agentReviewItem,event.target.value);
           const deck=row.hasAttribute('data-deck-card')?row.closest('[data-agent-review-deck]'):null;
-          if(deck)hydrateDeck(deck);else syncActions(row);return;
+          if(deck){
+            // Typing is already an answer. Turning the page must never send a previous approval.
+            const id=cardId(row);
+            saveChoice(id,event.target.value.trim()?{version:row.dataset.agentReviewVersion,choice:'note'}:null);
+            deckReturned.delete(id);deckStatus.delete(deck.dataset.agentReviewDeck);hydrateDeck(deck);
+          }else syncActions(row);
+          return;
         }
         if(!event.target.matches('[data-review-recovery-reason]'))return;
         const row=event.target.closest('[data-agent-review-item]');
@@ -221,9 +232,9 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       const submitDeck=async deck=>{
         const run=deck.dataset.agentReviewDeck,cards=deckCards(deck);
         if(deckBusy.has(run))return;
-        const picks=cards.map(card=>{const choice=cardChoice(card);return {review_id:cardId(card),version:card.dataset.agentReviewVersion,choice,
+        const answers=()=>cards.map(card=>{const choice=cardChoice(card);return {review_id:cardId(card),version:card.dataset.agentReviewVersion,choice,
           note:choice==='fix'?card.querySelector('[data-deck-choice=fix]')?.dataset.agentReviewNote || '':noteOf(card)};});
-        const plan=deckDecisions(picks,cards.length>1 && !host.decide),sending=[...plan.items,...plan.singles];
+        const picks=answers(),plan=deckDecisions(picks,cards.length>1 && !host.decide),sending=[...plan.items,...plan.singles];
         if(!sending.length)return;
         const cardOf=id=>cards.find(card=>cardId(card)===id);
         if(host.confirm){
@@ -234,7 +245,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           }
         }
         const control=state.control,scopeKey=state.key,scope={workspaceId:state.workspaceId,sessionId:state.sessionId},hadFocus=container.contains(document.activeElement);
-        if(!current(state,control) || deckBusy.has(run))return;
+        if(!current(state,control) || deckBusy.has(run) || !deck.isConnected || JSON.stringify(picks)!==JSON.stringify(answers()))return;
         deckBusy.add(run);sending.forEach(input=>busy.add(input.review_id));deckStatus.delete(run);hydrateDeck(deck);
         const results=[];let failure=null;
         const one=async input=>{
@@ -276,7 +287,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
       };
       const choose=async(deck,card,value)=>{
         if(!card || deckBusy.has(deck.dataset.agentReviewDeck) || busy.has(cardId(card)))return;
-        if(value==='note' && !noteOf(card).trim())return;
+        if(value!=='later' && (value==='note')!==Boolean(noteOf(card).trim()))return;
         saveChoice(cardId(card),{version:card.dataset.agentReviewVersion,choice:value});
         deckReturned.delete(cardId(card));deckStatus.delete(deck.dataset.agentReviewDeck);
         // One card: the answer is the submission. 「稍后处理」 only leaves it pending.
@@ -396,7 +407,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
             if(!current(state,control) || scopeKey!==state.key)return;
             await show(container,state.refs,state.sessionId,state.workspaceId,state.scope,state.control);
             const shown=[...container.querySelectorAll('[data-agent-review-item]')].find(item=>item.dataset.agentReviewItem===review_id);
-            const done=document.createElement('p');done.className='agent-review-rule';done.tabIndex=-1;done.setAttribute('role','status');done.textContent=globalThis.t.text("workbench.agent-review.workspace-tier-off-done");
+            const done=document.createElement('p');done.className='agent-review-rule';done.tabIndex=-1;done.setAttribute('role','status');done.textContent=globalThis.t.text("workbench.authorization.command-tier-off");
             const footer=shown?.querySelector('.agent-review-settled');if(footer){footer.append(done);done.focus({preventScroll:true});}
           } catch(error) {
             if(current(state,control) && scopeKey===state.key && container.contains(row)) {
@@ -445,6 +456,7 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
         const panels=new Map([...container.querySelectorAll('[data-review-recovery-view]')].map(panel=>[panel.closest('[data-agent-review-item]').dataset.agentReviewItem,panel]));
         // A deck's control is found again by its key (agent-review-surface.ts data-deck-key): the cards are redrawn, the answers laid back on.
         const deckFocus=container.contains(document.activeElement)?document.activeElement.closest('[data-deck-key]'):null;
+        const deckFocusRun=deckFocus?.closest('[data-agent-review-deck]')?.dataset.agentReviewDeck;
         const deckFocusKey=deckFocus?.dataset.deckKey || null,deckFocusRange=deckFocus && document.activeElement.matches('textarea')?[document.activeElement.selectionStart,document.activeElement.selectionEnd,document.activeElement.selectionDirection]:null;
         const focused=container.contains(document.activeElement) && !deckFocus && document.activeElement.matches('[data-agent-review-feedback]') ? {id:document.activeElement.closest('[data-agent-review-item]').dataset.agentReviewItem,start:document.activeElement.selectionStart,end:document.activeElement.selectionEnd,direction:document.activeElement.selectionDirection}:null;
         const choice=container.contains(document.activeElement) && !deckFocus?['approve','reject','remember','inspect','check'].find(name=>document.activeElement.hasAttribute('data-agent-review-'+name)):null;
@@ -468,7 +480,8 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
           next.focus({preventScroll:true});
         }
         if(deckFocusKey){
-          const next=[...container.querySelectorAll('[data-deck-key]')].find(item=>item.dataset.deckKey===deckFocusKey && !item.disabled && item.getClientRects().length>0);
+          const deck=[...container.querySelectorAll('[data-agent-review-deck]')].find(item=>item.dataset.agentReviewDeck===deckFocusRun);
+          const next=deck && [...deck.querySelectorAll('[data-deck-key]')].find(item=>item.dataset.deckKey===deckFocusKey && !item.disabled && item.getClientRects().length>0);
           if(next){next.focus({preventScroll:true});if(deckFocusRange && next.matches('textarea'))next.setSelectionRange(...deckFocusRange);}
         }
         if(anchorId && scroller){const next=[...container.querySelectorAll('[data-agent-review-item]')].find(row=>row.dataset.agentReviewItem===anchorId);if(next)scroller.scrollTop+=next.getBoundingClientRect().top-anchorTop;}

@@ -24,14 +24,14 @@ export function prepareInstallationData(executor: PluginExecutor, previous: Plug
   if (!previous || previous.state !== "uninstalled" || previous.retain_private_data) return;
   try {
     if (!executor.keptDataDiscarded) {
-      if (executor.uninstalled) throw pluginErrors.state_invalid("Plugin 的宿主没有同步数据清理能力，暂不能重装这个不保留数据的安装");
+      if (executor.uninstalled) throw pluginErrors.state_invalid("Reinstallation requires synchronous data cleanup", { key: "common.error.invalid" });
       return;
     }
     executor.keptDataDiscarded(previous, cleanupOf(previous));
   }
   catch (error) {
     if (error instanceof ActionError) throw error;
-    throw pluginErrors.executor_failed("Plugin 已卸载数据清理失败，暂不能重装，请重试清理");
+    throw pluginErrors.executor_failed("Cleanup of uninstalled plugin data failed", { key: "workbench.plugin-runtime.error.cleanup-failed" });
   }
 }
 
@@ -70,11 +70,11 @@ export function defaultGrants(manifest: PluginManifest, installs: readonly Plugi
  */
 export function abandonRefusal(current: PluginInstanceRecord, installed: PluginInstanceRecord, earlier?: PluginInstanceRecord): ActionError | undefined {
   if (earlier && (earlier.install_id !== installed.install_id || earlier.state !== "uninstalled")) {
-    return pluginErrors.state_invalid("只能退回到同一安装、已卸载的记录");
+    return pluginErrors.state_invalid("Rollback requires the same uninstalled record", { key: "common.error.invalid" });
   }
   if (earlier && current.installation_generation === earlier.installation_generation) return undefined;
   if (!holdsInstalledEdition(current, installed)) {
-    return pluginErrors.install_replaced("这次安装已经换版、被另一次安装替换或卸载，不能退回");
+    return pluginErrors.install_replaced("Replaced installation cannot be rolled back", { key: "workbench.plugin-runtime.error.rollback-unavailable" });
   }
   return undefined;
 }
@@ -112,10 +112,12 @@ export interface UninstallOptions {
 export function uninstallRefusal(current: PluginInstanceRecord, options: { retain_private_data?: boolean; expected?: UninstallExpectation }): ActionError | undefined {
   const { expected } = options;
   if (expected && (expected.installation_generation !== current.installation_generation || expected.manifest_digest !== current.manifest_digest)) {
-    return pluginErrors.install_replaced("要卸载的已不是这次安装：它已经被重装或升级，请刷新后再试");
+    return pluginErrors.install_replaced("Uninstall target was replaced", { key: "workbench.plugin-runtime.error.installation-changed" });
   }
   if (current.state === "uninstalled" && current.last_error_code === UNINSTALL_PENDING && options.retain_private_data !== undefined && options.retain_private_data !== current.retain_private_data) {
-    return pluginErrors.state_invalid(current.retain_private_data ? "上次卸载选的是保留数据，重试沿用这个选择" : "上次卸载选的是删除数据，重试沿用这个选择");
+    return current.retain_private_data
+      ? pluginErrors.state_invalid("Uninstall retry must keep private data", { key: "workbench.plugin-runtime.error.keep-data" })
+      : pluginErrors.state_invalid("Uninstall retry must delete private data", { key: "workbench.plugin-runtime.error.delete-data" });
   }
   return undefined;
 }
@@ -126,7 +128,7 @@ export type PresentationAdmission = (manifest: PluginManifest) => void;
 export function assertPresentationAdmitted(manifest: PluginManifest, admit: PresentationAdmission | undefined,
   { retained }: { retained?: PluginInstanceRecord | null } = {}): void {
   if (manifest.presentation === undefined) return;
-  if (!admit) throw pluginErrors.declaration_invalid("这个宿主核对不了完整的呈现动作目录");
+  if (!admit) throw pluginErrors.declaration_invalid("Cannot verify the presentation action catalog", { key: "common.error.invalid" });
   if (retained && retained.state !== "uninstalled" && retained.plugin_id === manifest.plugin_uuid
     && retained.manifest_digest === pluginManifestDigest(manifest)) return;
   admit(manifest);
@@ -135,7 +137,7 @@ export function assertPresentationAdmitted(manifest: PluginManifest, admit: Pres
 /** Artifact types and link kinds are scoped by `(plugin_uuid, id)` (Decision 70 / S-82), so start only checks settings digest alignment. */
 export function assertStartable(manifest: PluginManifest, record: PluginInstanceRecord): void {
   if (manifest.settings_entries?.entries.length && pluginManifestDigest(manifest) !== record.manifest_digest) {
-    throw pluginErrors.upgrade_required("设置声明必须属于已安装的发行版本，请先确认升级");
+    throw pluginErrors.upgrade_required("Settings declaration does not match the installed release", { key: "workbench.plugin-runtime.error.confirm-replacement" });
   }
 }
 
@@ -160,7 +162,7 @@ export function normalizeGrants(manifest: PluginManifest, requested: string[]): 
   const ceiling = new Set(manifest.permissions.map((permission) => permission.permission));
   const grants = [...new Set(requested.map((permission) => permission.trim()).filter(Boolean))].sort();
   if (grants.some((permission) => !ceiling.has(permission))) {
-    throw pluginErrors.grant_denied("实际 grant 不能超过 Manifest 声明上限");
+    throw pluginErrors.grant_denied("Granted permissions exceed the plugin declaration", { key: "common.error.invalid" });
   }
   return grants;
 }
@@ -186,7 +188,7 @@ export function recordToFollow(current: PluginInstanceRecord | null, manifest: P
  * It holds every permission the new Manifest declares (`hostBuildGrants`), whatever the build's content.
  */
 export function followHostBuild(current: PluginInstanceRecord, deployment: PluginDeployment, manifest: PluginManifest, digest: string, entrypoint: string, at: string): PluginInstanceRecord {
-  if (current.deployment !== deployment) throw pluginErrors.state_invalid("已有安装不能通过启动改变部署环境");
+  if (current.deployment !== deployment) throw pluginErrors.state_invalid("Starting a plugin cannot change its deployment", { key: "common.error.invalid" });
   return { ...current, publisher_id: manifest.publisher?.publisher_id ?? "", manifest_digest: digest, selected_entrypoint: entrypoint,
     grants: hostBuildGrants(manifest), updated_at: at };
 }

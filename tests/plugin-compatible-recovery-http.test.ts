@@ -9,7 +9,8 @@ import path from "node:path";
 import { createDiffPlugin } from "@molis-ai/molis-work-plugin-diff";
 import { createCodingPlugin } from "@molis-ai/molis-work-plugin-coding";
 import { PluginRuntime, SqlitePluginRuntimeRepository, pluginManifestDigest } from "@molis-ai/molis-work-plugin-runtime";
-import { existingPartitionPluginHost, openHomePluginStore, registerHostCode, HOST_CODE_OWNERS } from "@molis-ai/molis-work-app-local-host";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { existingPartitionPluginHost, openHomePluginStore, registerHostCode, HOST_CODE_OWNERS, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 
 for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restores an older Coding install (quarantined=${quarantined}) at the Host's version`, async () => {
@@ -46,8 +47,8 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const current = createCodingPlugin();
     const old = { ...current, async start(): Promise<never> { throw new Error("fixture startup failure"); }, manifest: { ...current.manifest, name: "Coding (earlier build)" } };
     const installed = oldRuntime.install({ definition: registerHostCode(old), deployment: "local", grants: old.manifest.permissions.map(p => p.permission) }).install;
-    await assert.rejects(oldRuntime.start(installed.install_id), /Plugin entrypoint 启动失败/);
-    if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), /已隔离/);
+    await assert.rejects(oldRuntime.start(installed.install_id), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
+    if (quarantined) await assert.rejects(oldRuntime.recover(installed.install_id), { code: "plugin.quarantined", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
     repository.save({ ...repository.get(installed.install_id)!, execution: "sandbox" });
     const base = `/projects/${projectId}`;
     // The project's running instance keeps the plugin's lifecycle (batch 109); the Home's install row keeps its durable fields.
@@ -55,7 +56,9 @@ for (const quarantined of [false, true]) test(`SYS-15-S8 authorized retry restor
     const ordinaryRetry = `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/restart`;
     const retry = quarantined ? `${base}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/release-quarantine` : ordinaryRetry;
     // The page says it in the platform's words for a failed start or a quarantine, not the message the start threw (12-05 security review).
-    assert.match(await (await request(base)).text(), quarantined ? /插件多次没能启动，已被隔离/ : /插件没能启动。可以点「重启」再试一次/);
+    const page = await (await request(base)).text();
+    const reason = runWithLocale("zh", () => quarantined ? uiText.text("workbench.project-plugin-stages.quarantined") : uiText.text("workbench.project-plugin-stages.start-failed"));
+    assert.ok(page.includes(reason));
     assert.equal((await request(retry, "POST", {}, false)).status, 403);
     assert.equal((await request(retry)).status, 405);
     if (quarantined) assert.equal((await request(ordinaryRetry, "POST", {})).status, 409);

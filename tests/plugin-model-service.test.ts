@@ -460,7 +460,8 @@ test("PG047-01 S-15 model:read reads and never sends: a plugin that holds only m
       const handler = registered.flatMap(registration => registration.handlers).find(binding => binding.capability_id === both.ask.capability_id)
         ?? assert.fail("the Runtime registered the plugin's action");
       const context: ActionExecutionContext = { actor_id: "tester", project_id: DEMO_PROJECT_ID, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [MODEL_INVOKE], beforeEffect: async () => {} };
-      await assert.rejects(Promise.resolve(handler.handle(context, {})), { code: "plugin.grant_denied" });
+      await assert.rejects(Promise.resolve(handler.handle(context, {})),
+        { code: "plugin.grant_denied", text_key: "workbench.plugin-runtime.error.permission-required" });
       assert.equal(model.calls.length, 0, "model:read never reached the model");
     } finally { item.store.close(); }
   }));
@@ -478,7 +479,11 @@ test("PG047-02 S-15 neither held: a plugin that declares the model permissions a
       for (const plugin of [both, invoker]) {
         const client = plugin.model();
         assert.throws(() => client.choices(), { code: "plugin.grant_denied" });
-        assert.deepEqual(client.availability(), { available: false, code: "actions.plugin_permission", reason: "插件缺少模型授权" });
+        const deniedModel = client.availability();
+        assert.ok(!deniedModel.available);
+        const { reason: deniedModelReason, ...deniedModelRefusal } = deniedModel;
+        assert.ok(typeof deniedModelReason === "string" && deniedModelReason.length > 0);
+        assert.deepEqual(deniedModelRefusal, { available: false, code: "actions.plugin_permission", text_key: "common.error.forbidden" });
       }
       assert.ok(Array.isArray(fallback.model().choices()), "model:invoke alone lists the models");
       assert.deepEqual(fallback.model().availability(), { available: true, vision: true });

@@ -264,7 +264,11 @@ test("RAC-842 S-90 record is refused from a read-only callback, a query, a seria
   assert.ok(refused(env.main.state.sceneOutcome as never, "actions.forbidden", /可写插件调用/), "prepare is read-only");
   env.other.state.services = { ...env.other.state.services, judgments: env.main.state.services!.judgments } as PluginHostServices;
   const borrowed = await inAction(env, env.other, { step: "borrow", scene: env.main.scene.scene_id, subject: "borrowed" });
-  assert.ok(refused(borrowed.error, "actions.forbidden", /另一个插件实例/), `${borrowed.error?.code} ${borrowed.error?.message}`);
+  assert.notEqual(env.main.id, env.other.id);
+  assert.ok(borrowed.error instanceof ActionError);
+  assert.equal(borrowed.error.code, "actions.forbidden");
+  assert.equal(borrowed.error.text_key, "common.error.forbidden");
+  assert.equal(borrowed.value, undefined);
   assert.deepEqual(env.ledger(), [], "none of them wrote a row");
 });
 

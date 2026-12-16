@@ -15,7 +15,8 @@ import { ActionService } from '@molis-ai/molis-work-kernel';
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, type ActionDefinition } from '@molis-ai/molis-work-contracts/platform/actions';
 import { PLUGIN_RUNTIME_INSTALLS_SCHEMA_SQL, pluginManifestDigest, pluginPackageDigest, PluginRuntime, PluginSupervisor, readInstalledManifest, SqlitePluginRuntimeRepository, type PluginOwners } from '@molis-ai/molis-work-plugin-runtime';
 import { OVERVIEW_PROVIDER_ID, OVERVIEW_TABLE, OVERVIEW_TABLE_SQL, PLUGIN_PACKAGE_FILES, overviewReadAction, type OverviewReadResult, type PluginDefinition, type PluginManifest, type PluginPackageBundle } from '@molis-ai/molis-work-contracts/platform/plugin';
-import { LocalProjectDatabase, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
+import { t as uiText } from '@molis-ai/molis-work-plugin-sdk/ui';
+import { LocalProjectDatabase, runWithLocale, type PluginPlatform } from '@molis-ai/molis-work-app-local-host';
 import { seedDemoBoard, DEMO_PROJECT_ID, runningPluginDirectory } from '@molis-ai/molis-work-app-local-host';
 import { closeHomeExtensionHost, HomeConsentLedger, MolisWorkLocalHost, openHomePluginStore, PLUGIN_INSTALL_PERMISSIONS, PluginPackageStore, molisWorkHostProjectReference, pluginControlActions, pluginInstallActions, readKeptPackage, readPartitionPrivateValues, releaseProjectPlugins } from '@molis-ai/molis-work-app-local-host';
 import type { InstalledRelease } from '../apps/local-host/dist/installed-release.js';
@@ -1016,12 +1017,20 @@ test('a failing installed plugin is recorded with its own reason at startup, not
     const lacksGrant = await make(first, "export default { start(context) { context.services.storage.get('value'); return { views: [], actions: [] }; } };\n", []);
     const brokenBundle = await make(second, "throw new Error('broken bundle');\n", ['storage:private']);
     store.close(); installs.db.close(); store = new LocalProjectDatabase(databasePath);
-    const installed = await ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home });
-    const reasonOf = (pluginId: string) => installed.platformFor(pluginId).supervisor.state(pluginId)?.message;
-    assert.match(reasonOf(lacksGrant) ?? '', /grant/);
-    assert.match(reasonOf(brokenBundle) ?? '', /entrypoint/);
-    assert.equal(installed.recoveryErrors.get(lacksGrant), reasonOf(lacksGrant));
-    assert.equal(installed.recoveryErrors.get(brokenBundle), reasonOf(brokenBundle), 'each plugin shows what went wrong with it');
+    const installed = await runWithLocale('zh', () => ensureInstalledPlugins({ store, projectId: DEMO_PROJECT_ID, homeDirectory: home }));
+    for (const [pluginId, code, key] of [
+      [lacksGrant, 'plugin.grant_denied', 'workbench.plugin-runtime.error.permission-required'],
+      [brokenBundle, 'plugin.executor_failed', 'workbench.project-plugin-stages.start-failed'],
+    ] as const) {
+      const supervisor = installed.platformFor(pluginId).supervisor;
+      for (const locale of ['zh', 'en', 'ja'] as const) runWithLocale(locale, () => {
+        const state = supervisor.state(pluginId);
+        assert.equal(state?.code, code);
+        assert.equal(state?.text_key, key);
+        assert.equal(state?.message, uiText.text(key), 'the same failure follows the reader’s language');
+        if (locale === 'zh') assert.equal(installed.recoveryErrors.get(pluginId), state?.message);
+      });
+    }
   } finally { await releaseBoard(store, DEMO_PROJECT_ID); store.close(); if (installs.db.isOpen) installs.db.close(); await closeHomeExtensionHost(home); await rm(home, { recursive: true, force: true }); }
 });
 

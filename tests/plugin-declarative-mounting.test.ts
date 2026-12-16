@@ -177,6 +177,14 @@ test("declared routes are mounted under the Host prefix and undeclared paths fal
   );
 });
 
+function routeRefusal(response: Awaited<ReturnType<PluginRouteRouter["dispatch"]>>) {
+  assert.ok(response);
+  const { body, ...rest } = response;
+  const { error, ...refusal } = body as Record<string, unknown>;
+  assert.ok(typeof error === "string" && error.length > 0);
+  return { ...rest, body: refusal };
+}
+
 test("a route refuses a caller without the permission it declared", async () => {
   const runtime = new PluginRuntime(undefined, undefined, { owners: ISOLATED_OWNERS });
   const supervisor = new PluginSupervisor(runtime);
@@ -190,7 +198,7 @@ test("a route refuses a caller without the permission it declared", async () => 
     holds: () => false,
   });
   // W3-02-C: the router answers with the platform's codes and the sentences the action layer already uses for the same facts.
-  assert.deepEqual(response, { status: 403, body: { error: "此能力的本地用户授权已失效，请检查插件权限和运行状态", code: "actions.forbidden" } });
+  assert.deepEqual(routeRefusal(response), { status: 403, body: { code: "actions.forbidden", text_key: "workbench.plugin-runtime.error.permission-required" } });
 });
 
 test("a route on a Plugin that cannot start reports unavailable rather than crashing", async () => {
@@ -210,7 +218,7 @@ test("a route on a Plugin that cannot start reports unavailable rather than cras
     pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions`,
     actor_id: "actor",
   });
-  assert.deepEqual(response, { status: 503, body: { error: "插件未运行或已停用", code: "actions.plugin_unavailable" } });
+  assert.deepEqual(routeRefusal(response), { status: 503, body: { code: "actions.plugin_unavailable", text_key: "common.error.plugin-unavailable" } });
 });
 
 test("a route on a Plugin that is not enabled answers 403 actions.plugin_disabled, and a declared route with no handler is the Plugin's fault (500)", async () => {
@@ -218,11 +226,12 @@ test("a route on a Plugin that is not enabled answers 403 actions.plugin_disable
   const router = (lifecycle: Pick<PluginHostLifecycle, "generation"> & Partial<Pick<PluginHostLifecycle, "ensureStarted">>) =>
     new PluginRouteRouter({ ensureStarted: async () => undefined, ...lifecycle } as PluginHostLifecycle, [codingManifest]);
   const input = { method: "GET", pathname: `${PLUGIN_ROUTE_PREFIX}/${CODING}/sessions`, actor_id: "actor" };
-  assert.deepEqual(await router({ generation: () => undefined }).dispatch(input),
-    { status: 403, body: { error: "此项目未启用该插件", code: "actions.plugin_disabled" } });
-  const unbound = { install_id: "install", active: () => true, contribution: { routes: [] } };
-  assert.deepEqual(await router({ generation: () => 1, ensureStarted: async () => unbound }).dispatch(input),
-    { status: 500, body: { error: "能力执行失败", code: "actions.execution_failed", text_key: "common.error.internal" } });
+  assert.deepEqual(routeRefusal(await router({ generation: () => undefined }).dispatch(input)),
+    { status: 403, body: { code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" } });
+  const unbound = { install_id: "install", active: () => true, contribution: { routes: [] },
+    watch: () => assert.fail("an unbound route must not start watching the instance") };
+  assert.deepEqual(routeRefusal(await router({ generation: () => 1, ensureStarted: async () => unbound }).dispatch(input)),
+    { status: 500, body: { code: "actions.execution_failed", text_key: "common.error.internal" } });
 });
 
 test("route parameters reach the handler as declared", async () => {

@@ -21,31 +21,31 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
   const permit = (permission: string) => {
     gate.assertActive();
     for (const required of ["storage:private", permission]) {
-      if (!permissions.has(required)) throw new ActionError("actions.forbidden", "插件未声明文件权限");
+      if (!permissions.has(required)) throw new ActionError("actions.forbidden", "Plugin does not declare file access", { text_key: "common.error.forbidden" });
       gate.requireGrant(required);
     }
   };
   const check = (scope: PluginActionScope | undefined, permission: string, write: boolean) => {
     if (!scope && currentPluginInvocation() === undefined) { permit(permission); return; }
     if (!scope || scope !== currentPluginAction() || !inPluginInstance(scope, gate)) {
-      throw new ActionError("actions.forbidden", "文件服务只能由本插件的原动作调用，或在动作之外由本插件自己调用");
+      throw new ActionError("actions.forbidden", "File service requires the owning plugin or its original action", { text_key: "common.error.forbidden" });
     }
-    if (write && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "查询不能写文件");
+    if (write && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A query cannot write files", { text_key: "common.error.forbidden" });
     if (!scope.definition.action.permissions.includes(permission) || !scope.caller.permissions.includes(permission)) {
-      throw new ActionError("actions.forbidden", "动作或调用者没有文件权限");
+      throw new ActionError("actions.forbidden", "Action or caller lacks file access", { text_key: "common.error.forbidden" });
     }
     // The caller's own end first, then the instance's: a stopped or revoked instance says so in its own words (SHF-IO-S05), and only then
     // does its activation's end (C-09) refuse a call that would otherwise pass.
     scope.caller.signal?.throwIfAborted();
     permit(permission);
     scope.signal?.throwIfAborted();
-    requireSynchronous(scope.caller.assert_authority_current?.(), "文件最终授权检查必须同步完成");
+    requireSynchronous(scope.caller.assert_authority_current?.(), "Final file authority check must be synchronous");
   };
   const read = () => check(currentPluginAction(), declaration.read_permission, false);
   const runWriter = async <Result>(run: (writer: PluginOwnerFilesWriter) => Result | PromiseLike<Result>, authorize: () => void): Promise<Result> => {
     let active = true;
     const current = () => {
-      if (!active) throw new ActionError("actions.expired", "文件写入作用域已结束");
+      if (!active) throw new ActionError("actions.expired", "File write scope has expired", { text_key: "common.error.conflict" });
       authorize();
     };
     const writer = Object.freeze<PluginOwnerFilesWriter>({
@@ -66,7 +66,7 @@ export function createPluginOwnerFilesClient(manifest: PluginManifest, declarati
     finally { active = false; }
   };
   return { client: Object.freeze<PluginOwnerFilesClient>({
-    rootPath() { read(); if (!rootPath) throw new ActionError("actions.unavailable", "文件服务没有本机位置"); return rootPath; },
+    rootPath() { read(); if (!rootPath) throw new ActionError("actions.unavailable", "File service has no local root", { text_key: "common.error.unavailable" }); return rootPath; },
     stat(relative) { read(); return port.stat(relative); },
     read(relative) { read(); return port.read(relative); },
     list(relative) { read(); return port.list(relative); },

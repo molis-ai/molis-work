@@ -55,7 +55,7 @@ export function stateMachineActionProvider(readSources?: ReadSources): ActionPro
   const read = async (caller: ActionCallContext, filter?: StateMachineSourceFilter) => {
     const assertCurrent = () => {
       caller.signal?.throwIfAborted();
-      requireSynchronous(caller.assert_authority_current?.());
+      requireSynchronous(caller.assert_authority_current?.(), "State machine registry authority check must be synchronous");
     };
     assertCurrent();
     // The project is the caller's own, never one named in the input (MCP and Agents get it from their connection).

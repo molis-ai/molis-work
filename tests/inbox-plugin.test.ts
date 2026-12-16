@@ -350,7 +350,7 @@ test("Inbox plugin lists Attention entries, completes without deleting the Feed 
   // Decision 92 ②: removing Inbox withdraws its offer while callers holding the reference get the disabled answer.
   assert.equal((await actions.discover(caller)).some(action => action.capability_id === inboxActions.list.capability_id), false);
   await assert.rejects(actions.invoke(caller, inboxActions.list, {}), error =>
-    error instanceof ActionError && error.code === "actions.plugin_disabled" && actionHttpStatus(error) === 403);
+    error instanceof ActionError && error.code === "actions.plugin_disabled" && actionHttpStatus(error) === 403 && error.text_key === "common.error.plugin-disabled");
   assert.ok(!(await mcp.tools).some(tool => tool.name === statusName));
   assert.equal((await webFetch(`${origin}${prefix}/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries`)).status, 403);
   assert.equal((await webFetch(`${origin}${prefix}/api/stage/${builtinPluginUuid("inbox")}`)).status, 403);

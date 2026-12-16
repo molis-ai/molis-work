@@ -80,7 +80,7 @@ test("W3-06-F-04 SLIM-14 a failed candidate startup marks the install crashed wh
   const { platform, install } = await grantHomeProbe(host, space, probe);
   probe.contexts.at(-1)!.services!.storage!.set("draft", "original draft");
   next.definition.start = async () => { throw new Error("candidate failed"); };
-  await assert.rejects(platform.runtime.upgrade({ install_id: install.install_id, definition: next.definition, grants: probe.permissions }), /启动失败/u);
+  await assert.rejects(platform.runtime.upgrade({ install_id: install.install_id, definition: next.definition, grants: probe.permissions }), { code: "plugin.executor_failed", kind: "invalid", text_key: "workbench.project-plugin-stages.start-failed" });
   assert.equal(platform.runtime.get(install.install_id).state, "crashed");
   assert.deepEqual(readPartitionPrivateValues(partitionRoot(home, space.project_id), install.install_id, home), [{ item_key: "draft", item_value: "original draft" }]);
 });

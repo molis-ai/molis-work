@@ -80,7 +80,7 @@ function newRows(entry: PluginConsentEntry, existing: readonly PluginConsentReco
   const rows: PluginConsentRecord[] = [];
   for (const grant of entry.grants) {
     if (!VALID_KINDS.has(grant.kind)) {
-      throw pluginErrors.state_invalid("不认识的同意种类");
+      throw pluginErrors.state_invalid("Unknown plugin consent kind", { key: "common.error.invalid" });
     }
     const same = existing.filter(row => key(row) === key({ ...entry, ...grant }));
     if (same.some(row => row.revoked_at === null) || (entry.granted_by === "host_build" && same.length > 0)) continue;

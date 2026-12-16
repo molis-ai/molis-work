@@ -68,8 +68,9 @@ export function readInstalledManifest(
     row = db.prepare("SELECT manifest_json FROM plugin_runtime_installs WHERE install_id = ?").get(installId) as
       { manifest_json: string | null } | undefined;
   } catch (error) {
-    // SQLite uses the same generic error code for missing tables and other SQL errors. A missing table grants no manifest.
-    if (error instanceof Error && /no such table/i.test(error.message)) return null;
+    // SQLite reports missing tables and other SQL errors alike. Only an absent install table means no manifest.
+    if (error instanceof Error && "errcode" in error && error.errcode === 1
+      && !db.prepare("SELECT 1 FROM sqlite_schema WHERE name = 'plugin_runtime_installs'").get()) return null;
     throw error;
   }
   let cache = installedManifestCache.get(db);
@@ -109,7 +110,7 @@ function readRecords(db: Pick<PluginRuntimeDatabase, "prepare">, table: string):
 /** Appends only a trusted caller's SQLite attached schema name to a fixed table name. */
 export function qualifyRuntimeTable(schema: string, table: string): string {
   if (!schema) return table;
-  if (!/^[a-z][a-z0-9_]*$/u.test(schema)) throw pluginErrors.state_invalid("无效的运行库 schema");
+  if (!/^[a-z][a-z0-9_]*$/u.test(schema)) throw pluginErrors.state_invalid("Invalid runtime database schema name", { key: "common.error.invalid" });
   return `"${schema}".${table}`;
 }
 

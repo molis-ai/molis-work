@@ -536,13 +536,13 @@ test("X6-11 S-54 the type table fixes how a host event is sent: a settlement is 
   const { running, installOf } = await platform(t);
   const events = running.hostEvents;
   assert.throws(() => events.broadcast({ event_type_id: HOST_REVIEW_SETTLED_EVENT, type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主事件 host\.review\.settled@1 只发给指定的安装，不能广播/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.review\.settled@1\b.*\baddressed\b/u });
   assert.throws(() => events.notify({ plugin_id: A, install_id: installOf(A).install_id }, { event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主事件 host\.workspace\.changed@1 是广播，不能定向发给一个安装/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.workspace\.changed@1\b.*\bbroadcast\b/u });
   assert.throws(() => events.broadcast({ event_type_id: "host.workspace.other", type_version: 1, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主没有事件 host\.workspace\.other@1/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /\bunknown\b.*host\.workspace\.other@1\b/iu });
   assert.throws(() => events.broadcast({ event_type_id: HOST_WORKSPACE_CHANGED_EVENT, type_version: 2, payload: {} }),
-    { code: "plugin.event_type_invalid", message: /宿主没有事件 host\.workspace\.changed@2/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /\bunknown\b.*host\.workspace\.changed@2\b/iu });
 });
 
 test("X6-12 S-54 every settled workspace operation is announced, whatever its outcome and whether its asker still runs; one that never ran is not", async t => {

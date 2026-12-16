@@ -122,7 +122,11 @@ test("W3-06-F-06 stopping revokes old storage/model/actions before its hook awai
     await entered.promise;
     // A partition instance's stopped activation refuses with the grant it no longer holds (batch 109-3; the Home executor said actions.forbidden).
     assert.throws(() => old.services!.storage!.set("draft", "stop hook write"), { code: "plugin.grant_denied" });
-    assert.deepEqual(old.services!.model!.availability(), { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" });
+    const stoppedModel = old.services!.model!.availability();
+    assert.ok(!stoppedModel.available);
+    const { reason: stoppedModelReason, ...stoppedModelRefusal } = stoppedModel;
+    assert.ok(typeof stoppedModelReason === "string" && stoppedModelReason.length > 0);
+    assert.deepEqual(stoppedModelRefusal, { available: false, code: "actions.provider_stopped", text_key: "common.error.unavailable" });
     await assert.rejects(old.services!.actions!.invoke(probe.save, { text: "old action" }), { code: "actions.forbidden" });
     assert.ok(probe.stopped.some(error => error instanceof Error && "code" in error && error.code === "plugin.grant_denied"));
   } finally { release.resolve(); }
@@ -192,7 +196,11 @@ test("W3-06-F-06 Home close revokes every installation before awaiting the first
     // refused and do nothing (BL-411): no throw, no settlement; the Host logs each refusal below.
     assert.equal(held.storage!.set("late", "other installation"), undefined);
     assert.equal(await within(held.actions!.invoke(next.state, {})), PENDING);
-    assert.deepEqual(held.model!.availability(), { available: false, code: "actions.provider_stopped", reason: "此插件实例已停止" });
+    const stoppedModel = held.model!.availability();
+    assert.ok(!stoppedModel.available);
+    const { reason: stoppedModelReason, ...stoppedModelRefusal } = stoppedModel;
+    assert.ok(typeof stoppedModelReason === "string" && stoppedModelReason.length > 0);
+    assert.deepEqual(stoppedModelRefusal, { available: false, code: "actions.provider_stopped", text_key: "common.error.unavailable" });
   } finally { release.resolve(); }
   await closing;
   assert.deepEqual(entries.filter(entry => entry.event === "stopped_service_call" && entry.fields?.install_id === heldInstall).map(entry => entry.fields),

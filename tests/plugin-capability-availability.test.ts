@@ -289,7 +289,11 @@ test("declarative owner_only evaluates in Host RAM before plugin availability an
     const foreignDir = await client.discover(foreignCaller);
     assert.equal(workerAvailabilityCalls, 0, "Host-evaluated owner_only must refuse non-owner without calling plugin availability");
     const foreignRead = foreignDir.find(row => row.capability_id === ownerOnlyRead.capability_id)!;
-    assert.deepEqual(foreignRead.availability, { available: false, code: "actions.owner_mismatch", reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份" });
+    const wrongOwner = foreignRead.availability;
+    assert.ok(!wrongOwner.available);
+    const { reason: wrongOwnerReason, ...wrongOwnerRefusal } = wrongOwner;
+    assert.ok(typeof wrongOwnerReason === "string" && wrongOwnerReason.length > 0);
+    assert.deepEqual(wrongOwnerRefusal, { available: false, code: "actions.owner_mismatch", text_key: "workbench.plugin-runtime.error.owner-only" });
     const foreignDep = foreignDir.find(row => row.capability_id === ownerAndDep.capability_id)!;
     assert.equal(foreignDep.availability.available, false);
     assert.equal(!foreignDep.availability.available && foreignDep.availability.code, "actions.owner_mismatch");

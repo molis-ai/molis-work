@@ -1,4 +1,4 @@
-import { platformActionUnavailable, ActionError, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
+import { platformActionUnavailable, actionErrorFromAvailability, type ActionAvailability, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionProviderRegistration, type ActionRegistryPort } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isDirectHuman } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { attachNonBlockingCall, hasNonBlockingCall, tryNonBlockingCall } from "./non-blocking.js";
 import type { PluginContribution, PluginInstanceRecord, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -20,7 +20,8 @@ export interface PluginRuntimeActions {
 const OWNER_MISMATCH: ActionAvailability = {
   available: false,
   code: "actions.owner_mismatch",
-  reason: "此入口使用本地用户的个人状态与成果；当前调用者尚未接通独立归属，不能借用该用户身份",
+  reason: "Caller is not the owner of this plugin's local data",
+  text_key: "workbench.plugin-runtime.error.owner-only",
 };
 
 /**
@@ -44,7 +45,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
       ownerOnly && (!state.ownerActorId || context.actor_id !== state.ownerActorId) ? OWNER_MISMATCH : null;
     const sync = (context: ActionCallContext): ActionAvailability => {
       try { for (const permission of permissions) state.checkGrant(permission); }
-      catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少能力所需授权"); }
+      catch { return platformActionUnavailable("actions.plugin_permission", "Missing required plugin grant"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
       return own ? refusals.availability(own(withoutIssuedIdentity(context))) : { available: true };
@@ -52,7 +53,7 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     if (!own || !hasNonBlockingCall(own)) return sync;
     return attachNonBlockingCall(sync, async ([context], options) => {
       try { for (const permission of permissions) state.checkGrant(permission); }
-      catch { return platformActionUnavailable("actions.plugin_permission", "插件缺少能力所需授权"); }
+      catch { return platformActionUnavailable("actions.plugin_permission", "Missing required plugin grant"); }
       const mismatch = ownerMismatch(context);
       if (mismatch) return mismatch;
       const stripped = withoutIssuedIdentity(context);
@@ -111,14 +112,14 @@ export function pluginActionProvider(manifest: PluginManifest, contribution: Plu
     availability: () => {
       const current = state.record();
       if (!current || current.state !== "running" || !state.live()) {
-        return platformActionUnavailable("actions.plugin_unavailable", "插件未运行或已停用");
+        return { available: false, code: "actions.plugin_unavailable", reason: "Plugin is stopped or disabled", text_key: "common.error.plugin-unavailable" };
       }
       return { available: true };
     },
   };
 }
 
-const OFF_HERE = platformActionUnavailable("actions.plugin_disabled", "此项目未启用该插件");
+const OFF_HERE = { available: false, code: "actions.plugin_disabled", reason: "Plugin is disabled in this project", text_key: "common.error.plugin-disabled" } as const;
 
 /**
  * Keep the current manifest's references while the plugin is off in this project (decision 92 ②). The directory offers none of them.
@@ -126,7 +127,7 @@ const OFF_HERE = platformActionUnavailable("actions.plugin_disabled", "此项目
  */
 export function registerPluginOffHere(registry: ActionRegistryPort, manifest: PluginManifest,
   provider: { readonly provider_id: string; readonly plugin_install_id: string; readonly project_id: string; readonly official?: boolean }): () => void {
-  const refuse = () => { throw new ActionError(OFF_HERE.code, OFF_HERE.reason); };
+  const refuse = () => { throw actionErrorFromAvailability(OFF_HERE); };
   const actions = manifest.actions ?? [];
   return registry.registerProvider({
     provider: { ...provider, call_refusal: OFF_HERE, plugin_id: manifest.plugin_uuid, title: manifest.name, kind: "plugin", ...(manifest.summary ? { summary: manifest.summary } : {}) },

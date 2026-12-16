@@ -1,7 +1,12 @@
 import type { ArtifactReference, ArtifactVersionRecord, FixedVersionRecord } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginManifest, PluginUpstreamUnavailableReason, PluginWiringRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PluginWiringError, type PluginManifest, type PluginUpstreamUnavailableReason, type PluginWiringRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { SystemOutputSource } from "@molis-ai/molis-work-contracts/platform/plugin-wiring";
 import type { PluginArtifactReaderPort } from "./wiring.js";
+
+/** The graph and plugin services keep the wiring contract's code and error class. */
+export function wiringRefusal(code: PluginWiringError["code"], message: string, words: { text_key: string }) {
+  return Object.assign(new PluginWiringError(code, message), words);
+}
 
 /**
  * A version a port can hand on: still readable, not archived, and with its content in the record. One its owner keeps itself has none there
@@ -25,13 +30,13 @@ export function resolvePortInput(input: {
   artifacts: PluginArtifactReaderPort;
   /** The platform's producers: a version on their output must be one they wrote, under the signature they hold now. */
   systemSources?: readonly SystemOutputSource[];
-}): { scope: string | null; record: FixedVersionRecord | null; reason?: PluginUpstreamUnavailableReason } {
+}): { scope: string | null; record: FixedVersionRecord | null; reason?: PluginUpstreamUnavailableReason & { text_key?: string } } {
   const { projectId, manifest, port, repository, artifacts } = input;
   let system: SystemOutputSource | undefined;
   const pluginId = manifest.plugin_uuid;
   const fixed = repository.getArtifactBinding(projectId, pluginId, port);
-  const unavailable = (code: PluginUpstreamUnavailableReason["code"], message: string) => ({
-    scope: null, record: null, reason: { binding_id: `${pluginId}:${port}`, code, message },
+  const unavailable = (code: PluginUpstreamUnavailableReason["code"], message: string, words?: { text_key: string }) => ({
+    scope: null, record: null, reason: { binding_id: `${pluginId}:${port}`, code, message, ...words },
   });
   let reference: ArtifactReference | null = fixed ? { version_uuid: fixed.version_uuid } : null;
   let scope: string | null = null;
@@ -50,14 +55,15 @@ export function resolvePortInput(input: {
   if (!record || record.version_uuid !== reference.version_uuid || !usableVersion(record) || (library !== null && (!declared
     || library.artifact_type_id !== declared.artifact_type_id || library.schema_version !== declared.schema_version
     || !acceptsLibraryVersion(manifest, library)))) {
-    return unavailable("content_unavailable", fixed ? `输入 ${port} 固定的那一版已不可读取` : `输入 ${port} 的内容已不可读取`);
+    return unavailable("content_unavailable", `Input ${port} is no longer readable`,
+      fixed ? { text_key: "workbench.plugin-runtime.error.version-unavailable" } : { text_key: "workbench.plugin-runtime.error.input-unavailable" });
   }
   // A platform source's version carries its registration and, when it is someone's own, its owner (BSH-05): a record another producer
   // wrote, under an old signature, or of a type the port does not read is not this source's output, whatever the output row says.
   if (system && (record.producer_plugin_id !== system.plugin_id || record.producer_binding_signature !== system.signature
     || !declared || record.artifact_type_id !== declared.artifact_type_id || record.schema_version !== declared.schema_version
     || !system.process_items.some(type => type.artifact_type_id === record.artifact_type_id && type.schema_version === record.schema_version))) {
-    return unavailable("content_unavailable", `输入 ${port} 的内容不是平台资料服务现行登记写下的`);
+    return unavailable("content_unavailable", `Input ${port} does not match its registered producer`, { text_key: "workbench.plugin-runtime.error.input-unavailable" });
   }
   return { scope, record };
 }

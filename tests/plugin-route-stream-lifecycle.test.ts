@@ -24,7 +24,7 @@ test("the Host shares the chunked JSON buffer across routes and projects for one
   assert.deepEqual(started.running, [probe.id], JSON.stringify(started.failed));
   const router = new PluginRouteRouter(supervisor, [definition.manifest]);
   const send = (actor_id: string, pathname: string, project_id: string, id: string, offset: number, text: string, final = false) => router.dispatch({
-    method: "POST", pathname: `/api/plugins/${probe.id}/${pathname}`, actor_id, execution: { project_id }, body: { chunked_json: { id, offset, text, final } },
+    method: "POST", pathname: `/api/plugins/${probe.id}/${pathname}`, actor_id, execution: { project_id, beforeEffect: async () => {} }, body: { chunked_json: { id, offset, text, final } },
   });
   const first = crypto.randomUUID(), other = crypto.randomUUID();
   try {
@@ -124,7 +124,9 @@ test("W5-01-STREAM-06 withdrawing a contribution answers a waiting plain request
   await runtime.stop(supervisor.state(probe.id)!.install_id!);
   const refused = await within(plainCall.answer);
   assert.ok(refused !== PENDING && "value" in (refused as object), "the plain request is answered while its handler still waits");
-  assert.deepEqual((refused as { value: unknown }).value, { status: 403, body: { error: "此插件实例已停止，请重新打开", code: "actions.forbidden" } });
+  const { body: { error, ...failure }, ...response } = (refused as { value: { status: number; body: Record<string, unknown> } }).value;
+  assert.ok(typeof error === "string" && error.length > 0);
+  assert.deepEqual({ ...response, body: failure }, { status: 403, body: { code: "actions.forbidden", text_key: "common.error.plugin-unavailable" } });
   assert.equal(streamCall.stopped(), 1, "the router's watch tells the stream its instance stopped, as the stop happens");
   assert.deepEqual(await streamCall.answer, { status: 499, body: { error: "stopped", code: "actions.cancelled" } });
   assert.equal(watching.size, 0, "the cancelled stream let go of its watch");

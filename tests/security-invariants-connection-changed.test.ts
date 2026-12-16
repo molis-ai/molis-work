@@ -105,7 +105,7 @@ test("RAC-493a S-54 the type table fixes a connection change as a broadcast with
   assert.deepEqual(type, { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, delivery: "broadcast", permission: HOST_CONNECTIONS_OBSERVE_PERMISSION });
   const { running, installOf } = await platform(t);
   assert.throws(() => running.hostEvents.notify({ plugin_id: S, install_id: installOf(S).install_id }, { event_type_id: HOST_CONNECTION_CHANGED_EVENT, type_version: 1, payload: PAYLOAD }),
-    { code: "plugin.event_type_invalid", message: /host\.connection\.changed@1 是广播，不能定向发给一个安装/ });
+    { code: "plugin.event_type_invalid", text_key: "common.error.invalid", message: /host\.connection\.changed@1\b.*\bbroadcast\b/u });
   const parse = (permissions: PluginPermissionDeclaration[]) => parsePluginManifest(manifestFor(S, [CHANGED], permissions));
   assert.doesNotThrow(() => parse([OBSERVE]));
   for (const permissions of [[], [{ ...OBSERVE, permission: "workspace:read" }]]) {

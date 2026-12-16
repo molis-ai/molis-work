@@ -422,12 +422,12 @@ test("a 成果 port carries a pinned version by selection: exact identity, no co
     assert.deepEqual(rig.services[CONSUMER]!.artifacts!.read(fixed), original.artifact);
     assert.equal(rig.artifacts.query.listArtifacts(DEMO_PROJECT_ID).length, count, "selection does not copy the report");
     assert.deepEqual(outputs.select({ port: "report", reference: fixed, expected_reference: null }), fixed, "lost-response retry is harmless");
-    assert.throws(() => outputs.publish({ port: "report", content: { kind: "inline", payload: { note: "直接写进端口" } } }), /请先固定再选择/,
+    assert.throws(() => outputs.publish({ port: "report", content: { kind: "inline", payload: { note: "直接写进端口" } } }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.fix-version" },
       "a 成果 reaches a port only after it is pinned");
     const foreign = rig.services[CONSUMER]!.artifacts!.publish({ artifact_id: "foreign-report", version: 1, artifact_type_id: REPORT, schema_version: 1, content: { kind: "inline", payload: { note: "另一个生产者" } }, ...pinnedArtifact("另一个生产者") }).artifact;
-    assert.throws(() => outputs.select({ port: "report", reference: foreign, expected_reference: fixed }), /自己的/);
+    assert.throws(() => outputs.select({ port: "report", reference: foreign, expected_reference: fixed }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.own-version" });
     const wrong = services.artifacts!.publish({ artifact_id: "other-kind", version: 1, artifact_type_id: "other.type", schema_version: 1, content: { kind: "inline", payload: {} }, ...pinnedArtifact("另一种成果") }).artifact;
-    assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), /类型/);
+    assert.throws(() => outputs.select({ port: "report", reference: wrong, expected_reference: fixed }), { code: "plugin.port_type_mismatch", text_key: "workbench.plugin-runtime.error.output-type" });
     rig.artifacts.commands.archiveVersion({ project_id: DEMO_PROJECT_ID, actor_id: "tester", ...fixed });
     // The person reads why in words; the reason stays machine-readable in the details.
     assert.throws(() => outputs.select({ port: "report", reference: fixed, expected_reference: null }),
@@ -504,7 +504,7 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
     assert.equal(rig.artifacts.query.getArtifactVersion(DEMO_PROJECT_ID, first), null, "port values never land in the 成果库");
     const second = outputs.publish({ port: "payload", content: { kind: "inline", payload: { note: "下一版" } } }).artifact;
     assert.equal(second.version, 2);
-    assert.throws(() => outputs.select({ port: "payload", reference: first, expected_reference: first }), /已变化/);
+    assert.throws(() => outputs.select({ port: "payload", reference: first, expected_reference: first }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.output-changed" });
     outputs.select({ port: "payload", reference: first, expected_reference: second });
     await rig.wiring.drain();
     assert.deepEqual(rig.services[CONSUMER]!.inputs!.reference("payload"), { version_uuid: first.version_uuid });
@@ -520,8 +520,8 @@ test("W5-01-D1-06: a process item port keeps its own version sequence: selecting
     assert.deepEqual(catalogue.map(row => [row.version_uuid, row.artifact_id, row.version]), rig.processItems.query.listArtifacts(DEMO_PROJECT_ID).map(row => [row.version_uuid, row.artifact_id, row.version]));
     assert.equal(catalogue.find(row => row.version_uuid === unbound.version_uuid)?.title, "独立过程项");
     const foreign = rig.services[CONSUMER]!.outputs!.publish({ port: "other", content: { kind: "inline", payload: { note: "另一个生产者" } } }).artifact;
-    assert.throws(() => outputs.select({ port: "payload", reference: foreign, expected_reference: outputs.reference("payload") }), /自己的/);
-    assert.throws(() => outputs.select({ port: "undeclared", reference: first, expected_reference: null }), /没有输出/);
+    assert.throws(() => outputs.select({ port: "payload", reference: foreign, expected_reference: outputs.reference("payload") }), { code: "plugin.port_binding_invalid", text_key: "workbench.plugin-runtime.error.own-version" });
+    assert.throws(() => outputs.select({ port: "undeclared", reference: first, expected_reference: null }), { code: "plugin.port_unknown", text_key: "common.error.invalid" });
     await rig.runtime.stop(rig.supervisor.state(PRODUCER)!.install_id!);
     assert.deepEqual(rig.services[CONSUMER]!.artifacts!.read(first), first, "producer stop does not invalidate a fixed consumable version");
     assert.ok(rig.services[CONSUMER]!.artifacts!.listConsumable().some(row => row.version_uuid === unbound.version_uuid));

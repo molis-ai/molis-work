@@ -174,6 +174,27 @@ test("同一条不能决定两次——换个入口重放也不行", async () =>
   }
 });
 
+test("a selection from two runs in one session is refused before either answer is stored or delivered", async t => {
+  const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
+  await agents.ready;
+  const queue = agents.agentHost.reviews, delivered: string[] = [];
+  const path = "/api/agent/reviews/decide";
+  const approved = { version: "proposal-1" };
+  const save = t.mock.method(ReviewDecisionStore.prototype, "saveMany");
+  queue.request(pending("later", PERSONAL_SPACE_PROJECT_ID));
+  queue.registerDecisionHandler("later", async (_input, commit) => { delivered.push("later"); return commit(); });
+  queue.request({ ...pending("another-round", PERSONAL_SPACE_PROJECT_ID), run: { session_id: "s-1", run_id: "run-2" } });
+  queue.registerDecisionHandler("another-round", async (_input, commit) => { delivered.push("another-round"); return commit(); });
+  const mixed = await f.request(path, { method: "POST", body: { items: [
+    { ...approved, review_id: "later", decision: "reject" }, { ...approved, review_id: "another-round", decision: "reject" },
+  ] } });
+  assert.equal(mixed.status, 409);
+  assert.equal(save.mock.callCount(), 0);
+  assert.deepEqual(delivered, []);
+  assert.equal(queue.receipt("later")?.status, "pending");
+  assert.equal(queue.receipt("another-round")?.status, "pending");
+});
+
 test("the protected review door uses one web key, the Host's person and the same receipt for single and batch choices", async t => {
   const f = await serveHomeRuntime(t), agents = ensureSystemAgentService(f.host, f.home);
   await agents.ready;
@@ -222,6 +243,18 @@ test("the protected review door uses one web key, the Host's person and the same
   assert.match(listed, /<article class="agent-review-row" data-agent-review-item="first"[^>]*data-agent-review-phase="done"/);
   assert.match(listed, /<article class="agent-review-row" data-agent-review-item="second"[^>]*data-agent-review-phase="rejected"/);
   assert.equal((await post()).status, 409);
+  const lookup = async (submission: string) => {
+    const query = new URLSearchParams({ submission_key: submission });
+    for (const item of body.items) query.append("review_id",item.review_id);
+    const reply = await f.request("/api/agent/reviews?" + query);
+    assert.equal(reply.status, 200);
+    return (await reply.json() as { results: { review_id: string; version: string; receipt: AgentReviewReceipt }[] }).results;
+  };
+  assert.deepEqual(await lookup("forged"), []);
+  const recovered = await lookup(key);
+  assert.deepEqual(recovered.sort((a,b) => a.review_id.localeCompare(b.review_id)),
+    results.slice(0,2).map(item => ({ ...item, version: "proposal-1" })));
+  assert.deepEqual(await lookup("different-key"), []);
   assert.equal(save.mock.callCount(), 1);
   assert.equal(save.mock.calls[0]!.arguments[1], "web:" + key);
   assert.deepEqual(delivered.sort(), ["first", "second"]);

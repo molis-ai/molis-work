@@ -1,3 +1,5 @@
+import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
+
 /** One card's answer in a round's deck (105-1b scheme D), as the page holds it; `null` is not chosen. */
 export interface AgentReviewDeckPick {
   readonly review_id: string;
@@ -197,9 +199,24 @@ export const AGENT_REVIEW_CLIENT_FACTORY_SCRIPT = `(host) => {
   const current=(state,control)=>state.lifetime.alive && control.lifetime.alive && control.lifetime.visible && !control.signal?.aborted && state.control.lifetime===control.lifetime && state.control.signal===control.signal;
   const read=async(path,body,control) => {
     const {lifetime,signal}=control;
-    const data=path==='/api/agent/reviews/decide' && body && host.decide
-      ? await host.decide(body,lifetime.signal)
-      : await molisWorkRequest(host.route(path),{body,headers:host.headers?.(),scope:control.requestLifetime,signal:body?lifetime.signal:signal,fallback:globalThis.t.text("workbench.agent-review.unavailable")});
+    const deciding=path==='/api/agent/reviews/decide' && body;
+    const options={headers:host.headers?.(),scope:control.requestLifetime,signal:body?lifetime.signal:signal,fallback:globalThis.t.text("workbench.agent-review.unavailable")};
+    const key=deciding && !host.decide?crypto.randomUUID():undefined;
+    let data;
+    try{
+      data=deciding && host.decide?await host.decide(body,lifetime.signal):await molisWorkRequest(host.route(path),{...options,body,key});
+    }catch(error){
+      if(!key || !["${UI_HOST_CLIENT_CODES.outcomeUnknown}","${UI_HOST_CLIENT_CODES.invalidResponse}"].includes(error?.code))throw error;
+      lifetime.assertCurrent();
+      // A lost response is never retried as a write. Only decisions saved by this submission count.
+      const query=new URLSearchParams({submission_key:key}),items=body.items || [body];
+      for(const item of items)query.append("review_id",item.review_id);
+      const saved=await molisWorkRequest(host.route('/api/agent/reviews?'+query),options);
+      const results=items.map(item=>saved.results.find(row=>row.review_id===item.review_id && row.version===item.version)
+        || {review_id:item.review_id,code:error.code,reason:error.message});
+      if(!results.some(row=>row.receipt))throw error;
+      data=body.items?{results}:results[0];
+    }
     lifetime.assertCurrent(body?undefined:signal);return data;
   };
   // scope.runSession lists every run of one runtime session; scope.limit keeps open items plus that much settled history.

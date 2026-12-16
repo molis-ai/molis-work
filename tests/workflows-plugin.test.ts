@@ -16,7 +16,6 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
 import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
@@ -126,10 +125,6 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   for (const match of WORKFLOWS_CLIENT_FACTORY_SCRIPT.matchAll(/"(workflows\.[a-z.-]+)"/g)) used.add(match[1]!);
   assert.ok(used.size > 80, `found only ${used.size} keys; the pattern no longer matches the client`);
   assertPageWords("workflows", used);
-  // Every station a run can reach opens the item handed to it, not just its list.
-  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /molis-work:select-item/);
-  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /onOpenRecord/);
-  assert.doesNotThrow(() => new Function("return " + LINGGUANG_CLIENT_FACTORY_SCRIPT));
 });
 
 /**

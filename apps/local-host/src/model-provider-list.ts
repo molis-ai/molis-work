@@ -1,6 +1,6 @@
-import { ActionError, defineErrorCodes, type ActionErrorOptions } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TEXT_MODEL_API_FORMATS, type ModelApiFormat } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { listProviderModels, modelListErrors, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
+import { listProviderModels, type ListedModel, type ModelListSend } from "@molis-ai/molis-work-service-agent-host";
 import { withConnectorConnections } from "./connectors/store.js";
 import { assertModelKeyMayFollow } from "./model-provider-setup.js";
 import type { MolisWorkProjectCatalog } from "./project-catalog.js";
@@ -66,16 +66,16 @@ export function modelListKey(catalog: MolisWorkProjectCatalog, home: string | un
 const status = (error: ActionError) => Number(error.details?.status ?? 0);
 
 /** Why the list did not come, from the code agent-host gave, for the page to translate. */
-function modelListProblem(error: unknown): ActionErrorOptions {
+function modelListProblem(error: unknown) {
   if (!(error instanceof ActionError)) return { text_key: "workbench.model-provider-list.could-not-get-model-list-type-model-name" };
   switch (error.code) {
-    case modelListErrors.invalid_url("").code: return { text_key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" };
-    case modelListErrors.key_rejected("").code: return { text_key: "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", text_args: { status: status(error) } };
-    case modelListErrors.unsupported("").code: return { text_key: "workbench.model-provider-list.service-does-not-list-its-models-type-model" };
-    case modelListErrors.rate_limited("").code: return { text_key: "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used" };
-    case modelListErrors.provider_failed("").code: return { text_key: "workbench.model-provider-list.service-did-not-return-model-list-status-try", text_args: { status: status(error) } };
-    case modelListErrors.response_invalid("").code: return { text_key: error.details?.reason === "too_large" ? "workbench.model-provider-list.model-list-service-too-large-type-model-name" : "workbench.model-provider-list.service-s-answer-not-model-list-check-base" };
-    case modelListErrors.unreachable("").code: return { text_key: error.details?.reason === "dns"
+    case "agent.model_list.invalid_url": return { text_key: "workbench.model-provider-list.base-url-must-use-https-http-machine-no" };
+    case "agent.model_list.key_rejected": return { text_key: "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct", text_args: { status: status(error) } };
+    case "agent.model_list.unsupported": return { text_key: "workbench.model-provider-list.service-does-not-list-its-models-type-model" };
+    case "agent.model_list.rate_limited": return { text_key: "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used" };
+    case "agent.model_list.provider_failed": return { text_key: "workbench.model-provider-list.service-did-not-return-model-list-status-try", text_args: { status: status(error) } };
+    case "agent.model_list.response_invalid": return { text_key: error.details?.reason === "too_large" ? "workbench.model-provider-list.model-list-service-too-large-type-model-name" : "workbench.model-provider-list.service-s-answer-not-model-list-check-base" };
+    case "agent.model_list.unreachable": return { text_key: error.details?.reason === "dns"
       ? "workbench.model-provider-setup.host-address-could-not-be-found-check-base" : error.details?.reason === "refused"
         ? "workbench.model-provider-setup.could-not-connect-nothing-listening-there-check-base" : "workbench.model-provider-setup.could-not-connect-address-check-base-url-network" };
     default: return { text_key: "workbench.model-provider-list.could-not-get-model-list-type-model-name" };

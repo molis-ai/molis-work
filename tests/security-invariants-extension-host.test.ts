@@ -125,9 +125,11 @@ test("the plugin's calls back run in the Host context of the call they belong to
 test("a plugin's error with a code reaches the Host as an ActionError, as in process", async () => {
   const { definition } = await load(`export default {
     fail() { throw Object.assign(new Error("nope"), { name: "ActionError", code: "sample.refused", kind: "conflict", details: { why: 1 } }); },
+    missing() { throw Object.assign(new Error("nope"), { code: "sample.missing", kind: "not_found", text_key: "sample.error.missing", text_args: { title: "A & B" } }); },
   };`);
   assert.throws(() => definition.fail(), (error: unknown) => error instanceof ActionError && error.code === "sample.refused"
-    && error.kind === "conflict" && (error.details as { why: number }).why === 1);
+    && error.kind === "conflict" && error.text_key === "common.error.conflict" && (error.details as { why: number }).why === 1);
+  assert.throws(() => definition.missing(), { code: "sample.missing", kind: "not_found", text_key: "sample.error.missing", text_args: { title: "A & B" } });
 });
 
 test("SEC: a Host function handed out in a call is refused once the call is over", async () => {

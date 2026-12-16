@@ -9,6 +9,9 @@ import { connectionSwitchErrors, lastConnectorCheck, refusalCode, shownState, sw
 
 export const modelProviderSwitchErrors = defineErrorCodes("model_provider", { origin_mismatch: "invalid", usage_missing: "not_found", switch_failed: "conflict" });
 
+const usageMissing = () => modelProviderSwitchErrors.usage_missing("Model provider no longer uses the source account", { key: "workbench.model-provider-setup.error.usage-changed" });
+const originMismatch = () => modelProviderSwitchErrors.origin_mismatch("Model origin differs from saved account origin", { key: "workbench.model-provider-setup.error.origin-mismatch" });
+
 export const modelProviderSwitch = defineConnectorUsagesSwitchAction("models.connection.switch", "换用模型配置的账号", ["connectors:management:write"], "home");
 
 /** A provider's address as an origin, or `null` when it cannot be read (then no key is moved to it). */
@@ -29,7 +32,7 @@ export function modelProviderSwitchHandler(home: string): ActionHandlerBinding {
     const { from, to } = switchTarget(home, input.from_connection_id, input.to_connection_id);
     const result: ConnectorUsagesSwitchResult = { switched: [], refused: [] };
     if (from.service_id !== "model-api" || !from.credential_ref || !to.credential_ref) {
-      for (const usage_id of input.usage_ids ?? []) result.refused.push({ usage_id, code: modelProviderSwitchErrors.usage_missing("").code });
+      for (const usage_id of input.usage_ids ?? []) result.refused.push({ usage_id, code: usageMissing().code });
       return result;
     }
     const catalog = openConfiguredModels(home);
@@ -40,8 +43,8 @@ export function modelProviderSwitchHandler(home: string): ActionHandlerBinding {
       const ready: string[] = [];
       for (const usage_id of input.usage_ids ?? [...using.keys()]) {
         const provider = using.get(usage_id);
-        if (!provider) result.refused.push({ usage_id, code: modelProviderSwitchErrors.usage_missing("").code });
-        else if (pinned === null || pinned !== originOf(provider.base_url)) result.refused.push({ usage_id, code: modelProviderSwitchErrors.origin_mismatch("").code });
+        if (!provider) result.refused.push({ usage_id, code: usageMissing().code });
+        else if (pinned === null || pinned !== originOf(provider.base_url)) result.refused.push({ usage_id, code: originMismatch().code });
         else ready.push(usage_id);
       }
       for (const usage_id of ready) {
@@ -49,11 +52,11 @@ export function modelProviderSwitchHandler(home: string): ActionHandlerBinding {
         try {
           const now = catalog.store.get(usage_id);
           // Changed meanwhile (another key chosen, or removed): left as the person last set it.
-          if (now?.credential_ref !== from.credential_ref) throw modelProviderSwitchErrors.usage_missing("Model credentials changed during switch", { key: "workbench.model-provider-setup.error.usage-changed" });
+          if (now?.credential_ref !== from.credential_ref) throw usageMissing();
           // The address and the account are asked again at the write: either may have changed while the others were checked.
           const origin = usableOrigin(home, to.connection_id);
           if (origin === null) throw connectionSwitchErrors.target_unavailable("Target account unavailable", { key: "workbench.model-provider-setup.chosen-connection-unavailable" });
-          if (origin !== originOf(now.base_url)) throw modelProviderSwitchErrors.origin_mismatch("Model origin differs from saved account origin", { key: "workbench.model-provider-setup.error.origin-mismatch" });
+          if (origin !== originOf(now.base_url)) throw originMismatch();
           catalog.store.upsert({ provider_id: now.provider_id, display_name: now.display_name, base_url: now.base_url, api_format: now.api_format, enabled: now.enabled,
             prompt_cache: now.prompt_cache, thinking: now.thinking, models: now.models, credential_ref: to.credential_ref });
           result.switched.push(usage_id);

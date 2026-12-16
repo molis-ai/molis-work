@@ -31,7 +31,7 @@ function binding(providerId: string, projectScoped: boolean, declaration: Settin
 }
 
 function validateCaller(caller: ActionExecutionContext) {
-  requireSynchronous(caller.assert_authority_current?.(), "场景操作的最终检查必须同步完成");
+  requireSynchronous(caller.assert_authority_current?.(), "Final blueprint authority check must be synchronous");
   caller.signal?.throwIfAborted();
 }
 
@@ -90,8 +90,8 @@ export function hostBlueprints(home: string, host: MolisWorkLocalHost, catalog: 
       const unavailable = (action: ExactActionReference) => {
         const view = directory.find(v => v.provider.provider_id === id && v.provider.project_id === provider.project_id
           && v.capability_id === action.capability_id);
-        if (!view) return "当前调用无法使用这项设置";
-        return view.availability.available ? undefined : view.availability.reason;
+        if (!view) return "actions.unavailable";
+        return view.availability.available ? undefined : view.availability.code;
       };
       add(owner, declaration, provider.plugin_id ?? "workbench", unavailable(owner.read) ?? unavailable(owner.write));
     }

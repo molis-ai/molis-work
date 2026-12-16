@@ -65,7 +65,7 @@ export interface ProjectPluginState {
    */
   plugins?: readonly string[];
   /** Why opening the partition's plugins failed. Whether one plugin runs is that plugin's own state (`projectPluginProblem`). */
-  failure?: Pick<ActionError, "code" | "kind" | "text_key" | "text_args" | "details" | "recovery">;
+  failure?: Pick<ActionError, "code" | "kind" | "text_args" | "details" | "recovery"> & { text_key: string };
   /** Opening diagnostic for the installer. Pages resolve the failure in the reader's language. */
   readonly error?: string;
   updateObservers?(): void;

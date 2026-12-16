@@ -276,6 +276,7 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
     // Each refusal from the service is told in words the page shows, never with the key.
     for (const [status, key] of [
       [401, "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct"],
+      [403, "workbench.model-provider-setup.service-rejected-api-key-status-check-key-correct"],
       [404, "workbench.model-provider-list.service-does-not-list-its-models-type-model"],
       [429, "workbench.model-provider-setup.service-says-there-too-many-requests-quota-used"],
       [503, "workbench.model-provider-list.service-did-not-return-model-list-status-try"],
@@ -284,7 +285,7 @@ test("ASC-56 设置页取模型：填的密钥、已存的连接都能取；已�
       response = await ask({ base_url: serviceA, api_format: "anthropic-messages", api_key: secret });
       assert.equal(response.status, 400);
       const text = await response.text();
-      refusal(text, "model_provider.list_failed", key, status === 401 || status === 503 ? { status } : undefined);
+      refusal(text, "model_provider.list_failed", key, status === 401 || status === 403 || status === 503 ? { status } : undefined);
       assert.equal(text.includes(secret), false);
     }
     answer = { status: 200, body: "<html>not json</html>" };

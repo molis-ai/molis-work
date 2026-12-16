@@ -73,8 +73,13 @@ test("BL-1065: Feed sync with a lost key and old bodies pauses before fetching, 
   h.loseKey();
   const before = homeStorageTree(h.home);
   const fetched: string[] = [];
-  const service = feedSource(t, h.home, h.secrets, async input => { fetched.push(String(input)); return new Response("", { status: 503 }); });
-  const source = (await service.register({ kind: "configured", integration_id: "custom-rss", values: { feed_url: "https://example.com/bl1065.xml" } })).source;
+  const fetch = async (input: string | URL) => { fetched.push(String(input)); return new Response("", { status: 503 }); };
+  const config = { integration_id: "custom-rss", values: { feed_url: "https://example.com/bl1065.xml" } };
+  const { connector } = createTestSourcePull({ home: h.home, secretStore: h.secrets, fetch });
+  await assert.rejects(connector.pull({ ...config, record_key: "paused", operation_id: "bl1065-key-missing", cursor: {} }),
+    { code: SOURCE_PULL_EVIDENCE_KEY_MISSING, kind: "unavailable", text_key: "workbench.source-pull.error.evidence-key-missing" });
+  const service = feedSource(t, h.home, h.secrets, fetch);
+  const source = (await service.register({ kind: "configured", ...config })).source;
   for (const attempt of [1, 2, 3]) {
     await assert.rejects(service.sync(source.source_id, { idempotencyKey: `bl1065-feed-000${attempt}` }),
       { code: "feed.source_sync_interrupted", text_key: "feed.error.evidence-key-missing" });

@@ -51,7 +51,7 @@ export function prepareKnowledgeDispatch(caller: ActionCallContext, cards: Pick<
       if (!card || card.excluded || card.source_key !== entry.source.source_key || card.provider_id !== entry.source.provider_id || card.plugin_id !== entry.source.plugin_id) throw changed();
     }
     for (const entry of entries) {
-      const current = requireSynchronous(entry.retained.current(), "来源当前状态必须同步读取");
+      const current = requireSynchronous(entry.retained.current(), "Knowledge source state must be read synchronously");
       if (current.state !== "active" || !sameSubject(current.subject, entry.subject) || !sameSession(current.execution_session, entry.session)) throw changed();
     }
     for (const observation of held) {

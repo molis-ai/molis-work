@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import { bindActionHandler, sceneConfigurationActions, retainActionAuthority, ActionError, type ActionRegistryPort, type ActionCallContext, type ActionClient, type ActionSceneClient, type ActionSceneReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { AGENT_MCP_DESTINATION_ID, type JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
 import { actionSceneMismatch, sceneMismatchUnavailable } from "@molis-ai/molis-work-kernel";
+import { refusalFromAvailability } from "@molis-ai/molis-work-plugin-runtime";
 import { functionsConnectionSnapshot, functionsCredentialConfigured, openFunctionsService, projectRules, type FunctionsHostOptions, type SubjectOfferSource } from "./judgment-rules-host.js";
 import { liveHostJudgmentRuleAuthoringCatalog } from "./recommendation-catalog.js";
 import type { LocalPermissionService } from "@molis-ai/molis-work-service-permissions";
@@ -48,7 +49,7 @@ export class SystemFunctionsActions {
         for (const reference of references) {
           const action = directory.find(view => view.capability_id === reference.capability_id && view.provider.provider_id === reference.provider_id);
           if (!action || !action.action.audiences.some(audience => audience === "agent" || audience === "mcp")) throw new ActionError("actions.recommendation_missing", "Recommended action or version is inaccessible", { text_key: "workbench.judgment-rules.error.recommendation-missing" });
-          if (!action.availability.available) throw new ActionError(action.availability.code, action.availability.reason, { text_key: action.availability.text_key, text_args: action.availability.text_args });
+          if (!action.availability.available) throw refusalFromAvailability(action.availability);
           if (record.subject_kinds.length && action.action.subject_kinds.length && !record.subject_kinds.some(kind => action.action.subject_kinds.includes(kind))) {
             throw new ActionError("actions.recommendation_incompatible", "Recommended action does not support this subject kind", { text_key: "workbench.judgment-rules.error.incompatible-recommendation" });
           }
@@ -79,7 +80,7 @@ export class SystemFunctionsActions {
           const purpose = liveHostJudgmentRuleAuthoringCatalog(directory, matches).destinations.find(row => row.destination_id === next.scene_id
             && row.scene_version === matched.definition.version && row.provider_id === matched.provider.provider_id);
           if (!purpose) throw new ActionError("actions.scene_missing", "Selected scene is inaccessible to the caller", { text_key: "workbench.judgment-rules.error.scene-missing" });
-          if (purpose.availability?.available === false) throw new ActionError(purpose.availability.code, purpose.availability.reason, { text_key: purpose.availability.text_key, text_args: purpose.availability.text_args });
+          if (purpose.availability?.available === false) throw refusalFromAvailability(purpose.availability);
           scene = { scene_id: matched.definition.scene_id, version: matched.definition.version, provider_id: matched.provider.provider_id };
         }
         if (bound.length) {
@@ -93,7 +94,7 @@ export class SystemFunctionsActions {
             const mismatch = actionSceneMismatch(target.definition,
               { ...definition, provider: { provider_id: FUNCTIONS_PROVIDER_ID, kind: "system", title: "判断规则" }, availability: { available: true } }, undefined, directory, target.provider);
             const refused = mismatch && sceneMismatchUnavailable("actions.scene_incompatible", mismatch);
-            if (refused && !refused.available) throw new ActionError(refused.code, refused.reason, { text_key: refused.text_key, text_args: refused.text_args });
+            if (refused && !refused.available) throw refusalFromAvailability(refused);
           }
         }
         caller.signal?.throwIfAborted();

@@ -13,7 +13,8 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomBytes } from "node:crypto";
 import { MessageChannel, Worker, type MessagePort } from "node:worker_threads";
-import { ACTION_ERROR_KIND_NAMES, ActionError, isActionRecovery, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isActionErrorKind, isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { currentPluginInvocation, platformRefusal } from "@molis-ai/molis-work-plugin-runtime";
 import type { FromRelay, RelayStart } from "./host-relay.js";
@@ -41,14 +42,13 @@ export const EXTENSION_HOST_SILENCE_MS = 30_000;
 /** The members of a definition the Host calls as the plugin's activation rather than as one call. */
 const ACTIVATION_MEMBERS = ["start", "stop", "health", "syncProjection"] as const;
 
-const kinds = new Set<string>(ACTION_ERROR_KIND_NAMES);
 // A plugin's error with a code is an `ActionError` here, as it would be in process; its kind is the plugin's, as it would be too.
 receiveErrorsAs(sent => {
   const textArgs = readTextArgs(sent.text_args);
   return new ActionError(sent.code!, sent.message, {
-    ...(sent.kind && kinds.has(sent.kind) ? { kind: sent.kind as ActionErrorKind } : {}),
+    ...(isActionErrorKind(sent.kind) ? { kind: sent.kind } : {}),
     ...(isRecord(sent.details) ? { details: sent.details } : {}),
-    ...(sent.text_key ? { text_key: sent.text_key } : {}),
+    text_key: sent.text_key || ACTION_ERROR_TEXT_KEYS[actionErrorKind(sent)],
     ...(textArgs ? { text_args: textArgs } : {}),
     ...(isActionRecovery(sent.recovery) ? { recovery: sent.recovery } : {}),
   });

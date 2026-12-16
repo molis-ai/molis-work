@@ -32,11 +32,11 @@ export function scopedRoles(projectId: string | null, projectRows: PluginRuntime
  * runs both in the project and in the Home, is one identity found twice and refused; a role of the same id from another Plugin is
  * another role, listed beside it for the person or the Assistant to choose.
  */
-export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, errors: { gone(): Error; twice(): Error }): T {
+export function pickScopedRole<T extends ScopedRole>(scoped: readonly T[], pluginId: string, roleId: string, refusals: { gone(): Error; twice(): Error }): T {
   const found = scoped.filter(item => item.role.owner_id === pluginId && item.role.role_id === roleId);
-  if (found.length > 1) throw errors.twice();
+  if (found.length > 1) throw refusals.twice();
   const [only] = found;
-  if (!only) throw errors.gone();
+  if (!only) throw refusals.gone();
   return only;
 }
 

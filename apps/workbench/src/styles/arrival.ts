@@ -8,7 +8,7 @@
  */
 export const ARRIVAL_STYLES = String.raw`
   :root { --arrival-titlebar-h: 44px; }
-  body.arrival-page { --dock-min: 76px; --dock-h: var(--dock-min); }
+  body.arrival-page { --dock-min: 76px; --dock-h: var(--dock-min); --frame-gap: 10px; --side-top: var(--arrival-titlebar-h); --side-bottom: var(--dock-h); }
   html:has(> body.arrival-page), body.arrival-page { height: 100dvh; max-height: 100dvh; overflow: hidden; overscroll-behavior: none; background: var(--desk); }
   body.arrival-page { margin: 0; caret-color: var(--ink); color: var(--ink); }
   body.arrival-page ::selection { background: color-mix(in srgb, var(--accent) 22%, transparent); color: var(--ink); }
@@ -23,11 +23,9 @@ export const ARRIVAL_STYLES = String.raw`
   html[data-native-desktop="true"] .arrival-titlebar { padding-left: var(--desktop-window-safe-inline-start, 88px); }
   .arrival-stage { grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
   .arrival .arrival-bar { grid-row: 3; }
-  /* Side surfaces use the stage's grid area, so a wrapping bar never covers their controls. */
-  body.arrival-page .arrival :is(.side-panel, .side-panel-divider) { position: absolute; grid-row: 2 / 3; top: 0; bottom: 0; }
-  @media (max-width: 760px) {
-    body.arrival-page .arrival .side-panel { top: auto; bottom: 8px; max-height: calc(100% - 8px); }
-  }
+  /* The right column stands between the titlebar and the bar, and the stage gives way to it; a phone has it over the stage's foot. */
+  body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: calc(var(--side-panel-width, 320px) + var(--frame-gap)); }
+  @media (max-width: 760px) { body.arrival-page { --side-sheet-h: min(52dvh, 420px); --side-top: auto; } body.arrival-page[data-side-open="true"] .arrival-stage { margin-right: 0; } }
   .stage-split { height: 100%; display: grid; grid-template-columns: var(--side-w, 320px) minmax(0, 1fr); padding-right: var(--sheet-inset, 14px); }
   .stage-single { height: 100%; padding: 0 var(--sheet-inset, 14px); }
   .stage-single > .stage-sheet { height: 100%; }

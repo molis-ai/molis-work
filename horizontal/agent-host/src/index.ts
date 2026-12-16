@@ -171,6 +171,8 @@ export type {
 
 /** A session names the role its rounds run as when it names one at all: that role must be the plugin's own. Where it works is each round's. */
 function assertSessionCreation(input: import("@molis-ai/molis-work-contracts/services/agent-host").AgentCreateSessionRequest, authority: AgentStartAuthority): void {
+  // A session is where the caller's declared roles run: a caller that declares none has nothing to run in one.
+  if (!authority.manifest.roles.length) throw agentErrors.role_not_declared("插件没有声明 Agent 角色");
   if (input.role_id !== undefined && !authority.manifest.roles.some(row => row.role_id === input.role_id)) throw agentErrors.role_not_declared(`插件没有声明角色 ${input.role_id}`);
 }
 

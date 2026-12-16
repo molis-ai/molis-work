@@ -11,7 +11,7 @@ import { cogniaModelResponse } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService } from "./fixtures/test-permissions.js";
 
-type ProviderRequest = { messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
+type ProviderRequest = { tools?: Array<{ name: string }>; messages: Array<{ role: string; content: string | Array<{ type: string; text?: string }> }> };
 
 async function fixture(budgets = DEFAULT_ASSISTANT_BUDGETS) {
   const root = await mkdtemp(join(tmpdir(), "molis-text-material-"));
@@ -90,7 +90,7 @@ test("P1FX3-03 malformed text material metadata reports a structured input error
   }
 });
 
-test("RAC-2920 malformed sources and over-limit material envelopes are refused before dispatch", { timeout: 30_000 }, async () => {
+test("RAC-2920 malformed sources and an over-limit pinned material are refused before dispatch; a long unpinned one is read on demand", { timeout: 30_000 }, async () => {
   const budget = 9_000;
   const f = await fixture({ ...DEFAULT_ASSISTANT_BUDGETS, untrustedChars: budget }), adapter = await f.make();
   try {
@@ -109,15 +109,27 @@ test("RAC-2920 malformed sources and over-limit material envelopes are refused b
         role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), /材料/);
       assert.equal(f.requests.length, 0, "an invalid attachment sends no request");
     }
-    for (const source of [{}, { source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" }]) {
-      const header = "source_version_uuid" in source ? { title: plain.title, version_uuid: source.source_version_uuid } : { title: plain.title, material_id: plain.material_id };
-      const room = budget - JSON.stringify(header).length - 2;
-      const fits = { ...plain, ...source, text: "🌲".repeat(Math.floor(room / 2)) + (room % 2 ? "字" : "") } as AgentTextMaterial;
-      assert.equal(agentTextMaterialContent(fits, budget).length, budget, "the bound counts UTF-16 units including the header");
-      await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [{ ...fits, text: fits.text + "字" }],
-        role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), { code: "agent.material_too_large" });
-    }
+    // A pinned version must fit whole: one UTF-16 unit over the envelope is refused before dispatch.
+    const source = { source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" };
+    const room = budget - JSON.stringify({ title: plain.title, version_uuid: source.source_version_uuid }).length - 2;
+    const fits = { ...plain, ...source, text: "🌲".repeat(Math.floor(room / 2)) + (room % 2 ? "字" : "") } as AgentTextMaterial;
+    assert.equal(agentTextMaterialContent(fits, budget).length, budget, "the bound counts UTF-16 units including the header");
+    await assert.rejects(adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [{ ...fits, text: fits.text + "字" }],
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } }), { code: "agent.material_too_large" });
     assert.equal(f.requests.length, 0);
+    // Decision 91: an unpinned material too long to inline is passed whole as an on-demand original in any round, never refused for length.
+    const long = { ...plain, text: "🌲".repeat(budget) };
+    const handle = await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", text_materials: [long],
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [] } });
+    const view = await new Promise<AgentRunView>((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error("model fixture did not complete")), 10_000);
+      let off = () => {};
+      off = adapter.observe(handle.ref, view => { if (["completed", "failed", "cancelled"].includes(view.phase)) { clearTimeout(timer); queueMicrotask(() => off()); resolve(view); } });
+    });
+    assert.equal(view.phase, "completed", view.stop_reason);
+    assert.equal(f.requests.length, 1);
+    assert.equal(JSON.stringify(f.requests[0]).includes(long.text), false, "the long original is not inlined");
+    assert.ok(f.requests[0]!.tools?.some(tool => tool.name === "read-round-text"), "the round is given the reader for it");
   } finally { await adapter.close(); await f.close(); }
 });
 

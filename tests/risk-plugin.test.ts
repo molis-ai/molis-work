@@ -27,6 +27,8 @@ import { syncOwnerPair } from "./fixtures/runtime-personal-sync.js";
 
 const ref = (definition: { capability_id: string }) => ({ capability_id: definition.capability_id });
 const code = async (operation: Promise<unknown>) => { try { await operation; return "accepted"; } catch (error) { return error instanceof ActionError ? error.code : String(error); } };
+/** A refusal's code and the words it names for the person, so a test checks which sentence they read without its wording. */
+const refusal = async (operation: Promise<unknown>) => { try { await operation; return ["accepted"]; } catch (error) { return error instanceof ActionError ? [error.code, error.text_key] : [String(error)]; } };
 
 test("AC-M1-01 Risk replicates first delivery, edits, conflicts and tombstones across personal Homes", { timeout: 90_000 }, async t => {
   const { owner, source, target } = await syncOwnerPair(t, ["risk"].map(builtinPluginUuid), 2);
@@ -154,13 +156,14 @@ test("RISK-01 RISK-02 a risk is recorded, read back with its history, changed wi
   const closed = await call<{ risk: RiskRecord }>(riskActions.setStatus, { risk_id: risk.risk_id, status: "closed", note: "已按期交付" });
   assert.equal(closed.risk.status, "closed");
   assert.ok(closed.risk.closed_at);
-  assert.equal(await code(call(riskActions.update, { risk_id: risk.risk_id, title: "改" })), "risk.closed");
-  assert.equal(await code(call(riskActions.addNote, { risk_id: risk.risk_id, text: "关掉之后又写一笔" })), "risk.closed", "a closed risk is read-only for notes too");
+  assert.deepEqual(await refusal(call(riskActions.update, { risk_id: risk.risk_id, title: "改" })), ["risk.closed", "risk.error.closed"]);
+  assert.deepEqual(await refusal(call(riskActions.addNote, { risk_id: risk.risk_id, text: "关掉之后又写一笔" })), ["risk.closed", "risk.error.closed"],
+    "a closed risk is read-only for notes too");
   const read = await call<{ events: Array<{ kind: string; detail: Record<string, unknown> }> }>(riskActions.get, { risk_id: risk.risk_id });
   assert.deepEqual(read.events.map(event => event.kind), ["status", "note", "updated", "updated", "updated", "created"]);
   assert.deepEqual(read.events[0]!.detail, { status: "closed", previous_status: "open", text: "已按期交付" }, "values and the person's words, no translated sentence");
   assert.deepEqual(read.events.slice(2, 5).map(event => event.detail), [{ fields: ["statement"] }, { fields: ["treatment"] }, { fields: ["treatment"] }]);
-  assert.equal(await code(call(riskActions.get, { risk_id: "risk-missing" })), "risk.not_found");
+  assert.deepEqual(await refusal(call(riskActions.get, { risk_id: "risk-missing" })), ["risk.not_found", "risk.error.not-found"]);
 });
 
 test("RISK-02 the overview lists open risks by default, filters, and pages by cursor", { timeout: 60_000 }, async t => {

@@ -33,7 +33,7 @@ export function createRiskSearchHandlers(read: <T>(run: (store: RiskStore) => T)
       updated_at: risk.updated_at, content: "context" as const, open: open(risk) })))),
     bindActionHandler(riskSearchActions.subject, (input, caller) => read(store => {
       const risk = store.find(input.subject_id);
-      if (!risk) throw riskErrors.not_found("这条风险已不存在", undefined, { risk_id: input.subject_id });
+      if (!risk) throw riskErrors.not_found("Risk not found", { key: "risk.error.not-found" }, { risk_id: input.subject_id });
       return subjectContextPage({ subject: { kind: RISK_KIND, id: risk.risk_id }, revision: String(risk.revision), title: risk.title, content: riskContent(risk), open: open(risk) }, input, caller);
     })),
   ];

@@ -11935,6 +11935,7 @@
     "workbench.discussion.topic-title-placeholder": "トピック名",
     "workbench.discussion.topic-untitled": "無題のトピック",
     "workbench.discussion.topics-heading": "トピック",
+    "workbench.discussion.remove-object": "「{name}」を外す",
     "workbench.discussion.write-placeholder": "プロジェクトの議論にメッセージを入力…",
     "workbench.plugins.install.personal-space-scope-warning": "個人スペースにインストールすると、このプラグインはすべてのプロジェクトで有効になります。",
     "workbench.plugins.install.unnamed-predecessor": "インストールすると、同じ領域にある旧プラグインのデータを読み取れるようになります。権限設定でいつでも取り消せます。",

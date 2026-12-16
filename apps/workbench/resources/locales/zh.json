@@ -12085,6 +12085,7 @@
     "workbench.discussion.topic-title-placeholder": "话题名称",
     "workbench.discussion.topic-untitled": "未命名话题",
     "workbench.discussion.topics-heading": "话题",
+    "workbench.discussion.remove-object": "移除「{name}」",
     "workbench.discussion.write-placeholder": "在项目讨论里说点什么…",
     "workbench.plugins.install.personal-space-scope-warning": "安装到个人空间后，该插件会在你的所有项目中生效。",
     "workbench.plugins.install.unnamed-predecessor": "安装后，此插件可以只读方式访问同一分区中旧插件的数据。你可以随时在权限设置中撤销。",

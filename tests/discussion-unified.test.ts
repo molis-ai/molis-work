@@ -64,6 +64,7 @@ class FakeNode {
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
   private readonly parts = new Map<string, FakeNode>();
   constructor(props: Partial<FakeNode> = {}, private readonly selector?: string) { Object.assign(this, props); }
+  checkVisibility() { return !this.hidden; }
   matches(query: string) { return query === this.selector; }
   querySelector(query: string) {
     if (!this.parts.has(query)) this.parts.set(query, new FakeNode());
@@ -165,13 +166,17 @@ test("BLIND-25 a failed object search shows a retry in place and the dock flushe
   const draftKey = "molis.discussion.draft:one:room-1:main";
   elements.set("[data-discussion-dock-input]", new FakeNode({ value: "unsent", dataset: { draftFor: draftKey } }));
   document.dispatchEvent(new Event("molis-work:draft-flush"));
-  assert.equal(storage.get(draftKey), "unsent");
+  assert.deepEqual(JSON.parse(storage.get(draftKey)!), { text: "unsent", subjects: [] });
 });
 
 test("BLIND-25: discussion yields the primary action, closes old subscriptions and shows errors in both views instead of an empty state", async () => {
   const { window, project, api, elements, empty, send, status, dockStatus, closed } = await openDiscussion("hello", null);
   assert.equal(send.dataset.primaryYielded, "false");
-  elements.set("[data-work-stack] .work-stack-card .mw-btn--primary", new FakeNode());
+  const approval = new FakeNode({ hidden: true });
+  elements.set("[data-work-stack] .work-stack-card .mw-btn--primary", approval);
+  api.syncPrimaryYield();
+  assert.equal(send.dataset.primaryYielded, "false");
+  approval.hidden = false;
   api.syncPrimaryYield();
   assert.equal(send.dataset.primaryYielded, "true");
   project.projectId = "offline";
@@ -181,6 +186,12 @@ test("BLIND-25: discussion yields the primary action, closes old subscriptions a
   assert.equal(status.textContent, "connection lost");
   assert.equal(dockStatus.textContent, status.textContent);
   assert.equal(empty.hidden, true);
+  const retry = dockStatus.children[0]!;
+  project.projectId = "back-online";
+  retry.dispatch("click");
+  await settle();
+  assert.equal(status.hidden, true, "retry reconnects and reads the room");
+  assert.equal(dockStatus.textContent, "");
   for (const event of ["pagehide", "beforeunload"]) {
     project.projectId = event;
     assert.equal(await api.ensureReady(), true);

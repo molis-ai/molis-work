@@ -12918,6 +12918,7 @@
     "workbench.discussion.topic-title-placeholder": "Topic title",
     "workbench.discussion.topic-untitled": "Untitled topic",
     "workbench.discussion.topics-heading": "Topics",
+    "workbench.discussion.remove-object": "Remove {name}",
     "workbench.discussion.write-placeholder": "Write to project discussion…",
     "workbench.plugins.install.personal-space-scope-warning": "Installing in Personal Space activates this plugin across all your projects.",
     "workbench.plugins.install.unnamed-predecessor": "After installation, this plugin can read the previous plugin’s data in the same partition. You can revoke access in Permissions at any time.",

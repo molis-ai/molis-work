@@ -11,7 +11,7 @@ interface Submission {
 }
 
 export function createSender(state: DiscussionState, drafts: Drafts, view: DiscussionView, roomSession: Room) {
-  const { draftKey, submissionKey, writeDraft, syncDockDraft } = drafts;
+  const { draftKey, submissionKey, readDraft, writeDraft, syncDockDraft } = drafts;
   const { setError, paintAll } = view;
   const { ensureReady, reloadAfterSend, roomPath } = roomSession;
   // An in-flight POST is shared in memory. Its id must survive reloading an unacknowledged draft.
@@ -53,7 +53,7 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
     }
     if (entry.pending) return entry.pending;
     // The bottom editor may still be waiting on its debounced write when Send is pressed.
-    const kept = writeDraft(messageText, key);
+    const kept = writeDraft(messageText, key, subjects);
     syncDockDraft(key, messageText, kept);
     try {
       localStorage.setItem(receiptKey, JSON.stringify({ signature, id: entry.id }));
@@ -70,18 +70,19 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
       }
       if (submissions.get(receiptKey) !== entry) return { state: "sent" };
       submissions.delete(receiptKey);
-      try {
-        const saved = savedSubmission(receiptKey);
-        if (saved?.id === entry.id) localStorage.removeItem(receiptKey);
-        if ((!saved || saved.id === entry.id) && localStorage.getItem(key) === messageText) localStorage.removeItem(key);
-      } catch {
-        /* Draft storage failure must not turn a sent message into a retry. */
+      const unsent = (items: DiscussionState["subjects"]) =>
+        items.filter((item) => !subjects.some((sent) => sent.kind === item.kind && sent.id === item.id));
+      const saved = savedSubmission(receiptKey);
+      if (!saved || saved.id === entry.id) {
+        const draft = readDraft(key);
+        const text = draft.text === messageText ? "" : draft.text;
+        const kept = writeDraft(text, key, unsent(draft.subjects));
+        const dock = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+        if (dock?.value === messageText) syncDockDraft(key, "", kept);
       }
-      const dock = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-      if (dock?.value === messageText) syncDockDraft(key, "", true);
       if (key === draftKey()) {
         if (state.quote === quote) state.quote = null;
-        state.subjects = state.subjects.filter((subject) => !subjects.includes(subject));
+        state.subjects = unsent(state.subjects);
         // Even a same-topic search selects a new reading window. Keep its cursor and any in-flight lookup.
         if (target === state.target) {
           setError("");

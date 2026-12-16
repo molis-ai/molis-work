@@ -67,13 +67,12 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 - 工具进同一本 Tool 目录；资源进 Source/Context 的引用入口；提示进“命令/方法”入口。
 - 资源模板按参数读取；补全只用于参数建议，不自动执行。
 
-### 3.3 工具注解：用来加严和分层
+<a id="tool-annotations"></a>
+### 3.3 工具注解与逐服务信任
 
-- 读取 MCP `readOnlyHint` / `destructiveHint` / `idempotentHint` / `openWorldHint`。
-- **注解只用来加严/提示，不独自降低 `effectKind` 或授予权限。** 只读路径只开放有可信能力依据、不修改业务内容或产生发送/发布等对外业务效果且在读取授权范围内的工具；不能仅凭 `readOnlyHint`、名字或服务器描述认定只读，性质不明确的仍按可能有副作用处理。实现时同步合同与安全不变量，用真实拒绝测试证明边界；产品权限选择已定，当前代码尚未因此改变。
-- **destructive / openWorld 不能靠注解降级放行**。由实际效果、用户权限方式和有效操作授予决定直接执行、等待确认或拒绝；不再把这些标记等同于每次弹窗。自动执行仍需明确覆盖目标和相应操作，不能以服务器受信、登录成功或模型判断代替。
-- `idempotentHint: true` 也只表示“对方这么说”，未知结果仍不自动重放；`idempotency` 仍以显式声明为准。
-- 注解冲突时取更严的一档；不认识的注解忽略，不当成放行。
+- 按[统一权限规范 §5.9 第 47 条和 D-22](../slimming-and-unified-permissions/spec.md)判断工具性质。本人在 UPS 按服务开启信任（默认关）。只有开启、标明 `readOnlyHint: true` 且没有冲突的工具才登记为 `query` + `read`，供有读取权限的角色使用。不按工具名猜。
+- 未标明、未受信或有破坏性、对外发送等冲突时走写入审批。冲突取严，忽略未知注解。`idempotentHint` 只记录对方的说法，结果不明不重放。标注不产生授权，角色只读、明确拒绝、撤权与 C-08 仍生效。
+- 本人选择记住后，UPS 按调用主体、服务所在范围、服务和工具保存。可选参数变化或原地重登保留授权，必填参数名或类型、目标或来源变化不沿用。关闭信任立即撤回只读资格并中止依赖它的调用。
 
 ### 3.4 自动恢复、健康与配额
 
@@ -136,7 +135,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 | 期 | 内容 | 完成时能证明 |
 | --- | --- | --- |
-| M0 | 用户权限选项与本次工作/持续授权接线、可信只读能力、信任档与 annotations（只加严）、自动恢复与健康/配额、发现差异 | 授权内连续工作不重复打断；短暂断线自动接续、未知写入不重放；限制与撤权有效，注解不授予权限 |
+| M0 | 用户权限选项与本次工作/持续授权接线、可信只读能力、信任档与 [注解处理](#tool-annotations)、自动恢复与健康/配额、发现差异 | 授权内连续工作不重复打断；短暂断线自动接续、未知写入不重放；限制与撤权有效，注解不授予权限 |
 | M1 | prompts/resources 一等入口、模板/补全、OAuth 公开 | 提示可点名、资源可引用；认证走统一合同 |
 | M2 | 订阅/进度/日志、按服务器搜索、用量评测 | 长任务能看到进展；服务器多时找得到工具 |
 
@@ -181,7 +180,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 
 ### 8.2 2026-11-20 Harness 与安全终校注记（[决定 58](../post-anticorruption-roadmap/reference/decisions.md#decision-58)）
 
-- 第 62 批（`62-1`）合并两条「MCP 工具登记成动作」流水线时须按升级链附带 4 份版本 JSON 升级段，并按本 spec §3.3 对可信只读 MCP 开放至 Coding 只读角色与助理（注解仍仅用于加严与展示，不独自放权）。
+- [62-1A](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 按发布前 Clean v1 合并连接器与项目 MCP 的工具登记。清单随 `home.db` 备份，授权只存 UPS，无 JSON 升级段。可信只读按[§3.3](#tool-annotations)验收。
 - 上游 Prologue 窗口 A 同步修补 `mcp/core/invoke.ts:92` 绕过 `kernel/redact` 导致密钥/原始路径漏脱的问题；本仓第 101 批补齐 MCP Launcher `SIGINT`/`SIGTERM` 清理，第 103 批将 `apps/mcp/action-tools.ts:104` 改为 `discoverOne` O(1) 点查。
 
 ## 9. 参考

@@ -18,7 +18,6 @@ import { GIT_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-git";
 import { workbench as goalsWorkbench } from "@molis-ai/molis-work-plugin-goals/registration";
 import { IMAGES_CLIENT_FACTORY_SCRIPT, renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { issuesManifest } from "@molis-ai/molis-work-plugin-issues";
-import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/molis-work-plugin-jelly";
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -147,13 +146,10 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-140 RAC-141",
     owner: "jelly",
     dir: "plugins/native/jelly",
-    script: JELLY_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/jelly/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis-work:select-item", "molis-work:item-unreadable", "jelly.note.saved"],
     forbiddenBundle: /molisWorkControlHeaders|life\.fetch|molisWorkRequest|\/api\/plugins\//u,
-    renderEnglish: () => ({
-      html: withPageText("en", ["jelly"], () => renderJellyWorkbench({ primitives: { escape: String, text: String } })),
-      expectedKey: "jelly.load.opening",
-    }),
   },
   {
     id: "RAC-146 RAC-147",

@@ -1,7 +1,6 @@
 export * from "./contract.js";
 export * from "./manifest.js";
 export * from "./ui.js";
-export * from "./client.js";
 export * from "./styles.js";
 export { changeJellySeries, compareJellyOccurrences, JELLY_UNCATEGORIZED_ID, jellyAddDays, jellyDate, jellyOccurrences, jellyOccurs, jellyWeekday, occurrenceOf, validateJellyEntry, validateJellySeries } from "./calendar.js";
 export type { JellySeriesPatch } from "./action-schema.js";

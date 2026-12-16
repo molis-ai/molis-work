@@ -37,7 +37,7 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
       const on = wait?.on.find(one => one.kind === "external");
       if (!wait || on?.kind !== "external" || !on.check.source) return undefined;
       const source = on.check.source, query = jobQueryRef(on.check.params);
-      if (!query) throw agentErrors.collaboration_unknown("无法确定后台任务的查询来源");
+      if (!query) throw agentErrors.collaboration_unknown("Cannot determine background job query origin", { key: "common.error.invalid" });
       const ended = node.state === "succeeded" ? "done" as const : node.state === "failed" ? wait.state === "expired" ? "expired" as const : "failed" as const
         : OVER.includes(node.state) ? "unchecked" as const : undefined;
       // A step the wait could no longer check is held for a person, not ended: the wait's end is the job's.
@@ -49,7 +49,7 @@ export function createWorkJobs(runtime: Runtime, root: string, isWorkGraph: (gra
       const ref = boardRef(input.taskboard_id), node_id = `${JOB}${input.key}`, board = runtime.boards.get(ref);
       if (board.nodes.some(node => node.id === node_id)) return { node_id };
       const holder = board.nodes.find(node => node.id === root)?.assignee;
-      if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("工作的任务图上没有根，不能跟进后台任务");
+      if (holder?.kind !== "session") throw agentErrors.collaboration_unknown("Work graph lacks a root for tracking jobs", { key: "common.error.invalid" });
       try {
         await runtime.boards.add({ ref, expectedVersion: board.version,
           nodes: [{ id: node_id, title: input.title.slice(0, 120) || "后台任务", dependsOn: [], parent: root, onFailure: "block-for-human" }] });

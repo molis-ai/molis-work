@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import test from "node:test";
 import { WebSocket } from "ws";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import { captureHostLog, type HostLogEntry } from "@molis-ai/molis-work-app-local-host";
 import { BrowserHost, type BrowserListener, type BrowserPage } from "../apps/local-host/dist/browser/browser-host.js";
@@ -693,7 +694,7 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
     turn = 0; target = undefined;
     const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: name });
     const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Search.", budget: { max_turns: 10 } });
-    const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" };
+    const seen = new Set<string>(), row = { focusAtCard: "", card: "", decision: "" as string | Error };
     const settled = () => adapter.read(run.ref).then(view => ["completed", "failed", "cancelled", "stopped"].includes(view.phase));
     for (let n = 0; n < 3000 && !await settled(); n++) {
       const review = queue.list(owner.project_id, "pending").find(item => !seen.has(item.review_id));
@@ -718,7 +719,7 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
         if (delay > 0) await new Promise(resolve => setTimeout(resolve, delay));
       }
       try { row.decision = (await queue.respond({ ...decision, decision: "approve" })).status; }
-      catch (error) { row.decision = (error as Error).message; await queue.respond({ ...decision, decision: "reject" }); }
+      catch (error) { assert.ok(error instanceof Error); row.decision = error; await queue.respond({ ...decision, decision: "reject" }); }
     }
     await until(settled, Boolean, `the ${name} round to settle`);
     return { ...row, fields: await fields() };
@@ -731,7 +732,9 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
   }
   const moved = await scenario("plain", 0, true);
   assert.match(moved.card, /在「搜索」里输入/u);
-  assert.match(moved.decision, /输入焦点已变化/u, "a focus the person moved refuses the approval before any input");
+  assert.ok(moved.decision instanceof ActionError);
+  assert.equal(moved.decision.code, "agent.review_not_permitted");
+  assert.equal(moved.decision.text_key, "workbench.prologue.error.focus-changed", "a focus the person moved refuses the approval before any input");
   assert.deepEqual(moved.fields, { q: "", other: "" });
 
   const swapped = await scenario("rerender-on-focus", 0);
@@ -740,13 +743,14 @@ test("BL-101: delayed text approval types into the approved field or refuses; it
 
   const replaced = await scenario("late-rerender", 0);
   assert.match(replaced.card, /在「搜索」里输入/u);
-  assert.match(replaced.decision, /无法核对原输入框/u, "a field replaced during the wait refuses instead of typing into nothing");
+  assert.ok(replaced.decision instanceof Error);
+  assert.match(replaced.decision.message, /无法核对原输入框/u, "a field replaced during the wait refuses instead of typing into nothing");
   assert.deepEqual(replaced.fields, { "q#2": "", other: "" });
 
   const none = await scenario("no-focus", 0);
   assert.equal(none.focusAtCard, "body");
   assert.match(none.card, /输入内容或目标无法核对/u); assert.doesNotMatch(none.card, /在当前输入框里输入/u);
-  assert.doesNotMatch(none.decision, /^approved$/u, "a card without a focused field cannot be approved");
+  assert.notEqual(none.decision, "approved", "a card without a focused field cannot be approved");
   assert.deepEqual(none.fields, { q: "", other: "" });
 });
 

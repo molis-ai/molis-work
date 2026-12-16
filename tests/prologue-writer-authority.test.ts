@@ -59,7 +59,7 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
     const session = await adapter.createSession({ ...owner, directory, title: "Held writer" });
     const writer = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Update the README" },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [project] });
-    await assert.rejects(adapter.assertDirectoriesIdle([project]), /Held writer.*仍有涉及此目录/);
+    await assert.rejects(adapter.assertDirectoriesIdle([project]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy", text_args: { title: "Held writer" } });
     await adapter.control(writer.ref, { kind: "cancel" });
   } finally {
     release.resolve();
@@ -81,7 +81,7 @@ test("PG035-WRITER-03 an unindexed SDK run needs proof even in an ephemeral sess
     const finished = collectRun(run, { signal: t.signal, maxTextChars: 1024, maxEvents: 100 });
     assert.equal(await Promise.race([entered.promise, finished]), undefined, "the unindexed request reached the provider and is still held");
     assert.ok((await sdk().listOpenWork()).items.some(item => item.kind === "run" && item.id === run.ref.id && item.origin.session === unknown.ref.id));
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" });
   } finally { release.resolve(); await adapter.close(); }
 }));
 
@@ -109,16 +109,16 @@ test("PG035-WRITER-03 an inference that starts and finishes inside the scan excu
     for (const item of [{ ...run, id: "other" }, { ...run, origin: { ...run.origin, session: "other" } }, { ...run, origin: { ...run.origin, session: undefined } },
       { ...run, kind: "pending" as const }, { ...run, kind: "effect" as const }]) {
       scan.mock.mockImplementationOnce(async () => ({ ...open, items: [item] }));
-      await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+      await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" });
     }
     scan.mock.mockImplementationOnce(async () => ({ ...open, unavailable: [{ kind: "effect" as const, why: "unreadable" }] }));
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未能查清未结束执行/);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.work-unreadable" });
     release.resolve(); await reply;
     assert.deepEqual((await list()).items, []);
     snapshot.resolve(open);
     await checking;
     scan.mock.mockImplementationOnce(async () => open);
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/, "a later scan has no stale exemption");
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" }, "a later scan has no stale exemption");
   } finally { release.resolve(); await adapter.close(); }
 }));
 
@@ -300,7 +300,13 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     if (escaped) assert.ok(before[0]!.activity!.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;
-    if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
+    if (commandResult) {
+      assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
+      const childRun = before[0]!.child_run!;
+      await assert.rejects(adapter.readCommandOutput({ runtime_id: "prologue", session_id: childRun.session_id },
+        { run_id: childRun.run_id, call_id: "absent-command" }),
+        { code: "agent.command_receipt_unknown", text_key: "workbench.prologue.error.command-unknown", recovery: "check_result" });
+    }
     // A wait the runtime ended itself has no decision behind it: only the decision store and the runtime's own records survive a restart,
     // so the time the Host noticed the end is not kept (S-review-decision-provenance). Everything a person or a rule decided is.
     const terminal = (request: AgentReviewRequest) => { const receipt = queue.receipt(request.review_id); return { request, receipt: receipt && !receipt.source ? { ...receipt, decided_at: null } : receipt }; };

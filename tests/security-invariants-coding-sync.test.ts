@@ -196,7 +196,7 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const received=f.replicas[1]!.next();assert.equal(received,null,'archive adoption does not echo or start a new SDK session');
  // The SDK export carries no digest (#161/#181): its reader refuses a broken shape, so a run cut before its one terminal event is the damage.
  const cutTerminal=(json:string)=>{const value=JSON.parse(json) as {runs:Array<{events:unknown[]}>};value.runs.at(-1)!.events.pop();return JSON.stringify(value);};
- assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid'});
+ assert.throws(()=>readSavedAgentHistory(cutTerminal(saved[0]!)),{code:'agent.history_invalid',text_key:'workbench.prologue.error.history-damaged'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,{...owner,project_id:'foreign'},authorize),{code:'agent.history_scope'});
  await assert.rejects(()=>adapter.savedHistory.read(runtime.session_id,owner,()=>{throw new Error('REVOKED');}),/REVOKED/);
  const before=f.owners[1]!.client.all('SELECT archive_json FROM coding_saved_history');

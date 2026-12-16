@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -108,7 +109,9 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal((await request(reviews("/decide", projects[1]), "POST", { review_id: staleReview, version: versions.get(staleReview)!, decision: "approve" })).status, 404);
     assert.equal((await request(reviews("?session_id=unrelated"))).body.reviews.length, 0);
     await writeFile(path.join(directory, "note"), "changed after review\n");
-    const staleResult = await decide(staleReview); assert.equal(staleResult.status, 200); assert.equal(staleResult.body.receipt.effect_settled, false); assert.match(staleResult.body.receipt.effect_error, /改变/);
+    const staleResult = await decide(staleReview); assert.equal(staleResult.status, 200); assert.equal(staleResult.body.receipt.effect_settled, false);
+    const zh = pageText("zh");
+    assert.equal(staleResult.body.receipt.effect_error, zh("workbench.prologue.error.not-run-reason", { reason: zh("common.error.conflict") }));
     assert.equal((await git("show", ":note")).stdout, "staged\n");
     const lockedReview = await prepare("stage");
     const indexLock = path.join(directory, ".git", "index.lock");
@@ -116,7 +119,8 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     const lockedResult = await decide(lockedReview);
     assert.equal(lockedResult.body.receipt.effect_settled, false);
     // The platform's `publishIndex` takes the index lock and refuses an index another writer holds (`vcs.index_locked`, 109-2).
-    assert.match(lockedResult.body.receipt.effect_error, /暂存区正被别的 Git 操作使用/);
+    assert.equal(lockedResult.body.receipt.effect_error, zh("workbench.prologue.error.index-busy"));
+    assert.equal((await git("show", ":note")).stdout, "staged\n", "the other writer's lock kept the index unchanged");
     await rm(indexLock);
     const rejected = await prepare("stage"); assert.equal((await decide(rejected, "reject")).body.receipt.status, "rejected");
     assert.equal((await git("show", ":note")).stdout, "staged\n");

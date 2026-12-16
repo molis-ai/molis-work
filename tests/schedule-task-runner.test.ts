@@ -178,7 +178,14 @@ for (const missing of ["workspace", "model"] as const) test(`Schedule persists a
   const run = await evaluateTask(f, "failed-turn");
   assert.deepEqual([run.funnel.executed, run.funnel.completed], [1, 0]);
   // A missing folder is the output deleted from disk: the agent runtime refuses to start in it and says so (its own sentence).
-  assert.match(f.task().last_error ?? "", missing === "workspace" ? /folder does not exist/i : /还没有配置可用的模型/);
+  if (missing === "workspace") assert.match(f.task().last_error ?? "", /folder does not exist/i);
+  else {
+    const start = f.starts.mock.calls[0]!.result;
+    assert.ok(start);
+    await assert.rejects(start, { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
+    assert.ok(f.task().last_error);
+    assert.equal(f.task().last_error, f.task().turns.at(-1)?.text);
+  }
 });
 
 test("Schedule keeps and delivers the submitted answer when the next Agent turn fails", { timeout: 60_000 }, async t => {

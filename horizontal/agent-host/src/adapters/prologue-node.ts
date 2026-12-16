@@ -125,10 +125,10 @@ export function createPrologueNodeAdapter(
   const relinquish = () => { release?.(); release = undefined; };
   const initialized = (async () => {
     if (typeof options?.storageRoot !== "string" || !isAbsolute(options.storageRoot)) {
-      throw agentErrors.storage_root_invalid("Agent 执行服务需要明确的绝对存储目录；不会回退到当前目录或用户默认存储");
+      throw agentErrors.storage_root_invalid("Agent storage root must be an absolute path", { key: "common.error.invalid" });
     }
     if (!options.permissions) {
-      throw agentErrors.delegation_invalid("Agent 执行服务需要 UnifiedPermissionService，不能在缺少权限服务时启动");
+      throw agentErrors.delegation_invalid("Agent startup requires UnifiedPermissionService", { key: "common.error.invalid" });
     }
     release = acquirePrologueStorageOwner(options.storageRoot, options.storageOwner);
     try {
@@ -138,7 +138,7 @@ export function createPrologueNodeAdapter(
       return adapter;
     } catch (error) {
       const failures = await closePending();
-      if (failures.length) throw new AggregateError([error, ...failures], "Agent 初始化未完成，资源清理失败；仍保留存储所有权");
+      if (failures.length) throw new AggregateError([error, ...failures], "Agent initialization and cleanup failed, retaining storage ownership");
       relinquish(); throw error;
     }
   })();
@@ -148,7 +148,7 @@ export function createPrologueNodeAdapter(
       await initialized.catch(() => undefined);
       if (closeAdapter) await closeAdapter();
       const failures = await closePending();
-      if (failures.length) throw new AggregateError(failures, "Agent 资源清理失败；仍保留存储所有权");
+      if (failures.length) throw new AggregateError(failures, "Agent cleanup failed, retaining storage ownership");
       relinquish();
     })().catch(error => { closing = undefined; throw error; });
   }
@@ -325,7 +325,7 @@ async function initializePrologueNodeAdapter(options: PrologueNodeAdapterOptions
       const started = await port.startAgentRun(input);
       // What the waits this round registers are checked against, look after look.
       const client = input.actions?.client ?? input.action_gateway?.client;
-      checks.remember(started.run.ref.id, { session_id: input.session_id, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "最终派发检查必须同步完成"); } } : {}), ...(input.root_path ? { root_path: input.root_path } : {}),
+      checks.remember(started.run.ref.id, { session_id: input.session_id, ...(input.beforeDispatch ? { beforeDispatch: async () => { const fence = await input.beforeDispatch!(); requireSynchronous(fence?.(), "Final dispatch check must be synchronous"); } } : {}), ...(input.root_path ? { root_path: input.root_path } : {}),
         ...(client ? { actions: { client } } : {}), tools: index.read(input.session_id).then(saved => {
           const attempt = saved?.attempts.find(item => item.run_id === started.run.ref.id);
           return attempt?.action_tool_scope ? actionToolRefs(attempt.frozen.action_tools ?? [], attempt.action_tool_scope) : new Map();
@@ -372,7 +372,7 @@ async function closeNodeResources(closeSurfaces: () => Promise<void>, closers: r
   try { for (const close of closers) await close(); }
   catch (error) { failures.push(error); }
   if (failures.length === 1) throw failures[0];
-  if (failures.length) throw new AggregateError(failures, "Agent 资源关闭未全部成功；原未知结果仍需核对");
+  if (failures.length) throw new AggregateError(failures, "Agent shutdown incomplete, unresolved effects still require reconciliation");
 }
 
 /** The runtime's own receipts, as the developer diagnostics page shows them. */

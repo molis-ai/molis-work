@@ -1,6 +1,7 @@
+import { refusalWords, savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
-import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentPluginOperation, AgentPluginReviewDocument, AgentReviewReceipt, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
 import type { AgentReviewQueue, ReviewAuthority, ReviewDecisionCommit } from "../reviews.js";
@@ -24,7 +25,7 @@ export interface PluginOperationIntent {
 /** Who asked is stored, never inferred from the operation: a record without it is not read (no fallback for older ones). */
 type StoredReview = PluginOperationIntent & { kind: "molis-plugin-operation-review"; requested_at: string; plugin_id: string; install_id: string };
 type Decision = Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note" | "reconciliation"> & {
-  failure_reason?: string;
+  failure?: SavedRefusal;
   reconciliation_undone?: { actor_id: string; at: string };
 };
 export interface ProloguePluginOperationPort {
@@ -39,7 +40,7 @@ interface Ports {
   publish(value: unknown): Promise<ExactRef<"resource">>;
   read(ref: ExactRef<"resource">): Promise<unknown>;
   saveDecision(key: string, value: Decision): Promise<void>;
-  saveFailure(key: string, reason: string): Promise<void>;
+  saveFailure(key: string, failure: SavedRefusal): Promise<void>;
   saveReconciliation(key: string, value: NonNullable<AgentReviewReceipt["reconciliation"]>, decision: Decision): Promise<void>;
   undoReconciliation(key: string, value: { actor_id: string; at: string }, decision: Decision): Promise<void>;
   readDecision(key: string): Promise<Decision | undefined>;
@@ -48,14 +49,14 @@ const SUBJECT = "molis.plugin.operation";
 /** Runtime policy rule letting a plugin's reviewed operations enter awaiting-approval (never auto-allowed). */
 export const PLUGIN_OPERATION_REVIEW_RULE: PolicyRule = { source: "runtime", effect: "ask", match: { what: "tool", name: SUBJECT } };
 const assertHolds = (authority: ReviewAuthority, intent: PluginOperationIntent) => {
-  if (authority.kind !== intent.operation.kind || !authority.holds()) throw agentErrors.review_not_permitted(`插件 ${authority.plugin_id} 没有声明、没有获得或已不再持有 review:${intent.operation.kind}，这项操作不能发起，也不会执行`);
+  if (authority.kind !== intent.operation.kind || !authority.holds()) throw agentErrors.review_not_permitted("Plugin lacks the requested review grant", { key: "workbench.prologue.error.operation-forbidden" });
 };
 /** One original operation per installation: two plugins, or two installations, may pick the same operation id. */
 const fingerprint = (input: PluginOperationIntent, owner: { plugin_id: string; install_id: string }) =>
   createHash("sha256").update(JSON.stringify([input.project_id, owner.plugin_id, owner.install_id, input.operation.kind, input.operation.operation_id])).digest("hex");
 
 function requestOf(effect: Effect, saved: StoredReview): AgentReviewRequest {
-  if (!effect.pending) throw agentErrors.review_unreadable("插件操作缺少原审查等待");
+  if (!effect.pending) throw agentErrors.review_unreadable("Missing original plugin operation pending", { key: "common.error.unavailable" });
   const reviewId = `prologue-plugin:${effect.pending.ref.id}`;
   return { review_id: reviewId, reference: prologueReviewReference(saved, reviewId, effect, { workspace_id: saved.operation.workspace_id, operation_id: saved.operation.operation_id, kind: saved.operation.kind, proposal_fingerprint: saved.proposal_fingerprint }), run: null,
     operation: structuredClone(saved.operation), project_id: saved.project_id, plugin_id: saved.plugin_id, kind: saved.document.kind, document: saved.document,
@@ -66,9 +67,17 @@ async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | nul
   if (effect.proposal.subject.what !== "tool" || effect.proposal.subject.name !== SUBJECT || !effect.proposal.reviewRef) return null;
   const value = await ports.read(effect.proposal.reviewRef) as StoredReview;
   if (value?.kind !== "molis-plugin-operation-review" || !value.project_id || typeof value.plugin_id !== "string" || !value.plugin_id || typeof value.install_id !== "string" || !value.install_id
-    || !isPluginOperationReview({ run: null, operation: value.operation, kind: value.document?.kind, document: value.document })) throw agentErrors.review_unreadable("插件操作的审查归属不可读，不能猜测执行结果");
+    || !isPluginOperationReview({ run: null, operation: value.operation, kind: value.document?.kind, document: value.document })) throw agentErrors.review_unreadable("Plugin operation review ownership is unreadable", { key: "common.error.unavailable" });
   return value;
 }
+/** Keep the executor's specific refusal when the person can act on it, even across a restart. */
+function operationFailure(error: Error): SavedRefusal {
+  const failure = savedRefusal(error);
+  if (failure.text_key) return failure;
+  if (failure.code === "vcs.index_locked") return { ...failure, text_key: "workbench.prologue.error.index-busy" };
+  return error instanceof ActionError && error.kind ? { ...failure, text_key: ACTION_ERROR_TEXT_KEYS[error.kind] } : failure;
+}
+
 /** Carry an effect's settled outcome onto its review; an outcome not yet known stays uncertain and is never retried. */
 async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRequest, error?: unknown, restored = false) {
   const { runtime, queue } = ports;
@@ -82,32 +91,39 @@ async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRe
   const readProjection = () => ports.readDecision(effect.proposal.inputFingerprint);
   if (!current || dispatch.state === "unknown" || !["completed", "failed", "denied", "cancelled"].includes(current.state)) {
     const saved = receipt?.status === "approved" ? await readProjection().catch(() => undefined) : undefined;
-    const reason = inspectionFailure instanceof Error ? inspectionFailure.message
-      : error instanceof Error ? error.message : saved?.failure_reason ?? receipt?.effect_uncertain;
-    const guidance = "这项操作的结果尚未确定，请按审查列出的内容核对；不会自动重复执行";
-    queue.uncertain(request.review_id, reason ?? guidance, { restored });
+    const failure = inspectionFailure instanceof Error ? operationFailure(inspectionFailure)
+      : error instanceof Error ? operationFailure(error) : saved?.failure;
+    const reason = failure?.text_key ? refusalWords(failure.text_key, failure.text_args)
+      : receipt?.effect_uncertain ?? refusalWords("workbench.assistant-card-view.status-unknown");
+    queue.uncertain(request.review_id, reason, { restored });
     return;
   }
   if (receipt?.status === "approved") {
     // The outcome projection only adds what was learned afterwards (a failure reason, a reconciliation); an unreadable one adds nothing.
     const saved = await readProjection().catch(() => undefined);
     if (current.state === "failed" && dispatch.state === "not-dispatched" && saved?.reconciliation_undone && !saved?.reconciliation) {
-      queue.uncertain(request.review_id, "已撤销未发生收口，请重新核对原操作；不会自动重复执行", { restored });
+      queue.uncertain(request.review_id, refusalWords("workbench.prologue.error.recheck-operation"), { restored });
       return;
     }
     const reconciled = current.state === "failed" && dispatch.state === "not-dispatched" ? saved?.reconciliation : undefined;
-    const outcome = current.state === "completed" && dispatch.state === "dispatched" && dispatch.ok === true
-      ? { ok: true } : { ok: false, error: reconciled ? "经核对，原操作未发生；不会自动重试"
-        : error instanceof Error ? error.message : saved?.failure_reason ?? "这次操作没有完成；需要时重新预览，不会自动重试" };
-    if (dispatch.state === "not-dispatched" && !reconciled) queue.settleNotDispatched(request.review_id, `确认未执行。${outcome.error ?? "原操作没有派出"}`);
-    else queue.settle(request.review_id, outcome, { restored });
+    const failure = error instanceof Error ? operationFailure(error) : saved?.failure;
+    const reason = failure?.text_key ? refusalWords(failure.text_key, failure.text_args) : undefined;
+    if (dispatch.state === "not-dispatched" && !reconciled) {
+      queue.settleNotDispatched(request.review_id, reason
+        ? refusalWords("workbench.prologue.error.not-run-reason", { reason }) : refusalWords("workbench.prologue.error.not-run"));
+    } else {
+      const outcome = current.state === "completed" && dispatch.state === "dispatched" && dispatch.ok === true
+        ? { ok: true } : { ok: false, error: reconciled ? refusalWords("workbench.agent-review.not-happened")
+          : reason ?? refusalWords("workbench.prologue.error.operation-failed") };
+      queue.settle(request.review_id, outcome, { restored });
+    }
     if (reconciled) queue.recordReconciliation(request.review_id, reconciled);
   } else if (["cancelled", "denied", "failed"].includes(current.state)) {
-    queue.cancel(request.review_id, "原操作未执行，已撤回"); queue.confirmDecisionClosed(request.review_id);
+    queue.cancel(request.review_id, refusalWords("workbench.prologue.error.withdrawn")); queue.confirmDecisionClosed(request.review_id);
   }
 }
 
-/** SDK Effects owns dispatch/recovery. The Host retains review provenance and diagnostic text, never execution state. */
+/** SDK Effects owns dispatch/recovery. The Host retains review provenance and refusal codes, never execution state. */
 export function createProloguePluginOperations(ports: Ports): ProloguePluginOperationPort {
   const { runtime, queue } = ports;
   const live = new Set<string>(), restored = new Set<string>(), working = new Map<string, Promise<AgentReviewRequest>>();
@@ -136,7 +152,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
   const historyByProject = new Map<string, Promise<void>>();
   const loadHistory = async (projectId: string) => {
     const report = await runtime.effects.readRecovery();
-    if (report.unavailable.length) throw agentErrors.review_unreadable("执行记录暂不可读，不能发起新的插件操作");
+    if (report.unavailable.length) throw agentErrors.review_unreadable("Cannot start a plugin operation with unreadable execution records", { key: "workbench.prologue.error.review-history" });
     for (const effect of report.effects) {
       if (live.has(effect.ref.id) || restored.has(effect.ref.id)) continue;
       const saved = await savedOf(ports, effect);
@@ -189,21 +205,21 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     refreshing.set(projectId, pending); return pending;
   });
   return { async prepare(input, execution) {
-    if (closed) throw new ActionError("actions.unavailable", "应用正在关闭"); assertHolds(execution.authority, input);
+    if (closed) throw new ActionError("actions.unavailable", "Plugin operations are closing", { text_key: "common.error.service-stopping" }); assertHolds(execution.authority, input);
     const intent = structuredClone(input), owner = { plugin_id: execution.authority.plugin_id, install_id: execution.authority.install_id }, key = fingerprint(intent, owner);
-    if (!/^[a-f0-9]{64}$/.test(intent.proposal_fingerprint)) throw new ActionError("actions.input_invalid", "插件操作缺少执行主人固定的参数与目标版本");
-    if (!/^[a-zA-Z0-9-]{8,80}$/.test(intent.operation.operation_id)) throw new ActionError("actions.input_invalid", "插件操作标识无效");
-    if (!isPluginOperationReview({ run: null, operation: intent.operation, kind: intent.document.kind, document: intent.document })) throw agentErrors.review_unknown("插件操作的种类、目录或文档形状不完整");
+    if (!/^[a-f0-9]{64}$/.test(intent.proposal_fingerprint)) throw new ActionError("actions.input_invalid", "Plugin operation lacks a valid proposal fingerprint", { text_key: "common.error.invalid" });
+    if (!/^[a-zA-Z0-9-]{8,80}$/.test(intent.operation.operation_id)) throw new ActionError("actions.input_invalid", "Invalid plugin operation ID", { text_key: "common.error.invalid" });
+    if (!isPluginOperationReview({ run: null, operation: intent.operation, kind: intent.document.kind, document: intent.document })) throw agentErrors.review_unknown("Invalid plugin operation review shape", { key: "common.error.invalid" });
     const pending = working.get(key); if (pending) return pending;
     const task = (async () => {
       await restore(intent.project_id);
       const existing = runtime.effects.find(key);
       if (existing) {
         const old = await savedOf(ports, existing);
-        if (!old || JSON.stringify({ ...old, requested_at: undefined, kind: undefined }) !== JSON.stringify({ ...intent, ...owner })) throw new ActionError("actions.conflict", "这次操作标识已对应另一份审查，不能替换");
+        if (!old || JSON.stringify({ ...old, requested_at: undefined, kind: undefined }) !== JSON.stringify({ ...intent, ...owner })) throw new ActionError("actions.conflict", "Operation ID already bound to a different review", { text_key: "common.error.conflict" });
         const original = queue.list(intent.project_id).find(item => item.plugin_id === owner.plugin_id && item.reference.owner.install_id === owner.install_id
           && item.operation?.kind === intent.operation.kind && item.operation.operation_id === intent.operation.operation_id);
-        if (!original) throw agentErrors.review_unreadable("原审查记录尚不可读，不能重新派出");
+        if (!original) throw agentErrors.review_unreadable("Cannot redispatch an unreadable review", { key: "workbench.agent-review.owner-unreadable" });
         return original;
       }
       // One writer at a time in a folder: an operation that writes it waits for every other writing one there, and an installation's own
@@ -215,7 +231,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         if (!(other.writes_workspace && intent.operation.writes_workspace) && !(item.plugin_id === owner.plugin_id && item.reference.owner.install_id === owner.install_id)) return false;
         const receipt = queue.receipt(item.review_id);
         return receipt?.effect_uncertain || receipt?.status === "pending" || receipt?.status === "approved" && !receipt.effect_settled && !receipt.effect_error;
-      })) throw new ActionError("actions.conflict", "这个文件夹已有待审、执行中或结果未知的操作，请先处理原操作");
+      })) throw new ActionError("actions.conflict", "Folder has a pending or unresolved operation", { text_key: "workbench.prologue.error.operation-busy" });
       busy.add(workspaceKey);
       try {
         await execution.check(); assertHolds(execution.authority, intent);
@@ -224,7 +240,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const reviewRef = await ports.publish(saved);
         const effect = await runtime.effects.submit({ kind: "local_write", subject: { what: "tool", name: SUBJECT, input: key },
           summary: `${owner.plugin_id} · ${intent.operation.kind}`, inputFingerprint: key, reviewRef }, { restrict: "ask" });
-        if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new ActionError("actions.conflict", "插件操作没有进入可批准状态，未执行"); }
+        if (closed || effect.state !== "awaiting-approval" || !effect.pending) { await runtime.effects.cancel(effect.ref); throw new ActionError("actions.conflict", "Plugin operation did not reach approval", { text_key: "workbench.prologue.error.operation-unapproved" }); }
         const request = requestOf(effect, saved);
         live.add(effect.ref.id);
         checking.set(request.review_id, { effect, restored: false });
@@ -246,9 +262,9 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
         const answerable = () => !closed && live.has(effect.ref.id) && runtime.effects.get(effect.ref)?.state === "awaiting-approval"
           && runtime.effects.pendings.get(effect.pending!.ref)?.state === "open";
         const decide = async (decision: Parameters<AgentReviewQueue["respond"]>[0], commit: ReviewDecisionCommit) => {
-          if (!answerable()) throw agentErrors.review_already_decided("原操作的等待已经结束，不能重新派出");
+          if (!answerable()) throw agentErrors.review_already_decided("Original approval wait ended before dispatch", { key: "workbench.agent-review.no-waiter" });
           const receipt = await commit();
-          const assertCurrent = () => { commit.assertCurrent(); if (!answerable()) throw agentErrors.review_version_changed("原等待已结束，决定不会送达"); };
+          const assertCurrent = () => { commit.assertCurrent(); if (!answerable()) throw agentErrors.review_version_changed("Approval wait ended before delivery", { key: "workbench.prologue.error.decision-expired" }); };
           try {
             assertCurrent();
             const { status, decided_by, decided_at, note } = receipt;
@@ -257,7 +273,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
             if (decision.decision === "approve") queue.consumeApproval(request.review_id);
             const answered = await commit.effect(async () => runtime.effects.answer(effect.pending!.ref, { kind: "effect-approval", answer: decision.decision === "approve" ? "allow" : "deny" }, { assertBeforeAnswer: assertCurrent }));
             if (decision.decision === "approve") {
-              if (!answered.authorized) throw agentErrors.review_not_approved("原执行方未接受批准，操作未执行");
+              if (!answered.authorized) throw agentErrors.review_not_approved("Executor did not accept approval", { key: "workbench.prologue.error.operation-unapproved" });
               let changed: unknown;
               try { await runtime.effects.dispatch(effect.ref, { recheck: async () => { try { assertHolds(execution.authority, intent); await execution.check(); commit.assertCurrent(); return true; } catch (error) { changed = error; return false; } },
                 run: async () => {
@@ -267,17 +283,16 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
               catch (error) {
                 let failure = changed ?? error;
                 if (failure instanceof Error) {
-                  const message = failure.message;
-                  try { await commit.effect(() => ports.saveFailure(key, message)); }
-                  catch { failure = new Error(`${failure.message}（详细原因未能保存，重启后可能无法显示）`); }
+                  const facts = operationFailure(failure);
+                  try { await commit.effect(() => ports.saveFailure(key, facts)); }
+                  catch { failure = agentErrors.review_unreadable("Failed to persist the operation refusal", { key: "workbench.prologue.error.reason-unsaved" }); }
                 }
                 await settle(effect, request, failure); return queue.receipt(request.review_id)!;
               }
             }
             await settle(effect, request); return queue.receipt(request.review_id)!;
           } catch (error) {
-            const reason = error instanceof Error ? error.message : "决定未送达";
-            queue.deliveryFailed(request.review_id, reason);
+            queue.deliveryFailed(request.review_id, refusalWords("workbench.prologue.error.decision-undelivered"));
             try {
               if (["prepared", "awaiting-approval", "authorized"].includes(runtime.effects.get(effect.ref)?.state ?? "")) await runtime.effects.cancel(effect.ref);
             } finally { await settle(effect, request, error); }
@@ -299,7 +314,7 @@ export function createProloguePluginOperations(ports: Ports): ProloguePluginOper
     await Promise.allSettled(working.values());
     const report = await runtime.effects.readRecovery();
     for (const effect of report.effects) if (live.has(effect.ref.id) && ["prepared", "awaiting-approval", "authorized"].includes(effect.state)) {
-      await runtime.effects.cancel(effect.ref); if (effect.pending) queue.cancel(`prologue-plugin:${effect.pending.ref.id}`, "应用关闭，待审操作已撤回");
+      await runtime.effects.cancel(effect.ref); if (effect.pending) queue.cancel(`prologue-plugin:${effect.pending.ref.id}`, refusalWords("workbench.prologue.error.withdrawn"));
     }
     // Decisions and recovery already in progress own their final receipts; keep storage and notification origins until they settle.
     await Promise.allSettled(settling);

@@ -120,7 +120,7 @@ for (const mode of ["missing", "duplicate", "child"] as const) test(`unattributa
     adapter = await f.open();
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
     const count = f.requests.length;
-    await assert.rejects(f.start(adapter, old.session, "followup"), (e: unknown) => e instanceof Error && "code" in e && e.code === "agent.capability_unavailable" && /原记录仍可查看/.test(e.message) && /请新建会话并补充必要背景/.test(e.message));
+    await assert.rejects(f.start(adapter, old.session, "followup"), (e: unknown) => e instanceof Error && "code" in e && e.code === "agent.capability_unavailable" && "text_key" in e && e.text_key === "workbench.prologue.error.history-unverified");
     assert.equal(f.requests.length, count);
     assert.ok((await adapter.read({ session_id: old.ref.id, run_id: old.run.id })).turns.some(turn => turn.text === "UNKNOWN"));
   } finally { await adapter.close(); await f.close(); }

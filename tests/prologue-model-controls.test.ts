@@ -261,7 +261,7 @@ test("PA-24 (§4.3): a round continued after a switched one resolves the model t
   const before = f.requests.length;
   const rounds = (await reopened.readSession(f.session)).runs.length;
   assert.equal(rounds, 3, "every round is in the one session");
-  await assert.rejects(f.startOn(reopened, { model_selection: { provider_id: "p", model_id: "large" } }), /还没有配置可用的模型/);
+  await assert.rejects(f.startOn(reopened, { model_selection: { provider_id: "p", model_id: "large" } }), { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
   assert.equal(f.requests.length, before, "nothing was sent to any model");
   assert.equal((await reopened.readSession(f.session)).runs.length, rounds, "and no round was started");
 });

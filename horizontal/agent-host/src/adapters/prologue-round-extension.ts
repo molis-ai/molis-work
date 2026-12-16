@@ -182,7 +182,7 @@ export function prepareRoundExtensions(
         }
       }
       if (failures.length === 1) throw failures[0];
-      if (failures.length > 1) throw new AggregateError(failures, "关闭本轮扩展资源失败");
+      if (failures.length > 1) throw new AggregateError(failures, "Round extension cleanup failed");
     },
   };
 }

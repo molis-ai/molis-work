@@ -26,7 +26,7 @@ const codeOf = (error: unknown) => (error as { code?: unknown } | undefined)?.co
 export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boards: ConversationBoards) {
   const sessionOf = async (id: string) => {
     const saved = await index.read(id);
-    if (!saved) throw agentErrors.session_unknown("这条会话读不到，不能放到工作的任务图上");
+    if (!saved) throw agentErrors.session_unknown("Cannot assign work to an unreadable session", { key: "workbench.prologue.error.session-missing" });
     return saved.ref;
   };
   // A step held by the session already there is the same step; held by another, it is someone else's.
@@ -36,7 +36,7 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
       const board = runtime.boards.get(ref);
       const there = board.nodes.find(one => one.id === node.id);
       if (there && (there.assignee?.kind !== "session" || there.assignee.id !== session.id)) {
-        throw agentErrors.collaboration_conflict("这一步已经归别的会话");
+        throw agentErrors.collaboration_conflict("Step already assigned to another session", { key: "workbench.prologue.error.step-assigned" });
       }
       if (!there) {
         try {
@@ -137,14 +137,14 @@ export function createWorkGraphs(runtime: Runtime, index: SessionIndexStore, boa
     /** A step nobody ran brought nothing back: the work stops waiting for it before it ends, so its end wakes nothing. */
     async end(input) {
       const node = runtime.boards.get(boardRef(input.taskboard_id)).nodes.find(one => one.id === input.node_id);
-      if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
+      if (!node) throw agentErrors.collaboration_unknown("Work graph step not found", { key: "workbench.prologue.error.step-missing" });
       if (node.attempts.length) return endStep(input);
       await waits.withdraw(input.taskboard_id, input.node_id, () => endStep(input));
     },
   };
   async function endStep(input: Parameters<AgentConversationBoardPort["end"]>[0]): Promise<void> {
     const ref = boardRef(input.taskboard_id), board = runtime.boards.get(ref), node = board.nodes.find(one => one.id === input.node_id);
-    if (!node) throw agentErrors.collaboration_unknown("工作的任务图上没有这一步");
+    if (!node) throw agentErrors.collaboration_unknown("Work graph step not found", { key: "workbench.prologue.error.step-missing" });
     if (ENDED.includes(node.state) || (input.if_ready && node.state !== "ready")) return;
     const holder = node.assignee?.kind === "session" ? node.assignee : undefined;
     await runtime.boards.report({ ref, expectedVersion: board.version, nodeId: node.id, by: undefined, note: input.note, atMs: Date.now(), to: "cancelled",

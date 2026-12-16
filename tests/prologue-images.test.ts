@@ -62,7 +62,7 @@ test("a picture whose bytes were not read, or that the runtime does not take as 
   try {
     const { runtime, seen } = fakeRuntime();
     const port = { images: createPrologueImageIntake(runtime as never, join(home, "agent-runtime"), ITEM_MAX) } as never;
-    await assert.rejects(takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }] } as never), /图片「two\.png」没有读到/);
+    await assert.rejects(takeImagesIn(port, [image("one"), image("two")], { images: [{ material_id: "one", bytes: pixel }] } as never), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.image-unreadable", text_args: { title: "two.png" } });
     await new Promise(resolve => setImmediate(resolve));
     assert.deepEqual(seen.revoked, ["res-1"], "the one already taken in is let go");
 
@@ -71,7 +71,7 @@ test("a picture whose bytes were not read, or that the runtime does not take as 
     await assert.rejects(takeImagesIn(refusing, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), { code: "agent.capability_unavailable", text_key: "workbench.assistant-attachments.only-png-jpeg-gif-web-p-images-can" });
     assert.equal(other.seen.cancelled, 1);
     assert.equal(other.seen.published, 0);
-    await assert.rejects(takeImagesIn({} as never, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), /没有发给模型/);
+    await assert.rejects(takeImagesIn({} as never, [image("one")], { images: [{ material_id: "one", bytes: pixel }] } as never), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.image-unreadable", text_args: { title: "one.png" } });
   } finally { await rm(home, { recursive: true, force: true }); }
 });
 

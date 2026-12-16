@@ -161,7 +161,7 @@ test("S-acceptance-person-decides APR-15 APR-16: same ReviewReference across Ass
   await env.web.post(`/projects/${encodeURIComponent(pid)}/api/assistant/send`, {
     text: "整理定价对比表", request_id: "req-apr-16-work",
   }).catch(error => {
-    if ((error as { code?: string })?.code !== "assistant.model_missing") throw error;
+    if ((error as { code?: string })?.code !== "actions.model_required") throw error;
   });
   const listedWorks = await fetch(`${env.origin}/projects/${encodeURIComponent(pid)}/api/assistant/works`, {
     headers: { connection: "close", "x-molis-work-control-token": env.controlToken },

@@ -1,5 +1,4 @@
 import { QUESTIONNAIRE_LIMITS, validateQuestionnaireAnswer, type HookHandler, type ModelEvent, type PendingQuestion, type QuestionnaireAnswer } from "@prologue/sdk";
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { agentErrors } from "../errors.js";
 import type { AgentQuestion, AgentQuestionProblem } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 
@@ -68,7 +67,7 @@ export function answerProblems(questions: readonly PendingQuestion[], answers: Q
   return validateQuestionnaireAnswer(questions, answers, answerLimits).map(problem => {
     if (problem.reason === "too-long") {
       const limit = questions.find(q => q.index === problem.question)?.maxLength ?? answerLimits.maxOtherChars;
-      throw agentErrors.material_too_large(uiText.text("workbench.agent-question-card.runtime-answer-capacity", { limit }));
+      throw agentErrors.material_too_large("Answer exceeds the character limit", { key: "workbench.agent-question-card.runtime-answer-capacity", args: { limit } });
     }
     return { question: problem.question, ...(problem.id === undefined ? {} : { id: problem.id }), reason: problem.reason };
   });

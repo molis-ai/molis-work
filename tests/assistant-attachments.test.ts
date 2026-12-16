@@ -213,7 +213,10 @@ test("a picture the person brings is kept by the platform's attachments and show
     // Marked as not seeing images: nothing is sent, the person hears why, and what they typed is kept.
     vision = false;
     const before = requests.length;
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    const unsupported = (error: unknown) => error instanceof ActionError && error.code === "agent.capability_unavailable"
+      && error.cause instanceof ActionError && error.cause.cause instanceof ActionError
+      && error.cause.cause.text_key === "workbench.prologue.error.vision-unsupported";
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), unsupported);
     assert.equal(requests.length, before, "no model call ran");
     assert.equal(visionUses().length, 1, "a refused image has no usage receipt");
     assert.equal((await service.read(sent.work.work_id)).work.draft, "再看这张");
@@ -225,9 +228,9 @@ test("a picture the person brings is kept by the platform's attachments and show
       let handed = false; const [runtimeId, request, authority] = args;
       try { return await start(runtimeId, request, { ...authority, handing: () => { handed = true; authority.handing?.(); } }); } finally { handings.push(handed); }
     });
-    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), /不支持看图/);
+    await assert.rejects(service.send({ text: "再看这张", request_id: "image-send-3", work_id: sent.work.work_id, materials: [material] }, {}), unsupported);
     configured = false; vision = undefined;
-    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code !== "assistant.pending_request");
+    await assert.rejects(service.send({ text: "没模型时", request_id: "image-send-5", work_id: sent.work.work_id }, {}), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.recovery === "open_model_settings");
     assert.deepEqual(handings, [false, false], "neither round was handed to the runtime");
     assert.equal(store.requests.workOf("web-user", "image-send-3"), undefined);
     assert.equal(store.requests.workOf("web-user", "image-send-5"), undefined, "a missing model lets the request go too");

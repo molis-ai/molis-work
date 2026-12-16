@@ -94,7 +94,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
     assert.equal(final.nodes.find(node => node.id === "step-3")!.skipped, true, "the person's skip is on the record");
     assert.equal(final.nodes.find(node => node.id === "step-2")!.skipped, undefined, "a note that reads like a skip is not one");
     assert.match(notes("step-2"), /用户把这一步提前/);
-    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "user-1", reason: "x" }, "user"), /已经结束/, "an ended round keeps its graph as the record");
+    await assert.rejects(adapter.collaboration!.revise(started.ref, { kind: "skip", node: "user-1", reason: "x" }, "user"), { code: "agent.session_busy", text_key: "workbench.prologue.error.plan-ended" }, "an ended round keeps its graph as the record");
   } finally { release(); await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -140,7 +140,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     const first = await host.start("prologue", request(), authority);
     const deadline = Date.now() + 10_000; while (turn < 4) { if (Date.now() > deadline) throw new Error("first round never held"); await new Promise(resolve => setTimeout(resolve, 10)); }
     await adapter.collaboration!.revise(first.ref, { kind: "insert", after: "step-1", title: "补一个边界测试", acceptance: "测试通过" }, "user");
-    await assert.rejects(host.start("prologue", request({ continue_plan_of: first.ref.run_id }), authority), /还没有结束|仍在执行/, "a live round's graph is not taken over");
+    await assert.rejects(host.start("prologue", request({ continue_plan_of: first.ref.run_id }), authority), { code: "agent.session_busy", text_key: "workbench.prologue.error.session-busy" }, "a live round's graph is not taken over");
     await adapter.control(first.ref, { kind: "stop" }); const stopped = await finish(first.ref);
     assert.deepEqual(stopped.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "ready"], ["step-2", "not-started"]]);
     // Between rounds the latest round's unfinished graph can still be changed: the next round carries on from it.
@@ -149,7 +149,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     assert.ok(between.version > stopped.step_board!.version, "both changes are on the record");
 
     const otherPlan = { ...plan, steps: [...plan.steps, { id: "step-3", title: "多一步", acceptance: "x" }] };
-    await assert.rejects(host.start("prologue", request({ execution_plan: otherPlan, continue_plan_of: first.ref.run_id }), authority), /同一版确认计划/);
+    await assert.rejects(host.start("prologue", request({ execution_plan: otherPlan, continue_plan_of: first.ref.run_id }), authority), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.plan-version" });
 
     stage = "second"; turn = 0;
     const second = await host.start("prologue", request({ continue_plan_of: first.ref.run_id }), authority);
@@ -160,8 +160,8 @@ test("a later round continues the same unfinished graph, keeping a person's chan
     assert.deepEqual([done.step_board!.taskboard_id, done.step_board!.plan], [stopped.step_board!.taskboard_id, stopped.step_board!.plan]);
     assert.deepEqual(done.step_board!.nodes.map(node => [node.id, node.state]), [["step-1", "succeeded"], ["user-1", "succeeded"], ["step-2", "succeeded"]]);
     assert.equal(done.step_board!.terminal, true);
-    await assert.rejects(adapter.collaboration!.revise(first.ref, { kind: "skip", node: "step-2", reason: "x" }, "user"), /新的计划轮/, "an earlier round's graph stays the record it was");
-    await assert.rejects(host.start("prologue", request({ continue_plan_of: second.ref.run_id }), authority), /已经结束/, "a finished graph is not reopened");
+    await assert.rejects(adapter.collaboration!.revise(first.ref, { kind: "skip", node: "step-2", reason: "x" }, "user"), { code: "agent.session_busy", text_key: "workbench.prologue.error.plan-superseded" }, "an earlier round's graph stays the record it was");
+    await assert.rejects(host.start("prologue", request({ continue_plan_of: second.ref.run_id }), authority), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.plan-ended" }, "a finished graph is not reopened");
   } finally { await adapter.close(); await rm(root, { recursive: true, force: true }); }
 });
 

@@ -1,3 +1,4 @@
+import { savedRefusal } from "./prologue-refusals.js";
 import { GATEWAY_FEEDBACK } from "../gateway-feedback.js";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createHash } from "node:crypto";
@@ -65,7 +66,7 @@ export function registerWriteChecks(runtime: Runtime, store: Map<string, AgentWr
       checked = await lifetime.wait(input.intelligence.checkWrite({ path: file, before, after }));
       lifetime.assertActive();
     } catch (error) {
-      const reason = error instanceof Error ? error.message : String(error);
+      const reason = savedRefusal(error).code;
       keepWriteCheck(store, writeCheckKey(input.sessionId, file, after), {
         diagnostics: { state: "unchecked", cause: "incomplete", reason },
         formatting: { state: "unavailable", cause: "incomplete", reason },

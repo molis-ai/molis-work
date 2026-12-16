@@ -535,7 +535,7 @@ test("a round with no configured model never prepares memory or sends a model re
     // forRun is only a recipe: missing model configuration fails before SDK preparation, so it neither reads nor claims use.
     flags.model = false;
     const sentBefore = modelRequests, preparedBefore = preparedReceipts.length;
-    await assert.rejects(sendAsPerson(service, { work_id: workId, text: "总结一下", request_id: "req-memory-start-2" }, {}), /模型/);
+    await assert.rejects(sendAsPerson(service, { work_id: workId, text: "总结一下", request_id: "req-memory-start-2" }, {}), { code: "actions.model_required", recovery: "open_model_settings" });
     assert.equal(modelRequests, sentBefore, "no model request was dispatched for the rejected start");
     assert.deepEqual(memory.uses({ work_id: workId }), [], "no App pre-recall or unconfirmed usage is recorded");
     assert.equal(preparedReceipts.length, preparedBefore + 1);

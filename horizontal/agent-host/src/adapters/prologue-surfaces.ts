@@ -123,14 +123,14 @@ function surfaceRound(session: string, control: ReviewDecisionControl,
   const round: SurfaceRound = {
     session, bindings, get run() { return run; },
     assertCurrent() {
-      if (!live || !authority) throw agentErrors.review_not_permitted("原轮次的界面已释放");
+      if (!live || !authority) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(authority.assertCurrent());
     },
     async beforeEffect() { round.assertCurrent(); await authority!.beforeEffect(); round.assertCurrent(); },
     current() { try { round.assertCurrent(); return true; } catch { return false; } },
     noteRun(runId) {
       round.assertCurrent();
-      if (run && run !== runId) throw agentErrors.review_not_permitted("不能把原界面改绑到另一轮");
+      if (run && run !== runId) throw agentErrors.review_not_permitted("Cannot rebind an existing surface to another run", { key: "common.error.forbidden" });
       run = runId; named(round);
       for (const binding of bindings) { binding.context.assertCurrent(); binding.driver.noteRun?.(binding.context, runId); }
     },
@@ -165,7 +165,7 @@ function surfaceReviewTarget(binding: SurfaceBinding, expected: UiExpectedTarget
       assertCurrent();
       const identity = await driver.identity(context);
       assertCurrent();
-      if (identity !== expected.identity || scope !== expected.scope) throw agentErrors.review_not_permitted("原观察的页面或窗口已变化，请重新观察");
+      if (identity !== expected.identity || scope !== expected.scope) throw agentErrors.review_not_permitted("Observed page or window changed", { key: "workbench.prologue.error.surface-changed" });
     }, expected),
     async describe(action, summary, typed) {
       const describe = driver.kind === "desktop" ? describeDesktopAction : describeBrowserAction;
@@ -188,7 +188,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
   const sessions = new Map<string, SurfaceRound>(), runs = new Map<string, SurfaceRound>();
   const rounds = new Set<SurfaceRound>(), browserOwners = new Map<HostSurfaceDriver, SurfaceBinding>();
   let closed = false;
-  const requireOpen = () => { if (closed) throw agentErrors.review_not_permitted("界面控制正在关闭"); };
+  const requireOpen = () => { if (closed) throw agentErrors.review_not_permitted("Surface control is closing", { key: "workbench.prologue.error.surface-closing" }); };
   const attachDriver = (round: SurfaceRound, driver: HostSurfaceDriver, session: ExactRef<"session">, sessionId: string, selectPrompt?: SelectPrompt) => {
     round.assertCurrent();
     let binding: SurfaceBinding | undefined;
@@ -202,7 +202,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
   return {
     async attach(session, owner, sessionId, options) {
       requireOpen(); requireSynchronous(options.control.assertCurrent());
-      if (sessions.has(session.ref.id)) throw agentErrors.session_busy("上一轮的界面尚未释放");
+      if (sessions.has(session.ref.id)) throw agentErrors.session_busy("Previous round has not released its surface", { key: "workbench.prologue.error.surface-busy" });
       const round = surfaceRound(session.ref.id, {
         assertCurrent() { requireOpen(); requireSynchronous(options.control.assertCurrent()); },
         beforeEffect: () => options.control.beforeEffect(),
@@ -232,7 +232,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
           ...(readObservationText ? { readObservationText } : {}),
           noteRun: round.noteRun, release: round.release };
       } catch (error) {
-        try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "界面绑定失败，原绑定尚未释放"); }
+        try { await round.release("failed"); } catch (cleanup) { throw new AggregateError([error, cleanup], "Surface binding and cleanup failed"); }
         throw error;
       }
     },
@@ -246,7 +246,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       if (round?.session !== sessionRefId || !binding || !original
         || original.targetRef.kind !== binding.target.kind || original.targetRef.id !== binding.target.id
         || original.targetRef.revision !== binding.target.revision || !leaving && original.expected.scope !== subject.scope) {
-        throw agentErrors.review_not_permitted("原观察与这项审查的页面或窗口不一致");
+        throw agentErrors.review_not_permitted("Observation does not match the reviewed surface", { key: "workbench.prologue.error.surface-mismatch" });
       }
       return surfaceReviewTarget(binding, original.expected);
     },
@@ -257,7 +257,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
     },
     async redact(bytes) {
       for (const round of rounds) for (const binding of round.bindings) if (binding.current() && binding.driver.masked(bytes)) return bytes;
-      throw new Error("截图没有经过遮蔽，不交给模型");
+      throw new Error("Screenshot failed the redaction check");
     },
     decide(decision) {
       const effects = runtime().effects;
@@ -268,7 +268,7 @@ export function createPrologueSurfaces(runtime: () => SurfaceRuntime, ports: Pro
       closed = true;
       const outcomes = await Promise.allSettled([...rounds].map(round => round.release("stopped")));
       const failures = outcomes.flatMap(outcome => outcome.status === "rejected" ? [outcome.reason] : []);
-      if (failures.length) throw new AggregateError(failures, "界面控制尚未完成释放");
+      if (failures.length) throw new AggregateError(failures, "Surface control cleanup incomplete");
     },
   };
 }

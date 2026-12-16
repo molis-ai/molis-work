@@ -562,7 +562,7 @@ test("W2-18-DELEGATION-PLACED-01: a round in a finished sub-task that does not s
     await handedBack(2);
     const parent = f.store.get("web-user", sent.work.work_id), childId = f.store.delegatedBy("web-user", parent)[0]!.work_id;
     f.flags.model = false;
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), /模型/);
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: childId, text: "再改一下", request_id: "req-placed-refused-child" }, { project_ref: f.project })), { code: "actions.model_required", recovery: "open_model_settings" });
     f.flags.model = true;
     const nodes = await f.adapter.collaboration!.boards!.read(parent.taskboard_id!);
     assert.deepEqual(nodes.filter(node => node.node_id !== "work" && !["succeeded", "failed", "cancelled"].includes(node.state)).map(node => node.node_id), [], "no step of the part is left open");
@@ -620,7 +620,7 @@ test("a sub-task whose first round cannot start is not left behind: no idle orph
     f.flags.model = false;
     // Seven failed starts: each says why, none is told the six are used up.
     for (let attempt = 0; attempt < 7; attempt++) {
-      await assert.rejects(delegation.start({ title: `子任务 ${attempt}`, brief: "做一点。", acceptance: "完成" }), (error: unknown) => !(error instanceof ActionError && error.code === "assistant.limit" && error.kind === "invalid") && /模型/.test(String((error as Error).message)));
+      await assert.rejects(delegation.start({ title: `子任务 ${attempt}`, brief: "做一点。", acceptance: "完成" }), (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.recovery === "open_model_settings");
     }
     assert.deepEqual(f.store.delegatedBy("web-user", parent), [], "no orphan is left on the board");
     // WG-04: nor on the graph — a part that never started leaves no step that still has something to do.

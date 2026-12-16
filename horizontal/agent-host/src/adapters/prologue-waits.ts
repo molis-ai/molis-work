@@ -135,7 +135,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
   };
   const owned = async (project: string, waitId: string) => {
     const wait = runtime.waits.get(waitId);
-    if (!wait || !isStepWait(wait) || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("这个等待不属于这个项目");
+    if (!wait || !isStepWait(wait) || !(await inProject(project, wait.session.id))) throw agentErrors.collaboration_unknown("Wait belongs to another project", { key: "common.error.invalid" });
     return wait;
   };
   // A person's plan change (`revise`) is the step boards' own; the adapter adds it.
@@ -153,7 +153,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
             scope: wait.scope, note: control.note ?? "用户取消了等待后的接续", atMs: at, human: { kind: "human", id: actorId } });
           return sessionView(wait.session.id);
         }
-        if (!continuation || !stillHeld(wait, continuation)) throw agentErrors.collaboration_conflict("这个等待已经结束");
+        if (!continuation || !stillHeld(wait, continuation)) throw agentErrors.collaboration_conflict("Wait already ended", { key: "workbench.prologue.error.wait-ended" });
         // The step the wait held for the person goes back to ready: the person giving the wait up is their decision, on its record.
         const held = control.kind === "cancel-wait" ? nodeOf(wait.scope.board, wait.scope.node) : undefined, ref = boardRef(wait.scope.board);
         if (held?.state === "blocked") await runtime.boards.report({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: held.id, by: undefined,
@@ -181,8 +181,8 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
       },
       async stop(project: string, taskId: string, allowSession?: (sessionId: string) => Promise<boolean> | boolean): Promise<boolean> {
         const one = runtime.background.get(taskId);
-        if (!one || !(await inProject(project, one.session.id))) throw agentErrors.session_unknown("这个后台命令不属于这个项目");
-        if (allowSession && !(await allowSession(one.session.id))) throw agentErrors.session_unknown("这个后台命令不属于当前会话归属");
+        if (!one || !(await inProject(project, one.session.id))) throw agentErrors.session_unknown("Background command belongs to another project", { key: "common.error.invalid" });
+        if (allowSession && !(await allowSession(one.session.id))) throw agentErrors.session_unknown("Background command owner mismatch", { key: "common.error.invalid" });
         return runtime.background.stop(taskId);
       },
     },
@@ -193,7 +193,7 @@ export function createPrologueWaits(runtime: Runtime, sessions: WaitSessions) {
      */
     async queueBehind(session: ExactRef<"session">, at: { board: string; node: string }, work: { board: string; node: string }, reason: string): Promise<{ waitId: string; already: boolean }> {
       let step = nodeOf(at.board, at.node);
-      if (!step) throw new Error("会话的任务图不可读，不能排队");
+      if (!step) throw agentErrors.collaboration_unknown("Cannot queue on an unreadable conversation board", { key: "workbench.prologue.error.board-unavailable" });
       // A wait hangs on a step under way: a session that never ran is put under way, and waits once the wait is armed.
       if (step.state === "ready") { await runtime.boards.transition({ ref: boardRef(at.board), nodeId: at.node, to: "running" }); step = nodeOf(at.board, at.node)!; }
       const armed = await runtime.waits.arm({ session, reason, by: "app", arrangement: {

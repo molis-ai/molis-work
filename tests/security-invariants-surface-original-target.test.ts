@@ -421,7 +421,7 @@ test("APR-13: an original browser approval rejects a same-address replacement be
   f.event("Page.frameNavigated", { frame: { id: "frame", loaderId: "replaced-before-approval", url: "https://original.example/" } });
   await setImmediate(); await setImmediate();
   const decision = { review_id: review.review_id, version: review.reference.version, actor_id: "person" };
-  await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), /原观察的页面或窗口已变化/u);
+  await assert.rejects(real.queue.respond({ ...decision, decision: "approve" }), { code: "agent.review_not_permitted", text_key: "workbench.prologue.error.surface-changed" });
   assert.equal(real.queue.receipt(review.review_id)?.status, "pending");
   assert.equal(real.queue.receipt(review.review_id)?.decided_at, null);
   assert.equal(f.frames.some(frame => frame.method === "Input.insertText"), false);

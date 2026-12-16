@@ -13,7 +13,7 @@ export function acquirePrologueStorageOwner(directory: string, parent?: StorageO
   catch (error) {
     owned?.release();
     if (error instanceof ActionError && error.code === "storage.owner.busy") {
-      throw agentErrors.storage_busy("Agent 执行服务正由另一个进程使用；请在原入口处理，原任务不会被撤回。");
+      throw agentErrors.storage_busy("Another process owns the agent store", { key: "workbench.prologue.error.storage-busy" });
     }
     throw error;
   }

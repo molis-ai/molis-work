@@ -612,10 +612,11 @@ test("without a model the work and its text are kept, with a next step", { timeo
     let retainedId: unknown; // W3-02-G3-03: the same work and original draft travel in owner details.
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "Plan my week", request_id: "req-00000005" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "assistant.model_missing");
-      assert.equal(error.kind, "invalid");
-      assert.equal(error.details?.action, "打开模型设置");
-      assert.equal(error.details?.action_kind, "open_model_settings");
+      assert.equal(error.code, "actions.model_required");
+      assert.equal(error.kind, "unavailable");
+      assert.equal(error.recovery, "open_model_settings");
+      assert.ok(error.cause instanceof ActionError && error.cause.cause instanceof ActionError);
+      assert.equal(error.cause.cause.text_key, "common.error.model-required");
       const kept = error.details?.work;
       assert.ok(kept && typeof kept === "object" && "draft" in kept && "work_id" in kept);
       assert.equal(kept.draft, "Plan my week");
@@ -626,7 +627,7 @@ test("without a model the work and its text are kept, with a next step", { timeo
     assert.equal(work!.draft, "Plan my week");
     assert.equal(work!.work_id, retainedId);
     // The failed Send released its id: trying again is a new attempt, not a replay of the failure.
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: work!.work_id, text: "Plan my week", request_id: "req-00000005" }, {})), /模型/);
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ work_id: work!.work_id, text: "Plan my week", request_id: "req-00000005" }, {})), { code: "actions.model_required", recovery: "open_model_settings" });
   } finally { await f.close(); }
 });
 
@@ -636,12 +637,11 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
     const text = "Plan a review next week.";
     await assert.rejects(inAssistantPage("en", () => f.service.send({ text, request_id: "req-00000011" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.equal(error.code, "assistant.model_missing");
+      assert.equal(error.code, "actions.model_required");
       const en = pageText("en");
-      assert.equal(error.message, en("workbench.assistant-error.no-usable-model-configured-yet-so-assistant-can"));
+      assert.equal(error.message, en("common.error.model-required"));
       assert.doesNotMatch(error.message, /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/, "no Chinese word or punctuation left");
-      assert.equal(error.details?.action, en("workbench.assistant-error.open-model-settings"));
-      assert.equal(error.details?.action_kind, "open_model_settings", "client routes the model-settings link by structured action_kind");
+      assert.equal(error.recovery, "open_model_settings", "the platform offers the model settings");
       const kept = error.details?.work as { draft?: string } | undefined;
       assert.equal(kept?.draft, text, "the text is kept word for word");
       return true;
@@ -649,8 +649,9 @@ test("AC-10, QA-001: on an English page the reason a Send without a model fails 
     assert.equal((await f.service.list())[0]!.draft, text);
     await assert.rejects(inAssistantPage("zh", () => f.service.send({ text, request_id: "req-00000012" }, {})), (error: unknown) => {
       assert.ok(error instanceof ActionError);
-      assert.match(error.message, /还没有配置可用的模型/);
-      assert.equal(error.details?.action, "打开模型设置");
+      assert.equal(error.code, "actions.model_required");
+      assert.equal(error.message, pageText("zh")("common.error.model-required"));
+      assert.equal(error.recovery, "open_model_settings");
       return true;
     }, "a Chinese page still reads it in Chinese");
   } finally { await f.close(); }

@@ -17,7 +17,7 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
     const { state, phase, endedAt } = restorePrologueRun(saved, waiting => readCall?.(saved.ref, waiting), restored.workspace === "business");
     // Replayed records are immutable observations. A new Run continues the
     // same SDK session; old control handles cannot be resurrected.
-    const unavailable = (): never => { throw agentErrors.capability_unavailable("历史执行没有活动控制句柄，不能重放停止、回答或继续指令"); };
+    const unavailable = (): never => { throw agentErrors.capability_unavailable("Historical run has no active control handle", { key: "workbench.prologue.error.history-read-only" }); };
     const control: PrologueControlPort = { state: phase === "reconcile-required" ? "reconcile-required" : "running",
       stop: unavailable, pause: unavailable, resume: unavailable, steer: unavailable, subscribe: () => () => {} };
     const view: AgentRunView = { ref: saved.ref, frozen: saved.frozen, started_at: saved.started_at, ended_at: endedAt,

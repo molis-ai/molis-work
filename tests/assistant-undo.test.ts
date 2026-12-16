@@ -213,7 +213,7 @@ test("W2-18-JOB-03: a round that could not start has told the next one nothing: 
 
     // The send fails before any round exists (no model): nothing was told.
     f.flags.model = false;
-    await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "继续", request_id: "undo-told-2", work_id: workId }, {})), /模型/);
+    await assert.rejects(inAssistantPage("zh", () => f.service.send({ text: "继续", request_id: "undo-told-2", work_id: workId }, {})), { code: "actions.model_required", recovery: "open_model_settings" });
     assert.deepEqual(untold(), { undos: 1, unsettled: 1 }, "a round that never started told nobody");
     assert.equal((await f.service.read(workId)).rounds.length, 1);
 

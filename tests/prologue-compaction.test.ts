@@ -488,7 +488,7 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "anthropic bad budget" } as never,
         { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] }),
-      { code: "actions.input_invalid" },
+      { code: "actions.input_invalid", text_key: "workbench.prologue.error.output-limit" },
     );
   } finally {
     await adapter.close();

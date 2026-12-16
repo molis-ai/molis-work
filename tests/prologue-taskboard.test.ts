@@ -310,7 +310,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
     assert.equal(turn, 2);
     assert.deepEqual((await adapter.read(first.ref)).step_board, done.step_board);
     assert.deepEqual((await adapter.read(second.ref)).step_board, failedSteps.step_board);
-    await assert.rejects(adapter.read({...first.ref,session_id:other.session_id}),/不属于/);
+    await assert.rejects(adapter.read({...first.ref,session_id:other.session_id}),{ code: "agent.run_unknown", text_key: "common.error.invalid" });
     stage='interrupted';turn=0;const interrupted=await host.start('prologue',request(other),authority);
     // Stop once the step is really running and the provider is inside the unfinished request.
     const deadline=Date.now()+10_000;while(asked<3||(await adapter.read(interrupted.ref)).step_board?.nodes[0]?.state!=='running'){if(Date.now()>deadline)throw new Error('provider did not enter the unfinished step');await new Promise(resolve=>setTimeout(resolve,10));}

@@ -118,7 +118,7 @@ export class PrologueRunStore {
   async withQueuedInput<T>(sessionId: string, inputId: string, operation: "withdraw" | "resume", work: () => Promise<T>): Promise<T> {
     const key = JSON.stringify([sessionId, inputId]);
     const pending = this.#changingInputs.get(key) ?? { operation, count: 0 };
-    if (pending.operation !== operation) throw agentErrors.session_busy("正在处理这条回答，请核对后重试");
+    if (pending.operation !== operation) throw agentErrors.session_busy("Answer is already being processed", { key: "workbench.prologue.error.answer-busy" });
     pending.count++;
     this.#changingInputs.set(key, pending);
     try { return await work(); }
@@ -151,7 +151,7 @@ export class PrologueRunStore {
 
   requireSession(sessionId: string): SessionRecord {
     const record = this.#sessions.get(sessionId);
-    if (!record) throw agentErrors.session_unknown("找不到这条会话");
+    if (!record) throw agentErrors.session_unknown("Session not found", { key: "workbench.prologue.error.session-missing" });
     this.#touch(sessionId);
     return record;
   }
@@ -164,7 +164,7 @@ export class PrologueRunStore {
 
   requireRun(runId: string): RunRecord {
     const record = this.#runs.get(runId);
-    if (!record) throw agentErrors.run_unknown("找不到这次执行");
+    if (!record) throw agentErrors.run_unknown("Run not found", { key: "workbench.prologue.error.run-missing" });
     this.#touch(record.view.ref.session_id);
     return record;
   }

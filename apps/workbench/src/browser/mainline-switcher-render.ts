@@ -64,7 +64,8 @@ function renderGroupSection(group: MainlineGroup, state: SwitcherRenderState, ne
       return itemDisplayTitle(state.view.resolved[entry.item_id], item?.name).toLowerCase().includes(needle);
     })
     : group.items;
-  if (needle && !matched.length) return "";
+  // A group with nothing in it is for 整理主线 to show; here it would only be a heading over nothing.
+  if (!matched.length) return "";
   const expanded = Boolean(needle) || !state.collapsedGroups.has(group.group_id);
   const groupCount = state.view.counts.groups[group.group_id] ?? { waiting: 0, running: 0 };
   const waitBadge = groupCount.waiting > 0

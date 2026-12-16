@@ -19,7 +19,7 @@ export const INTERACTION_TEXTURE_STYLES = `
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
-  body :is(small, time, kbd, .mw-object-status, .tab-item, .immersive-plugin-link, .tree-entry, .directory-row-state) {
+  body :is(small, time, kbd, .mw-object-status, .tab-item, .tree-entry, .directory-row-state) {
     font-variant-numeric: tabular-nums;
   }
   ::selection { background: color-mix(in srgb, var(--focus) 26%, transparent); color: var(--ink); }
@@ -28,7 +28,7 @@ export const INTERACTION_TEXTURE_STYLES = `
   body a:not([class]) { text-underline-offset: 2.5px; text-decoration-thickness: from-font; }
 
   /* One shared interaction curve. Rest → hover → press is a tone step, never a lift. */
-  :where(button, a, summary, [role="button"], .tree-entry, .tab-item, .immersive-plugin-link) {
+  :where(button, a, summary, [role="button"], .tree-entry, .tab-item) {
     transition:
       background-color var(--dur-hover) var(--ease-quint),
       color var(--dur-hover) var(--ease-quint),
@@ -42,14 +42,14 @@ export const INTERACTION_TEXTURE_STYLES = `
   html[data-resolved-theme="dark"] body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) {
     filter: brightness(1.06);
   }
-  body.immersive-workbench :is(.immersive-plugin-link, .tab-item-close, .tab-add-button):active:not(:disabled) {
+  body.immersive-workbench :is(.tab-item-close, .tab-add-button):active:not(:disabled) {
     background: var(--nav-press);
   }
 
   /* Icons sit one step quieter than their label and resolve on interaction.
    * Lucide draws on a 24 grid, so 2 keeps a 16px glyph at a Linear-weight 1.33px stroke. */
   body:is(.immersive-workbench, .settings-page, .project-preferences-page) svg { stroke-width: 2; }
-  body.immersive-workbench :is(.immersive-plugin-link, .tab-item-close) svg {
+  body.immersive-workbench .tab-item-close svg {
     transition: color var(--dur-hover) var(--ease-quint), opacity var(--dur-hover) var(--ease-quint);
   }
   body.immersive-workbench .tab-add-button svg {
@@ -179,7 +179,7 @@ export const INTERACTION_TEXTURE_STYLES = `
   }
 
   @media (prefers-reduced-motion: reduce) {
-    :where(button, a, summary, [role="button"], .tree-entry, .tab-item, .immersive-plugin-link) { transition: none; }
+    :where(button, a, summary, [role="button"], .tree-entry, .tab-item) { transition: none; }
     body :is(button, [role="button"], summary):active:not(:disabled, [aria-disabled="true"], [aria-expanded], [aria-haspopup]) { filter: none; }
     body :is(input, select, textarea) { transition: none; }
   }

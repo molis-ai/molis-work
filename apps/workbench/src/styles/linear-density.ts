@@ -10,10 +10,6 @@ export const LINEAR_DENSITY_STYLES = `
   }
   /* Compact keeps the Mira metrics: 28px controls and rows; phones and coarse pointers still get 44px below. */
   html[data-density="compact"] body.immersive-workbench { --dir-row-h: 28px; --dir-row-2h: 36px; --control-h: 28px; }
-  body.immersive-workbench .plugin-section { position: relative; }
-  body.immersive-workbench .plugin-section > .immersive-plugin-link { min-height: var(--dir-row-h); }
-  body.immersive-workbench .plugin-section.is-expanded > .plugin-section-body > .desktop-directory-panel:not([hidden]) > [data-directory-list-actions] { min-height: var(--control-h); }
-  body.immersive-workbench .immersive-plugin-link { min-height: var(--dir-row-h); gap: 8px; padding: 0 8px 0 8px; }
   body.immersive-workbench .tab-strip { height: var(--tab-strip-h); min-height: var(--tab-strip-h); padding-block: 4px; }
   body.immersive-workbench .tab-group { height: 28px; }
   body.immersive-workbench .tab-item,

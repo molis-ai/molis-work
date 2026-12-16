@@ -107,6 +107,18 @@ ${PAGE} .tree-resizer{grid-column:1;grid-row:2;justify-self:end;display:none;wid
 ${PAGE} [data-directory="open"]>.tree-resizer{display:block}
 ${PAGE} .tree-resizer::after{content:"";position:absolute;top:calc(50% - 14px);left:4px;width:3px;height:28px;border-radius:4px;background:var(--line-strong);opacity:0;transition:opacity ${HOVER}}
 ${PAGE} .tree-resizer:is(:hover,:focus-visible,.is-dragging)::after{opacity:1}
+/* Settings have their own list in the same place, in the same quiet words. */
+${PAGE} .settings-directory{display:flex;flex-direction:column;box-sizing:border-box;padding:8px 12px 24px 26px;font-size:13px}
+${PAGE} .settings-directory .settings-scope-switch{margin:0 0 8px -8px;width:calc(100% + 8px)}
+${PAGE} .settings-directory .settings-nav-filter{margin-left:-8px;padding:0 0 6px}
+${PAGE} .settings-directory .settings-directory-nav{display:flex;flex-direction:column;align-items:flex-start;gap:0;padding:0;margin:0;overflow:visible}
+${PAGE} .settings-directory .settings-directory-group{margin:0;padding:14px 0 0;color:var(--ink);font-size:13px;font-weight:var(--weight-title,600);line-height:28px;letter-spacing:0;text-transform:none}
+${PAGE} .settings-directory .mw-dir-row{position:relative;overflow:visible;display:inline-flex;align-items:center;width:auto;max-width:100%;height:auto;min-height:26px;margin:0;padding:0;border:0;border-radius:5px;background:none;box-shadow:none;color:var(--muted);transition:color ${HOVER}}
+${PAGE} .settings-directory .mw-dir-row[hidden]{display:none}
+${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
+${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
+${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected){font-weight:var(--weight-control,500)}
+${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
 /* Where it does not fit it floats over the page, which blurs and waits; its lines come clear one after another. */
 ${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
 ${PAGE} [data-directory="over"] ${SHEET_BODY}>*{filter:blur(14px);opacity:.22;pointer-events:none;transition:filter var(--dur-move) ease-out,opacity var(--dur-move) ease-out}
@@ -154,10 +166,10 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 .bar-panel[hidden]{display:none}
 .bar-panel hr{margin:6px 4px;border:0;border-top:1px solid var(--line)}
 .bar-panel__label{margin:5px 10px 3px;color:var(--muted);font-size:12px}
-:is(.bar-panel,.mw-account-popover) .mw-menu__item{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;text-align:start;text-decoration:none;cursor:pointer}
-:is(.bar-panel,.mw-account-popover) .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}
-:is(.bar-panel,.mw-account-popover) .mw-menu__item>span{flex:1;min-width:0;${ELLIPSIS}}
-:is(.bar-panel,.mw-account-popover) .mw-menu__item:is(:hover,:focus-visible,[aria-current]){background:var(--nav-hover)}
+.bar-panel .mw-menu__item{display:flex;align-items:center;gap:10px;box-sizing:border-box;width:100%;min-height:38px;padding:6px 10px;border:0;border-radius:10px;background:none;color:var(--ink);font:inherit;font-size:13.5px;font-weight:500;text-align:start;text-decoration:none;cursor:pointer}
+.bar-panel .mw-menu__item>svg{flex:none;width:16px;height:16px;color:var(--muted)}
+.bar-panel .mw-menu__item>span{flex:1;min-width:0;${ELLIPSIS}}
+.bar-panel .mw-menu__item:is(:hover,:focus-visible,[aria-current]){background:var(--nav-hover)}
 .bar-panel .mw-menu__item>small{flex:none;color:var(--muted);font-size:12px;font-weight:400}
 .project-panel-waiting{color:var(--amber)!important}
 .project-panel-waiting[hidden]{display:none}
@@ -223,7 +235,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   ${BAR} .work-line-slot{grid-column:1/-1;grid-row:2}
   ${BAR} .mw-bar-tool[data-side-more]{width:38px;height:38px;border-radius:50%;background:var(--paper);color:var(--ink-soft);box-shadow:var(--lift-1)}
   .bar-panel{width:calc(100vw - 22px)}
-  .bar-panel :is(.mw-menu__item,button,input),.mw-account-popover .mw-menu__item{min-height:44px}
+  .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}

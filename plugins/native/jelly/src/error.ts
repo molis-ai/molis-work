@@ -19,7 +19,7 @@ export function isJellyFailure(error: unknown): error is ActionError {
   return typeof code === "string" && code.startsWith("jelly.");
 }
 
-type JellyRaiser = (message: string, text?: { key: string; args?: Record<string, string | number> }, details?: Record<string, unknown>) => ActionError;
+type JellyRaiser = (message: string, text: { key: string; args?: Record<string, string | number> }, details?: Record<string, unknown>) => ActionError;
 
 /**
  * A check on a request or on stored data: when it fails, the failure is the raiser's (a request that cannot be done, unless the caller says otherwise).

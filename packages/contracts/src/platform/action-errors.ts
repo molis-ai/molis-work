@@ -51,8 +51,8 @@ export interface ActionErrorOptions {
   readonly kind?: ActionErrorKind;
   /** Owner data the caller may need, e.g. the current version of a record that was changed under it. Shown to the caller as is. */
   readonly details?: Readonly<Record<string, unknown>>;
-  /** Optional platform/workbench locale key resolved at the Host error edge in the active language. */
-  readonly text_key?: string;
+  /** The words for the person: the owner's key (or a shared one, `common.error.<kind>`), read at the exit in the reader's language (decision 97). */
+  readonly text_key: string;
   /** Placeholder values for `text_key`. A list, number or date is formatted where the words are shown, in the reader's language, never at the raise. */
   readonly text_args?: TextArgs;
   /** The next step this failure offers; without one, the step its platform code implies (`platformErrorRecovery`), if any. */
@@ -77,7 +77,7 @@ export class ActionError extends Error {
   declare readonly text_args?: TextArgs;
   declare readonly recovery?: ActionRecovery;
 
-  constructor(readonly code: string, message: string, options: ActionErrorOptions = {}) {
+  constructor(readonly code: string, message: string, options: ActionErrorOptions) {
     super(message, options.cause === undefined ? undefined : { cause: options.cause });
     this.name = "ActionError";
     if (options.kind) this.kind = options.kind;
@@ -186,7 +186,7 @@ export function platformErrorKind(code: string): ActionErrorKind | undefined {
 export type ErrorCodeRaisers<Reasons extends Readonly<Record<string, ActionErrorKind>>> = {
   readonly [Reason in keyof Reasons & string]: (
     message: string,
-    text?: ActionErrorText,
+    text: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
     /** This one failure's next step, when it differs from the code's: one code an owner raises for several underlying causes. */
     recovery?: ActionRecovery,
@@ -213,10 +213,10 @@ export function defineErrorCodes<const Reasons extends Readonly<Record<string, A
   if (prefix.split(".")[0] === "actions") throw new TypeError(`Error prefix ${JSON.stringify(prefix)} is reserved for platform actions`);
   const raise = (code: string, kind: ActionErrorKind, codeStep: ActionRecovery | undefined) => (
     message: string,
-    text?: ActionErrorText,
+    text: ActionErrorText,
     details?: Readonly<Record<string, unknown>>,
     recovery?: ActionRecovery,
-  ) => new ActionError(code, message, { kind, details, text_key: text?.key, text_args: text?.args, recovery: recovery ?? codeStep });
+  ) => new ActionError(code, message, { kind, details, text_key: text.key, text_args: text.args, recovery: recovery ?? codeStep });
   const declared: Readonly<Record<string, unknown>> = recoveries ?? {};
   for (const [reason, recovery] of Object.entries(declared)) {
     if (!Object.hasOwn(reasons, reason)) throw new TypeError(`Recovery for ${prefix}.${reason} names a reason that is not declared`);

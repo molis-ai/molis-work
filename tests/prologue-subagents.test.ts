@@ -15,6 +15,18 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService } from "./fixtures/test-permissions.js";
+import { DatabaseSync } from "node:sqlite";
+
+/** How many SQLite statements `work` runs: the SDK keeps its session and run ledgers in SQLite. */
+async function sqliteStatements(work: () => Promise<unknown>): Promise<number> {
+  const probe = new DatabaseSync(":memory:"), proto = Object.getPrototypeOf(probe.prepare("select 1"));
+  probe.close();
+  let count = 0;
+  const methods = ["all", "get", "iterate", "run"] as const, originals = methods.map(name => proto[name]);
+  methods.forEach((name, index) => { proto[name] = function (this: unknown, ...args: unknown[]) { count++; return originals[index].apply(this, args); }; });
+  try { await work(); } finally { methods.forEach((name, index) => { proto[name] = originals[index]; }); }
+  return count;
+}
 
 const response = (text: string, tool?: {name:string; input:unknown}) => {
   const events: string[] = [], emit=(type:string,value:any)=>events.push(`event: ${type}\ndata: ${JSON.stringify({type,...value})}\n\n`);
@@ -77,6 +89,14 @@ test('packed SDK child dispatch uses Host review, frozen roles, actual reads and
     assert.match(before[0].task,/READ_CHILD_SAMPLE/);assert.ok(before[0].activity?.some(item=>item.name==='read'&&item.state==='completed'));
     assert.match(before[0].result!,/REPORT_END$/);assert.equal(parentCalls,4);assert.equal(before[0].usage?.tokens.input,60);
     assert.ok(before[0].host_tools?.includes('read-file'));assert.equal(before[0].host_tools?.includes('write'),false);
+    // 105-2 ①: a settled child's ledger is final, so listing it again reopens nothing in the SDK store and says the same.
+    let again: unknown;
+    assert.equal(await sqliteStatements(async () => { again = await adapter.subagents!.list(handle.ref); }), 0);
+    assert.deepEqual(again, before);
+    // A caller that changes the list it got does not change the next one.
+    const [changed] = again as typeof before;
+    changed!.activity!.length = 0; changed!.usage!.tokens.input = 0;
+    assert.deepEqual(await adapter.subagents!.list(handle.ref), before);
     const foreign=await adapter.createSession({...owner,directory,title:'Other'});
     await assert.rejects(adapter.subagents!.list({...handle.ref,session_id:foreign.session_id}),/不属于/);
     // MR19-05: empty historical runs require no read, and a different session cannot borrow this parent's children.

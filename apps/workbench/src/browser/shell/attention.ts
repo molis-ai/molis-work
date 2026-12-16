@@ -21,6 +21,8 @@ interface AttentionRead {
   tasks?: WorkLineReadResult["table"];
   started?: number;
   sequence?: number;
+  /** Set when a read asked only some task sources again (a slice of the line): only those are fresh. */
+  sources?: { provider_id: string; capability_id: string }[];
 }
 type Source = { provider_id: string; capability_id: string } | null;
 /**
@@ -318,7 +320,8 @@ export const mountAttention = (host: {
           ],
         };
         dirtyLine.delete(key);
-        lastAttention = { ...base, line, tasks: table, started: performance.now(), sequence: ++readSequence };
+        // A slice is fresh only for the task sources it asked again.
+        lastAttention = { ...base, line, tasks: table, started: performance.now(), sequence: ++readSequence, sources: rows.map(({ provider_id, capability_id }) => ({ provider_id, capability_id })) };
         document.dispatchEvent(new CustomEvent("molis-work:attention", { detail: lastAttention }));
       }
     } catch {

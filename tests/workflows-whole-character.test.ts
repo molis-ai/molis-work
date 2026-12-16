@@ -1,4 +1,5 @@
 import { emptyFixedVersions } from "./fixtures/published-object.js";
+import { noWorkflowModel } from "./fixtures/workflows-actions.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -59,7 +60,7 @@ async function setup() {
     action: { title: "新建工单", description: "建一张工单", kind: "operation", effect: "local_write", audiences: ["workflow"],
       input_schema: { type: "object", properties: { title: { type: "string" }, note: { type: "string" } }, required: ["title"] } } };
   const ports: WorkflowsActionPorts = {
-    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => ({ available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" }),
+    ...ownWorkflowsStores(run => run(store)), fixedVersions: emptyFixedVersions, content: () => content, textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => [judgment, ticket],
       check: async () => {},
@@ -169,8 +170,10 @@ test("RAC-1894 the names kept in a chain are whole, and the error an action step
     await assert.rejects(call(w.continue, { id: instance.instance_id }), /错/);
     const seen = (await call<{ instance: Run }>(w.instance, { id: instance.instance_id })).instance;
     assert.equal(seen.steps[0]!.pending!.attempt_error, kept("错", 400));
-    await assert.rejects(call(w.continue, { id: instance.instance_id }), (error: { code?: string; message?: string }) =>
-      error.code === "workflows.uncertain" && (error.message ?? "").includes(`（${kept("错", 400)}）`));
+    await assert.rejects(call(w.continue, { id: instance.instance_id }), {
+      code: "workflows.uncertain", text_key: "workflows.error.action-failed", recovery: "check_result",
+      text_args: { action: "新建工单", place: "工单", error: kept("错", 400) },
+    });
   } finally { await close(); }
 });
 

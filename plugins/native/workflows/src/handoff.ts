@@ -3,15 +3,15 @@
  * step's content, and the handoff made by rule, template, model or the person. `createWorkflowsActionHandlers` binds `prepareHandoff` to
  * `workflows.instances.continue`; nothing here keeps state.
  */
-import type { ActionExecutionContext, ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionExecutionContext, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkReadiness,
+import { aiHandoffPrompt, applyFunctionRule, handoffKey, holdInstance, linkRefusal,
   type WorkflowHandoff, type WorkflowInstance, type WorkflowLink, type WorkflowPayload, type WorkflowVerdict } from "./model.js";
 import { BRIEF_PRESET, usesBriefPreset } from "./template-fields.js";
 import type { ContinueInput } from "./action-schema.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
 import { handoffFlags, withPending } from "./continuation.js";
-import { workflowsErrors } from "./error.js";
+import { refusalReason, workflowsErrors } from "./error.js";
 import type { WorkflowsStore } from "./store.js";
 import { readStep, resolveStation, type Pending, type Reach, type RunScope } from "./step-runner.js";
 
@@ -49,7 +49,7 @@ export function workflowJudgmentChoices(directory: readonly ActionView[]): Workf
     if (!choices.length) return [];
     return [{ ref: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, title: view.action.title,
       description: view.action.description, choices, available: view.availability.available,
-      ...(view.availability.available ? {} : { reason: view.availability.reason }) }];
+      ...(view.availability.available ? {} : { reason: refusalReason(view.availability, "workflows.ready.rule-unavailable") }) }];
   });
 }
 
@@ -57,8 +57,8 @@ export function workflowJudgmentChoices(directory: readonly ActionView[]): Workf
 async function judge(reach: Reach, link: WorkflowLink, handed: WorkflowPayload): Promise<WorkflowVerdict> {
   const ref = link.judgment!;
   const view = await reach.find(ref);
-  if (!view) throw workflowsErrors.not_ready("The saved judgment rule is unavailable. Select a new rule.", { key: "workflows.ready.rule-gone" });
-  if (!view.availability.available) throw workflowsErrors.not_ready(`这一段的判断规则暂不可用：${view.availability.reason}`);
+  if (!view) throw workflowsErrors.not_ready("Saved judgment rule not found", { key: "workflows.ready.rule-gone" });
+  if (!view.availability.available) throw workflowsErrors.not_ready("Judgment rule is unavailable", { key: "workflows.ready.rule-unavailable" });
   const content = [handed.title, handed.body].filter(Boolean).join("\n\n");
   const result = await reach.invoke({ capability_id: ref.capability_id, provider_id: ref.provider_id }, { content }) as
     { status: "ok" | "needs_review"; function_key: string; data: { choice?: string | null }; confidence: number | null };
@@ -78,14 +78,14 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
   input: ContinueInput): Promise<PreparedHandoff> {
   const resolved = { ...current.chain, stations: await Promise.all(current.chain.stations.map((station, index) => index < from ? station : resolveStation(reach, content, station))) };
   const link = current.chain.links[from]!;
-  const readiness = linkReadiness(link, scope.ports.textModel());
-  if (!readiness.ready) throw workflowsErrors.not_ready(`这一段还没接上：${readiness.reason}`);
+  const refusal = linkRefusal(link, scope.ports.textModel());
+  if (refusal) throw refusal;
   const handed = await readStep(content, current, from);
   let output: WorkflowPayload, actor: WorkflowHandoff["actor"], rule: WorkflowHandoff["rule"], judged: WorkflowVerdict | undefined;
   let answer: PluginModelResult | undefined;
   if (link.kind === "manual") {
     const edited = { title: (input.title ?? "").trim(), body: (input.body ?? "").trim() };
-    if (!edited.title || !edited.body) throw workflowsErrors.invalid("交过去的内容需要标题和正文");
+    if (!edited.title || !edited.body) throw workflowsErrors.invalid("Manual handoff needs a title and body", { key: "workflows.error.handoff-incomplete" });
     const unchanged = edited.title === handed.title.trim() && edited.body === handed.body.trim();
     // Edited content is no longer the object it was read from; unchanged, the receiver may still take that object itself.
     const { source_ref, ...rest } = handed;
@@ -106,7 +106,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     actor = "function";
     rule = { title_template: link.title_template, body_template: link.body_template };
   } else {
-    if (!scope.ports.complete) throw workflowsErrors.not_ready("这一段还没接上：还没有可用的文字模型");
+    if (!scope.ports.complete) throw new ActionError("actions.model_required", "No text model for AI handoff", { text_key: "common.error.model-required" });
     const prompt = aiHandoffPrompt(link, handed, current.chain.stations[from]!.plugin, current.chain.stations[from + 1]!.plugin);
     caller.signal?.throwIfAborted();
     answer = await scope.ports.complete(prompt, { output: AI_HANDOFF_OUTPUT, signal: caller.signal, beforeDispatch: caller.beforeEffect });
@@ -116,7 +116,7 @@ export async function prepareHandoff(scope: HandoffScope, caller: ActionExecutio
     actor = "ai";
     rule = usesBriefPreset(link) ? { preset: BRIEF_PRESET } : link.instructions;
   }
-  if (!output.body.trim()) throw workflowsErrors.invalid("交接后的正文是空的，没有交过去");
+  if (!output.body.trim()) throw workflowsErrors.invalid("Handoff produced an empty body", { key: "workflows.error.handoff-empty" });
   const pending: Pending = { key: handoffKey(current, from), kind: link.kind, actor, at: new Date().toISOString(), input: handed, output,
     ...(rule ? { rule } : {}), ...(judged ? { verdict: judged } : {}), ...(answer ? handoffFlags(answer) : {}) };
   const written = await scope.commit(caller, store => {
@@ -141,7 +141,7 @@ function keepModelHandoff(store: WorkflowsStore, current: WorkflowInstance, from
   if (latest.status === "active" && latest.current === from && step && !step.pending && !step.handoff) {
     return { instance: store.saveInstance(latest, { ...withPending(latest, from, pending), chain }) };
   }
-  if (!step) throw workflowsErrors.not_found("找不到这一步");
+  if (!step) throw workflowsErrors.not_found("Workflow step no longer exists", { key: "workflows.error.step-not-found" });
   const { key: _key, ...answer } = pending;
   return { kept: store.saveInstance(latest, { ...latest, updated_at: new Date().toISOString(),
     steps: latest.steps.map((item, index) => index === from ? { ...item, kept_handoffs: [...(item.kept_handoffs ?? []), answer] } : item) }) };

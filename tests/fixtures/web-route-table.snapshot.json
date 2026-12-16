@@ -792,7 +792,7 @@
     "status": 404,
     "type": "application/json",
     "code": "workflows.not_found",
-    "error": "找不到这条流程"
+    "text_key": "workflows.error.not-found"
   },
   "GET <project>/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries": {
     "status": 200,

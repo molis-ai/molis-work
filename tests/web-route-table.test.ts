@@ -15,7 +15,7 @@ import { pageText } from "./fixtures/page-text.js";
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
 // handler answers each address, in the same order, and what falls through to the 404s. This asks the public web server (the same
 // local control guard in front) a fixed list of requests and pins what comes back: status, content type, redirect, and the JSON
-// error code and message or the top-level keys, or an HTML page's title. The snapshot was written on main before the refactor
+// error code and message (or its dictionary key), the top-level keys, or an HTML page's title. The snapshot was written on main before the refactor
 // (MOLIS_WORK_UPDATE_ROUTE_SNAPSHOT=1) and the refactor passes it unchanged.
 
 const SNAPSHOT = fileURLToPath(new URL("./fixtures/web-route-table.snapshot.json", import.meta.url));
@@ -148,7 +148,7 @@ const PROJECT_PROBES: Probe[] = [
   { method: "GET", path: "/api/attention" },
   { method: "GET", path: "/api/workflows" },
   { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows" },
-  { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such" },
+  { method: "GET", path: "/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows/no-such", refusalOwner: "workflows" },
   { method: "GET", path: "/api/plugins/41df8c2c-f1c7-4cd6-8f20-e59848760bc1/entries" },
   { method: "GET", path: `/api/stage/${builtinPluginUuid("inbox")}` },
   { method: "GET", path: "/api/home/dock-judgment" },

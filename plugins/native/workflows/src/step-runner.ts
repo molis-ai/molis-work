@@ -3,12 +3,13 @@
  * resolved to what it is now, the content of a step read back, and an action step run with the handoff mapped into its fields.
  * `createWorkflowsActionHandlers` binds these to the actions; they hold no state of their own.
  */
-import { declaredUndo, isIrreversible, presentActionResult, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { declaredUndo, isIrreversible, presentActionResult, type ActionError, type ActionExecutionContext, type ActionReference, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isActionStation, mapActionInput, type WorkflowActionStep, type WorkflowArrival, type WorkflowInstance, type WorkflowStepItem, type WorkflowPayload, type WorkflowStation } from "./model.js";
 import type { WorkflowsStore } from "./store.js";
 import type { WorkflowContentPorts, WorkflowsActionPorts } from "./actions.js";
 import { withPending } from "./continuation.js";
-import { workflowsErrors } from "./error.js";
+import { refusalReason, workflowsErrors } from "./error.js";
 import { cutCharacters } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 
 export type Pending = NonNullable<WorkflowInstance["steps"][number]["pending"]>;
@@ -54,23 +55,33 @@ export function workflowActionChoices(directory: readonly ActionView[]): Workflo
     if (!fields) return [];
     return [{ ref: { capability_id: view.capability_id, provider_id: view.provider.provider_id }, title: view.action.title,
       description: view.action.description, group: view.provider.title, fields, available: view.availability.available,
-      ...(view.availability.available ? {} : { reason: view.availability.reason }) }];
+      ...(view.availability.available ? {} : { reason: refusalReason(view.availability, "workflows.step.action-unavailable") }) }];
   });
 }
 
+/** An untitled step stores the capability id. Use the current title when available and keep that id out of refusals. */
+function actionLabel(step: WorkflowActionStep, choice?: WorkflowActionChoice): string {
+  return step.title === step.ref.capability_id ? choice?.title ?? tryUiText("workflows.station.action") ?? "" : step.title;
+}
+
 /** Why a saved mapping no longer fits the action's current contract, or null when it does. */
-function actionMappingProblem(step: WorkflowActionStep, choice: Pick<WorkflowActionChoice, "fields">): string | null {
-  for (const field of choice.fields) if (field.required && !step.mapping[field.name]) return `还没填「${field.title ?? field.name}」`;
-  for (const [name, source] of Object.entries(step.mapping)) {
-    const field = choice.fields.find(item => item.name === name);
-    if (!field) return `动作已不再接受「${name}」`;
-    if (!MAPPABLE.has(field.type)) return `「${field.title ?? name}」不能从交过来的内容填写`;
-    if ("from" in source) { if (field.type !== "string" || field.enum) return `「${field.title ?? name}」需要固定值`; continue; }
+function actionMappingProblem(action: string, mapping: WorkflowActionStep["mapping"], fields: readonly WorkflowActionField[]): ActionError | null {
+  for (const field of fields) if (field.required && !mapping[field.name]) return workflowsErrors.not_ready("Required action field is unmapped",
+    { key: "workflows.error.action-field-required", args: { action, field: field.title ?? field.name } });
+  for (const [name, source] of Object.entries(mapping)) {
+    const field = fields.find(item => item.name === name);
+    const args = { action, field: field?.title ?? name };
+    if (!field) return workflowsErrors.not_ready("Mapped action field no longer exists", { key: "workflows.error.action-field-removed", args });
+    if (!MAPPABLE.has(field.type)) return workflowsErrors.not_ready("Unsupported action field type", { key: "workflows.error.action-field-unsupported", args });
+    if ("from" in source) {
+      if (field.type !== "string" || field.enum) return workflowsErrors.not_ready("Action field requires a fixed value", { key: "workflows.error.action-field-fixed", args });
+      continue;
+    }
     const value = source.value;
     const typed = field.type === "string" ? typeof value === "string" : field.type === "boolean" ? typeof value === "boolean"
       : typeof value === "number" && (field.type === "number" || Number.isInteger(value));
-    if (!typed) return `「${field.title ?? name}」的固定值类型不对`;
-    if (field.enum && !field.enum.includes(value)) return `「${field.title ?? name}」的固定值不在可选范围内`;
+    if (!typed) return workflowsErrors.not_ready("Wrong type for fixed action input", { key: "workflows.error.action-field-type", args });
+    if (field.enum && !field.enum.includes(value)) return workflowsErrors.not_ready("Fixed action input is outside the allowed choices", { key: "workflows.error.action-field-choice", args });
   }
   return null;
 }
@@ -90,9 +101,9 @@ export function reachFor(ports: Pick<WorkflowsActionPorts, "actions">, caller: A
 export type Reach = ReturnType<typeof reachFor>;
 
 /** What a workflow says at an irreversible step until per-step approval (“执行前先问”) lands (User 2026-12-03 “先全部停用”, C-08). */
-function workflowIrreversibleStepRefusal(effect: ActionView["action"]["effect"]): string | undefined {
-  return effect === "destructive" ? "这一步是删除类操作，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手删除。"
-    : effect === "external_send" ? "这一步会把内容发到本机以外，现在不能在流程里自动执行。请把这一步从流程里去掉，需要时自己动手发送。" : undefined;
+function workflowIrreversibleStepRefusal(effect: ActionView["action"]["effect"], action: string): ActionError | undefined {
+  if (effect === "destructive") return workflowsErrors.unavailable("Workflows cannot automate a destructive action", { key: "workflows.error.action-delete", args: { action } });
+  if (effect === "external_send") return workflowsErrors.unavailable("Workflows cannot automate an external send", { key: "workflows.error.action-send", args: { action } });
 }
 
 /** An action step resolves against the caller's own directory; its mapping must still fit the action's contract. */
@@ -100,20 +111,21 @@ export async function resolveAction(reach: Reach, station: WorkflowStation & { a
   const ref = station.action.ref;
   const view = await reach.find(ref);
   const choice = view && workflowActionChoices([view])[0];
-  if (!choice) throw workflowsErrors.unavailable(`动作「${station.action.title}」已不可用或不再接受流程调用；原引用已保留，请重新选择`);
-  const stops = workflowIrreversibleStepRefusal(view.action.effect);
-  if (stops) throw workflowsErrors.unavailable(`动作「${station.action.title}」暂不可用：${stops}`);
-  if (!choice.available) throw workflowsErrors.unavailable(`动作「${station.action.title}」暂不可用：${choice.reason}`);
-  const problem = actionMappingProblem(station.action, choice);
-  if (problem) throw workflowsErrors.not_ready(`动作「${station.action.title}」的字段映射需要调整：${problem}`);
+  const action = actionLabel(station.action, choice);
+  if (!choice) throw workflowsErrors.unavailable("Saved action no longer accepts workflow calls", { key: "workflows.error.action-gone", args: { action } });
+  const stops = workflowIrreversibleStepRefusal(view.action.effect, action);
+  if (stops) throw stops;
+  if (!choice.available) throw workflowsErrors.unavailable("Workflow action is unavailable", { key: "workflows.error.action-unavailable", args: { action } });
+  const problem = actionMappingProblem(action, station.action.mapping, choice.fields);
+  if (problem) throw problem;
   return choice;
 }
 export async function resolveStation(reach: Reach, content: WorkflowContentPorts, station: WorkflowStation) {
   return isActionStation(station) ? (await resolveAction(reach, station), station) : content.resolveStation(station);
 }
 
-export async function labelOf(content: WorkflowContentPorts, plugin: string): Promise<string> {
-  return (await content.stations()).find(station => station.plugin === plugin || station.plugin_uuid === plugin)?.label ?? plugin;
+export async function labelOf(content: WorkflowContentPorts, plugin: string): Promise<string | undefined> {
+  return (await content.stations()).find(station => station.plugin === plugin || station.plugin_uuid === plugin)?.label;
 }
 
 /** The content a step holds, read through its own station; an action step hands on what it received. */
@@ -121,15 +133,17 @@ export async function readStep(content: WorkflowContentPorts, current: WorkflowI
   // An action step hands on what it received; the action's result stays in its record.
   if (isActionStation(current.chain.stations[index]!)) {
     const payload = current.steps[index]?.payload;
-    if (!payload) throw workflowsErrors.invalid("这一步还没有收到内容");
+    if (!payload) throw workflowsErrors.invalid("Action step has no handoff payload", { key: "workflows.error.step-empty" });
     return payload;
   }
   const item = current.steps[index]?.item;
-  if (!item) throw workflowsErrors.invalid("这一步还没有内容");
+  if (!item) throw workflowsErrors.invalid("Workflow step has no item", { key: "workflows.error.step-empty" });
   try { return await content.read(item, current.chain.stations[index]!.content); }
   catch (error) {
     if (error instanceof Error && "code" in error) throw error;
-    throw workflowsErrors.missing(`这一次在 ${await labelOf(content, item.plugin)} 里的内容已经读不到了（可能被删除）`);
+    const station = await labelOf(content, item.plugin);
+    throw workflowsErrors.missing("Workflow item is unreadable", station
+      ? { key: "workflows.error.item-unreadable", args: { station } } : { key: "workflows.error.step-unreadable" });
   }
 }
 
@@ -140,7 +154,10 @@ export async function readStep(content: WorkflowContentPorts, current: WorkflowI
 export async function runActionStep(scope: RunScope, caller: ActionExecutionContext, reach: Reach, current: WorkflowInstance, from: number, pending: Pending, target: WorkflowStation & { action: WorkflowActionStep },
   retry: boolean): Promise<{ instance: WorkflowInstance; arrived: WorkflowStepItem; arrival: WorkflowArrival }> {
   if (pending.attempted_at && !retry) {
-    throw workflowsErrors.uncertain(`上次执行「${target.action.title}」${pending.attempt_error ? `时出错（${pending.attempt_error}）` : "没有确认结果"}；请先到${target.action.group ?? "对应插件"}确认是否已经生效，再决定是否重试`);
+    const args = { action: actionLabel(target.action), place: target.action.group ?? tryUiText("workflows.run.the-plugin") ?? "" };
+    throw workflowsErrors.uncertain("Previous action outcome is unconfirmed", pending.attempt_error
+      ? { key: "workflows.error.action-failed", args: { ...args, error: pending.attempt_error } }
+      : { key: "workflows.error.action-unconfirmed", args });
   }
   const choice = await resolveAction(reach, target);
   const mapped = mapActionInput(target.action, pending.output);

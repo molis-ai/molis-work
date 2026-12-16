@@ -25,6 +25,7 @@ import {
   ownWorkflowsStores,
   workflowsActions,
 } from "@molis-ai/molis-work-plugin-workflows";
+import { noWorkflowModel } from "./fixtures/workflows-actions.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { chinesePagePacks, installPageClientText, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -678,7 +679,7 @@ test("Workflows P0-10: undoStep coalescer survives leader abort when a surviving
     ...ownWorkflowsStores(run => run(store)),
     fixedVersions: {} as never,
     content: () => ({} as never),
-    textModel: () => ({ available: false, code: "actions.connection_required", reason: "none" }),
+    textModel: () => noWorkflowModel,
     actions: (caller) => ({
       discover: async () => [{
         capability_id: undoRef.capability_id,
@@ -766,7 +767,7 @@ test("Workflows P1-03: undoStep activeUndoCaller fails over to surviving peer on
     ...ownWorkflowsStores(run => run(store)),
     fixedVersions: {} as never,
     content: () => ({} as never),
-    textModel: () => ({ available: false, code: "actions.connection_required", reason: "none" }),
+    textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => [{
         capability_id: undoRef.capability_id,

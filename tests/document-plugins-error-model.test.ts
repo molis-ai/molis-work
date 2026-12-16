@@ -68,6 +68,9 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
     status: { invalid: 400, not_found: 404, conflict: 409, unavailable: 400, not_ready: 400, missing: 400, uncertain: 400, ambiguous: 400, invalid_result: 400 } },
 };
 
+// 104-2: the codes whose owners declare the next step they imply (an empty reply asks again; an unconfirmed handoff is checked).
+const DECLARED_STEPS: Readonly<Record<string, string>> = { "lingguang.empty_reply": "retry", "workflows.uncertain": "check_result" };
+
 test("each document plugin declares its codes, and every code answers the status its deleted mapper gave it", async () => {
   for (const owner of OWNERS) {
     const spec = SPECS[owner];
@@ -79,7 +82,7 @@ test("each document plugin declares its codes, and every code answers the status
       const error = declared[reason]!(`${owner} ${reason}`);
       assert.ok(error instanceof ActionError && error.code === `${owner}.${reason}`, `${spec.declarations}.${reason} raises ${owner}.${reason}`);
       const answer = actionErrorResponse(error);
-      const recovery = owner === "lingguang" && reason === "empty_reply" ? { recovery: "retry" } : {};
+      const step = DECLARED_STEPS[`${owner}.${reason}`], recovery = step ? { recovery: step } : {};
       assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${owner}.${reason}`, ...recovery }], `${owner}.${reason}`);
     }
   }
@@ -238,7 +241,7 @@ async function pagesRoutes(t: test.TestContext) {
 
 test("real routes: a record that is not there is 404 <owner>.not_found at Pages, PPT, Dataset, Form and Workflows", async t => {
   const workflows = await (await workflowsRoutes(t)).post(`/${MISSING}/delete`, {});
-  assert.deepEqual([workflows.status, workflows.body.code], [404, "workflows.not_found"], JSON.stringify(workflows.body));
+  assert.deepEqual([workflows.status, workflows.body.code, workflows.body.text_key], [404, "workflows.not_found", "workflows.error.not-found"], JSON.stringify(workflows.body));
   const page = await (await pagesRoutes(t)).post(`/${MISSING}/delete`, {});
   assert.deepEqual([page.status, page.body.code], [404, "pages.not_found"], JSON.stringify(page.body));
   const ppt = await (await pptRoutes(t)).post(`/${MISSING}/delete`, {});

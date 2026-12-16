@@ -8,6 +8,7 @@ import { DatabaseSync } from "node:sqlite";
 import { ActionService, assertActionInput } from "@molis-ai/molis-work-kernel";
 import { PluginRuntime, MemoryPluginRuntimeRepository } from "@molis-ai/molis-work-plugin-runtime";
 import { definePlugin, defineWorkflowContentActions, bindWorkflowContentHandlers, workflowStartPage, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
 import { buildSync } from "esbuild";
@@ -15,11 +16,14 @@ import { ActionError, bindActionClient, WORKFLOW_CONTENT_SCHEMAS, WORKFLOW_CONTE
 import { createWorkflowContentPorts, createWorkflowsActionHandlers, manualLink, workflowsActions as w, workflowsManifest, WORKFLOWS_ACTION_PERMISSIONS, type Workflow, type WorkflowInstance } from "@molis-ai/molis-work-plugin-workflows";
 import { openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { workflowsTestPorts, type WorkflowsPortOptions } from "./fixtures/workflows-actions.js";
+import { chinesePagePacks, pageTextForPacks } from "./fixtures/page-text-packs.js";
 import { createActionMcpPorts, actionMcpToolName, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
 
 const caller: ActionCallContext = { actor_id: "owner", project_id: "project-a", audience: "workflow", principal: { kind: "workflow", workflow_id: "owner" }, permissions: ["drafts:read", "drafts:write"] };
 const declarations = defineWorkflowContentActions({ id: "unknown-drafts", title: "未知草稿", icon: "note", create: true, subject_kind: "unknown_draft",
   read_permissions: ["drafts:read"], write_permissions: ["drafts:write"] });
+const packs = chinesePagePacks("workflows");
+const words = pageTextForPacks("zh", packs);
 
 async function fixture(run: (f: {
   home: string; db: DatabaseSync; service: ActionService; runtime: PluginRuntime; install: string;
@@ -62,6 +66,7 @@ async function fixture(run: (f: {
     return installed.install_id;
   };
   const store = openWorkflowsStore(home, caller.project_id!);
+  const restore = installTextForTest({ locale: "zh", packs });
   try {
     const install = await register();
     const ports = createWorkflowContentPorts(bindActionClient(service, () => caller));
@@ -71,6 +76,7 @@ async function fixture(run: (f: {
     const actions = bindActionClient(service, () => ({ ...caller, audience: "user", permissions: [...caller.permissions, ...WORKFLOWS_ACTION_PERMISSIONS] }));
     await run({ home, db, service, runtime, install, ports, actions, store, register });
   } finally {
+    restore();
     for (const installed of runtime.list()) await runtime.stop(installed.install_id);
     store.close(); db.close(); rmSync(home, { recursive: true, force: true });
   }
@@ -101,7 +107,8 @@ test("unknown Runtime plugin is discovered, saved, run and read through workflow
     assert.deepEqual(await createWorkflowContentPorts(bindActionClient(service, () => ({ ...caller, project_id: "project-b" }))).stations(), []);
     const denied = createWorkflowContentPorts(bindActionClient(service, () => ({ ...caller, permissions: ["drafts:read"] })));
     assert.equal((await denied.stations())[0]!.supported, false);
-    await assert.rejects(denied.receive("unknown-drafts", { title: "bad", body: "bad" }, "workflow:denied:1"), /缺少已授权/);
+    await assert.rejects(denied.receive("unknown-drafts", { title: "bad", body: "bad" }, "workflow:denied:1"),
+      { code: "workflows.unavailable", text_key: "workflows.content-client.missing-role", text_args: { role: words("workflows.content-client.role-receive") } });
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n, 2);
   });
 });
@@ -139,10 +146,11 @@ test("saved versions survive withdrawal and upgrades; old unbound workflows pin 
     const unavailable = (await actions.invoke(w.get, { id: flow.workflow_id })).workflow;
     assert.equal((unavailable.stations[0] as unknown as { availability: { available: boolean } }).availability.available, false);
     assert.deepEqual(unavailable.stations[0].content, flow.stations[0]!.content);
-    await assert.rejects(actions.invoke(w.start, { id: flow.workflow_id }), /原引用已保留/);
+    const missing = { code: "workflows.unavailable", text_key: "workflows.content-client.saved-role-unavailable" };
+    await assert.rejects(actions.invoke(w.start, { id: flow.workflow_id }), missing);
     await register("next");
     assert.equal((await ports.stations())[0]!.supported, true);
-    await assert.rejects(actions.invoke(w.continue, { id: run.instance_id }), /不可用；原引用已保留/);
+    await assert.rejects(actions.invoke(w.continue, { id: run.instance_id }), missing);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n, 2);
     assert.equal(store.instance(run.instance_id).status, "active");
     assert.deepEqual(store.get(flow.workflow_id).stations, flow.stations);
@@ -161,11 +169,13 @@ test("W4-6-04 a receive pinned at a missing capability stays pinned and reports 
     const saved = store.create({ title: "旧接收引用", chain: { stations: [flow.stations[0]!, { ...flow.stations[1]!, content: pinned }], links: flow.links } });
     const drafts = db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n;
 
-    await assert.rejects(actions.invoke(w.start, { id: saved.workflow_id }), /已保存的接收能力不可用/);
+    const missingReceive = { code: "workflows.unavailable", text_key: "workflows.content-client.saved-role-unavailable",
+      text_args: { role: words("workflows.content-client.role-receive") } };
+    await assert.rejects(actions.invoke(w.start, { id: saved.workflow_id }), missingReceive);
     // An instance already running against it reports the same, and nothing is written or swapped.
     const running = store.startInstance(saved, run.steps[0]!.item!);
-    await assert.rejects(actions.invoke(w.continue, { id: running.instance_id }), /已保存的接收能力不可用/);
-    await assert.rejects(ports.receive("unknown-drafts", { title: "x", body: "y" }, "workflow:pinned:1", pinned), /已保存的接收能力不可用/);
+    await assert.rejects(actions.invoke(w.continue, { id: running.instance_id }), missingReceive);
+    await assert.rejects(ports.receive("unknown-drafts", { title: "x", body: "y" }, "workflow:pinned:1", pinned), missingReceive);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM drafts").get()!.n, drafts);
     assert.equal(store.instance(running.instance_id).status, "active");
     assert.equal(store.get(saved.workflow_id).stations[1]!.content!.actions.receive!.capability_id, `${declarations.receive.capability_id}.retired`);
@@ -222,6 +232,19 @@ test("content protocol rejects lying schemas and preserves provider identity at 
     definitions: [declarations.receive], handlers: [{ ...declarations.receive, handle: () => { writes++; return { subject: { kind: "unknown_draft", id: "2" }, title: "x" }; } }] });
   await assert.rejects(service.invoke(caller, { ...declarations.receive, provider_id: "original" }, { title: "x", body: "x", request_id: "workflow:one:1" }), { code: "actions.provider_changed" });
   assert.equal(writes, 0);
+});
+
+test("an AI handoff carries the model service's refusal and settings link without preparing a delivery", async () => {
+  const blocked = { available: false, code: "actions.model_required", reason: "No usable text model",
+    text_key: "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose", text_args: { page: "模型设置", purpose: "继续交接" } } as const;
+  await fixture(async ({ actions, store }) => {
+    const { workflow } = await actions.invoke(w.create, { title: "模型交接", chain: { ...chain(), links: [{ ...manualLink(), kind: "ai", instructions: "整理成一页" }] } });
+    const { instance } = await actions.invoke(w.start, { id: workflow.workflow_id, title: "原始草稿" });
+    await assert.rejects(actions.invoke(w.continue, { id: instance.instance_id }), {
+      code: blocked.code, text_key: blocked.text_key, text_args: blocked.text_args, recovery: "open_model_settings",
+    });
+    assert.equal(store.instance(instance.instance_id).steps[0]!.pending, undefined);
+  }, { textModel: blocked });
 });
 
 test("W5-01-WORKFLOWS-08 a model answer is recorded only while its original call is current: the check runs inside the commit, and a refused answer leaves no handoff", async () => {

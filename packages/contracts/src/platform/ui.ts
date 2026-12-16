@@ -854,16 +854,37 @@ export interface UiShowToastOptions {
 }
 
 export interface UiToastOptions {
-  /** How long a toast without a diagnostic ID stays, in milliseconds. One with an ID stays about eight seconds. */
+  /** How long a toast without a diagnostic ID or a step stays, in milliseconds. One with either stays about eight seconds. */
   readonly ms?: number;
+  /** The steps this page carries out itself (`UiFailureSteps`). */
+  readonly steps?: UiFailureSteps;
+}
+
+/**
+ * The next steps a page carries out itself for a failure it shows. A step is offered only when the failure names it (`recovery`)
+ * and the page gives it here, so nothing is offered the failure did not say is safe. The model settings (`open_model_settings`)
+ * and the service connections (`reconnect`) are the platform's: the view links to them by itself.
+ */
+export interface UiFailureSteps {
+  /** Run the same request again: the failure said nothing it was to do was done. The page sends what the person had, unchanged. */
+  readonly retry?: () => void;
+  /** Save the answer that is kept, without asking the model again. */
+  readonly retry_save?: () => void;
+  /** Look at the result before doing anything again: whether the write was done is not known. */
+  readonly check_result?: () => void;
+  /** Go back to what is sent (the materials) to make it smaller. */
+  readonly adjust_materials?: () => void;
 }
 
 /** The display half: what `createUiFailureView` returns. */
 export interface UiFailureView {
   /** What to show for a failure: a request failure's message, a page's own `Error`'s message, otherwise the fallback. */
   text(error: unknown, fallback?: string): string;
-  /** Writes the text into `target`, with a "diagnostic ID" button that copies the whole ID when the failure has one. */
-  show(target: UiFailureTarget, error: unknown, fallback?: string): void;
+  /**
+   * Writes the text into `target`, with a "diagnostic ID" button that copies the whole ID when the failure has one, and the next
+   * step the failure names: a link to the model settings or the service connections, or one of the page's own `steps`.
+   */
+  show(target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   /** `show` as an error toast: held while pointed at or focused when it carries an ID, otherwise gone after `ms`. */
   toast(target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void;
 }

@@ -258,6 +258,8 @@ test("no answer: a read says the service cannot be reached, a write says the out
   const removal = await failureOf(request("/api/things/1", { method: "DELETE" }));
   assert.equal(removal.code, "ui_host.outcome_unknown", "a delete is a write");
   assert.equal(calls, 3, "one try each, whatever went wrong");
+  // The step each names for the person: asking again is safe for a read, a write is checked before anything else.
+  assert.deepEqual([read.recovery, write.recovery, removal.recovery], ["retry", "check_result", "check_result"]);
   for (const message of [read.message, write.message]) assert.doesNotMatch(message, /Failed to fetch/, "no browser English");
 });
 
@@ -320,7 +322,10 @@ class FakeNode {
   getAttribute(name: string) { return this.attributes.get(name) ?? null; }
   addEventListener(type: string, listener: () => void) { this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]); }
   fire(type: string) { for (const listener of this.listeners.get(type) ?? []) listener(); }
-  closest(selector: string): FakeNode | null { return selector === "[data-molis-call-id]" && this.attributes.has("data-molis-call-id") ? this : null; }
+  closest(selector: string): FakeNode | null {
+    const attribute = selector.slice(1, -1);
+    return attribute.startsWith("data-molis-") && this.attributes.has(attribute) ? this : null;
+  }
   get button(): FakeNode | undefined { return this.children[0]; }
 }
 
@@ -362,6 +367,35 @@ test("show() writes the message and, when the Host gave a call ID, a diagnostic 
   view.show(box, new Error("换一条提示"));
   assert.equal(box.children.length, 0, "a new message replaces the old button");
   assert.equal(box.own, "换一条提示");
+});
+
+test("104-2 show() offers the one next step the failure names: the platform's settings as a link, the page's own steps only when given", () => {
+  const view = createUiFailureView(viewPorts().ports);
+  const document = { documentElement: { dataset: {} as Record<string, string | undefined> }, click: (_event: { target: unknown }) => {},
+    addEventListener(_type: "click", listener: (event: { target: unknown }) => void) { this.click = listener; } };
+  view.install(document);
+  const box = new FakeNode();
+  const failing = (recovery: string | null, callId: string | null = null) => Object.assign(new Error("没能完成"), { code: "x.y", status: 503, callId, body: null, recovery });
+  view.show(box, failing("open_model_settings", CALL_ID));
+  assert.deepEqual(box.children.map(child => [child.getAttribute("data-molis-failure-step"), child.getAttribute("href")]),
+    [["open_model_settings", "/settings/models"], [null, null]], "the settings link, then the diagnostic ID");
+  assert.equal(box.children[0]!.textContent, fill("common.recovery.open-model-settings"));
+  view.show(box, failing("reconnect"));
+  assert.equal(box.children[0]!.getAttribute("href"), "/settings/connectors");
+  // A page's own step appears only when the failure names it and the page gives it, and a click runs exactly that.
+  const ran: string[] = [];
+  const steps = { retry: () => ran.push("retry"), retry_save: () => ran.push("retry_save"), check_result: () => ran.push("check_result") };
+  view.show(box, failing("retry_save"), undefined, steps);
+  assert.equal(box.children[0]!.getAttribute("data-molis-failure-step"), "retry_save");
+  document.click({ target: box.children[0] });
+  assert.deepEqual(ran, ["retry_save"]);
+  view.show(box, failing("check_result"), undefined, { retry: () => ran.push("retry") });
+  assert.equal(box.children.length, 0, "an unknown outcome never gets the page's retry: only checking the result, which this page did not give");
+  view.show(box, failing(null), undefined, steps);
+  assert.equal(box.children.length, 0, "no step is offered that the failure did not name");
+  assert.equal(box.own, "没能完成", "and nothing follows the message");
+  view.show(box, failing("adjust_materials"), undefined, steps);
+  assert.equal(box.children.length, 0, "a step the page cannot carry out is not offered");
 });
 
 test("show() adds no button when there is no call ID: the page's own errors, browser errors and unlookable failures", () => {

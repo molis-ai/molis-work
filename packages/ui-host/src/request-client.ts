@@ -1,5 +1,6 @@
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import type {
+  UiFailureSteps,
   UiFailureTarget,
   UiFailureView,
   UiRequestCall,
@@ -212,7 +213,10 @@ export function createUiRequest(ports: UiRequestPorts, codes: typeof UI_HOST_CLI
  * button, so it can be copied by hand. The click handler listens while the event goes down (capture), so a dialog or panel
  * that stops a click on its way up cannot take the button away. A word space parts a message from the button after it: in a
  * block box (a form's error line) it is the gap and the place to wrap, and in the flex toast it collapses so the toast's own gap
- * stays the only one; with no button nothing follows the message. (No comments inside: the body ships as page script.)
+ * stays the only one; with no button nothing follows the message. After it comes the one next step the failure names
+ * (`recovery`), when there is one to offer: a link to the model settings or the service connections, which the platform owns,
+ * or a button for a step the caller carries out (`UiFailureSteps`); a step the caller did not give is not offered. A toast with a
+ * step stays like one with an ID. (No comments inside: the body ships as page script.)
  */
 export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & { install(doc: UiViewDocument): void } {
   const named = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -223,11 +227,31 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     if (named(error) && error.name === "Error" && typeof error.message === "string" && error.message !== "") return error.message;
     return fallback ?? ports.readText("common.request-client.can-t-do-that-right-now-try-again");
   };
-  const place = (target: UiFailureTarget, error: unknown, fallback?: string): UiViewElement | null => {
+  const handlers = new WeakMap<object, () => void>();
+  const stepOf = (error: unknown): string => (named(error) && typeof error.recovery === "string" ? error.recovery : "");
+  const stepControl = (step: string, steps?: UiFailureSteps): UiViewElement | null => {
+    const href = step === "open_model_settings" ? "/settings/models" : step === "reconnect" ? "/settings/connectors" : "";
+    const run = step === "retry" ? steps?.retry : step === "retry_save" ? steps?.retry_save : step === "check_result" ? steps?.check_result
+      : step === "adjust_materials" ? steps?.adjust_materials : undefined;
+    if (href === "" && !run) return null;
+    const words = step === "open_model_settings" ? ports.readText("common.recovery.open-model-settings")
+      : step === "reconnect" ? ports.readText("common.recovery.reconnect") : step === "retry" ? ports.readText("common.recovery.retry")
+      : step === "retry_save" ? ports.readText("common.recovery.retry-save") : step === "check_result" ? ports.readText("common.recovery.check-result")
+      : ports.readText("common.recovery.adjust-materials");
+    const control = ports.createElement(href === "" ? "button" : "a");
+    control.setAttribute("class", "mw-btn mw-btn--secondary mw-btn--sm");
+    control.setAttribute("data-molis-failure-step", step);
+    if (href === "") { control.setAttribute("type", "button"); handlers.set(control, run!); } else control.setAttribute("href", href);
+    control.textContent = words;
+    return control;
+  };
+  const place = (target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): UiViewElement | null => {
     const message = text(error, fallback);
     const id = idOf(error);
-    target.textContent = id !== "" && message !== "" ? message + " " : message;
-    if (id === "") return null;
+    const step = message === "" ? null : stepControl(stepOf(error), steps);
+    target.textContent = (id !== "" || step) && message !== "" ? message + " " : message;
+    if (step) target.append(step);
+    if (id === "") return step;
     const button = ports.createElement("button");
     button.setAttribute("type", "button");
     button.setAttribute("class", "mw-btn mw-btn--link mw-btn--sm");
@@ -266,7 +290,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
   const toast = (target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void => {
     const state = toasts.get(target) ?? watch(target);
     state.focused = false;
-    state.button = place(target, error, fallback);
+    state.button = place(target, error, fallback, options?.steps);
     state.pausable = state.button !== null;
     if (!state.pausable) state.pointed = false;
     state.live = true;
@@ -282,6 +306,9 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     doc.documentElement.dataset.molisCallCopy = "1";
     doc.addEventListener("click", (event) => {
       const origin = event.target as { closest?: (selector: string) => UiViewElement | null } | null;
+      const step = origin?.closest?.("[data-molis-failure-step]") ?? null;
+      const run = step ? handlers.get(step) : undefined;
+      if (run) { run(); return; }
       const button = origin?.closest?.("[data-molis-call-id]") ?? null;
       const id = button?.getAttribute("data-molis-call-id");
       if (!button || !id) return;
@@ -290,7 +317,7 @@ export function createUiFailureView(ports: UiFailureViewPorts): UiFailureView & 
     }, true);
   };
 
-  return { text, show: (target, error, fallback) => { place(target, error, fallback); }, toast, install };
+  return { text, show: (target, error, fallback, steps) => { place(target, error, fallback, steps); }, toast, install };
 }
 
 /**

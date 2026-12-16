@@ -158,7 +158,7 @@ export function bindKnowledgePicker(): void {
     reader ??= kit.materialsReader({ name: "picker-materials", esc: (value: unknown) => String(value ?? "").replace(/[&<>"]/gu, ch => `&#${ch.charCodeAt(0)};`), body,
       tools: pane.querySelector<HTMLElement>("[data-picker-materials-tools]")!, held: pane.querySelector<HTMLElement>("[data-picker-materials-held]")!, problem: pane.querySelector<HTMLElement>("[data-picker-materials-problem]")!,
       post: (path: string, value: unknown) => request()(prefix() + path, { body: value, fallback: uiText.text("workbench.settings-page.that-did-not-finish") }),
-      renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", (file as {text?: string}).text ?? "")); },
+      renderFile: (file) => { body.replaceChildren(el("pre", "side-materials-text", file.data)); },
       take: (item: Picked) => { if (choose(item)) $("status").textContent = uiText.text("workbench.picker.added-title", { title: item.title }); } });
     reader.close();
     $("preview-title").textContent = row.title;

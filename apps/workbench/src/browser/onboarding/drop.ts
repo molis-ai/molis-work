@@ -1,5 +1,5 @@
 import { keepFailure } from "./api.js";
-import { native } from "./files.js";
+import { native, pickedFile, type UploadFile } from "./files.js";
 import type { Page, Progress } from "./state.js";
 import type { Render } from "./types.js";
 import type { Uploads } from "./uploads.js";
@@ -16,14 +16,12 @@ export function bindDrop(
   // Files and folders dragged onto the sources are taken like the ones picked (BLIND-16): files join 「选择文件」; a folder, in the web
   // page, is the folder source with its paths kept (the desktop app reads folders where they are, so there its files join the files).
   const dropped = async (items: Item[]) => {
-    const files: File[] = [],
-      folder: File[] = [];
+    const files: UploadFile[] = [],
+      folder: UploadFile[] = [];
     const read = (entry: FileSystemEntry) => new Promise<File>((resolve, reject) => (entry as FileSystemFileEntry).file(resolve, reject));
-    const walk = async (entry: FileSystemEntry, into: File[]): Promise<void> => {
+    const walk = async (entry: FileSystemEntry, into: UploadFile[]): Promise<void> => {
       if (entry.isFile) {
-        const file = await read(entry);
-        Object.defineProperty(file, "webkitRelativePath", { value: entry.fullPath.replace(/^\//, "") });
-        into.push(file);
+        into.push({ path: entry.fullPath.replace(/^\//, ""), file: await read(entry) });
         return;
       }
       const reader = (entry as FileSystemDirectoryEntry).createReader();
@@ -38,11 +36,11 @@ export function bindDrop(
     // An item with no entry (a browser that gives none) is still its file.
     for (const { entry, file } of items) {
       if (entry?.isDirectory) await walk(entry, native ? files : folder);
-      else if (entry) files.push(await read(entry));
-      else if (file) files.push(file);
+      else if (entry) files.push(pickedFile(await read(entry)));
+      else if (file) files.push(pickedFile(file));
     }
-    if (folder.length) await acceptUpload({ dataset: { upload: "directory" }, files: folder });
-    if (files.length) await acceptUpload({ dataset: { upload: "files" }, files });
+    if (folder.length) await acceptUpload("directory", folder);
+    if (files.length) await acceptUpload("files", files);
     return folder.length + files.length > 0;
   };
   window.molisDropZone?.(".ob-sources", (on) => document.querySelector(".ob-sources")?.toggleAttribute("data-dropping", on));

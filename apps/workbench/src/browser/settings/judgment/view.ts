@@ -54,7 +54,6 @@ export function createView(context: Context, fields: Fields) {
     readKinds,
     readKeys,
     actionRef,
-    actionVersion,
     readDefinition,
     scoreLabel,
     addScoreRow,
@@ -197,7 +196,7 @@ export function createView(context: Context, fields: Fields) {
         option.value = agentDest ? actionRef(beh.action_ref) : beh.option_id;
         option.textContent =
           beh.title +
-          (agentDest ? " · " + beh.plugin_title + " · v" + actionVersion(beh.action_ref!) : "") +
+          (agentDest ? " · " + beh.plugin_title : "") +
           (beh.availability?.available === false ? " · " + unavailableText(beh.availability) : "");
         option.disabled = beh.availability?.available === false;
         select.append(option);

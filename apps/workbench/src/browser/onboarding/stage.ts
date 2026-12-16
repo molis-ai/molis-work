@@ -1,4 +1,4 @@
-import { invoke, uploadPaths } from "./files.js";
+import { invoke, uploadsByPath } from "./files.js";
 import { directory, included } from "./selection.js";
 import type { Selection, Progress } from "./state.js";
 import { names, type Render, type Source } from "./types.js";
@@ -14,18 +14,15 @@ export async function stageFiles(selection: Selection, progress: Progress, rende
       const chosen = included(s);
       if (chosen.length) lists.push([s, chosen]);
     } else {
-      const raw = uploads.get(s.kind) || [],
-        byPath = new Map(uploadPaths(raw).map((path, i) => [path, raw[i]]));
-      const chosen = included(s)
-        .map((m) => {
-          const d = s.staged_digests?.[m.path] || s.files?.find((f) => f.path === m.path)?.staged;
-          return d
-            ? { path: m.path, size: 0, alreadyStaged: d }
-            : byPath.has(m.path)
-              ? { path: m.path, size: m.size, file: byPath.get(m.path) }
-              : null;
-        })
-        .filter((item) => item !== null);
+      const byPath = uploadsByPath(uploads.get(s.kind) ?? []);
+      const chosen = included(s).map(({ path, size }) => {
+        const alreadyStaged = s.staged_digests?.[path] || s.files?.find((f) => f.path === path)?.staged;
+        if (alreadyStaged) return { path, size: 0, alreadyStaged };
+        const file = byPath.get(path);
+        if (!file || file.size !== size)
+          throw new Error(globalThis.t.text("workbench.context-onboarding.last-time-s-materials-can-t-be-reused"));
+        return { path, size, file };
+      });
       if (chosen.length) lists.push([s, chosen]);
     }
   }

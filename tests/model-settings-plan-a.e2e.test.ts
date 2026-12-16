@@ -187,6 +187,22 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   const select = "document.querySelector('[data-model-fallback-choice]')";
   const enabled = select + "?.disabled === false";
   await waitFor(enabled);
+  const refresh = async () => {
+    await evaluate(`window.previousChoice = ${select}`);
+    await click("[data-model-refresh]");
+    await waitFor("!previousChoice.isConnected && " + enabled);
+  };
+  await evaluate(`(() => {
+    const request = window.fetch;
+    window.fallbackWrites = 0;
+    window.fetch = (url, init) => {
+      if (init?.method === 'POST' && new URL(url, location.href).pathname === '/api/assistant/preferences'
+        && JSON.parse(init.body).key === 'model.fallback_selection') fallbackWrites++;
+      return request(url, init);
+    };
+  })()`);
+  await refresh();
+  await refresh();
   const choose = (index: number) => evaluate(`(() => {
     const pick = ${select};
     pick.selectedIndex = ${index};
@@ -200,12 +216,16 @@ test("备用模型只在确认后保存接收地址，设置重读后能看到�
   await click('[data-model-fallback-confirm] [value="cancel"]');
   await waitFor(select + ".selectedIndex === 0");
   assert.deepEqual(await saved(), {});
+  assert.equal(await evaluate("fallbackWrites"), 0);
   await choose(1);
   await click('[data-model-fallback-confirm] [value="confirm"]');
   await waitFor("!document.querySelector('[data-model-fallback-confirm]').open && " + enabled);
   await waitFor(`(async () => (await (await fetch('/api/assistant/preferences')).json()).values
     .some(item => item.key === 'model.fallback_selection' && item.value.model_id === 'backup'))()`);
   assert.deepEqual(await saved(), { provider_id: "stand-in", model_id: "backup", confirmed_origin: receiver });
+  assert.equal(await evaluate("fallbackWrites"), 1, "one confirmation issues one write after repeated partial refreshes");
+  await refresh();
+  assert.equal(await evaluate(select + ".selectedIndex"), 1);
   assert.equal(await evaluate(`(async () => { const before = ${select}; await molisWorkRereadSettings(before); return !before.isConnected; })()`), true);
   await waitFor(enabled + " && " + select + ".selectedIndex === 1");
   await choose(0);

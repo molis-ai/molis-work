@@ -310,7 +310,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
         { encoding: "utf8" },
       );
     // 48-1 BL-plugin-cli-dev-uncoded-errors: each refusal that is not the Manifest names its own code, not plugin.manifest_invalid.
-    const refusal = (run: ReturnType<typeof dev>) => JSON.parse(run.stderr) as { developed: boolean; code: string; message: string; details?: Record<string, unknown> };
+    const refusal = (run: ReturnType<typeof dev>) => JSON.parse(run.stderr) as { developed: boolean; code: string; message: string; text_key?: string; details?: Record<string, unknown> };
     const ordinary = join(directory, "ordinary-project");
     mkdirSync(ordinary);
     writeFileSync(join(ordinary, "user-data.txt"), "keep me");
@@ -319,7 +319,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     assert.equal(refusedDirectory.stdout, "");
     assert.equal(refusal(refusedDirectory).code, "host.plugin_development_directory_occupied");
     assert.equal(refusal(refusedDirectory).details?.state_directory, ordinary, "details.state_directory is serialized to stderr JSON");
-    assert.match(refusal(refusedDirectory).message, /非空的普通目录/);
+    assert.equal(refusal(refusedDirectory).text_key, "workbench.local.error.development-occupied");
     assert.deepEqual(readdirSync(ordinary), ["user-data.txt"]);
     assert.equal(readFileSync(join(ordinary, "user-data.txt"), "utf8"), "keep me");
     for (const [label, rawMarker] of [["corrupt-json", "{corrupt"], ["null-marker", "null"], ["array-marker", "[]"]] as const) {
@@ -329,6 +329,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       const badMarker = dev(badMarkerDir);
       assert.equal(badMarker.status, 1, badMarker.stderr);
       assert.equal(refusal(badMarker).code, "host.plugin_development_directory_unsupported", label);
+      assert.equal(refusal(badMarker).text_key, "workbench.local.error.development-unsupported", label);
       assert.equal(refusal(badMarker).details?.state_directory, badMarkerDir, label);
     }
     const devUncodedStderr: string[] = [];

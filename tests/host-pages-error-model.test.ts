@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
@@ -307,7 +308,7 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed" }]);
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: pageText("zh")("workbench.http.request-could-not-be-completed-please-try-again"), code: "actions.execution_failed", text_key: "workbench.http.request-could-not-be-completed-please-try-again" }]);
 });
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).

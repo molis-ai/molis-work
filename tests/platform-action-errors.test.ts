@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { createMcpClientProof } from "@molis-ai/molis-work-app-local-host";
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
@@ -85,7 +86,7 @@ test("W3-02-G1-03/04 real platform routes reject JSON and UTF-8 byte overflow be
   for (const path of ["/api/home/dock-judgment", "/api/search/query", "/api/placement/move", "/api/contextual/cancel"]) {
     const malformed = await post(path, "{");
     assert.equal(malformed.status, 400, path);
-    assert.deepEqual(await malformed.json(), { error: "请求不是有效 JSON", code: "actions.input_invalid" });
+    assert.deepEqual(await malformed.json(), { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" });
     const large = await post(path, aboveLimit);
     assert.equal(large.status, 413, path);
     const refused = await large.json() as { code: string; details: { max_bytes: number } };

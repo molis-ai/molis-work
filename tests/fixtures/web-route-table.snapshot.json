@@ -24,42 +24,50 @@
   "GET /api": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/no-such-route": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /no-such-page (page)": {
     "status": 404,
     "type": "application/json",
-    "error": "找不到这个 Molis Work 项目"
+    "code": "actions.missing",
+    "text_key": "workbench.request.that-molis-work-project-was-not-found"
   },
   "GET /plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 404,
     "type": "application/json",
-    "error": "找不到这个 Molis Work 项目"
+    "code": "actions.missing",
+    "text_key": "workbench.request.that-molis-work-project-was-not-found"
   },
   "GET /plugins/no-such-plugin (page)": {
     "status": 404,
     "type": "application/json",
-    "error": "找不到这个 Molis Work 项目"
+    "code": "actions.missing",
+    "text_key": "workbench.request.that-molis-work-project-was-not-found"
   },
   "GET /api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/plugins/no-such-plugin/x": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /functions (page)": {
     "status": 404,
     "type": "application/json",
-    "error": "找不到这个 Molis Work 项目"
+    "code": "actions.missing",
+    "text_key": "workbench.request.that-molis-work-project-was-not-found"
   },
   "GET /settings (page)": {
     "status": 302,
@@ -84,12 +92,14 @@
   "GET /api/agent-definitions/": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/agent-definitions/no-such-definition": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/agent-definitions/prompts": {
     "status": 200,
@@ -101,7 +111,8 @@
   "GET /api/memory/": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/memory/overview": {
     "status": 200,
@@ -128,12 +139,14 @@
   "GET /api/memory/items": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/assistant/": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/assistant/works": {
     "status": 200,
@@ -166,7 +179,8 @@
   "GET /api/side/files/raw": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/agent/reviews": {
     "status": 200,
@@ -186,7 +200,8 @@
   "GET /api/projects": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/search/status": {
     "status": 200,
@@ -236,12 +251,14 @@
   "GET /api/board": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "GET /api/board (no token)": {
     "status": 400,
     "type": "application/json",
-    "error": "请先选择一个 Molis Work 项目"
+    "code": "actions.project_required",
+    "text_key": "workbench.project-navigation.choose-molis-work-project-first"
   },
   "POST /api/assistant/works (no token)": {
     "status": 403,
@@ -257,13 +274,13 @@
     "status": 404,
     "type": "application/json",
     "code": "catalog.project_not_found",
-    "error": "找不到这个 Molis Work 项目"
+    "text_key": "workbench.request.that-molis-work-project-was-not-found"
   },
   "GET /projects/no-such-project/ (page)": {
     "status": 404,
     "type": "application/json",
     "code": "catalog.project_not_found",
-    "error": "找不到这个 Molis Work 项目"
+    "text_key": "workbench.request.that-molis-work-project-was-not-found"
   },
   "GET <project>/ (page)": {
     "status": 200,
@@ -288,7 +305,8 @@
   "GET <project>/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/project-settings/directories": {
     "status": 200,
@@ -310,7 +328,8 @@
   "GET <project>/api/project-settings/workspaces": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/project-settings/write-checkers": {
     "status": 200,
@@ -358,17 +377,19 @@
     "status": 403,
     "type": "application/json",
     "code": "actions.plugin_disabled",
-    "error": "此项目未启用该插件"
+    "text_key": "common.error.plugin-disabled"
   },
   "GET <project>/api/plugins/3a68cbf8-7236-4525-bc61-9b9723ec1914/x": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/x": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/sessions (page)": {
     "status": 302,
@@ -383,7 +404,8 @@
   "GET <project>/api/sessions": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/settings/general (page)": {
     "status": 200,
@@ -547,12 +569,14 @@
   "GET <project>/api/pages": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "POST <project>/api/pages/import/preview": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/94020ba8-1177-4976-a21a-f2ee58b702e2/pages": {
     "status": 200,
@@ -577,12 +601,14 @@
   "GET <project>/api/dataset": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/dataset/no-such": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/2c190cf4-acdf-4090-b805-ddfbc6327da3/datasets": {
     "status": 200,
@@ -603,7 +629,8 @@
   "GET <project>/api/images": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94/jobs": {
     "status": 200,
@@ -625,7 +652,8 @@
   "GET <project>/api/ppt": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/a1be8c16-c50b-45ea-9235-3bc9a4df9e89/ppt": {
     "status": 200,
@@ -646,12 +674,14 @@
   "GET <project>/api/jelly": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/180d8725-84a4-4575-b313-1b2bc156db5b/": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items": {
     "status": 200,
@@ -689,7 +719,8 @@
   "GET <project>/api/shelf": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/platform/shelf/": {
     "status": 200,
@@ -711,12 +742,14 @@
   "GET <project>/api/memory/": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/memory/items": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/memory/overview": {
     "status": 200,
@@ -744,12 +777,14 @@
   "GET <project>/api/agent-definitions/prompts": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/assistant/": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/assistant/works": {
     "status": 200,
@@ -776,7 +811,8 @@
   "GET <project>/api/workflows": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/738c293f-f4f6-4752-9526-2580d65c2ae4/workflows": {
     "status": 200,
@@ -820,7 +856,8 @@
   "GET <project>/api/home/actions/choices": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/list": {
     "status": 200,
@@ -836,13 +873,14 @@
   "GET <project>/api/feed": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/04e96c4f-993a-405f-8b01-d65d1b47ef51/snapshot": {
     "status": 403,
     "type": "application/json",
     "code": "actions.plugin_disabled",
-    "error": "此项目未启用该插件"
+    "text_key": "common.error.plugin-disabled"
   },
   "GET <project>/api/stage/04e96c4f-993a-405f-8b01-d65d1b47ef51": {
     "status": 403,
@@ -853,42 +891,50 @@
   "GET <project>/api/panels": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/panels/no-such-panel": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/goals/no-such-goal/panels": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "POST <project>/api/goals/no-such-goal/panels": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "POST <project>/api/panels/no-such-panel/reopen": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/home/events": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/project-references/no-such": {
     "status": 409,
@@ -899,7 +945,8 @@
   "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "POST <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals": {
     "status": 400,
@@ -927,17 +974,20 @@
   "GET <project>/goals/no-such-goal (page)": {
     "status": 404,
     "type": "application/json",
-    "error": "找不到这个 Goal: no-such-goal"
+    "code": "actions.missing",
+    "text_key": "workbench.web.error.content-missing"
   },
   "GET <project>/api/no-such-route": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "POST <project>/api/no-such-route": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/no-such-page (page)": {
     "status": 302,
@@ -947,12 +997,14 @@
   "GET <project>/no-such-page": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/assets/no-such.css (page)": {
     "status": 404,
     "type": "application/json",
-    "error": "页面或接口不存在"
+    "code": "actions.missing",
+    "text_key": "workbench.project-platform-routes.page-api-not-found"
   },
   "GET <project>/api/board (no token)": {
     "status": 200,
@@ -977,7 +1029,7 @@
     "status": 404,
     "type": "application/json",
     "code": "actions.missing",
-    "error": "找不到这项内容，可能已被删除或移动。"
+    "text_key": "common.error.not-found"
   },
   "GET <missing>/ (page)": {
     "status": 404,

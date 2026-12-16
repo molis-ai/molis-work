@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -15,7 +16,7 @@ import { pageText } from "./fixtures/page-text.js";
 // specs/archive/repository-anti-corruption W5-07: handleMolisWorkWebRequest became an ordered route table. What the table must keep is which
 // handler answers each address, in the same order, and what falls through to the 404s. This asks the public web server (the same
 // local control guard in front) a fixed list of requests and pins what comes back: status, content type, redirect, and the JSON
-// error code and message (or its dictionary key), the top-level keys, or an HTML page's title. The snapshot was written on main before the refactor
+// error code and words (or their dictionary key), the top-level keys, or an HTML page's title. The snapshot was written on main before the refactor
 // (MOLIS_WORK_UPDATE_ROUTE_SNAPSHOT=1) and the refactor passes it unchanged.
 
 const SNAPSHOT = fileURLToPath(new URL("./fixtures/web-route-table.snapshot.json", import.meta.url));
@@ -195,11 +196,15 @@ async function fingerprint(response: Response, scrub: (text: string) => string, 
     if (body && typeof body === "object" && !Array.isArray(body)) {
       const record = body as Record<string, unknown>;
       if (typeof record.code === "string") out.code = record.code;
-      if (refusalOwner) {
-        assert.ok(typeof record.text_key === "string");
-        assert.equal(record.error, pageText("zh", refusalOwner)(record.text_key));
-        out.text_key = record.text_key;
-      } else if (typeof record.error === "string") out.error = scrub(record.error);
+      if (typeof record.error === "string") {
+        if (refusalOwner && typeof record.text_key === "string") {
+          assert.equal(record.error, pageText("zh", refusalOwner)(record.text_key));
+          out.text_key = record.text_key;
+        } else if (typeof record.text_key === "string" && !record.text_args) {
+          assert.equal(record.error, pageText("zh")(record.text_key));
+          out.text_key = record.text_key;
+        } else out.error = scrub(record.error);
+      }
       else out.keys = Object.keys(record).sort();
     } else out.json = Array.isArray(body) ? "array" : typeof body;
   } else if (type.includes("html")) {
@@ -280,10 +285,10 @@ test("W5-07: every address reaches the same handler, in the same order, and the 
 });
 
 test("RAC-2561 decision 77 retired panel, Goals terminal and object work-terminal routes are gone", () => {
-  const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; error?: string }>;
+  const routes = JSON.parse(readFileSync(SNAPSHOT, "utf8")) as Record<string, { status: number; code?: string; text_key?: string }>;
   const gone = ["GET <project>/api/panels", "GET <project>/api/panels/no-such-panel", "GET <project>/api/goals/no-such-goal/panels",
     "POST <project>/api/goals/no-such-goal/panels", "POST <project>/api/panels/no-such-panel/reopen",
     "GET <project>/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/no-such-goal/terminals",
     "GET <project>/api/work-terminals/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goal/no-such-goal"];
-  for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.error], [key, 404, "页面或接口不存在"]);
+  for (const key of gone) assert.deepEqual([key, routes[key]?.status, routes[key]?.code, routes[key]?.text_key], [key, 404, "actions.missing", "workbench.project-platform-routes.page-api-not-found"]);
 });

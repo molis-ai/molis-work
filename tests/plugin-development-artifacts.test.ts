@@ -230,8 +230,8 @@ test("W3-07-6-01: nonempty and unsupported development state are refused before 
     mkdirSync(join(plugin, "node_modules/@molis-ai"), { recursive: true });
     symlinkSync(join(root, "packages/plugin-sdk"), join(plugin, "node_modules/@molis-ai/molis-work-plugin-sdk"), "dir");
     const input = { directory: plugin, grants: [] };
-    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: ordinary }), /非空的普通目录/);
-    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: marked }), /不是受支持/);
+    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: ordinary }), { code: "host.plugin_development_directory_occupied", text_key: "workbench.local.error.development-occupied", details: { state_directory: ordinary } });
+    await assert.rejects(runLocalPluginDevelopment({ ...input, state_directory: marked }), { code: "host.plugin_development_directory_unsupported", text_key: "workbench.local.error.development-unsupported", details: { state_directory: marked } });
     assert.equal(readFileSync(join(ordinary, "keep.txt"), "utf8"), "preserve this ordinary directory");
     assert.equal(existsSync(join(ordinary, "development.db")), false); assert.equal(existsSync(join(marked, "development.db")), false);
     // The valid-state case goes on to open the Host and may load the plugin, so it gets the entrypoint.

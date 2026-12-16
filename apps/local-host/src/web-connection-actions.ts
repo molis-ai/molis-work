@@ -1,9 +1,9 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { connectorManagementActions } from "./connectors/actions.js";
 import { connectorUsagesAction } from "./connectors/actions.js";
 import { connectorUsagesSwitchAction } from "./connectors/actions.js";
-import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson as json } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebRefusal, sendLocalWebJson as json, writeLocalJson } from "./web-http.js";
 
 /**
  * Settings checks use the common owner action for both Home and project connections. Where a connection is used, and moving those uses
@@ -29,8 +29,9 @@ export async function handleConnectionActionsHttp(request: IncomingMessage, resp
     }
     else if (request.method === "GET" && !match[2] || request.method === "POST" && match[2] === "preview") {
       const connection = (await actions.invoke(connectorManagementActions.list, {})).connections.find(row => row.connection_id === connection_id);
-      json(response, connection ? 200 : 404, connection ? { connection, ...(connection.source === "project_mcp" ? { tools: connection.tools } : {}) } : { error: "没有这条项目 MCP 连接" });
-    } else json(response, 405, { error: "不支持的连接操作" });
+      if (!connection) throw new ActionError("actions.missing", "Project MCP connection not found", { text_key: "workbench.web.error.connection-missing" });
+      json(response, 200, { connection, ...(connection.source === "project_mcp" ? { tools: connection.tools } : {}) });
+    } else writeLocalJson(response, 405, { error: "Method not allowed" });
   } catch (error) { sendLocalWebRefusal(response, error); }
   return true;
 }

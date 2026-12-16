@@ -131,7 +131,7 @@ test("a request body that is too large answers 413 and one that is not JSON answ
     const large = await raw(JSON.stringify({ padding: " ".repeat(BODY_LIMIT[owner] + 100_000) }));
     assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: BODY_LIMIT[owner] }]);
     const broken = await raw("{not json");
-    assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
+    assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
   }
 });
 

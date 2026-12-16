@@ -20,7 +20,7 @@ import type {LocalWebCatalogRunner} from './web-project-settings.js';
 /** Project facts are owned by Projects, not by Goals or a synthetic plugin. No discovery or network side effects. */
 export function createPersonalCatalogRegistration(home:string,spaceId:string,userId:string,authorize:()=>void,withCatalog:LocalWebCatalogRunner,lifecycle?:CatalogSyncLifecycle):SyncRegistration {
   authorize();const space=ensureStorageSpace(home);
-  if(space.kind==='local'||space.spaceId!==spaceId||space.kind==='personal'&&space.ownerUserId!==userId)throw new ActionError('catalog.sync_project_scope','catalog.sync_project_scope',{kind:'forbidden'});
+  if(space.kind==='local'||space.spaceId!==spaceId||space.kind==='personal'&&space.ownerUserId!==userId)throw new ActionError('catalog.sync_project_scope','Project catalog sync space mismatch', { kind:'forbidden', text_key: 'common.error.forbidden' });
   const selection=projectCatalogSyncSelection;
   const team=space.kind==='team';
   const namespace=syncNamespace(selection),options={spaceId,authorize,excludedProjectIds:[PERSONAL_SPACE_PROJECT_ID],team};let available=true;
@@ -37,7 +37,7 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
     }else pluginPagesFor(home).events.directory(projectId);
   };
   const withReplica=<T>(run:(replica:SqliteReplica)=>T)=>{
-    authorize();if(!available)throw catalogErrors.sync_catalog_unavailable('catalog.sync_catalog_unavailable');
+    authorize();if(!available)throw catalogErrors.sync_catalog_unavailable('Project catalog sync unavailable', { key: 'workbench.sync-error.catalog-unavailable' });
     return withProjectCatalogReplica(home,authorize,protection,run,admission.authorizeLifecycle,team?(id,before,after)=>{
       void followCatalog(id,before,after).catch(error=>hostLog.warn('projects','team_catalog_refresh_failed',error,{project_id:id}));
     }:undefined);
@@ -70,13 +70,13 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
       check();
       validateProjectSyncKey(event.key,options);
       if(event.value!==null||!Number.isSafeInteger(serverPurgedAt)||serverPurgedAt<=0){
-        throw catalogErrors.project_storage_invalid('缺少服务端过期或永久清理凭据，本机原件已保留');
+        throw catalogErrors.project_storage_invalid('Missing remote purge receipt', { key: 'workbench.personal.error.purge-unconfirmed' });
       }
       const projectId=event.key;
       const idempotencyKey=`sync-purge:${spaceId}:${projectId}:${event.revision}:${serverPurgedAt}`;
       const currentHead=withReplica(replica=>replica.head(projectId));
       if(event.revision<currentHead){
-        throw catalogErrors.project_storage_invalid('服务端项目清理版本早于本机已接收版本，原件已保留');
+        throw catalogErrors.project_storage_invalid('Stale remote purge revision', { key: 'workbench.personal.error.purge-unconfirmed' });
       }
       const state=await withCatalog({homeDirectory:home},catalog=>{
         check();
@@ -93,7 +93,7 @@ export function createPersonalCatalogRegistration(home:string,spaceId:string,use
       });
       check();
       if(state==='skip')return false;
-      if(!lifecycle)throw catalogErrors.project_storage_invalid('项目生命周期服务尚未接入，原件已保留');
+      if(!lifecycle)throw catalogErrors.project_storage_invalid('Project lifecycle service missing', { key: 'workbench.personal.error.purge-unconfirmed' });
       const catalogOwner:SyncRegistration={selection,title:projectCatalogTitle(),available:()=>available,refresh:async()=>{},prepare:async()=>{},withReplica};
       const result=await lifecycle.service.finalizeExpiredPersonalProject(
         home,

@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
@@ -9,7 +10,7 @@ import type { PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
 import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT, selectChevronSvg } from "@molis-ai/molis-work-design-system";
 import { appearanceSheet } from "./appearance-sheet.js";
 import { tightenServedJs, tightenServedCss } from "./served-page-text.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 
 type LanguageAsset = NonNullable<ReturnType<typeof workbenchLanguageResource>>;
@@ -103,7 +104,7 @@ export function createLocalWebAssets(ports: {
   function servePtyClient(request: IncomingMessage, response: ServerResponse): boolean {
     const filePath = ptyClientFilePath();
     if (!fs.existsSync(filePath)) {
-      sendJson(response, 404, { error: "desktop pty client missing" });
+      sendLocalWebRefusal(response, new ActionError("actions.missing", "Desktop PTY client missing", { text_key: "common.error.not-found" }));
       return true;
     }
     const body = fs.readFileSync(filePath);
@@ -220,7 +221,7 @@ export function createLocalWebAssets(ports: {
     }
     // A compaction that failed, or a send that threw, answers this request; the failed compaction is not kept (above).
     if (asset instanceof Promise) return asset.then(ready => sendAsset(request, response, ready)).catch((error: unknown) => {
-      if (!response.headersSent) sendJson(response, 500, { error: "页面资源暂时无法生成，请刷新重试" });
+      if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.assets" }));
       else response.destroy(error instanceof Error ? error : undefined);
       return true as const;
     });

@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { effectivePluginManifests } from "./effective-plugin-manifests.js";
 import { WebSessions, webPageToken, webRequestAuthenticated, withWebSessionRequest } from "./web-sessions.js";
 import { localEnvironmentName } from "./active-release-profile.js";
@@ -26,8 +27,8 @@ import { createMolisWorkLocalHost, molisWorkHostProjectReference } from "./proje
 import { RuntimeIntegrationService } from "./installer/runtime-integration.js";
 import { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import { resolveWebControlToken, sendWebHealth } from "./web-control-token.js";
-import { sendUnhandledWebError, authorizeLocalWebRequest, finalizeLocalMutation, isTopLevelNavigation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHeader, sendLocalWebJson, type LocalMutationState } from "./web-http.js";
-import { readErrorWord } from "./ui-error-words.js";
+import { sendUnhandledWebError, authorizeLocalWebRequest, finalizeLocalMutation, isTopLevelNavigation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHeader, type LocalMutationState, sendLocalWebRefusal } from "./web-http.js";
+import { hostErrors } from "./host-errors.js";
 import { platformPartUrl } from "./platform-part-routes.js";
 import type { MolisWorkWebViewCache } from "./web-view.js";
 import { activePtyCount, attachMolisWorkPtySocket } from "./pty-socket.js";
@@ -68,7 +69,7 @@ function loopbackWebOrigin(server: http.Server): string {
 /** The native terminal, attached once the server exists; a Character launch made before that is refused. */
 function nativeTerminal() {
   const terminal = { host: null as MolisWorkPtyHost | null, spawn: (request: PtySpawnRequest): PtySpawnResult => {
-    if (!terminal.host) throw new Error("原生终端尚未接通");
+    if (!terminal.host) throw new Error("Native terminal not connected");
     return terminal.host.spawn(request);
   } };
   return terminal;
@@ -126,7 +127,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
     // Explicit single-database mode predates project installation records. Its
     // configured board is the authority; other project callers still use catalog policy.
     const teamWriteRefusal = (action: object) => serverOptions.teamReadOnly?.() && !("operation" in action && action.operation === "query")
-      ? { available: false as const, kind: "conflict" as const, code: "TEAM_SYNC_READ_ONLY", reason: readErrorWord("common.error.sync-read-only") }
+      ? { available: false as const, kind: "conflict" as const, code: "TEAM_SYNC_READ_ONLY", reason: "Team sync is read-only", text_key: "common.error.sync-read-only" }
       : undefined;
     const actionAvailability = Object.assign((...args: Parameters<typeof catalogAvailability>) => {
       const [caller, action] = args;
@@ -191,7 +192,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       if (!requested) {
         if (!refuseForeignRequest(request, response)) {
           runWithLocale(resolveWebLocale(request.headers.cookie, request.headers["accept-language"]), () =>
-            sendLocalWebJson(response, 400, { code: "host.request_path_invalid", error: readErrorWord("common.error.invalid") }),
+            sendLocalWebRefusal(response, hostErrors.request_path_invalid("Invalid local request target", { key: "common.error.invalid" })),
           );
         }
         return;
@@ -204,7 +205,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
         if (refuseForeignRequest(request, response)) return;
         if (routed === null) {
           const requestLocale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
-          sendLocalWebJson(response, 404, { error: readErrorWord("common.error.endpoint-not-found", requestLocale) }, requestLocale);
+          runWithLocale(requestLocale, () => sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown platform route", { text_key: "common.error.endpoint-not-found" })));
           return;
         }
         // Whatever reads the request itself further in (a POST's own path, the idempotency key's scope) sees the same inner address.
@@ -238,7 +239,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
             credentialHome: serverOptions.mcpCredentialHomeDirectory ?? storageHome, accountCurrent: serverOptions.assertAccountCurrent,
             deletion: webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost }) })) return;
           if (serveWorkbenchAsset(request, response, url.pathname, id => effectivePluginManifests(undefined, storageHome).some(manifest => manifest.plugin_uuid === id))) return;
-          if (!pty.host) throw new Error("终端宿主尚未就绪");
+          if (!pty.host) throw new Error("Terminal host not ready");
           await handleMolisWorkWebRequest(
             request,
             response,
@@ -283,7 +284,7 @@ export function createLocalWebCoreFactory(platform: LocalWebPlatform) {
       projectTitle: async projectId => withCatalog({ homeDirectory: storageHome }, catalog => projectOrNull(catalog, projectId)?.display_name ?? null), pages: installedPagesPort(withCatalog, storageHome) }).service;
     attachWebAssistant(server, storageHome, assistant, agents, appearance.locale.lastUsed);
     if (!fixture && catalogAccess) finishLeftOverDeletions(server, storageHome, catalogAccess, periodic, serverOptions.deletionSweepMs);
-    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('同步项目目录尚未就绪');return catalogAccess.read(operation);}), {
+    return Object.assign(runtimeSyncSurface(server, storageHome, localHost, withCatalog, operation=>{if(!catalogAccess)throw new Error('Sync project catalog not ready');return catalogAccess.read(operation);}), {
       matchesNativeAccountCallback: account.matchesNativeCallback, activeWorkCount,
       storageOwner: () => assertCurrentHomeStorageOwner(localHost, storageHome),
       projectSyncLifecycle: new ProjectDeletionService(withCatalog, webProjectDeletionPorts({ isPanelAlive: panelId => pty.host?.alive(panelId) ?? false, webViewCache, localHost })),

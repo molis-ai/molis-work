@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -144,27 +145,32 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   const projectOrigin = `${origin}/projects/${encodeURIComponent(DEMO_PROJECT_ID)}`;
   const fetchProject = (path: string, init?: RequestInit) => globalThis.fetch(path.startsWith(origin) ? projectOrigin + path.slice(origin.length) : path, init);
   // A missing Goal's document answers Goals' own code, so the page tells it apart from other 404s (PG094-09).
-  const cases: [string, number, string | { error: string; code: string } | null][] = [
+  const words = pageText("zh");
+  const invalid = { code: "actions.input_invalid", text_key: "common.error.invalid" };
+  const missing = { code: "actions.missing", text_key: "workbench.web.error.content-missing" };
+  const unknownRoute = { code: "actions.missing", text_key: "workbench.project-platform-routes.page-api-not-found" };
+  const unknownPage = { code: "actions.missing", text_key: "workbench.project-navigation.page-not-found" };
+  const cases: [string, number, { code: string; text_key: string } | null][] = [
     ["/api/board/refresh", 200, null], ["/api/board/momentum", 200, null],
-    ["/api/board/refresh?view=bad", 400, words("goals.error.goal-view")],
-    ["/api/board/momentum?view=trash", 400, words("goals.error.progress-view")],
+    ["/api/board/refresh?view=bad", 400, invalid],
+    ["/api/board/momentum?view=trash", 400, invalid],
     ["/api/goals/V1/document", 200, null],
-    ["/api/goals/%/document?view=bad", 404, "页面内容不存在"],
-    ["/api/goals/V1/document?view=", 400, words("goals.error.goal-view")],
-    ["/api/goals/missing/document", 404, { error: words("goals.error.not-found"), code: "goals.not_found" }],
+    ["/api/goals/%/document?view=bad", 404, missing],
+    ["/api/goals/V1/document?view=", 400, invalid],
+    ["/api/goals/missing/document", 404, { ...missing, code: "goals.not_found" }],
     ["/api/goals/V1/document?offset=-1", 200, null],
     // Outside a project there is no Goals instance to ask since batch 41 (its Home half went with the method library), so the Host's
     // own 404 answers instead of the plugin's.
-    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/records", 404, "页面或接口不存在"],
-    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/quick-record", 404, "页面或接口不存在"],
-    ["/api/goals/V1/panels/completion", 404, "页面或接口不存在"],
-    ["/goals/%", 404, "页面不存在"], ["/archive/goals/%", 404, "页面不存在"],
-    ["/trash/goals/%", 404, "页面不存在"], ["/goals/missing", 404, words("goals.error.not-found")],
+    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/records", 404, unknownRoute],
+    ["/api/plugins/1bb0edb2-133e-4ec8-a8aa-f6461b1ba891/goals/V1/quick-record", 404, unknownRoute],
+    ["/api/goals/V1/panels/completion", 404, unknownRoute],
+    ["/goals/%", 404, unknownPage], ["/archive/goals/%", 404, unknownPage],
+    ["/trash/goals/%", 404, unknownPage], ["/goals/missing", 404, missing],
   ];
   for (const [path, expected, error] of cases) {
     const response = await fetchProject(origin + path);
     assert.equal(response.status, expected, path);
-    if (error) assert.deepEqual(await response.json(), typeof error === "string" ? { error } : error, path);
+    if (error) assert.deepEqual(await response.json(), { ...error, error: words(error.text_key) }, path);
     else {
       assert.match(response.headers.get("content-type") ?? "", /text\/html/);
       assert.equal(response.headers.get("cache-control"), "no-store");
@@ -225,7 +231,7 @@ test("Goal document HTTP routes retain bad-encoding, collection, offset, missing
   assert.equal((await fetchProject(origin + "/decisions")).status, 404, "the Goal-era /decisions page is gone");
   const wrongCollection = await fetchProject(origin + "/trash/goals/CORE");
   assert.equal(wrongCollection.status, 404);
-  assert.deepEqual(await wrongCollection.json(), { error: words("goals.error.not-found") });
+  assert.deepEqual(await wrongCollection.json(), { ...missing, error: words(missing.text_key) });
   assert.deepEqual(await (await fetchProject(origin + "/api/board")).json(), beforeReads);
   const empty = await served.createProject("Refresh without a selection", [builtinPluginUuid("goals")]);
   const emptyOrigin = `${origin}/projects/${empty.project_id}`;

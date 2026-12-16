@@ -288,10 +288,11 @@ test("a Runtime route answers through the SDK: 400 for a body that is not JSON, 
   // Todo is a partition plugin since batch 108: its route is the personal space's.
   const items = `/projects/${(await f.personal([builtinPluginUuid("todo")])).project_id}/api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/items`;
   const notJson = await request(items, { method: "POST", raw: "{not json" });
-  const notJsonBody = await notJson.json() as { code: string; error: string };
-  assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.error], [400, "actions.input_invalid", "请求不是有效 JSON"]);
+  const notJsonBody = await notJson.json() as { code: string; text_key: string };
+  assert.deepEqual([notJson.status, notJsonBody.code, notJsonBody.text_key], [400, "actions.input_invalid", "common.error.invalid"]);
   const tooLarge = await request(items, { method: "POST", raw: JSON.stringify({ padding: " ".repeat(1_100_000) }) });
-  const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number } };
+  const tooLargeBody = await tooLarge.json() as { code: string; details: { max_bytes: number }; text_key: string; text_args: { limit: number } };
+  assert.deepEqual([tooLargeBody.text_key, tooLargeBody.text_args], ["workbench.http.error.request-too-large", { limit: 1_000_000 }]);
   assert.deepEqual([tooLarge.status, tooLargeBody.code, tooLargeBody.details], [413, "actions.input_too_large", { max_bytes: 1_000_000 }]);
 });
 

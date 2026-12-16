@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { FEED_API, handleFeedTestHttp } from "./fixtures/feed-http.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { handleInboxTestHttp } from "./fixtures/inbox-http.js";
@@ -163,13 +164,13 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   for (const owner of ["feed", "inbox", "schedule"] as const) {
     const edge = await failingEdge(owner);
     // Feed's routes are the Runtime's like the others' (FI-7), so its uncoded failures are hidden behind the same sentence.
-    const hidden = "这次没能完成，请稍后再试。";
+    const hidden = { error: pageText("zh")("common.error.internal"), code: "actions.execution_failed", text_key: "common.error.internal" };
     try {
-      assert.deepEqual(await edge.fail(new Error("boom")), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: a plain Error`);
-      assert.deepEqual(await edge.fail(Object.assign(new Error("没有这个文件"), { code: "ENOENT" })), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: a system error code`);
+      assert.deepEqual(await edge.fail(new Error("boom")), { status: 500, body: hidden }, `${owner}: a plain Error`);
+      assert.deepEqual(await edge.fail(Object.assign(new Error("没有这个文件"), { code: "ENOENT" })), { status: 500, body: hidden }, `${owner}: a system error code`);
       // The names the three owners used before are not codes of ours any more: a stray one is a bug, not a caller's mistake.
-      assert.deepEqual(await edge.fail(Object.assign(new Error("找不到"), { code: "feed_item_not_found" })), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: an old snake code`);
-      assert.deepEqual(await edge.fail("a thrown string"), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: not an Error`);
+      assert.deepEqual(await edge.fail(Object.assign(new Error("找不到"), { code: "feed_item_not_found" })), { status: 500, body: hidden }, `${owner}: an old snake code`);
+      assert.deepEqual(await edge.fail("a thrown string"), { status: 500, body: hidden }, `${owner}: not an Error`);
     } finally { await edge.close(); }
   }
 });
@@ -183,7 +184,7 @@ test("a request body that is too large answers 413 and one that is not JSON answ
       const large = await edge.body(JSON.stringify({ padding: " ".repeat(356_000) }));
       assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: 256 * 1024 }]);
       const broken = await edge.body("{not json");
-      assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
+      assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
     } finally { await edge.close(); }
   }
 });

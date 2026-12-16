@@ -435,7 +435,8 @@ test("PF-A04 ASC-53 上次检查跟着供应商走：保存时的检查记下来
       assert.equal(tested.status, 400);
       // The manual test says what a save would say, in words, not the provider's raw error.
       const testedText = await tested.text();
-      assert.match(testedText, /服务拒绝了这个 API Key（401）/);
+      const refusal = JSON.parse(testedText);
+      assert.deepEqual([refusal.code, refusal.text_key], ["model_provider.key_rejected", "common.error.model-auth"]);
       assert.doesNotMatch(testedText, /MODEL_HTTP_ERROR|provider rejected/);
       const listed = await providers();
       const failed = listed.health.find(entry => entry.provider_id === "q")?.last_check;

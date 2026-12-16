@@ -113,10 +113,10 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
   };
   const assertSubjectFits = async (subject: HomeSubject, caller: ActionCallContext) => {
     const value = binding();
-    if (!value?.enabled) throw new ActionError("actions.binding_missing", "未找到启用的首页判断规则");
+    if (!value?.enabled) throw new ActionError("actions.binding_missing", "No home judgment rule is enabled", { text_key: "workbench.home.error.rule-missing" });
     const fn = await exactActionView(services.actions, caller, value.function);
-    if (!fn?.availability.available) throw new ActionError("actions.binding_changed", "首页判断规则当前不可用");
-    if (fn.action.subject_kinds.length && !fn.action.subject_kinds.includes(subject.kind)) throw new ActionError("actions.subject_incompatible", "所选首页判断规则不适用于此类事项");
+    if (!fn?.availability.available) throw new ActionError("actions.binding_changed", "Home judgment function unavailable", { text_key: "workbench.home.error.rule-unavailable" });
+    if (fn.action.subject_kinds.length && !fn.action.subject_kinds.includes(subject.kind)) throw new ActionError("actions.subject_incompatible", "Home rule does not accept this subject kind", { text_key: "workbench.home.error.rule-incompatible" });
     return fn;
   };
   // The Dock's options are the contextual service's prepared subject offers (specs/archive/contextual-interaction §6.4.3): the
@@ -140,10 +140,10 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     }
     const chosen = state.offers.filter(offer => result.status === "ok" && selected.includes(offer.recommendation_key!));
     const usage = await homeDockUsage(services.scenes, caller, value.binding_id);
-    if (!usage?.availability.available) throw new ActionError("actions.binding_changed", "首页判断能力或绑定已不可用，请重新判断");
+    if (!usage?.availability.available) throw new ActionError("actions.binding_changed", "Home judgment binding is no longer available", { text_key: "workbench.home.error.reevaluate" });
     // The subject must still be there and readable by this caller; gone or no longer readable, nothing is recorded (C-09).
     await resolve(state, caller).catch(error => {
-      if (error instanceof ActionError && error.code === "actions.subject_unavailable") throw new ActionError("actions.subject_changed", "首页事项或原始内容已不可用，请重新载入");
+      if (error instanceof ActionError && error.code === "actions.subject_unavailable") throw new ActionError("actions.subject_changed", "Home subject or its source is no longer available", { text_key: "workbench.home.error.item-changed" });
       throw error;
     });
     // The subject, its offers or the rule edited while the model answered leave the judgment the model's, paid for: it is recorded with
@@ -152,10 +152,10 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     await caller.validate_authority?.(value.function);
     for (const offer of chosen) { await caller.validate_authority?.(offer.source); await caller.validate_authority?.(offer.action); }
     const directory = await services.actions.discover(caller);
-    if (!referenceAvailable(directory, state.reader) || !referenceAvailable(directory, value.function)) throw new ActionError("actions.provider_changed", "判断或原事项的提供方已不可用");
+    if (!referenceAvailable(directory, state.reader) || !referenceAvailable(directory, value.function)) throw new ActionError("actions.provider_changed", "Home judgment or subject provider unavailable", { text_key: "workbench.home.error.source-changed" });
     // Turned off or pointed at another rule: no longer this binding's answer (C-09).
-    if (!sameRule(binding(), value)) throw new ActionError("actions.binding_changed", "首页判断规则已停用或换成了别的规则");
-    for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "最终授权检查必须同步完成");
+    if (!sameRule(binding(), value)) throw new ActionError("actions.binding_changed", "Home judgment rule was disabled or replaced", { text_key: "workbench.home.error.rule-changed" });
+    for (const reference of [state.reader, value.function, ...chosen.flatMap(offer => [offer.source, offer.action])]) requireSynchronous(caller.assert_authority_current?.(reference, homeDockScene.permissions), "Final authority check must be synchronous");
     const ruleKey = ruleFunctionKey(value.function);
     const judgment = read(service => service.recordSceneJudgment({ function_key: ruleKey ?? value.function.capability_id,
       function_config_hash: ruleKey ? result.config_hash : undefined,
@@ -172,8 +172,8 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
     targets: caller => { const value = binding(); return [{ binding_id: homeDockBindingId(projectId), title: modelReadsAction(caller) ? modelTitle : homeDockScene.title,
       href: `/projects/${encodeURIComponent(projectId)}/`, revision: value?.revision ?? null }]; },
     bind: (caller, value) => {
-      if (!caller.permissions.includes("home:write")) throw new ActionError("actions.forbidden", "缺少首页规则配置权限");
-      if (value.binding_id !== homeDockBindingId(projectId)) throw new ActionError("actions.binding_invalid", "首页只接受当前项目的绑定");
+      if (!caller.permissions.includes("home:write")) throw new ActionError("actions.forbidden", "Missing home rule write permission", { text_key: "workbench.home.error.rule-permission" });
+      if (value.binding_id !== homeDockBindingId(projectId)) throw new ActionError("actions.binding_invalid", "Home binding belongs to another project", { text_key: "common.error.invalid" });
       read(service => service.saveActionSceneBinding(projectId, value));
     },
     prepare: async (caller, event) => {
@@ -183,7 +183,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
       const context = await resolve(subject, caller);
       const request_id = randomUUID();
       const offers = (await prepareOffers(subject, caller, request_id)).filter(offer => keys.includes(offer.recommendation_key!));
-      if (!offers.length) throw new ActionError("actions.subject_unavailable", "此事项当前没有规则可推荐的动作");
+      if (!offers.length) throw new ActionError("actions.subject_unavailable", "No action can be recommended for this subject", { text_key: "workbench.home.error.no-offers" });
       // The judgment already supplies the meaning of every choice. Only its currently usable options belong in the item data.
       const content = JSON.stringify({ content: context.content, offers: offers.map(({ offer_id, recommendation_key }) => ({ offer_id, recommendation_key })) });
       return { input: { content }, state: { ...context, request_id, offers } satisfies HomeSubjectState };
@@ -216,7 +216,7 @@ export function homeActionProvider(home: string, projectId: string, services: Ho
         if (!key) { const current = binding(); if (current) await services.scenes.bind(caller, { ...current, scene_provider_id: HOME_PROVIDER_ID, enabled: false }); }
         else {
           const rule = read(service => service.getByKey(key, projectId));
-          if (!rule) throw new ActionError("actions.binding_invalid", "请选择一条判断规则");
+          if (!rule) throw new ActionError("actions.binding_invalid", "No judgment rule selected", { text_key: "workbench.home.error.choose-rule" });
           await services.scenes.bind(caller, { ...bindingFor(rule), scene_provider_id: HOME_PROVIDER_ID });
         }
         return { function_key: key };

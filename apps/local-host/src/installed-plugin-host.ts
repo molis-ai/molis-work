@@ -9,7 +9,7 @@ import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pluginErrors, type PluginDefinition, type PluginInstanceRecord, type PluginManifest, type PluginStartControl } from '@molis-ai/molis-work-contracts/platform/plugin';
 import type { SurfaceInstallationRef } from '@molis-ai/molis-work-contracts/services/surface-composition';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, asActionError } from '@molis-ai/molis-work-contracts/platform/actions';
 import { ActionService } from '@molis-ai/molis-work-kernel';
 import { openProjectVersionStores } from './project-version-stores.js';
 import { partitionRoot } from '@molis-ai/molis-work-module-projects';
@@ -91,7 +91,7 @@ export function ensureInstalledPlugins(options: InstalledPluginHostOptions): Pro
   const identity = { home: canonicalHomePath(options.homeDirectory), actor: options.actorId ?? 'web-user', project: options.actions?.project_id ?? options.projectId };
   const existing = boards.get(options.projectId);
   if (existing) {
-    if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new Error('安装运行入口的 Home、用户或项目身份不一致');
+    if (existing.home !== identity.home || existing.actor !== identity.actor || existing.project !== identity.project) throw new Error('Installed plugin registry identity mismatch');
     return existing.ready;
   }
   if (inLanguagePreview()) throw languagePreviewUnavailable();
@@ -162,7 +162,7 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
   const platformNow = (pluginId: string): PluginPlatform => partitionHost()?.platform(pluginId, projectId) ?? platform;
   const platformOf = async (pluginId: string, installId: string): Promise<PluginPlatform> => {
     const host = partitionHost();
-    if (!host) throw pluginErrors.capability_denied('这个插件按分区运行，需要分区插件宿主');
+    if (!host) throw pluginErrors.capability_denied('Partition plugin host required', { key: 'common.error.invalid' });
     return host.openPluginInstance(pluginId, projectId, installId);
   };
   // The plugins this host has listed as its own: the close stops those even when a record went missing since, and never the built-in ones beside them.
@@ -250,7 +250,8 @@ async function openInstalledPlugins(options: InstalledPluginHostOptions) {
     await platform.closeCoordination().catch(error => { failures.push(error); });
     privateStorage.close();
     live.delete(reloading);
-    if (failures.length) throw new AggregateError(failures, '安装插件停止失败');
+    if (failures.length) throw asActionError(Object.assign(new AggregateError(failures, 'Failed to stop installed plugins'),
+      { code: 'actions.execution_failed', text_key: 'workbench.installed.error.stop-failed' }));
   };
   /**
    * Another partition changes the Home's one installation of this package (a version switch, ruling (a), or an uninstall, batch 109-3): its
@@ -430,10 +431,10 @@ async function openInstalledRegistry(options: InstalledPluginHostOptions, action
   const state = await ensureProjectPlugins({ store: options.store, ...versions, projectId: options.projectId, actorId: options.actorId ?? 'web-user',
     homeDirectory: options.homeDirectory, actions, ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}),
     ...(options.servicePermits ? { servicePermits: options.servicePermits } : {}), ...(options.routePrefix === undefined ? {} : { routePrefix: options.routePrefix }) });
-  if (state.error) throw new Error(state.error);
+  if (state.error) throw new ActionError('actions.plugin_unavailable', 'Project plugin platform unavailable', { text_key: 'common.error.unavailable' });
   const resolvedActions = projectPlatformActions(options.store, options.projectId) ?? actions;
   const host = existingPartitionPluginHost(options.homeDirectory);
-  if (!host) throw new Error('分区插件宿主没有启动，安装的插件无法运行');
+  if (!host) throw new ActionError('actions.plugin_unavailable', 'Partition plugin host was not started', { text_key: 'common.error.unavailable' });
   const platform = createPluginPlatform({
     project_id: options.projectId, actor_id: options.actorId ?? 'web-user', db: options.store.db, journal: options.store,
     artifacts: versions.artifacts, processItems: versions.processItems, ui: new UiHost(), actions: resolvedActions,
@@ -492,7 +493,7 @@ function installedPackageRecovery(ctx: {
       if (ctx.closed()) return;
       const release = ctx.releaseFor(record.plugin_id);
       if (!release) {
-        if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, '找不到已安装插件的发布记录');
+        if (!ctx.recoveryErrors.has(record.plugin_id)) ctx.recoveryErrors.set(record.plugin_id, pluginErrors.package_invalid('Installed release not found', { key: 'workbench.installed.error.unreadable' }));
         return;
       }
       const switchedOffHere = !heldOff(record) && ctx.heldOffHere?.(record) === true;
@@ -518,7 +519,7 @@ function installedPackageRecovery(ctx: {
       // The partition owns startup retries. Restoring the same release here must not spend another attempt.
       if (liveRow && liveRow.package_digest === record.package_digest && (liveRow.state === 'crashed' || liveRow.state === 'quarantined') && liveState?.status === 'failed') {
         ctx.registerPrompts(release, 'disabled');
-        throw new ActionError(liveRow.last_error_code ?? liveState.code ?? 'actions.plugin_unavailable', liveState.message ?? '安装插件未能恢复');
+        throw new ActionError(liveRow.last_error_code ?? liveState.code ?? 'actions.plugin_unavailable', 'Installed plugin failed to recover', { text_key: 'workbench.installed.error.restore-failed' });
       }
       const definition = ctx.definition(release);
       const report = await platform.start([{ definition, grants: record.grants }], control);
@@ -532,7 +533,7 @@ function installedPackageRecovery(ctx: {
       if (!running) {
         ctx.registerPrompts(release, 'disabled');
         const failure = platform.supervisor.state(record.plugin_id);
-        throw new ActionError(failure?.code ?? 'actions.plugin_unavailable', failure?.message ?? '安装插件未能恢复');
+        throw new ActionError(failure?.code ?? 'actions.plugin_unavailable', 'Installed plugin failed to recover', { text_key: 'workbench.installed.error.restore-failed' });
       }
     };
     if (!assertCurrent) {
@@ -563,17 +564,17 @@ function installedPackageRecovery(ctx: {
         assertAuthority();
         const current = ctx.recordFor(plugin_id);
         if (expected_installation.scope !== ctx.scope || !current || !sameInstalledRelease(expected_installation, current))
-          throw pluginErrors.install_replaced('原安装已变化，请重新打开插件');
+          throw pluginErrors.install_replaced('Original plugin installation changed', { key: 'workbench.installed.error.reopen' });
         return current;
       };
       const record = check();
       if (!isPackageReadFailure(ctx.recoveryErrors.code(plugin_id)))
-        throw pluginErrors.state_invalid('这个安装当前无需装回');
+        throw pluginErrors.state_invalid('Installation does not need repair', { key: 'workbench.installed.error.repair-unneeded' });
       ctx.packages.repair(record, bundle);
       try {
         await restore(record, { assertCurrent: check });
         check();
-        if (!ctx.releaseFor(plugin_id)) throw pluginErrors.package_invalid('装回的插件包读不出来');
+        if (!ctx.releaseFor(plugin_id)) throw pluginErrors.package_invalid('Restored plugin package unreadable', { key: 'workbench.installed.error.unreadable' });
         ctx.recoveryErrors.delete(plugin_id);
         return { plugin_id };
       } catch (error) {

@@ -41,7 +41,7 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
   const check = () => {
     context.authorize();
     const space = readStorageSpace(home);
-    if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', '同步配置不属于当前个人空间');
+    if (space?.kind !== 'personal' || space.spaceId !== spaceId || space.ownerUserId !== actor) throw new ActionError('actions.forbidden', 'Configuration sync space mismatch', { text_key: 'common.error.forbidden' });
   };
   type HomeDatabase = ReturnType<typeof openHomeBlockDatabase>;
   const borrow = syncOwnerConnection<HomeDatabase>();
@@ -59,7 +59,7 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
       check();
       const policy = selected();
       if (!policy.selections.some(row => syncNamespace(row) === namespace))
-        throw new ActionError('actions.forbidden', '个人配置同步未授权或授权已变化');
+        throw new ActionError('actions.forbidden', 'Personal configuration sync authorization changed', { text_key: 'workbench.sync-error.registration-changed' });
     };
     const settingsRevision = () => {
       check();
@@ -97,16 +97,16 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
       () => openHomeBlockDatabase(home, PERSON_SETTINGS_HOME_TABLES),
       db => run(personSettingsObserved(home, personSettingsConfigReplica(db, spaceId, authorize, context.personSettings ?? (() => null), undefined, install => personSettingsChanged(home, install)))))),
     projectPlatformSyncRegistration({
-      owner: 'surfaces', journal: SURFACE_CONFIG_JOURNAL, denied: '呈现组合的同步授权或项目已变化', locate: projectLink,
+      owner: 'surfaces', journal: SURFACE_CONFIG_JOURNAL, locate: projectLink,
       replica: (db, id, scope, authorize) => personalConfigReplica(db, SURFACE_CONFIG_JOURNAL, { spaceId: scope, authorize }, surfaceConfigOwner(db, id, actor)),
     }, home, spaceId, check, catalog, readCatalog, selected),
     // The person's home layout: only the person's own row, only to the person's own devices (batch 113 home cut 1).
     projectPlatformSyncRegistration({
-      owner: 'home-layouts', journal: HOME_LAYOUT_JOURNAL, denied: '首页排法的同步授权或项目已变化', locate: projectLink,
+      owner: 'home-layouts', journal: HOME_LAYOUT_JOURNAL, locate: projectLink,
       replica: (db, id, scope, authorize) => personalConfigReplica(db, HOME_LAYOUT_JOURNAL, { spaceId: scope, authorize }, homeLayoutOwner(db, id, actor)),
     }, home, spaceId, check, catalog, readCatalog, selected),
     projectPlatformSyncRegistration({
-      owner: 'attention', journal: ATTENTION_KIND, denied: '注意事项的同步授权或项目已变化', locate: projectLink,
+      owner: 'attention', journal: ATTENTION_KIND, locate: projectLink,
       onMutated: projectId => {
         partitionChanged(home, projectId, ATTENTION_OVERVIEW_SOURCE);
         attentionChanged(projectId);
@@ -121,7 +121,7 @@ export function personalConfigRegistrations(context: { home: string; spaceId: st
         });
         const authorizeKey = (key: string, value?: unknown) => {
           authorize();
-          if (key !== JSON.stringify([projectId, ATTENTION_KIND, projectId])) throw new ActionError('actions.forbidden', '注意事项不属于当前项目');
+          if (key !== JSON.stringify([projectId, ATTENTION_KIND, projectId])) throw new ActionError('actions.forbidden', 'Attention item project mismatch', { text_key: 'common.error.forbidden' });
           if (value === undefined || value === null) return;
           assertPortableConfig(value, 512 * 1024);
           validateProjectContentReplication(value, [attentionDefinition], { spaceId: scope, projectId, authorize });

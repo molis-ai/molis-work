@@ -24,7 +24,7 @@ type Selected = () => { revision: number; selections: readonly SyncSelection[] }
 export function createProjectApprovalSyncRegistration(home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner,
   readCatalog: SyncCatalogReader | undefined, selected: Selected): SyncRegistration {
   return projectPlatformSyncRegistration({ owner: "project-approvals", journal: PROJECT_APPROVALS_JOURNAL, replica: projectApprovalReplica,
-    denied: "项目审批同步授权或原项目已变化", locate: project => "/settings/authorizations?view=project-rules&project=" + encodeURIComponent(project) },
+    locate: project => "/settings/authorizations?view=project-rules&project=" + encodeURIComponent(project) },
   home, spaceId, check, withCatalog, readCatalog, selected);
 }
 
@@ -35,9 +35,9 @@ export function createProjectGuidanceSyncRegistration(home: string, spaceId: str
   const homeSpace=readStorageSpace(home);
   const team=homeSpace?.kind==='team'?homeSpace:undefined;
   if(team&&team.spaceId!==spaceId||teamSpaceId!==undefined&&team?.spaceId!==teamSpaceId)
-    throw new ActionError('actions.forbidden','项目长期说明与当前团队空间不一致');
+    throw new ActionError('actions.forbidden','Project guidance team space mismatch', { text_key: 'common.error.forbidden' });
   return projectPlatformSyncRegistration({ owner: "project-guidance", journal: PROJECT_GUIDANCE_JOURNAL, replica: projectGuidanceReplica,
-    denied: "项目长期说明同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) + "/settings/guidance" },
+    locate: project => "/projects/" + encodeURIComponent(project) + "/settings/guidance" },
   home, spaceId, check, withCatalog, readCatalog, selected, team);
 }
 
@@ -48,7 +48,7 @@ export function createProjectGuidanceSyncRegistration(home: string, spaceId: str
 export function createAcceptanceSyncRegistration(home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner,
   readCatalog: SyncCatalogReader | undefined, selected: Selected): SyncRegistration {
   return projectPlatformSyncRegistration({ owner: "acceptance", journal: ACCEPTANCE_JOURNAL, replica: acceptanceReplica, keyLength: 5, dependencies: [projectApprovalSyncSelection],
-    denied: "要求与认可同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) },
+    locate: project => "/projects/" + encodeURIComponent(project) },
   home, spaceId, check, withCatalog, readCatalog, selected);
 }
 
@@ -56,7 +56,7 @@ export function createAcceptanceSyncRegistration(home: string, spaceId: string, 
 export function createPublishingSyncRegistration(home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner,
   readCatalog: SyncCatalogReader | undefined, selected: Selected, arrived: (partitionId: string) => void): SyncRegistration {
   return projectPlatformSyncRegistration({ owner: "publishing", journal: PUBLISHING_JOURNAL, replica: publishingReplica, keyLength: 4, onMutated: arrived,
-    denied: "发布与引用同步授权或原项目已变化", locate: project => "/projects/" + encodeURIComponent(project) },
+    locate: project => "/projects/" + encodeURIComponent(project) },
   home, spaceId, check, withCatalog, readCatalog, selected);
 }
 
@@ -65,13 +65,13 @@ export function createPublishingSyncRegistration(home: string, spaceId: string, 
  * (`[project, journal, project]`), or, with `keyLength`, one per object of a project (`[project, journal, …]`).
  */
 export function projectPlatformSyncRegistration(owner: {
-  readonly owner: PlatformSyncCollection["owner"]; readonly journal: string; readonly denied: string; locate(projectId: string): string;
+  readonly owner: PlatformSyncCollection["owner"]; readonly journal: string; locate(projectId: string): string;
   readonly keyLength?: number; readonly dependencies?: readonly SyncSelection[];
   readonly onMutated?: (projectId: string) => void;
   replica(db: ReplicaDatabase, projectId: string, spaceId: string, authorize: () => void, title: string): SqliteReplica;
 }, home: string, spaceId: string, check: () => void, withCatalog: LocalWebCatalogRunner, readCatalog: SyncCatalogReader | undefined,
   selected: Selected, team?:StorageSpace): SyncRegistration {
-  const denied = () => new ActionError("actions.forbidden", owner.denied);
+  const denied = () => new ActionError("actions.forbidden", `Project or sync authority changed for ${owner.owner}`, { text_key: 'workbench.personal.error.sync-access-changed' });
   const { selection, title } = PLATFORM_SYNC_COLLECTIONS.find(row => row.owner === owner.owner)!;
   const namespace = syncNamespace(selection);
   const validateJournal = stableScopeConflictPages();
@@ -97,7 +97,7 @@ export function projectPlatformSyncRegistration(owner: {
   const project = (id: string, passive = false) => {
     const row = catalog().get(id);
     if (!row || !passive && row.recycled) {
-      if(team&&!passive)throw new ActionError('actions.service_unavailable','项目目录尚未接收此项目的可用版本');
+      if(team&&!passive)throw new ActionError('actions.service_unavailable','Catalog has not received an available project revision', { text_key: 'workbench.personal.error.project-pending' });
       throw denied();
     }
     return row;

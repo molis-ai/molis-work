@@ -25,7 +25,7 @@ export interface SurfaceSlotRecord {
   render?: RenderedSurfaceSlot;
 }
 
-const denied = () => new ActionError("actions.forbidden", "这个页面没有当前呈现位置");
+const denied = () => new ActionError("actions.forbidden", "Slot does not belong to this page", { text_key: "common.error.forbidden" });
 
 export function pageSurfaceSlotState() {
   let lastMount = 0;

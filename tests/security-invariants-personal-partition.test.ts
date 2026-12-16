@@ -79,7 +79,8 @@ test("UPP-02 S-personal-partition-reserved creating, sync receiving, copy stagin
       "the person's own create takes no chosen id but an onboarding one");
     await assert.rejects(catalog.ensureSyncedProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "同步来的", actor_id: "local-person" }, () => {}), refused,
       "sync never makes or takes the personal space");
-    await assert.rejects(catalog.stageHiddenProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "复制来的", actor_id: "local-person", plugins: [] }, () => {}), /无效的恢复项目标识/u,
+    await assert.rejects(catalog.stageHiddenProject({ project_id: PERSONAL_SPACE_PROJECT_ID, display_name: "复制来的", actor_id: "local-person", plugins: [] }, () => {}),
+      { code: "catalog.project_storage_invalid", kind: "invalid", text_key: "common.error.invalid" },
       "a whole-project copy stages only under a fresh copy id; the record it prepares refuses the reserved id too (below)");
     assert.throws(() => catalog.renameProject(PERSONAL_SPACE_PROJECT_ID, "改名", "local-person", "个人空间"), refused);
     assert.throws(() => catalog.recycle.check({ project_id: PERSONAL_SPACE_PROJECT_ID, actor_id: "local-person", operation_id: "recycle-personal",

@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
@@ -39,7 +40,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   } finally { db.close(); }
   releaseHeldHomeSqlite(home);
   const before = readStore(runtimePath(home)), beforeBytes = await readFile(runtimePath(home));
-  const refusal = { code: "actions.forbidden" };
+  const refusal = { code: "actions.forbidden", text_key: "common.error.forbidden" };
   assert.throws(() => openHomePluginStore(home), refusal);
   const client = host.actionClient(one.reference, false), caller = person(["goals:read"], one.project_id);
   await assert.rejects(client.invoke(caller, goalsActions.snapshot, {}), /SPACE_OWNERSHIP_MISMATCH|storage\.space_ownership_mismatch/u);
@@ -59,7 +60,7 @@ test("W3-06-F-05 W3-06-F-08 RAC-402 RAC-404 foreign-space home.db refuses Goals 
   assert.doesNotMatch(html, /id="molis-work-data"/u, "the failure response has no Goals snapshot");
   assert.match(html, /data-home-plugin-unavailable/u);
   assert.match(html, /查看插件状态/u);
-  assert.match(html, /Home 插件运行库不可用/u);
+  assert.ok(html.includes(pageText("zh")("workbench.home-plugin-recovery.home-plugin-store-unavailable")));
   const settings = await request(`/settings/${builtinPluginUuid("coding")}`, { headers: { accept: "text/html" } });
   assert.equal(settings.status, 200);
   assert.match(settings.headers.get("content-type") ?? "", /^text\/html\b/iu);

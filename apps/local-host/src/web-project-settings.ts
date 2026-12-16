@@ -1,4 +1,3 @@
-import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, type WebSettingsProject } from "@molis-ai/molis-work-app-workbench";
 import { projectPluginActions, type SetProjectPluginInput, type VersionedProjectPluginMembership } from "@molis-ai/molis-work-contracts/modules/projects";
@@ -38,7 +37,7 @@ async function renameProjectFromHttp(request: IncomingMessage, response: ServerR
   const body = await readBody(request);
   const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
   if (!displayName) {
-    sendJson(response, 400, { error: uiText.text("workbench.project-settings.project-name-cannot-be-empty") });
+    sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Empty project name", { text_key: "workbench.project-settings.project-name-cannot-be-empty" }));
     return;
   }
   try {
@@ -98,7 +97,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
           if (response.destroyed) return true;
           const rawPinned: unknown = body && typeof body === "object" ? (body as { pinned?: unknown }).pinned : undefined;
           if (!homeDirectory || !Array.isArray(rawPinned) || !rawPinned.every(isValidNavigationPinId)) {
-            writeLocalJson(response, 400, { code: "actions.input_invalid", error: uiText.text("common.error.invalid") });
+            sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid project settings request", { text_key: "common.error.invalid" }));
             return true;
           }
           sessionCurrent();
@@ -122,7 +121,7 @@ export function createLocalProjectSettingsHttp(withMolisWorkProjectCatalog: Loca
       const body = await readBody(request);
       const displayName = typeof body.display_name === "string" ? body.display_name.trim() : "";
       if (!displayName) {
-        sendJson(response, 400, { error: uiText.text("workbench.project-settings.enter-project-name") });
+        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing project name", { text_key: "workbench.project-settings.enter-project-name" }));
         return true;
       }
       try {
@@ -167,7 +166,7 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     const unavailable = projects.find(project => "unavailable" in project)?.unavailable;
     if (unavailable) {
       respondLocalWebRefusal({ respond: (status, body) => writeLocalJson(response, status, { projects, ...body }) },
-        new ActionError("actions.execution_failed", unavailable, { kind: "unavailable" }));
+        new ActionError("actions.execution_failed", "Plugin membership store unavailable", { kind: "unavailable", text_key: "workbench.home-plugin-recovery.home-plugin-store-unavailable" }));
     } else sendJson(response, 200, { projects });
     return true;
   }
@@ -175,7 +174,7 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
   if (!pluginMatch || (request.method !== "POST" && request.method !== "DELETE")) return false;
   const sessionCurrent = captureWebSessionAuthority();
   const abort = new AbortController();
-  const disconnected = () => { if (!response.writableFinished) abort.abort(new ActionError("actions.cancelled", uiText.text("workbench.project-settings.connection-disconnected"))); };
+  const disconnected = () => { if (!response.writableFinished) abort.abort(new ActionError("actions.cancelled", "Project settings request disconnected", { text_key: "workbench.project-settings.connection-disconnected" })); };
   response.once("close", disconnected);
   try {
     if (response.destroyed) disconnected();
@@ -184,12 +183,12 @@ async function handlePluginSettings(withMolisWorkProjectCatalog: LocalWebCatalog
     const body = await readBody(request);
     // The transport owns `enabled` (POST enables, DELETE removes): a client value is not an input, and the old envelope refused
     // every field but `plugin_id`/`expected_revision`. The action schema alone would accept `enabled`, so refuse it here.
-    if (body !== null && typeof body === "object" && Object.hasOwn(body, "enabled")) throw new ActionError("actions.input_invalid", uiText.text("workbench.project-settings.invalid-plugin-membership"));
+    if (body !== null && typeof body === "object" && Object.hasOwn(body, "enabled")) throw new ActionError("actions.input_invalid", "Membership body cannot override the HTTP method", { text_key: "workbench.project-settings.invalid-plugin-membership" });
     const candidate = { ...body, ...(typeof body?.plugin_id === "string" ? { plugin_id: body.plugin_id.trim() } : {}), enabled: request.method === "POST" };
-    if (!isSetProjectPluginInput(candidate)) throw new ActionError("actions.input_invalid", uiText.text("workbench.project-settings.invalid-plugin-membership"));
+    if (!isSetProjectPluginInput(candidate)) throw new ActionError("actions.input_invalid", "Invalid plugin membership request", { text_key: "workbench.project-settings.invalid-plugin-membership" });
     let projectId: string;
     try { projectId = decodeURIComponent(pluginMatch[1]); }
-    catch { throw hostErrors.request_path_invalid(uiText.text("workbench.project-settings.invalid-project-address")); }
+    catch { throw hostErrors.request_path_invalid("Invalid project address encoding", { key: "workbench.project-settings.invalid-project-address" }); }
     const membership = await setProjectPlugin(projectId, candidate, abort.signal, sessionCurrent);
     sendJson(response, 200, { project_id: projectId, ...membership });
   } catch (error) {

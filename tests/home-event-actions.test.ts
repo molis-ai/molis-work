@@ -61,11 +61,11 @@ test("formal unknown plugins supply namespaced events and checked navigation thr
     availability = { available: false, code, reason };
     assert.deepEqual((await read()).issues, connectionIssue);
     availability = { available: true };
-    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed" });
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, { ...request, target: { ...original.open, id: "another" } }), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     events = [{ ...original, open: { ...original.open!, id: "moved" } }];
-    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed" });
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     events = [];
-    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed" });
+    await assert.rejects(service.invoke(caller, homeEventActions.openEvent, request), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     events = [original, original]; assert.equal((await read()).events.length, 0); assert.equal((await read()).issues.length, 1);
     events = [{ ...original, subject: { kind: "undeclared", id: "n1" } }]; assert.equal((await read()).events.length, 0);
     events = [original];
@@ -142,7 +142,7 @@ test("native event providers project original Feed, Inbox and source state", asy
     const open = { window: range, source: fault.source, event_id: fault.event_id, target: fault.open };
     assert.deepEqual(await client.invoke(owner, homeEventActions.openEvent, open), { target: fault.open });
     feed.sources.upsert({ ...source, status: "active", last_outcome: "completed", last_error_code: null });
-    await assert.rejects(client.invoke(owner, homeEventActions.openEvent, open), { code: "actions.event_changed" });
+    await assert.rejects(client.invoke(owner, homeEventActions.openEvent, open), { code: "actions.event_changed", text_key: "workbench.home.error.item-changed" });
     // J3D-01/J3D-02: the current source fault keeps the same Home attention and deduplication.
     feed.sources.upsert({ ...source, status: "disconnected", last_outcome: "failed", last_error_code: "feed.auth_required" });
     // A failed sync reads differently from a lost connection: the words follow the source's state, not one sentence for both.

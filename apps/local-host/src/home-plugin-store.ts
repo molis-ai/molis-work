@@ -34,11 +34,10 @@ const homeStoreRefusal = Symbol("Home plugin store refusal");
 const refusedHomeStore = <T extends Error>(error: T): T => Object.assign(error, { [homeStoreRefusal]: true });
 export const isHomePluginStoreRefusal = (error: unknown): error is ActionError =>
   error instanceof Error && Reflect.get(error, homeStoreRefusal) === true;
-const foreignHomeStoreSpace = () => refusedHomeStore(new ActionError("actions.forbidden", "Home 插件运行库不属于当前空间"));
+const foreignHomeStoreSpace = () => refusedHomeStore(new ActionError("actions.forbidden", "Plugin store belongs to a different space", { text_key: "common.error.forbidden" }));
 
 function namedOpenRefusal(error: unknown): unknown {
-  if ((error instanceof ActionError && error.code === "storage.space_ownership_mismatch")
-    || (error instanceof Error && error.message === "SPACE_OWNERSHIP_MISMATCH")) {
+  if (error instanceof ActionError && error.code === "storage.space_ownership_mismatch") {
     return foreignHomeStoreSpace();
   }
   return error;
@@ -51,7 +50,14 @@ const hasInstallsTable = (db: { prepare(sql: string): { get(): unknown } }): boo
 export function openHomePluginStore(home: string) {
   let db: ReturnType<typeof openHomeBlockDatabase>;
   try { db = openHomeBlockDatabase(home, HOME_PLUGIN_RUNTIME_HOME_TABLES); }
-  catch (error) { throw namedOpenRefusal(error); }
+  catch (error) {
+    // Binding a writable store can fail without a code. Ask the read-only ownership check for its typed refusal.
+    if (error instanceof Error && !("code" in error)) {
+      try { openReadOnlyHomePluginStore(home)?.close(); }
+      catch (refusal) { if (isHomePluginStoreRefusal(refusal)) throw refusal; }
+    }
+    throw namedOpenRefusal(error);
+  }
   return { db, storage: new SqlitePluginPrivateStorage(db) };
 }
 

@@ -537,7 +537,7 @@ test("SYS-15 S-47 RAC-1811 a plain request with bad percent-encoding is 400 for 
   assert.equal((await declared.json()).code, "host.request_path_invalid");
   const other = await f.request(`/api/plugins/${id}/not-declared/%E0%A4%A`);
   assert.equal(other.status, 404, await other.clone().text());
-  assert.equal((await other.json()).error, "页面或接口不存在");
+  assert.deepEqual(await other.json(), { error: pageText("zh")("workbench.project-platform-routes.page-api-not-found"), code: "actions.missing", text_key: "workbench.project-platform-routes.page-api-not-found" });
   assert.deepEqual(answered, [], "the route's handler did not run for a malformed path");
   assert.equal((await f.request(`/api/plugins/${id}/items/abc`)).status, 200, "a well-formed path still reaches the route");
   assert.deepEqual(answered, ["abc"]);

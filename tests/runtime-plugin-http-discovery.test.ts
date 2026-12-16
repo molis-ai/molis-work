@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 // RAC-23: both Host routes close on cancellation or instance invalidation, before late effects.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -313,7 +314,7 @@ test("product Web server mounts a registered unfamiliar plugin with control-toke
     // W3-02-C: a bundled plugin the project has not enabled answers with the platform's own code and status, the one the action layer uses.
     const notEnabled = await fetch(`${origin}/projects/${project.project_id}/api/plugins/4195638c-0ef3-4d89-9f95-e97baad5e8c8/state`);
     assert.equal(notEnabled.status, 403, "generic registration must not bypass bundled project enablement");
-    assert.deepEqual(await notEnabled.json(), { error: "此项目未启用该插件", code: "actions.plugin_disabled" });
+    assert.deepEqual(await notEnabled.json(), { error: pageText("zh")("common.error.plugin-disabled"), code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" });
     assert.equal((await request(project.project_id, "restart", {}, false)).status, 403);
     assert.equal((await request(project.project_id, "restart", {})).status, 200);
     platform.supervisor.revoke(pluginId);

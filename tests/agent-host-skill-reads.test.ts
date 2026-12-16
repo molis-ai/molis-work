@@ -223,7 +223,7 @@ test("SKL-16: two Skills that cannot be read are both said, each with its reason
 // SKP-10 (round-2 review, fixed): who a round's Skill reads are for was decided while freezing and then lost for the round's own
 // tool calls — a `coding` round could not read an `auto`, `applies_to: coding` Skill while it ran. The Host's action port now gets the
 // round's consumer and named list, so every tool call carries them.
-for (const folder of [true, false]) test(`SKP-10: coding tool calls carry the Skill consumer and named list, folder=${folder}`, async () => {
+async function skillRoundCarried(folder: boolean) {
   const seen: unknown[][] = [];
   const { adapter } = recordingAdapter();
   adapter.descriptor.supports_action_tools = true;
@@ -247,4 +247,6 @@ for (const folder of [true, false]) test(`SKP-10: coding tool calls carry the Sk
   assert.deepEqual({ consumer: round.consumer, named: round.named }, { consumer: "coding", named: [] }, "the round's tool calls read the catalog as that round");
   // SKL-02: the round's number is what the catalog counts its three automatic Skills against.
   assert.match(round.round ?? "", /^[0-9a-f-]{36}$/, "and carry the round's own number");
-});
+}
+test("SKP-10: a coding round's tool calls carry its Skill consumer and the named list", () => skillRoundCarried(true));
+test("SKP-10: a round given no folder carries its Skill consumer and the named list too", () => skillRoundCarried(false));

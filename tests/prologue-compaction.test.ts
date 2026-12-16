@@ -85,7 +85,7 @@ test("packed SDK avoids repeated compaction of protected prompts across real Nod
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", directory });
+    const session = await adapter.createSession({ title: "Growth", project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test" });
     const handle = await adapter.start({ project_id: "test", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "test", actor_id: "test", session, directory, role_id: "reader", task: "Read sample.txt six times, preserve all observations, then finish.",
       role: { role_id: "reader", execution: "read-only", host_tools: ["read-file"],
         compaction: { above_tokens: 1000, prompt: resolvedPrompt("compact", "SELECT_ONLY: select original excerpts.", { layer: "base" }) },
@@ -306,7 +306,7 @@ test("Node file observations include the tail of ordinary source files beyond 20
     modelConfiguration:async()=>({protocol:"anthropic-compatible",endpoint:modelEndpoint,model:"fixture",credential_ref:"fixture"}),resolveCredential:()=>"test-only"});
   try {
     const directory={canonical_path:root,realpath_verified:true};
-    const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",directory});
+    const session=await adapter.createSession({title:"Read source tail",project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test"});
     const handle=await adapter.start({project_id:"test",plugin_id:"4195638c-0ef3-4d89-9f95-e97baad5e8c8",install_id:"test",actor_id:"test",session,directory,role_id:"reader",task:"Read layout.ts then finish.",
       role:{role_id:"reader",execution:"read-only",host_tools:["read-file"],prompts:[]}});
     let view=await adapter.read(handle.ref);const deadline=Date.now()+20_000;
@@ -405,7 +405,7 @@ test(`early compaction continues in the available window and records only the te
   const host = new AgentHost({ reviews: queue, prompts: register });
   host.register(adapter);
   try {
-    const session = await adapter.createSession({ ...owner, directory, title: "整理失败" });
+    const session = await adapter.createSession({ ...owner, title: "整理失败" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id, task: `逐个读 part-0.md 到 ${files.at(-1)}，说各有多少行`, session_title: "整理失败" },
       { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
     let view = await adapter.read(started.ref);
@@ -470,7 +470,7 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
   const host = new AgentHost({ reviews: queue, prompts: declaredPrompts });
   host.register(adapter);
   try {
-    const session = await adapter.createSession({ ...owner, directory, title: "non-anthropic thinking" });
+    const session = await adapter.createSession({ ...owner, title: "non-anthropic thinking" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "non-anthropic thinking" } as never,
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     let view = await adapter.read(started.ref);

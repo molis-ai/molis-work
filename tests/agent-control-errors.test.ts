@@ -46,7 +46,7 @@ async function adapterFor(options: { answer?: Answer; stop?: () => void } = {}) 
     ...(options.answer ? { answerPending: options.answer } : {}),
   });
   const owner = { project_id: DEMO_PROJECT_ID, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding-test", actor_id: "web-user" };
-  await adapter.createSession({ ...owner, title: "t", directory: { canonical_path: "/tmp/ws", realpath_verified: true } });
+  await adapter.createSession({ ...owner, title: "t" });
   const handle = await adapter.start({
     ...owner, session: { session_id: "session-1", runtime_id: "prologue" }, task: "看看这段代码", role_id: "reader",
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },

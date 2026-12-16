@@ -31,7 +31,7 @@ for (const scenario of scenarios) for (const persistence of ["delayed", "failed"
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
     t.after(async () => { commit.resolve(); await adapter.close(); });
     const directory = { canonical_path: "/tmp/quality-audit-timing", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Timing" });
+    const session = await adapter.createSession({ ...owner, title: "Timing" });
     const request: AgentStartRequest = { ...owner, directory, session, task: "First request", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } };
     const first = await adapter.start(request), round = rounds[0]!;

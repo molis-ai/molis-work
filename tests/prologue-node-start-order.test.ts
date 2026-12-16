@@ -30,7 +30,7 @@ test("child setup publishes each role once and restores its instructions after t
   const role = { role_id: "reader", name: "Reader", execution: "read-only" as const, host_tools: ["read-file"], prompts: [] };
   const resolve = t.mock.fn(runtime.characters.resolve);
   const deps = { runtime: { characters: { ...runtime.characters, resolve }, resources: runtime.resources }, options: {} };
-  const setup = () => childSetup(deps as never, { character: { tools: ["read-file"] }, provenance: { frozen: {} }, subagents: [role, role] } as never, []);
+  const setup = () => childSetup(deps as never, { root_path: storageRoot, character: { tools: ["read-file"] }, provenance: { frozen: { execution: "read-only" } }, subagents: [role, role] } as never, []);
   const { childRoles } = await setup();
   assert.equal(childRoles.size, 1);
   assert.equal(resolve.mock.callCount(), 1, "duplicates share the same lookup and publication");
@@ -66,7 +66,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     assert.ok(writer);
     manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: "text-edit", host_tools: ["read-file", "write"] }];
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Refused plan" });
+    const session = await adapter.createSession({ ...owner, title: "Refused plan" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Confirmed plan", steps: [{ id: "step-1", title: "Inspect", acceptance: "Report the evidence" }] };
     await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Follow the confirmed plan.",
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
@@ -112,7 +112,7 @@ test("RT-1/2 C-09 the Node adapter releases each round once, including a termina
       stepBoards: { follow() {}, unfollow: () => releases.push("board") }, workGraphs: { ended: (_run: unknown, event: string) => releases.push(["graph", event]) },
       conversationBoards: { project: { begin: async () => { if (registration === "begin-fails") throw new Error("board unavailable"); begun = true; },
       ended: async () => { cellReleases++; } } } };
-    const guard = { reader: "person" as const, writing: true, business: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
+    const guard = { reader: "person" as const, writing: true, actions: true, task: "", materials: [], runs: new Map([["round", { held: new Set<"announce">(["announce"]), announcedAt: 0 }]]) };
     state.stopGuards.set("holder", guard);
     watchRoundFacts(state, run, true);
     // A caller withdrawn by the time its round ends: the round's own releases still happen, its letters are left as they were.
@@ -174,7 +174,7 @@ test("CORE-01 CORE-16: setup failure before startAgentRun cleans up code-intelli
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Failed setup" });
+    const session = await adapter.createSession({ ...owner, title: "Failed setup" });
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check setup cleanup." },
         { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [parent] }),

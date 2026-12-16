@@ -69,11 +69,10 @@ test("a refused account query reaches the person through change-capability and s
     const view = catalog.find(row => row.capability_id === capability_id)!;
     const ref = { capability_id, provider_id: view.provider.provider_id };
     const directory = { canonical_path: home, realpath_verified: true };
-    const workspace = fixed ? { directory } : { workspace: "business" as const };
-    const session = await adapter.createSession({ ...owner, ...workspace, title: "Query" });
+    const place = fixed ? { directory } : {};
+    const session = await adapter.createSession({ ...owner, title: "Query" });
     const authority: AgentStartAuthority = { authorizedDirectories: [home],
-      manifest: { roles: [{ role_id: owner.role_id, name: "Reader", prompts: ["base"], host_tools: [],
-        ...fixed ? { execution: "workspace-write" as const } : { workspace: "business" as const, execution: "operate" as const } }] },
+      manifest: { roles: [{ role_id: owner.role_id, name: "Reader", prompts: ["base"], execution: "operate", host_tools: fixed ? ["read-file"] : [] }] },
       prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
       actions: async () => ({ discover: async () => [view],
         prepareReview: async (row, fields) => host.prepareActionReview(agent, row, fields, project.reference),
@@ -98,7 +97,7 @@ test("a refused account query reaches the person through change-capability and s
         return read(half - 50);
       });
     }
-    const run = await runner.start("prologue", { ...owner, ...workspace, session, task: "Query",
+    const run = await runner.start("prologue", { ...owner, ...place, session, task: "Query",
       ...fixed ? { action_tools: [ref] } : { action_gateway: true } }, authority);
     const done = async () => isTerminalAgentPhase((await adapter.read(run.ref)).phase);
     const pending = () => queue.list(project.project_id, "pending").find(row => row.run?.run_id === run.ref.run_id);

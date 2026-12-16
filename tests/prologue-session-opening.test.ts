@@ -22,8 +22,8 @@ const { createRuntime } = await import(requireSdk.resolve("@prologue/sdk"));
 const app = { appId: "666408e6-e0a7-4d35-9d68-d2e50d85b6d1", appVersion: "1.0.0" };
 const owner = { project_id: "p", plugin_id: builtinPluginUuid("coding"), install_id: "i", actor_id: "person" };
 /** A session of its own, outside any workspace. */
-const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title });
-const role = { role_id: "reader", workspace: "none" as const, execution: "read-only" as const, host_tools: [], prompts: [] };
+const openSession = (adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, title: string) => adapter.createSession({ ...owner, role_id: "reader", title });
+const role = { role_id: "reader", execution: "read-only" as const, host_tools: [], prompts: [] };
 const text = (body: string) => JSON.stringify(JSON.parse(body).messages);
 async function ended(adapter: Awaited<ReturnType<typeof createPrologueNodeAdapter>>, handle: AgentRunHandle): Promise<AgentRunView> {
   for (const deadline = Date.now() + 10_000; Date.now() < deadline;) {
@@ -37,7 +37,7 @@ async function fixture(tool?: () => { name: string; input: unknown } | undefined
   const home = await mkdtemp(join(tmpdir(), "molis-c3-opening-"));
   const server = await startModelStandIn("fixture", "ORDINARY_REPLY", { tool });
   const open = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app, storageRoot: home, modelConfiguration: async () => ({ protocol: "openai-compatible", endpoint: `${server.baseUrl}/chat/completions`, model: "scripted", credential_ref: "fixture" }), resolveCredential: () => "fixture" });
-  const start = (adapter: Awaited<ReturnType<typeof open>>, session: { runtime_id: string; session_id: string }, task: string) => adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task });
+  const start = (adapter: Awaited<ReturnType<typeof open>>, session: { runtime_id: string; session_id: string }, task: string) => adapter.start({ ...owner, session, role_id: "reader", role, task });
   return { home, requests: server.bodies, open, start, async close() { await server.close(); await rm(home, { recursive: true, force: true }); } };
 }
 
@@ -54,7 +54,7 @@ async function legacy(home: string, frozen: AgentRunView["frozen"], words: strin
     const raw = await session.exportPackage();
     const kind = `molis-agent-index-${createHash("sha256").update(app.appId).digest("hex").slice(0, 24)}`;
     const attempt = { run_id: run.id, task: mode === "missing" ? "" : "EXACT_CALLER", frozen, started_at: "2026-11-04T00:00:00.000Z" };
-    await host.storage.commit({ kind, id: session.ref.id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode(JSON.stringify({ schema: 1, workspace: "none", ref: session.ref, owner, title: "Legacy", ...(mode === "child" ? { parent_run: { session_id: "parent", run_id: "parent-run" } } : {}), attempts: mode === "duplicate" ? [attempt, { ...attempt }] : [attempt] })) });
+    await host.storage.commit({ kind, id: session.ref.id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: new TextEncoder().encode(JSON.stringify({ schema: 1, ref: session.ref, owner, title: "Legacy", ...(mode === "child" ? { parent_run: { session_id: "parent", run_id: "parent-run" } } : {}), attempts: mode === "duplicate" ? [attempt, { ...attempt }] : [attempt] })) });
     return { session: { runtime_id: "prologue", session_id: session.ref.id }, ref: session.ref, run, raw };
   } finally { await runtime.shutdown(); }
 }
@@ -154,9 +154,9 @@ test("new caller task stays distinct from raw original through continued_from an
   const f = await fixture(); let adapter = await f.open();
   try {
     const session = await openSession(adapter, "New exact task");
-    const first = await ended(adapter, await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task: "ASSEMBLED_CALLER_TASK",
+    const first = await ended(adapter, await adapter.start({ ...owner, session, role_id: "reader", role, task: "ASSEMBLED_CALLER_TASK",
       original_input: { input_id: "original-one", text: "RAW_PERSON_WORDS", written_by: "host", occurred_at: "2026-11-04T00:00:00.000Z" } }));
-    const second = await ended(adapter, await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", role, task: "CONTINUATION_CALLER_TASK", continued_from: first.ref }));
+    const second = await ended(adapter, await adapter.start({ ...owner, session, role_id: "reader", role, task: "CONTINUATION_CALLER_TASK", continued_from: first.ref }));
     assert.equal(second.phase, "completed", second.stop_reason);
     assert.equal(second.original_input?.text, "RAW_PERSON_WORDS");
     assert.match(text(f.requests.at(-1)!), /ASSEMBLED_CALLER_TASK/); assert.match(text(f.requests.at(-1)!), /CONTINUATION_CALLER_TASK/); assert.doesNotMatch(text(f.requests.at(-1)!), /RAW_PERSON_WORDS/);

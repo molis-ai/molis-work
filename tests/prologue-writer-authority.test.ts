@@ -56,7 +56,7 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: project, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Held writer" });
+    const session = await adapter.createSession({ ...owner, title: "Held writer" });
     const writer = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Update the README" },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [project] });
     await assert.rejects(adapter.assertDirectoriesIdle([project]), /Held writer.*仍有涉及此目录/);
@@ -203,11 +203,11 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     role.subagent_workspaces = "required"; role.execution = "read-only"; role.host_tools = ["read-file", "dispatch-subagent", "await-subagents", "write", ...(decision === "command" ? ["run-command"] : [])];
     const writer = codingPrompts.find(prompt => prompt.prompt_id === "coding-writer");
     assert.ok(writer);
-    manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "workspace-write" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
+    manifest.subagents!.roles = [{ role_id: writer.prompt_id, name: "独立写入", execution: decision === "command" ? "operate" : "text-edit", host_tools: ["read-file", "write", ...(decision === "command" ? ["run-command"] : [])] }];
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
+    const session = await adapter.createSession({ ...owner, title: "Parent" });
     const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
     // A child works only in a worktree the Host made of the output (plan A): a directory that is not one, even a linked one, is refused.
@@ -390,7 +390,7 @@ test("production writers role runs two isolated children concurrently with indep
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
     const prompts = await registeredCodingPrompts(root, owner.plugin_id), host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "Two parallel changes" });
+    const session = await adapter.createSession({ ...owner, title: "Two parallel changes" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "Implement the two specified assignments independently.",
       subagent_workspaces: childPaths.map((canonical_path, index) => ({ worktree_id: `writer-${index}`, directory: { canonical_path, realpath_verified: true } })) },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [parent],

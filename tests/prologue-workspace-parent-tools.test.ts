@@ -42,7 +42,7 @@ test("RCPT-365, 3e-0b: the writers parent cannot hold a tool beyond reading, dis
   t.after(async () => { await adapter.close?.(); await rm(root, { recursive: true, force: true }); });
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: parent, realpath_verified: true };
-  const request = async () => ({ ...owner, session: await adapter.createSession({ ...owner, directory, title: "Parallel" }), directory, role_id: "writers", task: "Two changes.",
+  const request = async () => ({ ...owner, session: await adapter.createSession({ ...owner, title: "Parallel" }), directory, role_id: "writers", task: "Two changes.",
     subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: child, realpath_verified: true } }] });
   const authority = (manifest: typeof codingAgentManifest) => ({ manifest, prompts: codingPrompts, authorizedDirectories: [parent],
     worktrees: async () => [{ worktree_id: "writer-a", canonical_path: child }] });

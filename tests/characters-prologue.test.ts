@@ -69,7 +69,7 @@ test("a long Character delivers its complete frozen instructions, rules, and Ski
   try {
     const host = new AgentHost({ prompts: register, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "p", plugin_id, install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Character materials" });
+    const session = await adapter.createSession({ ...owner, title: "Character materials" });
     const authority: AgentStartAuthority = { call_id: newCallId(), manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: ["base"], host_tools: ["read-file"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["reader"] } },
       prompts: [agentPrompt("base", "Review the evidence.")], authorizedDirectories: [root],
@@ -110,7 +110,7 @@ test("packed SDK consumes the Host-frozen Character instructions and narrowed to
   try {
     adapter = await make(); const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "caller", install_id: "i", actor_id: "u" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Character freeze" });
+    const session = await adapter.createSession({ ...owner, title: "Character freeze" });
     const original: AgentFrozenCharacter = { ref: { kind: "personal", character_id: "profile" }, character_id: "profile", title: "Verifier",
       instructions: "CHARACTER_FIXED_V2: cite actual evidence.", host_tools: ["read-file"], project_id: null, owner_actor_id: "u", saved_at: "2026-09-22T00:00:00Z" };
     const expected = structuredClone(original), resolved = Promise.withResolvers<void>();
@@ -173,7 +173,7 @@ test("packed SDK sends full Coding prompts and the current Character on consecut
     host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "u" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Coding Character delivery" });
+    const session = await adapter.createSession({ ...owner, title: "Coding Character delivery" });
     const instructions = [
       "你的职责是把修改与验证闭环。先用简短清单说明本任务的完成条件，再读取真实代码并做必要的最小修改。修改后运行项目已有的相关测试，以实际命令回执判断结果。最终逐项列出完成条件、对应证据和仍未验证的事项；未实际运行或无法证明的内容标为 UNVERIFIED，不把推断写成通过。遵守原有权限与宿主审查。",
       "你的职责是完成有据可查、少打断用户的代码检查。用户已经给出文件路径时，先用读取文件工具直接读取该文件和约定文档；只有路径未知或读取失败才搜索定位，不要仅为列目录运行命令。读完要求后列出具体完成条件，核对实现和已有相关测试，再运行必要的测试命令取得实际回执；不要把静态阅读当作测试通过。没有发现需要修改的问题就保留文件原样，不额外改文档或扩展范围。最终将每条结论对应到代码、实际测试回执或未验证项；证据不足标为 UNVERIFIED，不把推断写成通过。遵守调用方工具范围和宿主审查，不请求永久放行。",

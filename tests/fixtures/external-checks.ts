@@ -201,7 +201,7 @@ export async function externalChecks(t: TestContext, script: (turn: number, mess
   t.after(() => rm(home, { recursive: true, force: true }));
   const prompts = await registeredCodingPrompts(home, owner.plugin_id);
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
-  const session = await adapter.createSession({ ...owner, directory, title: "Waits outside" });
+  const session = await adapter.createSession({ ...owner, title: "Waits outside" });
   const start = async (task: string, extra: object = {}, roundMs = live ? 300_000 : 30_000) => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task, session_title: "Waits outside", ...extra } as never, authority);
     await until("the round ends", async () => ["completed", "failed", "cancelled", "stopped"].includes((await adapter.read(started.ref)).phase), roundMs);

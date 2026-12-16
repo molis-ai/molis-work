@@ -80,7 +80,7 @@ for (const studio of [false, true]) test(studio
   try {
     const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id, install_id: studio ? PLUGIN_STUDIO_INSTALL_ID : "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Collaborate" });
+    const session = await adapter.createSession({ ...owner, title: "Collaborate" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id, task: "Have the reviewer run a check." },
       { manifest, prompts: studio ? PLUGIN_STUDIO_PROMPTS : codingPrompts, authorizedDirectories: [root], reply_language: language });
     const kinds: string[] = []; const decided = new Set<string>();

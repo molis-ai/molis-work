@@ -68,7 +68,7 @@ async function openAgentHost(t: TestContext) {
   const runtime: AgentRuntimeAdapter = {
     descriptor: { runtime_id: "fixture", display_name: "Fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    async createSession(input) { sessions.push({ there: existsSync(input.directory!.canonical_path) }); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
+    async createSession() { sessions.push({ there: f.made() }); return { runtime_id: "fixture", session_id: `session-${sessions.length}` }; },
     async readSession(session) { return { session, owner: owner!, title: "Fixture", runs: [], latest_run: null }; },
     async start(request) { starts.push({ there: existsSync(request.directory!.canonical_path) }); throw new Error("the fixture records the round and runs nothing"); },
     read: unused, control: unused, readCommandOutput: unused, observe() { throw new Error("Not used by this fixture"); },
@@ -82,20 +82,17 @@ async function openAgentHost(t: TestContext) {
   return { ...f, actions: plugin.actions(f.projectId), sessions, starts, at };
 }
 
-test("SSC-24 an Agent session in a new project's default output directory makes it after its checks, before the Runtime is asked; a refused one makes nothing", { timeout: 60_000 }, async t => {
+test("SSC-24 opening an Agent session prepares no folder and leaves the new project’s default output absent", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  await assert.rejects(h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "在输入目录里", directory: h.at(h.input) }]), READ_ONLY);
-  assert.deepEqual([h.prepared, h.made(), h.sessions], [[], false, []], "a refused session makes nothing and asks nothing");
-  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", directory: h.at(h.output) }]);
-  assert.deepEqual(h.prepared, [`write ${h.output.workspace_id}`]);
-  assert.deepEqual(h.sessions, [{ there: true }], "the folder was there when the Runtime was asked");
+  await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", role_id: "reader" }]);
+  assert.deepEqual(h.sessions, [{ there: false }]);
+  assert.deepEqual([h.prepared, h.made(), h.starts], [[], false, []]);
 });
 
 test("SSC-24 an Agent round in the default output directory makes it if it is not there, after every check, before the Runtime is asked", { timeout: 60_000 }, async t => {
   const h = await openAgentHost(t);
-  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次", directory: h.at(h.output) }]);
-  await rm(h.output.canonical_path, { recursive: true });
-  h.prepared.length = 0;
+  const session = await h.actions.invoke(agentHostCapabilities.createSession, ["fixture", { title: "第一次" }]);
+  assert.equal(h.made(), false);
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.input) }]), READ_ONLY);
   assert.deepEqual([h.prepared, h.made(), h.starts], [[], false, []], "a refused round makes nothing and asks nothing");
   await assert.rejects(h.actions.invoke(agentHostCapabilities.startRun, ["fixture", { session, task: "改代码", role_id: "reader", directory: h.at(h.output) }]), /runs nothing/u);

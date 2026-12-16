@@ -51,7 +51,7 @@ async function conversation(t: TestContext, reply: (turn: number, plan: string, 
   const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService() });
   host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "志愿者提醒" });
+  const session = await adapter.createSession({ ...owner, title: "志愿者提醒" });
   const start = async () => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "写志愿者提醒。", execution_plan: plan,
       text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },

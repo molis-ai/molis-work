@@ -90,7 +90,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const prompts = await registeredCodingPrompts(home, owner.plugin_id);
     const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Progress" });
+    const session = await adapter.createSession({ ...owner, title: "Progress" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check draft",
       steps: [{ id: "step-1", title: "Check", acceptance: "Verified draft" }, { id: "step-2", title: "Hand back", acceptance: "Draft returned" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Verify the draft.", execution_plan: plan,
@@ -184,7 +184,7 @@ test("after compaction a held step still requires an explicit version, and a fre
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
+    const session = await adapter.createSession({ ...owner, title: "Compacted" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check evidence", steps: [{ id: "step-1", title: "Check", acceptance: "Every source checks out" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check the evidence.", execution_plan: plan,
       text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
@@ -280,7 +280,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const material={material_id:'plan',source_version_uuid:plan.source.version_uuid,title:plan.title,text:JSON.stringify(plan)};
   try{
     const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
-    const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
+    const session=await adapter.createSession({...owner,title:'Original'}),other=await adapter.createSession({...owner,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
     await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),/固定材料/);

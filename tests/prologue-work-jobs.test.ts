@@ -59,8 +59,8 @@ async function world(t: TestContext, script: (hold: () => PromiseWithResolvers<v
   const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
   const directory = { canonical_path: root, realpath_verified: true };
   const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-  const session = await adapter.createSession({ ...owner, directory, title: "Work" });
-  const part = await adapter.createSession({ ...owner, directory, title: "Part" });
+  const session = await adapter.createSession({ ...owner, title: "Work" });
+  const part = await adapter.createSession({ ...owner, title: "Part" });
   const works = () => adapter.collaboration!.boards!;
   const { taskboard_id } = await works().open({ session_id: session.session_id, title: "Work" });
   const read = () => works().read(taskboard_id);

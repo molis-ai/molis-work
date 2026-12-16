@@ -281,7 +281,7 @@ test("P1-19: subagent initial run, subagent continuation, and on-demand material
   const directory = { canonical_path: home, realpath_verified: true };
   const manifest = structuredClone(codingAgentManifest);
   manifest.subagents!.roles = manifest.subagents!.roles.filter(role => role.role_id === "coding-reader");
-  const session = await adapter.createSession({ ...owner, directory, title: "Subagent longevity" });
+  const session = await adapter.createSession({ ...owner, title: "Subagent longevity" });
   const parent = await agentHost.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch long child" },
     { manifest, prompts: codingPrompts, authorizedDirectories: [home] });
   const child1Stream = await openStream("child-1");

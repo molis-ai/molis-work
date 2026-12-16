@@ -384,7 +384,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const ownerB = { project_id: PROJECT, plugin_id: pluginB.id, install_id: pluginB.context(PROJECT).install_id, actor_id: "web-user" };
   const authority = {
     manifest: {
-      roles: [{ role_id: "worker", name: "Worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
+      roles: [{ role_id: "worker", name: "Worker", execution: "operate" as const, prompts: ["worker"], host_tools: ["start-command"] }],
     },
     prompts: [agentPrompt("worker", "Work on the requested file.", { layer: "role" as const })],
     authorizedDirectories: [workspaceDir],
@@ -393,10 +393,10 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   for (const { plugin_id } of [ownerA, ownerB]) {
     prompts.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Worker", state: "enabled" }, prompts: authority.prompts });
   }
-  const sA1 = await adapter.createSession({ ...ownerA, directory, title: "A1" });
-  const sA2 = await adapter.createSession({ ...ownerA, directory, title: "A2" });
-  const sB1 = await adapter.createSession({ ...ownerB, directory, title: "B1" });
-  const sB2 = await adapter.createSession({ ...ownerB, directory, title: "B2" });
+  const sA1 = await adapter.createSession({ ...ownerA, title: "A1" });
+  const sA2 = await adapter.createSession({ ...ownerA, title: "A2" });
+  const sB1 = await adapter.createSession({ ...ownerB, title: "B1" });
+  const sB2 = await adapter.createSession({ ...ownerB, title: "B2" });
 
   const rA1 = await composition.agentHost.start("prologue", { ...ownerA, session: sA1, directory, role_id: "worker", session_title: "A1", task: "A1_TASK 改 src/shared.ts" } as never, authority);
   const rA2 = await composition.agentHost.start("prologue", { ...ownerA, session: sA2, directory, role_id: "worker", session_title: "A2", task: "A2_TASK 测 src/shared.ts" } as never, authority);

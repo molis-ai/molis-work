@@ -42,7 +42,7 @@ test("BL-100: packed SDK crash prefix closes the original pending call, not the 
     const adapter = await createPrologueNodeAdapter({ permissions, app: ${JSON.stringify(app)}, storageRoot: root + '/runtime', reviewQueue: new AgentReviewQueue({ permissions }),
       modelConfiguration: async () => ({ protocol: 'openai-compatible', endpoint: ${JSON.stringify(endpoint)}, model: 'stand-in', credential_ref: 'fixture' }), resolveCredential: () => 'stand-in-key' });
     const owner = ${JSON.stringify(owner)}, directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: 'Pending prefix' });
+    const session = await adapter.createSession({ ...owner, title: 'Pending prefix' });
     const handle = await adapter.start({ ...owner, session, directory, task: 'Read then change report.txt.', role_id: 'writer',
       role: { role_id: 'writer', execution: 'text-edit', host_tools: ['read-file', 'write'], prompts: [] } });
     await new Promise((resolve, reject) => { adapter.observe(handle.ref, view => {
@@ -124,7 +124,7 @@ for (const result of ["saved", "failed"] as const) {
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
     const directory = { canonical_path: "/tmp/steer", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "steer", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "steer" });
     const handle = await adapter.start({ ...owner, actor_id: "user", session, directory, task: "read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     let accepted = false;
@@ -146,7 +146,7 @@ test("packed SDK: failed terminal ledger and frozen ownership survive restart wi
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "保留失败与草稿", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "保留失败与草稿" });
     const request: AgentStartRequest = { ...owner, actor_id: "local-user", session, directory, task: "记住需求，不要把失败当成完成", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [resolvedPrompt("base", "Report evidence, never invent success.", { layer: "base" })] } };
     const handle = await adapter.start(request);
@@ -195,7 +195,7 @@ test("RC-08: the recovery report lists the supplements waiting in the session fo
     storageRoot: join(root, "runtime"), modelConfiguration: async () => model, resolveCredential: () => "fixture-not-a-real-provider-key" });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "排着的补充", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "排着的补充" });
     assert.deepEqual((await adapter.recovery!.inspect(session)).inputs, [], "nothing waits yet: empty is empty");
     const handle = await adapter.start({ ...owner, actor_id: "local-user", session, directory, task: "看看测试", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
@@ -236,7 +236,7 @@ test("RC-09: the next round takes what waits in the session, shows it with its r
   });
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "带上排着的补充", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "local-user", title: "带上排着的补充" });
     const round = (task: string) => adapter.start({ ...owner, actor_id: "local-user", session, directory, task, role_id: "reader", queued: "carry",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     const first = await round("看看测试");
@@ -270,7 +270,7 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
   const runtime: PrologueRuntimePort = {
     sessions: { create: async () => { throw new Error("not used"); }, restore: async () => ({ title: "中断", owner,
       recovery: { required: true, reason: "结果未知，需要核对" }, runs: [{ ref, task: "原始要求", started_at: "2026-09-20T00:00:00Z",
-        frozen: { role_id: "builder", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
+        frozen: { role_id: "builder", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
           directory: { canonical_path: "/tmp/original", realpath_verified: true } } }] }),
       queued: async () => [{ input_id: "input-1", text: "顺便看注册接口", source: "person" }] },
     startAgentRun: async () => { starts++; throw new Error("must not start"); }, shutdown: async () => {},
@@ -290,7 +290,7 @@ test("incomplete SDK recovery remains readable but refuses a blind restart or st
 
 test("durable interrupted prefix retains content, settled tools and one closed question without claiming a live stream", async () => {
   const ref = { run_id: "prefix-run", session_id: "prefix-session" };
-  const frozen = { role_id: "builder", execution: "workspace-write" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
+  const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
   const prefix: PrologueEvent[] = [
     { type: "prompt", role: "user", text: "原要求" },
     { type: "text-delta", text: "读取文件后再问你。" },
@@ -373,7 +373,7 @@ test("packed SDK: a late stop on an ended live handle preserves later attempts a
   let adapter = await make();
   try {
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "迟到停止", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "迟到停止" });
     const request: AgentStartRequest = { ...owner, actor_id: "user", session, directory, task: "保留每次失败", role_id: "reader", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } };
     const settle = (ref: { run_id: string; session_id: string }) => new Promise<void>((resolve, reject) => {
       const timeout = setTimeout(() => reject(new Error("run did not end")), 10_000);
@@ -445,7 +445,7 @@ for (const persistence of ["delayed", "failed"] as const) {
     let clock = Date.parse("2026-09-20T00:00:00Z");
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model, now: () => new Date(clock += 1000) });
     const directory = { canonical_path: "/tmp/timing", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "timing", directory });
+    const session = await adapter.createSession({ ...owner, actor_id: "user", title: "timing" });
     const handle = await adapter.start({ ...owner, actor_id: "user", session, directory, task: "read the actual result", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     frozenView = handle.frozen;
@@ -501,7 +501,7 @@ for (const checkpointSource of ["prototype getter", "replaced own property"] as 
       busy: received => { assert.deepEqual(received, session); return false; },
       list: async () => [], prepareRewind: async () => { throw new Error("unused"); },
     };
-    const frozen = { role_id: "builder", execution: "workspace-write" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
+    const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
     const report = { session_id: ref.session_id, blockers: [], runs: [{ run_id: ref.run_id, version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
     const runtime: PrologueRuntimePort = {
       recovery: { inspect: async () => closed ? { ...report, runs: [] } : report, close: async (received, id, version) => {
@@ -549,7 +549,7 @@ test("R38-RECOVERY-LIVE-03: closing an inspected interruption refreshes the same
   let release!: () => void, entered!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const atClose = new Promise<void>(resolve => { entered = resolve; });
-  const frozen = { role_id: "builder", execution: "workspace-write" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
+  const frozen = { role_id: "builder", execution: "operate" as const, model_id: "m", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/tmp/original", realpath_verified: true } };
   const report = { session_id: ref.session_id, blockers: [], runs: [{ run_id: ref.run_id, version: 1, live: false, waiting: 0, can_close: true, blockers: [], operations: [] }] };
   const runtime: PrologueRuntimePort = {
     readPendingQuestion: async () => ({ pending_id: "question", pending_revision: 1, kind: "text", prompt: "是否执行测试？", options: [], allows_free_text: true, answerable: false, unavailable_reason: "原执行者已离线" }),
@@ -617,8 +617,8 @@ for (const restorable of [true, false]) {
       }, shutdown: async () => { shutdown++; },
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
-    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "first", directory: storeDirectory });
-    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "second", directory: storeDirectory });
+    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "first" });
+    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "second" });
     const starting = adapter.start(storeStartRequest(first));
     try {
       await entered.promise;
@@ -685,8 +685,8 @@ for (const operation of ["recovery", "checkpoint"] as const) {
       startAgentRun: async () => { starts++; throw new Error("held operation must exclude start"); }, shutdown: async () => {},
     };
     const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => model });
-    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "session-1", directory: storeDirectory });
-    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "session-2", directory: storeDirectory });
+    const first = await adapter.createSession({ ...owner, actor_id: "user", title: "session-1" });
+    const second = await adapter.createSession({ ...owner, actor_id: "user", title: "session-2" });
     const invoke = (session: AgentStartRequest["session"]) => operation === "recovery"
       ? adapter.recovery!.close(session, `child-${session.session_id}`, 1) : adapter.checkpoints!.prepareRewind(session, "checkpoint");
     const pending = invoke(first);

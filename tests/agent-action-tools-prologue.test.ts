@@ -61,11 +61,11 @@ test("APR-08: fixed SDK action reviews follow the action's current allow and ign
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   host.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); await local.close(); db.close(); await rm(home, { recursive: true, force: true }); });
-  const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Reviewed actions" });
+  const directory = { canonical_path: home, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Reviewed actions" });
   const instructions = [agentPrompt("base", "Use the selected action.", { layer: "base" })];
   prompts.register({ owner_id: owner.plugin_id, source: { kind: "plugin", plugin_id: owner.plugin_id, title: "Notes", state: "enabled" }, prompts: instructions });
   const authority: AgentStartAuthority = { authorizedDirectories: [home],
-    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }] },
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", prompts: ["base"], host_tools: ["read-file"] }] },
     prompts: instructions,
     actions: async () => ({ discover: async () => { const auth = await authorizeMcpActions(mcpHost, caller, project); return auth.service.discover(auth.context); },
       prepareReview: (view, input) => prepareMcpActionReview(mcpHost, caller, view, input, project, () => {}, () => {}),
@@ -141,13 +141,13 @@ test("real SDK actions use original Host grants, write original SQLite, reject r
   let adapter = await make(); host.register(adapter);
   try {
     const owner = { project_id: "project", plugin_id: "caller", install_id: "i", actor_id: "user" }, directory = { canonical_path: home, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Action tools" });
+    const session = await adapter.createSession({ ...owner, title: "Action tools" });
     // A member of this project as the Host pins it (role-service-design §5); the round names the member, never a version.
     const character: AgentFrozenCharacter = { ref: { kind: "project", member_id: "c", original: { kind: "personal", character_id: "c" } },
       character_id: "c", title: "Scoped writer", instructions: "Use the chosen tools.", host_tools: null, action_tools: [...selected, queryRef],
       project_id: "project", owner_actor_id: "user", saved_at: "2026-09-26T00:00:00Z" };
     let removeOnInvoke = false;
-    const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base", "writer"], host_tools: [] }],
+    const authority: AgentStartAuthority = { authorizedDirectories: [home], manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", prompts: ["base", "writer"], host_tools: ["read-file"] }],
       characters: { selection: "optional-role", scope: "owner", role_ids: ["writer"] } },
       prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" }), agentPrompt("writer", "Write a note.", { layer: "role" })],
       resolveCharacter: () => { if (!characterActive) throw new Error("Character disabled"); return structuredClone(character); },
@@ -250,7 +250,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
   const authority = async (actor: string): Promise<AgentStartAuthority> => {
     const caller = { actor_id: actor, audience: "agent" as const, principal: { kind: "assistant" as const }, project_id: "p", permissions: [] };
     await allowClientActions(mcpHost, actor, "p", [(await local.inspectActions(caller, project))[0]!]);
-    return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
+    return { authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: ["read-file"] }] },
       actions: async (_runtime, validate) => {
         const current = (signal?: AbortSignal) => authorizeMcpActions(mcpHost, { ...caller, signal }, project, validate);
         return { discover: async () => { const auth = await current(); return auth.service.discover(auth.context); },
@@ -258,7 +258,7 @@ test("C-09 real SDK keeps callers separate and stops a read round while its orig
       } };
   };
   try {
-    const a = await adapter.createSession({ ...owner, directory, title: "A" }), b = await adapter.createSession({ ...owner, directory, title: "B" });
+    const a = await adapter.createSession({ ...owner, title: "A" }), b = await adapter.createSession({ ...owner, title: "B" });
     const authA = await authority("agent:A"), authB = await authority("agent:B");
     nextCall = "A";
     const first = await host.start("prologue", { ...owner, session: a, directory, task: "Read A", role_id: "reader", action_tools: selected }, authA);
@@ -301,10 +301,10 @@ test("APR-08/C-08 a stopped fixed write keeps its original SDK receipt unknown a
   const entered = Promise.withResolvers<void>(), late = Promise.withResolvers<unknown>();
   t.after(async () => { late.resolve(null); try { await adapter.close(); } finally { queue.close(); await rm(root, { recursive: true, force: true }); } });
   const owner = { project_id: "board", plugin_id: "writer", install_id: "original", actor_id: "person" };
-  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, directory, title: "Receipt" });
+  const directory = { canonical_path: root, realpath_verified: true }, session = await adapter.createSession({ ...owner, title: "Receipt" });
   const started = await adapter.start({ ...owner, session, directory, task: "Write one note", role_id: "writer",
     action_tools: [{ capability_id: view.capability_id, provider_id: view.provider.provider_id }],
-    role: { role_id: "writer", execution: "workspace-write", host_tools: [], prompts: [], actions: {
+    role: { role_id: "writer", execution: "operate", host_tools: ["read-file"], prompts: [], actions: {
       tools: [view], client: { discover: async () => [view], invoke: () => { writes++; entered.resolve(); return late.promise; } },
     } } });
   const review = await until(() => queue.list("board", "pending").find(row => row.run?.run_id === started.ref.run_id));
@@ -504,10 +504,10 @@ test("SKL-11: a real SDK run and its reopened session keep both skill identities
   host.register(adapter);
   const owner = { project_id: "p", plugin_id: "caller", install_id: "i", actor_id: "user" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Catalog" });
+  const session = await adapter.createSession({ ...owner, title: "Catalog" });
   let invocations = 0;
   const handle = await host.start("prologue", { ...owner, directory, session, task: "Compare these methods", role_id: "reader", action_tools: [tool] }, {
-    authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: [] }] },
+    authorizedDirectories: [home], manifest: { roles: [{ role_id: "reader", name: "Reader", prompts: [], host_tools: ["read-file"] }] },
     actions: async () => ({ discover: async () => [view], invoke: async (ref, args, _signal, _selection, _review, holdRead) => {
       holdRead!(() => assert.equal(invocations, 1));
       assert.equal(ref.capability_id, tool.capability_id);

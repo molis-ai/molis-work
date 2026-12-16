@@ -325,6 +325,10 @@ test("An acknowledgement arriving after search navigation preserves history and 
   assert.ok(await page.evaluate("afterAckCursor"));
   assert.equal(await page.evaluate(`document.querySelector('${bottomInput}').value`), "continued typing");
   assert.ok(await page.evaluate(`${stream}.querySelector('[data-message]').dataset.message === firstId && !document.querySelector('[data-discussion-latest]').hidden`));
+  // The topic search sits over the stream when the information pane is a drawer.
+  if (await page.evaluate("!!document.querySelector('[data-assistant-panel][data-layout=drawer][data-side=open]')")) {
+    await page.click("[data-assistant-side-toggle]");
+  }
   await page.click("[data-discussion-latest]");
   await page.wait(`${stream}.lastElementChild.textContent.includes('committed')`);
 });

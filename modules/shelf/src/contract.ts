@@ -1,7 +1,7 @@
 import type { PLATFORM_RECEIVE_STATION, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { BoundedInferenceReceipt } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionDefinition, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { FILE_COPY_INTAKE_INPUT_TYPE, FILE_COPY_INTAKE_OUTPUT_TYPE, type ActionAvailability, type ActionDefinition, type ActionError, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { objectLinkTemplate } from "@molis-ai/molis-work-contracts/platform/object-link";
 import type { MaterialExtractor, MaterialWebsiteReader } from "@molis-ai/molis-work-contracts/services/materials";
 import type { PluginOwnerFilesReader } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -31,12 +31,11 @@ export interface ShelfMaterialPorts {
 }
 
 export interface ShelfModelSelection { readonly provider_id: string; readonly model_id: string }
-export interface ShelfAiStatus {
-  readonly available: boolean; readonly reason: string | null;
+export type ShelfAiStatus = ({ readonly available: true; readonly reason: null } | Extract<ActionAvailability, { available: false }>) & {
   readonly selected: ShelfModelSelection | null;
   /** `vision` is the person's mark in model settings: true it reads pictures, false it does not, absent when not marked (decision 51 ③). */
   readonly choices: readonly (ShelfModelSelection & { readonly label: string; readonly vision?: boolean })[];
-}
+};
 /**
  * Sources are the job's frozen copies, built by the store and never accepted from an Action input: `root` is their folder in
  * Shelf's own files, read through `files`.
@@ -166,6 +165,9 @@ export interface ShelfItemRecord {
   readonly reference_only?: boolean;
 }
 
+/** Persist only the facts needed to describe a refusal in the reader's language. */
+export type ShelfJobFailure = Pick<ActionError, "code" | "text_key" | "text_args">;
+
 export interface ShelfJobRecord {
   readonly execution?: BoundedInferenceReceipt;
   readonly material_coverage?: readonly string[];
@@ -178,7 +180,7 @@ export interface ShelfJobRecord {
   readonly runtime: string;
   readonly result_item_id: string | null;
   readonly isolation: string;
-  readonly error: string | null;
+  readonly error: ShelfJobFailure | null;
   readonly created_at: string;
   readonly finished_at: string | null;
 }

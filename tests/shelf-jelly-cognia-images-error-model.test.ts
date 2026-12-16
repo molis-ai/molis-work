@@ -53,7 +53,7 @@ const SPECS: Readonly<Record<Owner, OwnerSpec>> = {
   shelf: { holder: shelfModule, status: {
     busy: 400, cancelled: 400, conflict: 409, empty_file: 400, empty_selection: 400, extraction_unavailable: 400, forbidden: 403, hash_changed: 400,
     image_unsupported: 400, invalid: 400, invalid_file: 400, item_not_found: 404, job_failed: 400, missing_output: 400,
-    no_model: 409, no_ocr: 400, no_text: 400, not_found: 404, not_result: 400, not_text: 400, origin_changed: 400, path_invalid: 400, recipe_unavailable: 409,
+    no_ocr: 400, no_text: 400, not_found: 404, not_result: 400, not_text: 400, origin_changed: 400, path_invalid: 400, recipe_unavailable: 409,
     source_conflict: 400, sync_unavailable: 503, too_large: 400, unavailable: 400,
   } },
   jelly: { holder: jellyPlugin, status: {
@@ -287,7 +287,8 @@ test("a failed Shelf job comes back with the shelf beside the error, and the sta
   const edge = await failingEdge("shelf", t);
   try {
     const cases: Array<[unknown, number, string]> = [
-      [shelfErrors.no_model("请先配置模型"), 409, "shelf.no_model"], [shelfErrors.no_text("没有正文"), 400, "shelf.no_text"],
+      [new ActionError("actions.model_required", "No usable text model", { text_key: "common.error.model-required" }), 503, "actions.model_required"],
+      [shelfErrors.no_text("No PDF text", { key: "workbench.shelf.error.pdf-no-text" }), 400, "shelf.no_text"],
       [new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403, "actions.plugin_disabled"],
     ];
     for (const [error, status, code] of cases) {
@@ -315,7 +316,7 @@ test("the Shelf subject and file readers answer a code that ends in .not_found f
     assert.ok(handler, `${capability} has a handler`);
     const failure = await Promise.resolve().then(() => handler.handle(caller, input)).then(() => undefined, (error: unknown) => error);
     assert.ok(failure instanceof ActionError, `${capability} fails with an ActionError`);
-    assert.deepEqual([failure.code, actionHttpStatus(failure)], ["shelf.not_found", 404], capability);
+    assert.deepEqual([failure.code, failure.text_key, actionHttpStatus(failure)], ["shelf.not_found", "shelf.snapshot.this-material-is-no-longer", 404], capability);
     assert.ok(failure.code.endsWith(".not_found"), `${capability}: ${failure.code} is read by the placement service as the object being gone`);
   }
 });

@@ -1,4 +1,5 @@
 import path from "node:path";
+import { actionErrorFromAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   ShelfAiPorts,
   ShelfAiStatus,
@@ -12,14 +13,17 @@ import type { ExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk";
 import { now, requireItem, saveCatalog, type ShelfCatalogAccess, type StoredItem } from "./catalog.js";
 import { contentHash } from "./copy-checks.js";
 import { appendEvent, copyTree, freezeReadOnly } from "./copy-tree.js";
-import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
+import { readShelfCopy, shelfErrors } from "./errors.js";
 import { extractionNote, extractionText, markdownFromExtract, resultNameForExtract } from "./extract.js";
 import { diskName, uniqueName } from "./item-names.js";
-import { ocrMarkdown, ocrMissingText } from "./ocr.js";
+import { ocrMarkdown } from "./ocr.js";
 import { SHELF_BUTTONS } from "./buttons.js";
 import { normalizeShelfSettings, shortcutOutputName } from "./settings.js";
 
-export const noAi: ShelfAiStatus = { available: false, selected: null, choices: [], reason: "请在设置中配置 AI 模型，再为置物架选择可用模型" };
+export const noAi: Extract<ShelfAiStatus, { available: false }> = {
+  available: false, selected: null, choices: [],
+  code: "actions.model_required", reason: "No usable text model for Shelf", text_key: "common.error.model-required",
+};
 
 /** What a run was asked to do, settled before anything is copied: the recipe, the chosen shortcut, the materials and the model. */
 export interface JobPlan {
@@ -57,25 +61,25 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
     ? settings.shortcuts.find((action) => action.id === (input.shortcut_id ?? ""))
     : undefined;
   if (input.recipe === "shortcut" && !shortcut) {
-    throw shelfErrors.recipe_unavailable("这个快捷动作已经不在了");
+    throw shelfErrors.recipe_unavailable("Shelf shortcut not found", { key: "workbench.shelf.error.shortcut-missing" });
   }
   const spec = shortcut
     ? { recipe: "shortcut" as const, label: shortcut.name, accepts: shortcut.kinds, minimum_count: 1, requires_agent: true }
     : SHELF_BUTTONS.find(button => button.recipe === input.recipe);
   if (!spec) throw shelfErrors.recipe_unavailable("Unknown Shelf action", { key: "shelf.recipe.unsupported-kind" });
   const itemIds = input.item_ids?.length ? [...input.item_ids] : input.item_id ? [input.item_id] : [];
-  if (!itemIds.length) throw shelfErrors.empty_selection("请先选择一份材料");
+  if (!itemIds.length) throw shelfErrors.empty_selection("No material selected", { key: "shelf.panes.choose-a-material" });
   const items = itemIds.map((id) => requireItem(catalog, id));
   for (const item of items) {
-    if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("请先选择一份材料");
+    if (item.group !== "material" || item.hidden) throw shelfErrors.item_not_found("Selected item is not a visible material", { key: "shelf.panes.choose-a-material" });
     if (item.sensitive) {
-      throw shelfErrors.forbidden("敏感材料不支持自动提取或 AI 处理", undefined, { floor: "C-03" });
+      throw shelfErrors.forbidden("Sensitive material cannot be processed automatically", { key: "workbench.shelf.error.sensitive-processing" }, { floor: "C-03" });
     }
     if (item.reference_only) {
-      throw shelfErrors.invalid("仅保存引用的大文件不支持此处理");
+      throw shelfErrors.invalid("Job needs a copy of the referenced file", { key: "workbench.shelf.error.reference-job" });
     }
     if (!spec.accepts.includes(item.kind)) {
-      if (shortcut) throw shelfErrors.recipe_unavailable(`选中的材料不能用「${shortcut.name}」`);
+      if (shortcut) throw shelfErrors.recipe_unavailable("Shortcut does not accept the selected material", { key: "workbench.shelf.error.shortcut-unsupported", args: { name: shortcut.name } });
       throw shelfErrors.recipe_unavailable(`${spec.recipe} does not accept ${item.kind}`, { key: "shelf.recipe.unsupported-kind" });
     }
   }
@@ -83,9 +87,9 @@ export function planJob(input: ShelfRunJobInput, access: ShelfCatalogAccess, por
     throw shelfErrors.recipe_unavailable(`${spec.recipe} requires at least ${spec.minimum_count} materials`, { key: "shelf.bar.combine-needs-at-least-two" });
   }
   const ai = spec.requires_agent ? ports.ai?.status(settings.model_selection) ?? noAi : noAi;
-  if (spec.requires_agent && (!ai.available || !ai.selected)) throw shelfErrors.no_model(ai.reason ?? noAi.reason!);
-  if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("材料提取服务不可用，请从 Molis Work 打开置物架后重试");
-  if (!spec.requires_agent && items.some(item => item.kind === "image") && !(ports.materials.imageTextAvailable?.() ?? false)) throw shelfErrors.no_ocr(ocrMissingText());
+  if (spec.requires_agent && (!ai.available || !ai.selected)) throw actionErrorFromAvailability(ai.available ? noAi : ai);
+  if (!spec.requires_agent && !ports.materials.extract) throw shelfErrors.extraction_unavailable("Material extractor unavailable", { key: "workbench.shelf.error.extract-unavailable" });
+  if (!spec.requires_agent && items.some(item => item.kind === "image") && !(ports.materials.imageTextAvailable?.() ?? false)) throw shelfErrors.no_ocr("On-device OCR unavailable", { key: "shelf.bar.this-mac-has-no-on" });
   const optionId = spec.recipe === "shortcut" ? null
     : input.option_id && (spec.recipe === "extract_text" || spec.choices.some(choice => choice.id === input.option_id))
       ? input.option_id : spec.default_choice;
@@ -157,7 +161,7 @@ export async function stageJob(
 /** The one content check after staging: each `input/` copy is byte for byte the shelf copy hashed before the run started. */
 export function assertStagedCopy(files: ShelfCatalogAccess["files"], plan: JobPlan, staged: StagedJob, copyHashes: ReadonlyMap<string, string>): void {
   for (const [index, item] of plan.items.entries()) {
-    if (contentHash(files, item, `${staged.inputRoot}/${staged.workNames[index]}`) !== copyHashes.get(item.item_id)) throw shelfErrors.hash_changed("架子上的副本 Hash 已变化，已停止这次任务");
+    if (contentHash(files, item, `${staged.inputRoot}/${staged.workNames[index]}`) !== copyHashes.get(item.item_id)) throw shelfErrors.hash_changed("Staged input differs from the Shelf copy", { key: "workbench.shelf.error.copy-changed" });
   }
 }
 
@@ -178,17 +182,10 @@ export async function extractLocally(
       { signal: lifetime.signal, pdfMode: "text", ...(item.kind === "image" && optionId && optionId !== "auto" ? { ocrLanguages: [optionId] } : {}),
         limits: { maxBytes: 32 * 1024 * 1024 } });
     await beforeEffect();
-    if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("这份 PDF 没有可抽取的文字");
+    if (item.kind !== "image" && !extracted.text.trim()) throw shelfErrors.no_text("PDF has no extractable text", { key: "workbench.shelf.error.pdf-no-text" });
     const body = item.kind === "image" ? ocrMarkdown([{ name: item.name,
       lines: extracted.pages.flatMap(page => page.lines ?? (page.text ? [{ text: page.text, confidence: null }] : [])) }]) + extractionNote(extracted) : extractionText(extracted);
     parts.push(items.length > 1 ? `## ${item.name}\n\n${body}` : item.kind === "image" ? body : markdownFromExtract(item.name, body));
   }
   return parts.join("\n\n");
-}
-
-/** DropAgent `JobService.failureCopy`: one plain reason, never a stack. */
-export function failureCopy(error: unknown): string {
-  if (isShelfFailure(error)) return error.message;
-  if (error instanceof Error && error.message) return error.message;
-  return "任务失败";
 }

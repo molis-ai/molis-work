@@ -13,7 +13,7 @@ export function readLocalShelfCatalog(reader:PluginOwnerFilesReader):CatalogFile
 
 function parseLocalShelfCatalog(value:unknown):CatalogFile {
  const raw=value as {replication?:unknown}|null;
- if(!raw||raw.replication!==null)throw shelfErrors.invalid_file('Shelf 本地目录格式不符，原文件已保留');
+ if(!raw||raw.replication!==null)throw shelfErrors.invalid_file('Invalid local Shelf catalog', { key: 'common.error.invalid' });
  const {replication:_replication,...data}=raw;
  return readCurrentCatalog(data);
 }
@@ -23,7 +23,7 @@ function parseUpgradeCatalog(value: unknown): CatalogFile {
  if (!isRecord(value) || value.replication === null) return parseLocalShelfCatalog(value);
  const { replication, ...data } = value;
  if (!isRecord(replication) || typeof replication.spaceId !== "string" || !replication.spaceId || Object.hasOwn(replication, "data"))
-   throw shelfErrors.invalid_file("Shelf 同步目录格式不符，原文件已保留");
+   throw shelfErrors.invalid_file("Invalid synced Shelf catalog", { key: "common.error.invalid" });
  return parseSyncDocumentValue({ ...replication, data }, replication.spaceId, readCurrentCatalog).data;
 }
 export const SHELF_CATALOG_FILE = { version: CATALOG_VERSION, field: "version" as const,
@@ -45,14 +45,14 @@ export function createShelfFilesCatalog(files:PluginOwnerFilesClient,sync?:Shelf
    writer.stat('catalog.json');
    readCurrentCatalog(value);
    const expected=observed.get(value);observed.delete(value);
-   if(expected===undefined)throw shelfErrors.conflict('目录缺少读取前提');
+   if(expected===undefined)throw shelfErrors.conflict('Missing Shelf catalog read precondition', { key: 'common.error.conflict' });
    if(document)document.update(current=>{
-    if(JSON.stringify(current)!==expected)throw shelfErrors.conflict('目录已变化，修改未覆盖');
+    if(JSON.stringify(current)!==expected)throw shelfErrors.conflict('Shelf catalog changed before save', { key: 'workbench.shelf.error.catalog-changed' });
     Object.assign(current,value);
    });
    else {
     // D0338: the local owner applies the same observed-version precondition as the sync catalog.
-    if(JSON.stringify(readLocalShelfCatalog(writer))!==expected)throw shelfErrors.conflict('目录已变化，修改未覆盖');
+    if(JSON.stringify(readLocalShelfCatalog(writer))!==expected)throw shelfErrors.conflict('Shelf catalog changed before save', { key: 'workbench.shelf.error.catalog-changed' });
     writer.replaceFileAtomic('catalog.json',Buffer.from(JSON.stringify({...value,replication:null})));
    }
   }

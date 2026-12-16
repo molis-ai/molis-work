@@ -16,13 +16,12 @@ import { newId } from "./ids.js";
 import { assertOriginsUntouched, contentHash } from "./copy-checks.js";
 import { appendEvent, removeShelfTree, safeShelfChild } from "./copy-tree.js";
 import { beforeShelfEffect } from "./effect.js";
-import { isShelfFailure, readShelfCopy, shelfErrors } from "./errors.js";
+import { isShelfFailure, readShelfCopy, shelfErrors, type ShelfFailure } from "./errors.js";
 import { diskName, previewFor, resultKind, resultMime, uniqueTitle } from "./item-names.js";
 import { activeJobs, jobKey } from "./job-registry.js";
 import {
   assertStagedCopy,
   extractLocally,
-  failureCopy,
   planJob,
   stageJob,
   type JobOutcomeState,
@@ -126,7 +125,7 @@ export class ShelfJobs {
         writer.replaceFileAtomic(staged.outputFile, Buffer.from(output));
         appendEvent(writer, staged.jobRoot, "写入 output/");
       } else if (!readShelfCopy(writer, staged.outputFile).equals(Buffer.from(output))) {
-        throw shelfErrors.hash_changed("成品已改变，请重新核对");
+        throw shelfErrors.hash_changed("Output changed before registration", { key: "workbench.shelf.error.output-changed" });
       }
       const result = this.fileResult(writer, catalog, { outputFile: staged.outputFile, outputName: staged.outputName, jobId: staged.jobId,
         sourceItemIds: plan.items.map((item) => item.item_id), status: "done", coverage: state.coverage });
@@ -150,11 +149,16 @@ export class ShelfJobs {
    */
   private async recordFailure(run: RunContext, error: unknown): Promise<never> {
     const { plan, staged, state } = run;
-    const cancelled = isShelfFailure(error) && error.code === "shelf.cancelled";
-    const reason = failureCopy(error);
+    // Keep the job's public refusal and the cause filed with the result distinct. A model refusal keeps its settings action.
+    const refusal = isShelfFailure(error) || (error instanceof ActionError && (error.code === "actions.model_required" || error.code === "actions.configuration_unavailable"))
+      ? error : shelfErrors.job_failed("Shelf job failed", { key: "shelf.panes.the-job-failed" });
+    const failure: ShelfFailure = error instanceof ActionError ? error : refusal;
+    const cancelled = failure.code === "shelf.cancelled";
+    const reason = { code: failure.code, text_key: failure.text_key, text_args: failure.text_args };
+    const execution = failure.execution ?? state.execution;
     const closed: ShelfJobRecord = {
       ...staged.running,
-      ...((isShelfFailure(error) ? error.execution : state.execution) ? { execution: isShelfFailure(error) ? error.execution : state.execution } : {}),
+      ...(execution ? { execution } : {}),
       status: cancelled ? "cancelled" : "failed",
       error: cancelled ? null : reason,
       finished_at: now(),
@@ -173,7 +177,7 @@ export class ShelfJobs {
         this.access.collectLocal(writer);
       }
     });
-    throw isShelfFailure(error) ? error : shelfErrors.job_failed(reason);
+    throw refusal;
   }
 
   /**
@@ -186,7 +190,7 @@ export class ShelfJobs {
     jobId: string;
     sourceItemIds: readonly string[];
     status: "done" | "failed";
-    failureReason?: string | null;
+    failureReason?: ShelfJobRecord["error"];
     coverage?: readonly string[];
   }): ShelfItemRecord {
     const taken = catalog.items.filter((item) => item.group === "result").map((item) => item.name);
@@ -230,16 +234,16 @@ export class ShelfJobs {
   async cancelJob(jobId: string, control?: ShelfExecutionControl): Promise<ShelfJobRecord> {
     await beforeShelfEffect(control);
     const job = this.access.read().jobs.find((entry) => entry.job_id === jobId);
-    if (!job) throw shelfErrors.item_not_found("这个任务不存在");
+    if (!job) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
     if (job.status !== "running") return job;
-    activeJobs.get(jobKey(this.access.root, jobId))?.abort(shelfErrors.cancelled("任务已取消"));
+    activeJobs.get(jobKey(this.access.root, jobId))?.abort(shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" }));
     // Decided on the row the write finds: a run that finished in the meantime keeps its own record.
     return this.files.write((writer) => {
       control?.signal?.throwIfAborted();
       control?.assertCurrent?.();
       const catalog = this.access.from(writer);
       const live = catalog.jobs.find((entry) => entry.job_id === jobId);
-      if (!live) throw shelfErrors.item_not_found("这个任务不存在");
+      if (!live) throw shelfErrors.item_not_found("Shelf job not found", { key: "workbench.shelf.error.job-missing" });
       if (live.status !== "running") return live;
       const jobDir = safeShelfChild("jobs", live.job_id);
       const cancelled: ShelfJobRecord = { ...live, status: "cancelled", finished_at: now() };
@@ -254,5 +258,5 @@ export class ShelfJobs {
 
 /** Another request (a cancel) may have closed the row; a closed run writes nothing more. */
 function assertRunning(catalog: Pick<CatalogFile, "jobs">, jobId: string): void {
-  if (catalog.jobs.find((job) => job.job_id === jobId)?.status !== "running") throw shelfErrors.cancelled("任务已取消");
+  if (catalog.jobs.find((job) => job.job_id === jobId)?.status !== "running") throw shelfErrors.cancelled("Shelf job cancelled", { key: "workbench.shelf.error.job-cancelled" });
 }

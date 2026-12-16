@@ -13,7 +13,6 @@ export {
 export type { ShelfWebsiteCapture } from "./website.js";
 export {
   OCR_LOW_CONFIDENCE,
-  OCR_MISSING,
   ocrMarkdown,
 } from "./ocr.js";
 export type { ShelfOcrLine } from "./ocr.js";
@@ -34,12 +33,9 @@ export {
   CARBON_OPTION_KEY,
   CARBON_SHIFT_KEY,
   HOTKEY_GUIDE,
-  HOTKEY_INVALID,
-  HOTKEY_MODIFIER_REQUIRED,
   HOTKEY_OCCUPIED,
   HOTKEY_RECORDING,
   HOTKEY_RESET,
-  HOTKEY_SETTINGS_EMPTY,
   KEYBOARD_CODE_TO_CARBON,
   MODIFIER_EVENT_CODES,
   SHELF_HOTKEY_SLOTS,
@@ -57,11 +53,8 @@ export {
 } from "./hotkeys.js";
 export type { HotKeyKeyboardEvent } from "./hotkeys.js";
 export {
-  SETTINGS_EMPTY,
-  SHORTCUT_NAME_REQUIRED,
   SHORTCUT_PREFIX,
   SHELF_PANEL_KEY_SLOTS,
-  SHORTCUT_PROMPT_REQUIRED,
   defaultActionOrder,
   defaultPanelKey,
   defaultPanelKeys,

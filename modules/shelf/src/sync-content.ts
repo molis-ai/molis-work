@@ -10,7 +10,7 @@ export function createShelfSyncContent(context: { spaceId: string; authorize(): 
     project(key,input,put) {
       const value=validateShelfPortable(input,context.spaceId,key);
       return {...value,items:value.items.map(item=>{
-        if(shelfPortableHash(item.record,item.files)!==item.record.copy_hash)throw shelfErrors.hash_changed('Shelf 文件清单摘要不匹配');
+        if(shelfPortableHash(item.record,item.files)!==item.record.copy_hash)throw shelfErrors.hash_changed('Shelf file manifest digest mismatch', { key: 'common.error.invalid' });
         return {...item,files:item.files.map(file=>{const bytes=shelfPortableBytes(file);return {...file,data:bytes.byteLength?put(bytes):''};})};
       })};
     },
@@ -22,7 +22,7 @@ export function createShelfSyncContent(context: { spaceId: string; authorize(): 
         items.push({...item,files});
       }
       const restored=validateShelfPortable({...value,items},context.spaceId,key);
-      for(const item of restored.items)if(shelfPortableHash(item.record,item.files)!==item.record.copy_hash)throw shelfErrors.hash_changed('Shelf 文件清单摘要不匹配');
+      for(const item of restored.items)if(shelfPortableHash(item.record,item.files)!==item.record.copy_hash)throw shelfErrors.hash_changed('Shelf file manifest digest mismatch', { key: 'common.error.invalid' });
       return restored;
     },
   });

@@ -127,7 +127,7 @@ export function createShelfPart(): PluginDefinition {
     return { dispose: () => { routeJobs.close(); }, views: [shelfUiContribution, shelfSettingsUiContribution], actions: [...handlers,
       ...shelfRuntimeActionHandlers(context, store),
       ...SHELF_PROJECT_ACTIONS.map(definition => ({ ...definition, handle: (caller: ActionExecutionContext, input: unknown) => {
-        if (!caller.project_id) throw new ActionError("actions.project_required", "请在项目中打开 Shelf，再保存项目资料");
+        if (!caller.project_id) throw new ActionError("actions.project_required", "Saving a Shelf item needs a project", { text_key: "workbench.shelf.error.project-required" });
         return createShelfProjectActionHandlers(caller.project_id, { readFile: id => store().readFile(id), async publish(payload, control) {
           // Only the file name is fitted to the import's 255-unit filename field (C-03 for the separators); the title travels whole.
           const name = cutHead(payload.title.replace(/[\\/\u0000-\u001f]/gu, " ").trim(), 240) || "Shelf";
@@ -168,11 +168,11 @@ function resultRoutes(context: PluginStartContext) {
 /** The store opens on each call, inside the action that asks: the files service, and the folder behind it, answer only there. */
 function shelfServices(context: PluginStartContext) {
   const services = context.services, files = services?.ownerFiles, model = services?.model, materials = services?.materials, actions = services?.actions;
-  if (!files || !model || !materials?.extract || !materials.readSource || !materials.readLocalPage || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf 需要公共文件、模型、材料与动作服务");
+  if (!files || !model || !materials?.extract || !materials.readSource || !materials.readLocalPage || !actions?.dependencies) throw new ActionError("actions.unredeemed", "Shelf needs file, model, material and action services", { text_key: "common.error.unavailable" });
   const readers = shelfMaterialPorts(materials), ai = shelfAiPorts(model, readers);
   const localPageReaders = { ...readers, readWebsite: websiteReader(materials, true) };
   const scope=context.sync;
-  if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed","Shelf 同步文档服务未提供");
+  if(scope&&!scope.documents?.copies)throw new ActionError("actions.unredeemed", "Shelf sync document service is missing", { text_key: "common.error.unavailable" });
   const sync=scope?{spaceId:scope.spaceId,storage:scope.documents!.copies!,authorize:()=>scope.assertActive()}:undefined;
   return { actions, model, projects: services?.projects, extract: readers.extract,
     store: (localPages = false) => openShelfService(files.rootPath(), files, localPages ? localPageReaders : readers, ai, sync) };

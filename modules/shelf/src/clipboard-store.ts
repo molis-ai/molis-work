@@ -66,14 +66,14 @@ export class ShelfClipboard {
       catalog.current_clip_id = clip.clip_id;
       recorded = clip;
     });
-    if (!recorded) throw shelfErrors.empty_file("剪贴板是空的");
+    if (!recorded) throw shelfErrors.empty_file("Clipboard is empty", { key: "shelf.rows.clipboard-is-empty" });
     return recorded;
   }
 
   async remove(clipId: string): Promise<void> {
     await this.access.update((catalog) => {
       const exists = catalog.clipboard.some((entry) => entry.clip_id === clipId);
-      if (!exists) throw shelfErrors.item_not_found("这条剪贴板不存在");
+      if (!exists) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "workbench.shelf.error.clip-missing" });
       catalog.clipboard = catalog.clipboard.filter((entry) => entry.clip_id !== clipId);
       if (catalog.current_clip_id === clipId) catalog.current_clip_id = null;
     });
@@ -81,10 +81,10 @@ export class ShelfClipboard {
 
   async toMaterial(clipId: string, control?: ShelfExecutionControl): Promise<ShelfItemRecord> {
     const clip = this.access.read().clipboard.find((entry) => entry.clip_id === clipId);
-    if (!clip) throw shelfErrors.item_not_found("这条剪贴板不存在");
+    if (!clip) throw shelfErrors.item_not_found("Clipboard entry not found", { key: "workbench.shelf.error.clip-missing" });
     const assertCurrent = () => {
       const latest = this.access.read().clipboard.find(entry => entry.clip_id === clipId);
-      if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("这条剪贴板已删除或改变，未保存材料");
+      if (!latest || latest.fingerprint !== clip.fingerprint) throw shelfErrors.item_not_found("Clipboard entry changed before admission", { key: "workbench.shelf.error.clip-changed" });
     };
     return this.admissions.admitText(clip.body, undefined, true, control, assertCurrent);
   }

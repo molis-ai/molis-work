@@ -15,7 +15,6 @@ import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  HOTKEY_MODIFIER_REQUIRED,
   chordFromKeyboardEvent,
   chordLabel,
   defaultShelfDeviceSettings,
@@ -354,7 +353,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
     primitives,
   });
   assert.match(mounted, /data-shelf-settings/);
-  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { message: /缺少 settings_data/ });
+  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { name: "Error", message: /settings_data.*missing/ });
   const host = createWorkbenchUiHost();
   assert.throws(
     () => host.mount({
@@ -651,9 +650,11 @@ test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare 
   });
   assert.deepEqual(bare, { key_code: 2, carbon_modifiers: 0 });
   const emptyWrite = parseSettingsWriteBody({});
-  assert.equal("error" in emptyWrite ? emptyWrite.error : null, "请提供要保存的设置");
+  assert.ok("error" in emptyWrite);
+  assert.deepEqual([emptyWrite.error.code, emptyWrite.error.text_key], ["shelf.invalid", "workbench.shelf.error.settings-empty"]);
   const bareWrite = parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 2, carbon_modifiers: 0 } } });
-  assert.equal("error" in bareWrite ? bareWrite.error : null, HOTKEY_MODIFIER_REQUIRED);
+  assert.ok("error" in bareWrite);
+  assert.deepEqual([bareWrite.error.code, bareWrite.error.text_key], ["shelf.invalid", "shelf.settings-ui.global-shortcut-guide"]);
   const parsed = parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 14, carbon_modifiers: 6144 } } });
   assert.equal("ok" in parsed ? parsed.ok.hotkeys?.toggle?.key_code : null, 14);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/);

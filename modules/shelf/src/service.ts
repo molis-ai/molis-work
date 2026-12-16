@@ -5,6 +5,7 @@ import { shelfSyncKey } from './sync-shape.js';
 import { shelfErrors } from './errors.js';
 import type { CatalogFile } from './catalog.js';
 import type { PluginOwnerFilesClient } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ShelfWebsiteReceipt,
   ShelfAdmitFolderInput,
@@ -76,7 +77,7 @@ export class ShelfService {
 
   replica() {
     const replica = this.access.replica();
-    if (!replica) throw shelfErrors.invalid('本地空间未启用置物架同步');
+    if (!replica) throw shelfErrors.invalid('No Shelf replica for this Home', { key: 'common.error.invalid' });
     return shelfHomeReplica(replica, this.access.collect());
   }
 
@@ -90,7 +91,8 @@ export class ShelfService {
     const visible = (group: StoredItem["group"]) =>
       catalog.items.filter((item) => item.group === group && !item.hidden).map(publicItem);
     const settings = normalizeShelfSettings(catalog.settings);
-    const ai = this.ai?.status(settings.model_selection) ?? noAi;
+    const state = this.ai?.status(settings.model_selection) ?? noAi;
+    const ai = state.available ? state : { ...state, reason: tryUiText(state.text_key ?? "common.error.unavailable", state.text_args) ?? "" };
     return {
       ai,
       materials: visible("material"),
@@ -115,7 +117,7 @@ export class ShelfService {
     const existing = this.access.read().items.find(item => item.origin_hash === hash && item.copy_hash === hash);
     if (existing) {
       const saved = this.readFile(existing.item_id);
-      if (!bytes.equals(saved.bytes)) throw shelfErrors.source_conflict("Recovered draft differs from the pending source");
+      if (!bytes.equals(saved.bytes)) throw shelfErrors.source_conflict("Recovered draft differs from the pending source", { key: "common.error.invalid" });
       return publicItem(existing);
     }
     return this.admit({ filename: "team-draft.txt", bytes, mime: "text/plain" });
@@ -171,10 +173,10 @@ export function hashBytes(bytes: Uint8Array): string {
 
 function assertSyncIdle(catalog: CatalogFile, key: string, root: string): void {
   const identity = shelfSyncKey(key);
-  if (catalog.jobs.some(job => job.status === 'running' && !isStaleJob(job, root) && (identity.kind === 'job' ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) throw shelfErrors.conflict('材料或任务正在使用中，稍后再同步', undefined, {sync_waiting:true});
+  if (catalog.jobs.some(job => job.status === 'running' && !isStaleJob(job, root) && (identity.kind === 'job' ? job.job_id === identity.id : job.item_ids.includes(identity.id) || job.item_id === identity.id || job.result_item_id === identity.id))) throw shelfErrors.conflict('Running job blocks Shelf sync', { key: 'workbench.shelf.error.sync-busy' }, {sync_waiting:true});
 }
 export function openShelfReplica(root: string, sync: ShelfSyncOptions) {
   const catalog = createShelfCatalog(sync, (value, key) => assertSyncIdle(value, key, root), root);
-  if (!catalog.replica) throw shelfErrors.invalid('本地空间未启用置物架同步');
+  if (!catalog.replica) throw shelfErrors.invalid('No Shelf replica for this Home', { key: 'common.error.invalid' });
   return shelfHomeReplica(catalog.replica, catalog.collect);
 }

@@ -4,7 +4,7 @@ import { accessSync, constants, mkdirSync, readFileSync, readdirSync, realpathSy
 import { isIP } from "node:net";
 import { isAbsolute, join } from "node:path";
 import { PassThrough } from "node:stream";
-import { isDeepStrictEqual, promisify } from "node:util";
+import { promisify } from "node:util";
 import { type OAuthClientProvider, type OAuthDiscoveryState, UnauthorizedError, auth } from "@modelcontextprotocol/sdk/client/auth.js";
 import type { LocalMcpSetupInput } from "./action-schema.js";
 import { ConnectorMcpClient } from "./mcp-client.js";
@@ -86,17 +86,27 @@ export async function captureMcpOperationSource(home: string, id: string) {
   const { config, revision } = activeMcpConfiguration(home, id);
   const registry = await homeIntegrationRegistry(home);
   const source = config.transport === "stdio" ? undefined : captureMcpSource(registry, config);
-  const target = mcpOperationTarget(config);
-  const identity = createHash("sha256").update(JSON.stringify([id, revision, target, source ?? null])).digest("hex");
+  const identity = mcpConnectionIdentity(config);
   const check = () => {
     const latest = activeMcpConfiguration(home, id);
-    if (latest.revision !== revision || !isDeepStrictEqual(mcpOperationTarget(latest.config), target)) {
+    if (mcpConnectionIdentity(latest.config) !== identity) {
       throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
     }
     if (latest.config.transport !== "stdio") assertMcpSource(registry, latest.config, source);
   };
-  check();
-  return { config, registry, source, identity, check };
+  // C-02. A credential exchange remains bound to the revision it actually read.
+  const checkCredential = () => {
+    check();
+    if (activeMcpConfiguration(home, id).revision !== revision) throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
+  };
+  checkCredential();
+  return { config, registry, source, identity, check, checkCredential };
+}
+
+/** D-22. The durable source pin identifies the service. Its running generation is still fenced by assertMcpSource. */
+export function mcpConnectionIdentity(config: StoredMcpConfiguration) {
+  return createHash("sha256").update(JSON.stringify([config.connectionId, mcpOperationTarget(config),
+    config.transport === "stdio" ? null : config.source ?? null])).digest("hex");
 }
 
 function mcpOperationTarget(config: StoredMcpConfiguration) {
@@ -108,10 +118,10 @@ function mcpOperationTarget(config: StoredMcpConfiguration) {
 export async function activeMcpOperation(home: string, id: string, testServers?: Readonly<Record<string, McpServerConfiguration>>):
 Promise<{ config: StoredMcpConfiguration; authority: McpOperationAuthority; identity: string }> {
   const captured = await captureMcpOperationSource(home, id), { config, registry, source, identity } = captured;
-  if (config.transport === "stdio") return { config, identity, authority: { server: { endpoint: "" }, check: captured.check, commit: () => {} } };
+  if (config.transport === "stdio") return { config, identity, authority: { server: { endpoint: "" }, check: captured.checkCredential, commit: () => {} } };
   const resolved = await resolveMcpServer(home, config.serviceId, config.endpoint, testServers);
   const authority = { server: resolved.server, oauthOrigins: resolved.oauthOrigins, source, commit: mcpSourceCheck(registry), check: () => {
-    captured.check();
+    captured.checkCredential();
     if (config.tokenScheme !== resolved.server.tokenScheme) throw connectorErrors["connector.mcp.configuration"]("MCP 连接已改变，请重新读取");
   } };
   authority.check();
@@ -1031,7 +1041,7 @@ export interface McpConfiguration extends ConnectorProtocolConfiguration {
 
 export interface StartMcpConnectionInput {
   serviceId: string; displayName: string; endpoint?: string; clientId?: string; clientSecret?: string;
-  token?: string; origin?: string; connectionId?: string; redirectUri?: string; setupId?: string;
+  token?: string; origin?: string; connectionId?: string; expectedRevision?: string; redirectUri?: string; setupId?: string;
   authentication?: "none" | "bearer" | "oauth";
   transport?: "http" | "sse";
 }
@@ -1584,7 +1594,7 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
       if (mode !== "oauth" && (input.clientId?.trim() || input.clientSecret?.trim())) throw authorizationError("此接入方式不使用 OAuth 应用凭据");
       if (mode !== "none") assertConnectorCredentialVault(home);
     }
-    const connectionId = randomUUID();
+    const connectionId = input.connectionId ?? randomUUID();
     const config: McpConfiguration = { connectionId, serviceId: input.serviceId, protocol: "mcp", displayName, endpoint, redirectUri,
       sessionId: randomUUID(), mode, transport: input.transport ?? "http", ...(server.tokenScheme ? { tokenScheme: server.tokenScheme } : {}) };
     if (resolved.owner) {
@@ -1604,9 +1614,20 @@ export function createConnectorMcpHost(options: ConnectorMcpHostOptions = {}) {
     checkConnectorSetupSubmission(home, input.setupId, { service_id: input.serviceId, method: "mcp", endpoint, authentication: mode, transport: input.transport ?? "http", connection_id: input.connectionId });
     if (input.transport !== undefined && !["http", "sse"].includes(input.transport)) throw connectorErrors["connector.mcp.configuration"]("MCP 传输方式无效");
     if (mode === "oauth" && server.registration === "manual" && !input.clientId?.trim()) throw connectorErrors["connector.mcp.configuration"]("此 MCP 服务需要预先注册的 OAuth Client ID；请先配置官方应用");
-    // MCP does not define a stable account identity. An explicit new authorization
-    // gets a new connection so it cannot silently switch consumers to another account.
-    if (input.connectionId) throw connectorErrors["connector.mcp.configuration"]("MCP 新授权请新建连接，避免替换原账号；已有授权会自动刷新");
+    // D-22 / C-02. Only an explicit re-login on the original target and revision may replace credentials.
+    if (input.connectionId !== undefined) {
+      const previous = withConnectorConnections(home, (store, read) => {
+        const row = store.get(connectionId), original = read<StoredMcpConfiguration>(connectionId);
+        if (!row || row.auth_method !== "mcp" || !original || original.protocol !== "mcp" || row.updated_at !== input.expectedRevision
+          || mcpConnectionIdentity(original) !== mcpConnectionIdentity(config)) {
+          throw connectorErrors["connector.mcp.configuration"]("请从原连接重新登录，切换账号或地址请新建连接");
+        }
+        return row;
+      }, "required");
+      config.previousRevision = previous.updated_at;
+      config.previousDisconnectedAt = previous.disconnected_at;
+      config.displayName = previous.display_name;
+    }
     const secrets = connectorProtocolSecrets(home, config.sessionId);
     if (token) secrets.put("access", token);
     if (input.clientId?.trim()) secrets.put("client", JSON.stringify({ client_id: input.clientId.trim(), ...(input.clientSecret?.trim() ? { client_secret: input.clientSecret.trim() } : {}) }));
@@ -1821,6 +1842,7 @@ const reachesMcpSessions = (cap: string) => cap === EXTERNAL_MCP_PERMISSION
   || cap === capability.spaceCross
   || cap.startsWith("space:use:")
   || cap.startsWith(`action:${CONNECTOR_MCP_CAPABILITY_PREFIX}`)
+  || cap === capability.mcpTrustAnnotations
   || cap.startsWith("mcp-tool:");
 
 /**
@@ -1831,6 +1853,7 @@ const reachesMcpSessions = (cap: string) => cap === EXTERNAL_MCP_PERMISSION
  * plugin handed in for them. Matched by the session's fields, never by spelling.
  */
 export function mcpSessionsRevokedBy(event: PermissionRevokedEvent): ((session: McpSessionView) => boolean) | undefined {
+  if (event.capability === capability.mcpTrustAnnotations && event.scopeKey !== "home") return undefined;
   const clientAction = event.subjectKey.startsWith("mcp_client:") && event.capability.startsWith("action:");
   const action = clientAction ? mcpActionReference(event.capability) : undefined;
   if (clientAction ? !action?.capability_id.startsWith(CONNECTOR_MCP_CAPABILITY_PREFIX) : !reachesMcpSessions(event.capability)) return undefined;

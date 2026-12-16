@@ -30,7 +30,7 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
   repository.save(left);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   // Characters' page is Settings › 角色 (specs/archive/page-interaction-flow), now a section of the Host's own settings.
-  await b.click('[data-directory-open="settings"]');
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
   await b.click('[data-directory-panel=settings] [data-settings-section="characters"]');
   // The first read of the person's roles opens the personal space (role actions are project actions): allow for its cold start.
   await b.waitFor(`document.querySelector('[data-characters] [data-character-id="${draft.character_id}"]')?.textContent.includes('升级前的角色草稿')`, 60_000);
@@ -49,24 +49,22 @@ test('Shelf saves the last keystroke before returning and keeps a failed draft a
   // Pin the viewport to the regression scenario so geometry does not depend on the host window size.
   await command('Emulation.setDeviceMetricsOverride', { width: 756, height: 469, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/` }, sessionId));
-  // side-shelf §3.1 & specs/screen-polish §3 方案 C (POLISH-05 / POLISH-07): Shelf, 灵光 and the rest are the side panel's views.
-  // The way in from the titlebar is the side switch (`[data-side-toggle]`). At this short, narrow window it must still be a whole,
-  // uncovered 32px+ target inside the viewport.
+  await b.waitFor("document.querySelector('[data-side-more]')?.checkVisibility()");
   const layout = await evaluate<any>(`(() => {
-    const shelf = document.querySelector('.immersive-titlebar [data-side-toggle]');
+    const shelf = document.querySelector('[data-side-more]');
     const r = shelf?.getBoundingClientRect();
     const hit = r ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) : null;
-    const neighbours = [...document.querySelectorAll('.immersive-titlebar :is(.tab-item, .tab-add-button, .tab-strip-button, [data-side-tab], [data-side-toggle], [data-layout-open], [data-project-menu])')].filter(e => e !== shelf && !e.contains(shelf) && e.getClientRects().length)
+    const neighbours = [...document.querySelectorAll('.workbench-bar button')].filter(e => e !== shelf && !e.contains(shelf) && e.getClientRects().length)
       .map(e => e.getBoundingClientRect()).filter(n => r && n.left < r.right && n.right > r.left && n.top < r.bottom && n.bottom > r.top).length;
     return { viewport: { w: innerWidth, h: innerHeight }, shelf: r ? { w: r.width, h: r.height, top: r.top, bottom: r.bottom, left: r.left, right: r.right } : null,
       hitsShelf: !!(hit && shelf.contains(hit)), hitTag: hit?.tagName.toLowerCase(), neighbours };
   })()`);
   assert.equal(layout.viewport.w, 756);
   assert.equal(layout.viewport.h, 469);
-  assert.ok(layout.shelf, "the titlebar has the side panel's current glyph");
+  assert.ok(layout.shelf, "the bar offers the overflow menu");
   assert.ok(layout.shelf.w >= 32 && layout.shelf.h >= 32, 'the side panel button keeps a whole target: ' + JSON.stringify(layout.shelf));
   assert.ok(layout.shelf.top >= 0 && layout.shelf.bottom <= layout.viewport.h && layout.shelf.right <= layout.viewport.w, 'the side panel button stays inside the viewport');
-  assert.equal(layout.neighbours, 0, "no other titlebar control overlaps the side panel's glyph");
+  assert.equal(layout.neighbours, 0, "no other bar control overlaps the side panel's glyph");
   assert.equal(layout.hitsShelf, true, `elementFromPoint must hit the side panel button (got ${layout.hitTag})`);
   // Shelf's side panel tab, in the document the panel's frame loads.
   await navigate(() => command('Page.navigate', { url: `${origin}/projects/${projectId}/side/${SHELF_PLUGIN_ID}/side` }, sessionId));

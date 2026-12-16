@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -14,7 +15,7 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   const { evaluate, waitFor, navigate, command, sessionId, origin, projectId } = browser;
   await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 900, deviceScaleFactor: 1, mobile: false }, sessionId);
   await navigate(() => command("Page.navigate", { url: `${origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("todo")}` }, sessionId));
-  await waitFor(`document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-work-surface-open="${builtinPluginUuid("todo")}"].is-current')`, 20_000);
+  await waitFor(`document.querySelector('[data-assistant-composer]') && document.querySelector('button[data-work-surface-open="${builtinPluginUuid("todo")}"][aria-current=page]')`, 20_000);
   const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
   const measure = () => domCounters(command, sessionId);
   const split = async () => {
@@ -29,17 +30,17 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   };
   const switchAround = async (settle = false) => {
     for (const plugin of ["coding", "pages", "issues", "todo"].map(builtinPluginUuid)) {
-      await evaluate(`document.querySelector('button[data-work-surface-open="${plugin}"]').click()`);
-      await waitFor(`document.querySelector('button[data-work-surface-open="${plugin}"].is-current')`, 15_000);
+      await browser.click(`[data-plugin-strip] [data-work-surface-open="${plugin}"]`);
+      await waitFor(`document.querySelector('button[data-work-surface-open="${plugin}"][aria-current=page]')`, 15_000);
       if (settle) await waitFor(`document.querySelector('[data-work-surface="${plugin}"]:not([data-pane-clone])')?.dataset.uiClientState === 'ready'`, 30_000);
       await pause(250);
     }
   };
   const side = async () => {
-    // 07-1 S4b: the bar has no side button; the side opens from its current glyph in the titlebar and, having no close button
-    // of its own since 07-S1, collapses from the layout menu (收起右侧) or ⌘\.
-    await evaluate("document.querySelector('[data-side-tabs] [data-side-tab][aria-selected=true]').click()"); await waitFor("document.body.dataset.sideOpen === 'true'", 10_000); await pause(200);
-    await evaluate("document.querySelector('[data-layout-open]').click()"); await evaluate("document.querySelector('[data-layout-action=side]').click()"); await waitFor("document.body.dataset.sideOpen !== 'true'", 10_000); await pause(150);
+    await pressSideTool(browser, "files");
+    await waitFor("document.body.dataset.sideOpen === 'true'", 10_000);
+    await browser.click("[data-side-block=files] [data-side-close]");
+    await waitFor("document.body.dataset.sideOpen !== 'true'", 10_000);
   };
   // The Assistant: its panel on a new work, the 更多 menu, a list of the information column and the bell, each opened and
   // closed, and the conversation maximised and restored (底栏第十三版: no tab row; the lists are the column's tabs).
@@ -48,7 +49,7 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
   const assistant = async () => {
     await evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { new: true } }))");
     await waitFor(shown("[data-assistant-panel]"), 10_000); await pause(150);
-    for (const toggle of ["[data-assistant-more]", '[data-info-tab="now"]', "[data-assistant-attention]"]) {
+    for (const toggle of ["[data-assistant-more]", '[data-info-tab="now"]']) {
       if (!(await evaluate<boolean>(shown(toggle)))) continue;
       toggled.add(toggle);
       await evaluate(`document.querySelector('${toggle}').click()`); await pause(150);
@@ -59,6 +60,12 @@ test("VUX-36: splitting and closing, switching plugins, the side panel and the A
       await evaluate("document.querySelector('[data-assistant-expand]').click()"); await pause(150);
       await evaluate("document.querySelector('[data-assistant-retract]').click()"); await pause(100);
     }
+    await browser.click("[data-bar-you]");
+    await browser.click("[data-bar-notices]");
+    await waitFor(shown("[data-assistant-notices]"));
+    await evaluate("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))");
+    await waitFor(`!${shown("[data-assistant-notices]")}`);
+    toggled.add("[data-bar-notices]");
     await evaluate("document.querySelector('[data-assistant-panel-close]').click()");
     await waitFor(`!${shown("[data-assistant-panel]")}`, 10_000); await pause(150);
   };

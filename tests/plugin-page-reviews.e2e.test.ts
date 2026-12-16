@@ -74,7 +74,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   git("config", "user.name", "Test"); git("config", "user.email", "test@example.com");
   git("add", "."); git("commit", "-q", "-m", "first"); await writeFile(join(repo, "note.md"), "first\nsecond\n");
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + prefix + "/" }, browser.sessionId));
-  await browser.click(".navigator-project-settings"); await browser.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
+  await browser.click("[data-project-panel] [data-directory-open=project-settings]"); await browser.click("[data-directory-panel=project-settings] [data-settings-section=workspaces]");
   await browser.waitFor("document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
   await browser.evaluate(`document.querySelector('[data-directories-add] [name=path]').value=${JSON.stringify(repo)}`);
   await browser.click("[data-directories-add] [type=submit]");
@@ -87,7 +87,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
   assert.equal(await child.evaluate("document.querySelector('[data-agent-review-approve]')"), null, "the review DOM never enters the child");
   const reviewId = await browser.evaluate<string>("document.querySelector('[data-agent-review-approve]').dataset.agentReviewApprove");
   if (holdLayout) {
-    await browser.click(".navigator-project-settings");
+    await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await child.waitFor("document.body.hidden");
     await browser.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')");
     await browser.click("[data-cover-close]");
@@ -146,7 +146,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     // shows the workspace's reviews too, and a page covered before the Host answers the commit leaves its result closed (#2429's
     // merge-queue run, shard 2/8).
     await child.waitFor("window.__reviewGate.reviewShownHeld > 0 && !document.querySelector('[data-git-results]').hidden");
-    await browser.click(".navigator-project-settings");
+    await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await browser.waitFor("document.querySelector('[data-tab-workspace]')?.dataset.exclusive==='project-settings'");
     await child.waitFor("document.body.hidden");
     await child.evaluate("releaseReviewShow()");
@@ -156,7 +156,7 @@ for (const holdLayout of [false, true]) test(`SYS-15-U10 S-47 Git's reviews show
     await child.waitFor("!document.body.hidden");
     assert.equal(await child.evaluate("document.querySelector('[data-git-results]').hidden"), false, "the accepted review stays in its result region");
     await browser.waitFor("(() => { const s = document.querySelector('[data-host-review-slot=\"7\"]'); return Boolean(s && getComputedStyle(s).visibility !== 'hidden' && s.querySelector('[data-agent-review-approve]')); })()");
-    await browser.click(".navigator-project-settings");
+    await browser.click("[data-project-panel] [data-directory-open=project-settings]");
     await child.waitFor("document.body.hidden");
     await browser.waitFor("[...document.querySelectorAll('[data-host-review-slot]')].every(node => node.hidden || getComputedStyle(node).visibility === 'hidden')");
     await browser.click("[data-cover-close]");

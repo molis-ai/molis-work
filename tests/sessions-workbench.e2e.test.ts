@@ -1,3 +1,4 @@
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 // QEA-109: keep the real search, paging, cancellation and scope paths when the input limit moves into the Host-rendered control.
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -155,7 +156,7 @@ for (const entry of ["paging", "list-search", "system-search"] as const) {
     if (entry === "system-search") await addProjectPlugin(home.web, alpha.project_id, surface);
     await goto(`/projects/${alpha.project_id}/?openPlugin=${surface}`, 1440, 900, "en");
     if (entry === "system-search") {
-      await evaluate("document.querySelector('[data-global-search-open]').click()");
+      await evaluate(openGlobalSearch);
       await waitFor("Boolean(document.querySelector('[data-global-search-dialog][open]'))");
       await evaluate(`(() => { const input = document.querySelector('[data-global-search]'); input.value = 'ArchiveNeedleOldest'; input.dispatchEvent(new Event('input', { bubbles: true })); })()`);
       await waitFor(`Array.from(document.querySelectorAll('[data-global-search-hit]')).some(row => row.textContent.includes('ArchiveNeedleOldest'))`);
@@ -581,7 +582,7 @@ test("SRB-11 SRB-14 SRB-15 SRB-16: Unfiled filing, AI permit sheet + overlay ret
   await waitFor("(document.querySelector('[data-assistant-context-strip]')?.textContent || '').includes('不可信材料 · 仅本轮')");
 
   // 4. Project Settings `文件夹`: tool-brought folder displays `工具带入 · 待确认` and promotes on `确认连入`.
-  await evaluate("document.querySelector('.navigator-project-settings').click()");
+  await evaluate("document.querySelector('[data-bar-menu=projects]').click(); document.querySelector('[data-project-panel] [data-directory-open=project-settings]').click()");
   await waitFor("Boolean(document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]'))");
   await evaluate("document.querySelector('[data-directory-panel=\"project-settings\"] [data-settings-section=\"workspaces\"]').click()");
   await waitFor("Boolean(document.querySelector('[data-project-directories][data-state=\"ready\"] [data-tool-brought=\"true\"]'))");

@@ -70,12 +70,12 @@ test("EGCD-01 EGCD-02 EGCD-03 empty Goals offers creation on entry, stays closed
   await goals.click('[data-board-view-tab="list"]');
   await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list'");
   assert.equal(await goals.evaluate(`${dialog}.open`), false, "changing views stays on Goals without reopening creation");
-  await click('[data-plugin-strip] [data-plugin-id="home"]');
+  await click('[data-tab-home]');
   await waitFor(home);
   await enter();
   await goals.waitFor(focused);
   await dismiss();
-  await click('[data-plugin-strip] [data-plugin-id="home"]');
+  await click('[data-tab-home]');
   await waitFor(home);
 
   // Write through the partitioned Goals library and enter with a fresh frame.
@@ -97,7 +97,7 @@ test("the workbench directory separator changes the pane width and accessible va
   await b.navigate(() => b.command("Page.navigate", { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   await b.waitFor("document.body.dataset.desktopSurface === 'home'");
   // The shell owns the Settings directory. Goals now draws its tree inside its own frame.
-  await b.click('[data-directory-open="settings"]');
+  await b.click('#mw-account-menu [data-directory-open="settings"]');
   const separator = "document.querySelector('[data-tree-resizer][role=separator]')";
   const paneWidth = "Math.round(document.querySelector('#shell-directory-pane').getBoundingClientRect().width)";
   await b.waitFor(`${separator}?.checkVisibility() && ${paneWidth} >= 200`);
@@ -124,21 +124,7 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   assert.equal(await evaluate(`document.querySelector('[data-work-surface="${builtinPluginUuid("goals")}"]').hidden`), true);
   assert.deepEqual(await evaluate("window.__uiErrors"), []);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
-  const homeRail = await evaluate<Record<string, string>>(`(() => {
-    const out = {};
-    for (const node of document.querySelectorAll('.plugin-rail-items [data-plugin-id], [data-global-menu] [data-plugin-id]')) {
-      const svg = node.querySelector('svg');
-      out[node.dataset.workSurfaceOpen] = svg ? getComputedStyle(svg).color : '';
-    }
-    return out;
-  })()`);
-  const goalsColor = homeRail[builtinPluginUuid("goals")], feedColor = homeRail[builtinPluginUuid("feed")], inboxColor = homeRail[builtinPluginUuid("inbox")];
-  assert.ok(goalsColor && feedColor && inboxColor && homeRail.market, "demo rail has work plugins and market: " + JSON.stringify(homeRail));
-  // Colour says selection, not identity: the current entry reads darker, every idle glyph shares one neutral.
-  assert.notEqual(goalsColor, homeRail.home, "the current entry reads darker than the rest");
-  assert.equal(goalsColor, feedColor, "idle glyphs stay neutral; position and name say which tool it is");
-  assert.equal(feedColor, inboxColor);
-  assert.equal(goalsColor, homeRail.market);
+  assert.equal(await evaluate("document.querySelector('[data-tab-home]')?.ariaCurrent"), "page");
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await waitFor(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]').getAttribute('aria-current') === 'page'`);
   await goals.clientReady();
@@ -163,9 +149,6 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
   await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("goals")}'`);
   await goals.waitFor("document.querySelector('[data-goal-node-workspace]')?.dataset.expandedGoal === " + JSON.stringify(goalId) + " && document.querySelector('[data-goal-node-workspace]')?.hidden === false");
-  assert.equal(await evaluate("document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')"), true);
-  assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
-  assert.equal(await evaluate("document.querySelector('[data-plugin-heading]').hidden"), false);
   assert.equal(await evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), "root");
   assert.equal(await goals.evaluate("document.querySelector('[data-goal-node-workspace]').hidden"), false);
   await goals.click('[data-goal-collapse]');
@@ -174,11 +157,11 @@ test("Project navigation preserves the fixed Goal workspace and camera without w
   assert.equal(boardSnapshot(store, DEMO_PROJECT_ID).cursor, before.cursor, "navigation must not append Goal events");
   await command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true }, sessionId);
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
-  await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open') && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')");
+  await waitFor("document.querySelector('[data-directory-toggle]').ariaExpanded === 'false'");
   await goals.evaluate("document.querySelector('[data-board-view-tab=list]')?.click()");
   await goals.waitFor("document.querySelector('[data-goal-canvas-shell]')?.dataset.boardView === 'list'");
   await goals.click('[data-select-goal="' + goalId + '"]');
-  await waitFor("!document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')");
+  await waitFor("document.querySelector('[data-directory-toggle]').ariaExpanded === 'false'");
   assert.equal(await evaluate("document.documentElement.scrollWidth <= innerWidth"), true);
   assert.deepEqual(await evaluate("window.__uiErrors"), []);
 });
@@ -202,21 +185,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   assert.equal(await evaluate("Boolean(document.querySelector('[data-plugin-strip] [data-plugin-id=artifacts]'))"), true, "the platform Artifact entry is present without Plugin membership");
   // The market is yours everywhere, so it is a button at the head of the switcher rather than among this project's plugins.
   assert.equal(await evaluate("Boolean(document.querySelector('.plugin-rail-items [data-plugin-id=market]'))"), false);
-  assert.equal(await evaluate("document.querySelector('.plugin-picker-extend[data-global-menu] [data-work-surface-open=market]')?.dataset.pluginId"), "market");
-  const railColors = await evaluate<{ current: string; idle: string; market: string; idleId: string }>(`(() => {
-    const items = [...document.querySelectorAll('.plugin-rail-items [data-plugin-id]')].map((node) => ({
-      id: node.dataset.workSurfaceOpen,
-      current: node.getAttribute('aria-current') === 'page',
-      color: getComputedStyle(node.querySelector('svg')).color,
-    }));
-    const current = items.find((item) => item.current);
-    const idle = items.find((item) => !item.current);
-    const marketNode = document.querySelector('[data-global-menu] [data-plugin-id=market] svg');
-    return { current: current?.color || '', idle: idle?.color || '', idleId: idle?.id || '', market: marketNode ? getComputedStyle(marketNode).color : '' };
-  })()`);
-  assert.ok(railColors.idle && railColors.current && railColors.market, "rail has current, idle and market icons: " + JSON.stringify(railColors));
-  assert.notEqual(railColors.idle, railColors.current, "idle " + railColors.idleId + " keeps a different identity colour from the current plugin");
-  assert.equal(railColors.idle, railColors.market, "idle tools and the market share one neutral glyph colour");
+  assert.equal(await evaluate("document.querySelector('[data-global-menu] [data-work-surface-open=market]')?.dataset.pluginId"), "market");
   const otherId = await evaluate<string>(`(async()=>{const r=await fetch('/api/settings/projects',{method:'POST',headers:globalThis.molisWorkControlHeaders(),body:JSON.stringify({display_name:'另一个项目',user_confirmed:true})});if(!r.ok)throw new Error(await r.text());return (await r.json()).project.project_id;})()`);
   await click('[data-work-surface-open="market"]');
   await waitFor("!document.querySelector('[data-market-project]').disabled");
@@ -262,7 +231,7 @@ test("Bundled market adds to the selected project and Artifact versions stay in 
   assert.ok(await evaluate(`Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("feed")}"]'))`));
   assert.ok(await evaluate(`Boolean(document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]'))`));
   await click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("inbox")}"]`);
-  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("inbox")}' && document.querySelector('[data-workspace]').classList.contains('is-plugin-directory-empty')`);
+  await waitFor(`document.body.dataset.desktopSurface === '${builtinPluginUuid("inbox")}' && document.querySelector('[data-directory-toggle]').ariaExpanded === 'false'`);
   await inbox.waitFor("document.querySelector('[data-inbox-stage-shell]')");
   assert.match(await inbox.evaluate<string>("document.querySelector('[data-inbox-stage-group-empty]')?.textContent || document.querySelector('[data-inbox-detail-empty]')?.textContent || ''"), /现在没有需要你介入的事项/);
   assert.equal(await evaluate("document.querySelector('[data-feed-views]')"), null);
@@ -312,7 +281,7 @@ test("Project entry lands at home, while refresh preserves work and Goal links r
   await goals.clientReady();
   await goals.waitFor("document.querySelector('[data-goal-frame-surface]')?.dataset.frameGoal === " + JSON.stringify(linkedGoal) + " && document.querySelector('[data-goal-frame-surface]')?.hidden === false");
   assert.equal(await evaluate("location.pathname"), "/goals/" + linkedGoal);
-  await click('[data-plugin-strip] [data-plugin-id="home"]');
+  await click('[data-tab-home]');
   assert.equal(await evaluate("document.body.dataset.desktopSurface"), "home");
 });
 

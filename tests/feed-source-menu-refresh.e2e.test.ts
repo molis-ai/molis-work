@@ -206,7 +206,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
   finally { try { await gate.close(); } catch (error) { failures.push(error); } }
   if (!failures.length) {
     // Opening Goals afterward mounts its srcdoc iframe and shows the new Goal in #molis-work-data.
-    await b.evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]')?.click()`);
+    await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
     await b.goals.clientReady();
     await b.goals.waitFor(`(()=>{const el=document.querySelector('#molis-work-data');if(!el)return false;const state=JSON.parse(el.textContent||'null');return state&&state.snapshot?.cursor>=${targetCursor}&&state.goals.some(x=>x.goal.goal_id===${JSON.stringify(createdGoalId)});})()`, limits.natural);
     const goalState = await b.goals.evaluate<PublicState>("JSON.parse(document.querySelector('#molis-work-data').textContent)");
@@ -403,12 +403,12 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen');
     assert.equal((await state()).control, 'summary');
     await refresh(async () => {
-      // At 390×640 the project's mark is still shown at the strip's right end (<960px, POLISH-05 as rewritten, POLISH-71) and keeps focus on press.
-      await b.click('.navigator-project-selector');
-      assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===document.querySelector('.navigator-project-selector')"), true);
+      await b.click('[data-bar-menu=projects]');
+      assert.equal(await b.evaluate("document.hasFocus() && document.querySelector('[data-project-panel]').contains(document.activeElement)"), true);
+      await b.evaluate("window.projectFocus = document.activeElement");
       assert.equal((await state()).documentFocused, false, 'The user moved focus out of the pending Feed document');
     });
-    assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===document.querySelector('.navigator-project-selector')"), true, 'The resolved read must not steal focus from the owner');
+    assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===window.projectFocus"), true, 'The resolved read must not steal focus from the owner');
     assert.equal((await state()).documentFocused, false); assert.equal((await snapshot(b)).menuOpen, true);
   } catch (error) { failures.push(error); try { await shot(b, 'focus-refresh-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
@@ -427,24 +427,21 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
     const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
   };
-  const directory = await pluginFrameBrowser(t, b, `${builtinPluginUuid("feed")}:source-directory`), preview = await pluginFrameBrowser(t, b, 'sources');
+  const feed = await pluginFrameBrowser(t, b, builtinPluginUuid("feed")), preview = await pluginFrameBrowser(t, b, "sources");
+  b.setFrameInitScript(`window.molisWorkbenchPluginFactories = new Proxy({}, {
+    set(target, key, factory) {
+      target[key] = host => { window.feedHost = host; return factory(host); };
+      return true;
+    }
+  });`);
   await b.setViewport(1440, 960, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, b.sessionId));
   await b.waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]')?.dataset.uiClientState==='ready'`);
-  // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.
-  await b.evaluate(`(() => {
-    const workspace=document.querySelector('[data-workspace]');
-    workspace.classList.remove('is-plugin-directory-empty','is-directory-collapsed');
-    workspace.style.setProperty('--tree-width','240px');
-    document.querySelector('#shell-directory-pane').dataset.desktopDirectory='sources';
-    for(const section of document.querySelectorAll('[data-plugin-section]'))section.hidden=section.dataset.pluginSection!=='${builtinPluginUuid("feed")}';
-    for(const panel of document.querySelectorAll('[data-directory-panel]'))panel.hidden=panel.dataset.directoryPanel!=='sources';
-  })()`);
   const detail = (id: string) => `[data-source-detail="${id}"]`;
   const open = async (id: string) => {
-    await directory.waitFor(`document.querySelector('[data-source-entry-id="${id}"]')?.getClientRects().length>0`);
-    await directory.click(`[data-source-entry-id="${id}"]`);
+    // Open the source's own page through Feed's SDK port, the same target as a source result.
+    await feed.evaluate(`feedHost.openView({ surface: "source-workbench", id: ${JSON.stringify(id)} })`);
     await preview.waitFor(`document.querySelector('${detail(id)}')?.hidden===false`);
     await preview.click(`${detail(id)} .source-runtime-actions summary`);
     await preview.waitFor(`document.querySelector('${detail(id)} [data-source-delete=delete_local_history]')?.getClientRects().length>0`);

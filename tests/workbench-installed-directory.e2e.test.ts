@@ -1,3 +1,4 @@
+import { openGlobalSearch } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -33,10 +34,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await h.install(codeBundle(undefined, (files, manifest) => {
       const descriptor = { contribution_id: manifest.plugin_uuid + ".notes", kind: "primary-page", label: manifest.name, slots: [], surfaces: [
         { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-        { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
       ] };
       files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!.replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)},
-        render: ({ surface }) => surface === "index" ? '<nav data-note-index>Coast</nav>' : "" }]`);
+        render: () => "" }]`);
       manifest.ui.contributions = [descriptor.contribution_id];
       manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias] }];
       manifest.ui.search_row = { selector: "[data-note-key]", id_dataset: "noteKey" };
@@ -52,13 +52,14 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
     const child = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-work-surface="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
-    await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+    await page.click("[data-bar-menu=plugins]");
+    await page.click(`${tile} [data-work-surface-open]`);
     await child.waitFor("document.querySelector('[data-note-key]')");
-    const panel = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID, undefined, `[data-directory-panel="${PACKAGE_PLUGIN_ID}"] iframe[data-plugin-frame]`);
-    await panel.waitFor("document.querySelector('[data-note-index]')");
-    assert.equal(await page.evaluate("!!document.querySelector('[data-note-index]')"), false, "the package's directory markup stays inside its frame");
+    await page.click("[data-directory-toggle]");
+    await page.wait("document.querySelector('[data-directory-list] .mw-text-dir')?.checkVisibility()");
+    assert.equal(await page.evaluate("!!document.querySelector('[data-directory-list] iframe, [data-note-key], [data-log-key]')"), false, "the package's page stays inside its frame");
     assert.equal(await page.evaluate("window.beforeInstall === document"), true);
-    await page.evaluate("document.querySelector('[data-global-search-open]').click()");
+    await page.evaluate(openGlobalSearch);
     await page.evaluate(`(() => {
       const input = document.querySelector('[data-global-search]');
       input.value = '${PACKAGE_PLUGIN_ID}';

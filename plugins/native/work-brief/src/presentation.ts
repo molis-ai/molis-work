@@ -1,9 +1,10 @@
-import { bindPresentationOverviewHandler, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindDirectoryListHandler, bindPresentationOverviewHandler, collectPagesSync, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchText,
   type ActionHandlerBinding, type ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 import { bindPresentationValuesHandler, definePresentationOverviewAction, definePresentationValuesAction,
   type PresentationDeclaration, type PresentationLede, type PresentationValueItem } from "@molis-ai/molis-work-contracts/platform/presentation";
-import { WORK_BRIEF_READ } from "./actions.js";
+import { WORK_BRIEF_READ, workBriefActions } from "./actions.js";
 import { briefReader, type BriefPorts } from "./briefs.js";
 import { workBriefErrors } from "./error.js";
 import { BRIEF_KIND, WORK_BRIEF_PLUGIN_ID } from "./identity.js";
@@ -91,6 +92,20 @@ export function createPresentationHandlers(ports: Pick<BriefPorts, "read" | "dir
       return { lede: ledeOf(version, before), summary: !total ? { key: "work-brief.presentation.empty" } : waiting ? { key: "work-brief.presentation.summary-waiting", args: count("count", waiting) }
         : { key: "work-brief.presentation.summary", args: count("count", total) },
         subjects: topics.map(id => ({ kind: BRIEF_KIND, id })), start: [] };
+    })),
+    bindDirectoryListHandler(workBriefActions.directoryList, () => read(store => {
+      const briefs = collectPagesSync(cursor => store.list({ cursor }));
+      // The list pins the home brief. Only that row needs moving to restore date order.
+      const home = briefs[0];
+      if (home?.scope === "home") {
+        briefs.shift();
+        const next = briefs.findIndex(brief => brief.updated_at <= home.updated_at);
+        briefs.splice(next < 0 ? briefs.length : next, 0, home);
+      }
+      return [{ rows: briefs.map(brief => ({
+        id: brief.brief_id, title: brief.title || t.text("work-brief.page.title"),
+        ...(waitingIn(store.version(brief)) ? { state: "waiting" as const } : {}),
+      })) }];
     })),
     // Keyset over the library by id; the caller sees only the SDK's sealed position.
     bindActionHandler(entries, (input, caller) => read(store => {

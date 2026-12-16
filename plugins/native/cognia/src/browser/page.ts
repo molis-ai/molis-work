@@ -1,4 +1,5 @@
 import { cogniaApi } from "./request.js";
+import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CogniaApi, CogniaClientHost, Draft, Flow, Material, Preview, Receipt, Workspace } from "./types.js";
 
 const uiText = globalThis.t;
@@ -19,6 +20,8 @@ export interface CogniaPage {
   preview: Preview | null;
   receipt: Receipt | null;
   draft: Draft | null;
+  /** The question asked and its one-time key: the same ask sent again carries the same key until a draft comes back. */
+  askAttempt?: { readonly fingerprint: string; readonly key: string } | null;
   flow: Flow;
   busy: boolean;
   /** True after the initial workspace list load succeeds at least once. */
@@ -81,6 +84,26 @@ export function fail(page: CogniaPage, message: string, reply?: string): void {
     el.append(original);
     el.scrollTop = 0;
   }
+}
+
+/** A failure in the dialog as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
+export function failure(page: CogniaPage, error: unknown, reply?: string, steps?: UiFailureSteps): void {
+  const el = q(page, "[data-cognia-error]");
+  el.hidden = false;
+  molisWorkRequest.show(el, error, undefined, steps);
+  if (reply !== undefined) {
+    const original = document.createElement("span");
+    original.textContent = reply;
+    el.append(original);
+    el.scrollTop = 0;
+  }
+}
+
+/** The same in the page's notice, outside the dialog. */
+export function noticeFailure(page: CogniaPage, error: unknown, steps?: UiFailureSteps): void {
+  const el = q(page, "[data-cognia-notice]"), text = el.querySelector("span");
+  el.hidden = false;
+  if (text) molisWorkRequest.show(text, error, undefined, steps);
 }
 
 export const filterValue = (page: CogniaPage, name: "search" | "domain" | "source"): string => q<HTMLInputElement>(page, `[data-cognia-${name}]`).value;

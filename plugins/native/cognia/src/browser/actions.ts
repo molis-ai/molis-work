@@ -1,9 +1,8 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { goForModel, installReturns } from "./returns.js";
 import { closeDialog, showAdd, showAi, showDomain, showDraft, showDrafts, showEdit, showImport } from "./dialog.js";
 import { OWN_SOURCES } from "./labels.js";
 import { countSelected, load, reload } from "./list.js";
-import { fail, notice, q, type CogniaPage } from "./page.js";
+import { failure, notice, noticeFailure, q, type CogniaPage } from "./page.js";
 import { fold, openMaterial } from "./reading.js";
 import type { Draft } from "./types.js";
 
@@ -120,7 +119,7 @@ async function click(page: CogniaPage, event: MouseEvent): Promise<void> {
     const handler = action && Object.hasOwn(HANDLERS, action) ? HANDLERS[action] : undefined;
     if (handler && actionElement) await handler(page, actionElement);
   } catch (error) {
-    if (page.dialog.open) fail(page, messageOf(error)); else notice(page, messageOf(error));
+    if (page.dialog.open) failure(page, error); else noticeFailure(page, error);
   }
 }
 
@@ -139,7 +138,7 @@ export function installActions(page: CogniaPage): void {
     if (target?.matches("[data-cognia-domain],[data-cognia-source]")) {
       page.selected.clear();
       countSelected(page);
-      void load(page).catch((error: unknown) => notice(page, messageOf(error)));
+      void load(page).catch((error: unknown) => noticeFailure(page, error));
     }
   });
 }

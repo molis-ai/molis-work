@@ -1,10 +1,9 @@
 import type { UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { entryTable, setBusy, setStep, showDraft } from "./dialog.js";
 import { STATUS_KEY } from "./labels.js";
 import { load, reload } from "./list.js";
-import { fail, filterValue, tx, type CogniaPage } from "./page.js";
+import { fail, failure as showFailure, filterValue, tx, type CogniaPage } from "./page.js";
 import { openMaterial } from "./reading.js";
 import { grantDirectory } from "./request.js";
 import { uploadFiles } from "./upload.js";
@@ -55,7 +54,7 @@ async function commitImport(page: CogniaPage): Promise<void> {
   page.content.innerHTML = `<p class="cognia-receipt">${tx(page, "cognia.import.done")}<br>${counts.map(([label, count]) => `${label} ${count}`).join(" · ")}</p>${entryTable(page, receipt.entries)}`;
   page.submit.textContent = uiText.text("cognia.import.open");
   setStep(page, "cognia.import.step-result");
-  await load(page).catch((error: unknown) => fail(page, uiText.text("cognia.import.refresh-failed") + " " + messageOf(error)));
+  await load(page).catch(() => fail(page, uiText.text("cognia.import.refresh-failed")));
 }
 
 /** Writes a material (new, or a new version of the open one), then shows it. */
@@ -67,9 +66,12 @@ async function saveMaterial(page: CogniaPage, data: FormData, path: string): Pro
 }
 
 async function generate(page: CogniaPage, data: FormData): Promise<void> {
-  const result = await page.api<{ draft: Draft }>("/ai", {
-    mode: page.content.dataset.mode, question: text(data, "question"), domain_id: filterValue(page, "domain"), material_refs: JSON.parse(page.content.dataset.refs || "[]"),
-  });
+  const ask = { mode: page.content.dataset.mode, question: text(data, "question"), domain_id: filterValue(page, "domain"), material_refs: JSON.parse(page.content.dataset.refs || "[]") };
+  // The same question over the same materials sent again is the same request: one key until a draft comes back, never a second draft.
+  const fingerprint = JSON.stringify(ask);
+  if (page.askAttempt?.fingerprint !== fingerprint) page.askAttempt = { fingerprint, key: crypto.randomUUID() };
+  const result = await page.api<{ draft: Draft }>("/ai", ask, undefined, page.askAttempt.key);
+  page.askAttempt = null;
   showDraft(page, result.draft);
   await reload(page);
 }
@@ -122,7 +124,9 @@ export function installSubmit(page: CogniaPage): void {
       const details = previousFlow === "ai" && failure?.code === "cognia.model_invalid" ? body?.details : undefined;
       const truncated = details?.truncated === true;
       const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-      fail(page, truncated ? uiText.text("common.model.answer-truncated") : messageOf(error), reply);
+      if (truncated) fail(page, uiText.text("common.model.answer-truncated"), reply);
+      // Whether the write was done is not known: reading the library again shows what is there.
+      else showFailure(page, error, reply, { check_result: () => void reload(page) });
     } finally {
       setBusy(page, false);
       if (page.flow === previousFlow) page.submit.textContent = previousLabel;

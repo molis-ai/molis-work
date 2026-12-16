@@ -102,7 +102,7 @@ export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { read
   readonly source?: GrantSource;
   /** The subject's display name when the grant was recorded, so the row still reads once the subject is gone. */
   readonly subjectLabel?: TextRef;
-  /** The Prologue SDK's coverage (match, kinds, escalation, sandbox grants, upload), stored and returned as is; Work never reads it. */
+  /** Owner-defined scope and attribution, including the target identity on an MCP trust switch. */
   readonly coverage?: Readonly<Record<string, unknown>>;
 };
 

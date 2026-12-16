@@ -18,7 +18,8 @@ import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { readFileSync } from "node:fs";
+import { WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
 
@@ -104,7 +105,7 @@ test("Function 按规则填占位", () => {
   assert.equal(filled.body, `前言\n\n${body}\n\n后记`);
 });
 
-test("工作流程是分区插件（第 107 批起），排在左边栏，客户端脚本能解析，英文词条齐", () => {
+test("工作流程是分区插件（第 107 批起），排在左边栏，英文词条齐", () => {
   parsePluginManifest(workflowsManifest);
   assert.deepEqual(inspectActionCrossReferences(WORKFLOWS_ACTIONS), [], "every declared result object is in the output");
   // A write to a run names the run's workflow, the one kind of object Workflows' pages and search know, so pages can skip what did not change.
@@ -118,11 +119,11 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === WORKFLOWS_PLUGIN_ID));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
-  assert.doesNotThrow(() => new Function("return " + WORKFLOWS_CLIENT_FACTORY_SCRIPT));
-  assert.doesNotMatch(WORKFLOWS_CLIENT_FACTORY_SCRIPT, /window\.confirm/);
+  const module = readFileSync("plugins/native/workflows/dist/client.mjs", "utf8");
+  assert.doesNotMatch(module, /window\.confirm/);
   const used = new Set<string>();
   // The bundle carries its copy as double-quoted stable keys, and every one of them is defined.
-  for (const match of WORKFLOWS_CLIENT_FACTORY_SCRIPT.matchAll(/"(workflows\.[a-z.-]+)"/g)) used.add(match[1]!);
+  for (const match of module.matchAll(/"(workflows\.[a-z.-]+)"/g)) used.add(match[1]!);
   assert.ok(used.size > 80, `found only ${used.size} keys; the pattern no longer matches the client`);
   assertPageWords("workflows", used);
 });

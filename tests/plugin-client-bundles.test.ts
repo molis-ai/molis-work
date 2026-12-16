@@ -22,7 +22,6 @@ import { JELLY_CLIENT_FACTORY_SCRIPT, renderJellyWorkbench } from "@molis-ai/mol
 import { PAGES_CLIENT_FACTORY_SCRIPT, PAGES_TEMPLATES, renderPagesWorkbench } from "@molis-ai/molis-work-plugin-pages";
 import { renderScheduleWorkbench, SCHEDULE_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-schedule";
 import { inspectLocaleSet, parseLocalePack, pluginTextOwner } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { renderWorkflowsWorkbench, WORKFLOWS_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-workflows";
 import { isProductSource, scanTree, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
 import { assertPageWords, pagePack, pageText, promptPlaceKeys, withPageText } from "./fixtures/page-text.js";
 
@@ -227,15 +226,12 @@ const BUNDLES: readonly BundleSpec[] = [
     id: "RAC-156 RAC-157",
     owner: "workflows",
     dir: "plugins/native/workflows",
-    script: WORKFLOWS_CLIENT_FACTORY_SCRIPT,
+    script: readFileSync("plugins/native/workflows/dist/client.mjs", "utf8"),
+    module: true,
     marks: ["data-assistant-context", "molis-work:model-ready", "molis-work:select-item", "molis-work:item-unreadable", "workflows.save.failed", "data-wf-chain"],
     forbiddenBundle: /molisWorkControlHeaders|738c293f-f4f6-4752-9526-2580d65c2ae4/u,
     checkEsbuildVersion: true,
     buildBundlePattern: /esbuild src\/browser\/factory\.ts --bundle/,
-    renderEnglish: () => ({
-      html: withPageText("en", ["workflows"], () => renderWorkflowsWorkbench({ primitives: { escape: String, text: String } })),
-      expectedKey: "workflows.ui.new-flow",
-    }),
   },
 ];
 

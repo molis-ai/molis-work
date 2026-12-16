@@ -70,6 +70,8 @@ test("Workflows keeps the person's AI instruction separate from the page, delive
     documents.length = 0;
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${next}` }, sessionId));
     await browser.surfaceReady(WORKFLOWS_PLUGIN_ID);
+    const text = pageTextForPacks(locale, [shippedPagePack("workflows", locale)]);
+    assert.equal(await evaluate("document.querySelector('.tree-create[data-wf-action=new]').textContent.trim()"), text("workflows.ui.new-flow"));
     const open = `[data-wf-open="${workflow.workflow_id}"]`, run = `[data-wf-open-instance="${instance.instance_id}"]`;
     await waitFor(`document.querySelector('${open}')`);
     await click(open);

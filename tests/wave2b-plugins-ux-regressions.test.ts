@@ -17,7 +17,6 @@ import {
   createCodingTimeline,
 } from "@molis-ai/molis-work-plugin-coding";
 import {
-  WORKFLOWS_CLIENT_FACTORY_SCRIPT,
   WORKFLOWS_DATABASE,
   WorkflowsStore,
   createWorkflowsActionHandlers,
@@ -591,8 +590,9 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
   });
 
   const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const factory = Function(`return (${WORKFLOWS_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
+  const { default: factory } = await import("../plugins/native/workflows/dist/client.mjs");
   factory({
+    root,
     route: (tail: string) => `/api/plugins/workflows${tail}`,
     pluginRoute: (tail: string) => `/api/plugins/workflows${tail}`,
     pluginId: "workflows-uuid",

@@ -220,7 +220,8 @@ test("RAC-2485 / RAC-2486: the product's Gmail client is MOLIS_WORK_CONNECTOR_GM
   const origin = "http://127.0.0.1:19358";
   process.env.MOLIS_WORK_GMAIL_CLIENT_ID = "old-name-client"; process.env.MOLIS_WORK_GMAIL_CLIENT_SECRET = "old-name-secret";
   assert.equal(await connectorLoginReady(home, "gmail"), false, "the old names are not a client");
-  await assert.rejects(startApiOAuth(home, { serviceId: "gmail", displayName: "Gmail", clientId: "", origin }), /Client ID/u);
+  await assert.rejects(startApiOAuth(home, { serviceId: "gmail", displayName: "Gmail", clientId: "", origin }),
+    { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-id" });
   process.env.MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_ID = "product-client";
   assert.equal(await connectorLoginReady(home, "gmail"), false, "the declaration wants a secret with the client");
   process.env.MOLIS_WORK_CONNECTOR_GMAIL_OAUTH_CLIENT_SECRET = "product-secret";

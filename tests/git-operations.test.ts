@@ -51,7 +51,12 @@ test("APR-08: a Git branch checks the original approval after asynchronous repos
   let current = true;
   const executing = prepared.execute(gatedWriter(prepared.writer(), () => assert.ok(current, "original approval revoked")));
   current = false;
-  await assert.rejects(executing, /original approval revoked/);
+  // The outcome is uncertain to the person (the folder may have changed); the refusal that stopped the run is kept as the cause.
+  await assert.rejects(executing, (error: Error & { code?: string; text_key?: string; recovery?: string }) => {
+    assert.deepEqual([error.code, error.text_key, error.recovery], ["EFFECT_RECONCILE_REQUIRED", "git.error.uncertain-branch-create", "check_result"]);
+    assert.match((error.cause as Error).message, /original approval revoked/);
+    return true;
+  });
   assert.equal((await git("branch", "--list", "reviewed")).stdout, ""); assert.equal((await git("branch", "--show-current")).stdout.trim(), "main");
   assert.equal(await readFile(path.join(root, "note"), "utf8"), "original\n");
 });

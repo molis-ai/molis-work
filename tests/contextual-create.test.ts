@@ -60,7 +60,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;
     await invoke("lingguang.update", { id: before.id, title: "改过的标题" });
-    await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), /别处修改/u);
+    await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), { code: "lingguang.conflict", text_key: "lingguang.error.changed-before-discard" });
     const edited = (await listed()).items.find(item => item.id === before.id);
     assert.equal(edited?.title, "改过的标题", "still there, as edited");
     // W4-2-11: a replay returns the current record but its undo still names the first revision.
@@ -270,7 +270,11 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
 
     // Changed since it was made: the owner refuses, says so, and the document is still there as it was edited.
     await invoke("pages.update", { id: document.id, title: "改过的标题", expected_version: document.version });
-    await assert.rejects(undoCreated(OWNER, made.undo_token!, actions), /改过/u);
+    await assert.rejects(undoCreated(OWNER, made.undo_token!, actions), (error: Error & { code?: string; text_key?: string; text_args?: Record<string, unknown> }) => {
+      assert.deepEqual([error.code, error.text_key], ["pages.conflict", "pages.error.discard-changed"]);
+      assert.equal(error.text_args?.title, "改过的标题", "the words name the document as it is now");
+      return true;
+    });
     assert.equal((await get(document.id)).title, "改过的标题");
 
     // The same request again after the edit (the page keeps its request id for the same selection): Pages answers with the document as it is

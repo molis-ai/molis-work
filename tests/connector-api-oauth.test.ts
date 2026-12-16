@@ -64,7 +64,8 @@ test("product OAuth starts without browser credentials and never mixes a custom 
     process.env[idKey] = "changed-product-app"; process.env[secretKey] = "changed-secret";
     const resumed = await startApiOAuth(directory, { serviceId: "asana", displayName: "Work", clientId: "", connectionId: first.connection_id, origin });
     assert.equal(new URL(resumed.authorization_url).searchParams.get("client_id"), "molis-product-app");
-    await assert.rejects(startApiOAuth(directory, { serviceId: "asana", displayName: "Custom", clientId: "custom-app", origin }), /Client Secret/);
+    await assert.rejects(startApiOAuth(directory, { serviceId: "asana", displayName: "Custom", clientId: "custom-app", origin }),
+      { code: "connector.connection.invalid", text_key: "workbench.connectors.error.client-secret" });
     assert.equal(methodsOf("slack").find(m => m.kind === "oauth")?.login_ready, false);
     assert.equal(methodsOf("asana").find(m => m.kind === "mcp")?.login_ready, false);
   } finally {

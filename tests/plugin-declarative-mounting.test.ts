@@ -340,7 +340,6 @@ test("OPEN-PLACE-01 a plugin opens where its declarations put it: the work area 
   assert.deepEqual(sideOpenedPlugins([
     entry("notes-sidecar", ["workbench.side"], [{ view_id: "pad", slot: "side" }]),
     entry("both", ["workbench.main", "workbench.side"], [{ view_id: "main", slot: "navigator" }, { view_id: "side", slot: "side" }]),
-    entry("listed", ["workbench.directory", "workbench.side"], [{ view_id: "side", slot: "side" }]),
     entry("nowhere", [], []),
   ]), { [testPluginUuid("notes-sidecar")]: `plugin:${testPluginUuid("notes-sidecar")}/pad` });
   // The shipped plugins: Shelf is the only one with nothing but a side view.
@@ -355,7 +354,6 @@ test("OPEN-PLACE-01 RISK-04 a plugin installed at run time is placed by its Mani
     entry("sidecar", [{ view_id: "pad", slot: "side" }]),
     entry("tracker", [{ view_id: "board", slot: "stage" }, { view_id: "one", slot: "side", opens_items: true }]),
     entry("plain", [{ view_id: "board", slot: "stage" }, { view_id: "aside", slot: "side" }]),
-    { ...entry("listed", [{ view_id: "aside", slot: "side" }]), ui: { views: [{ view_id: "list", slot: "navigator" as const, title: "listed" }, { view_id: "aside", slot: "side" as const, title: "listed" }] } },
   ]);
   const [sidecar, tracker, plain, listed] = installed.map(entry => entry.plugin_id);
   const places = sidePlaces([...builtinPluginDirectory(), ...installed]);

@@ -25,7 +25,7 @@ import { createReview } from "./review.js";
 import { createSend } from "./send.js";
 import { createSideKit } from "./side-kit.js";
 import { createSidePath } from "./side-path.js";
-import { el, createPresentation, measureDock } from "./stage.js";
+import { el, createPresentation, measureDock, typeableOrCap } from "./stage.js";
 import { createStarters } from "./starters.js";
 import { createStepRow } from "./step-row.js";
 import { createStrip } from "./strip.js";
@@ -39,6 +39,7 @@ import type {
 } from "./types.js";
 import { createWorkItem } from "./work-item.js";
 import { createWorks } from "./works.js";
+import { createWorkList, requestedWork } from "./work-list.js";
 
 /** The three entry points supply their own route and capabilities. Every mount owns its state. */
 export function createAssistant(host: Host) {
@@ -183,45 +184,6 @@ export function createAssistant(host: Host) {
   };
   const subtaskPhaseLabel = (state: string) => globalThis.t.text(SUBTASK_PHASE[state]);
 
-  /* ─── All works ────────────────────────────────────────────────────────── */
-  const paintList = () => {
-    if (!workNav || workNav.hidden) return;
-    const focused = document.activeElement && workNav.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.workId || "new" : null;
-    workNav.replaceChildren();
-    const fresh = el("button", "assistant-works-item assistant-works-new", readText("workbench.assistant-island.new-work-2")); fresh.type = "button"; fresh.dataset.workId = "new";
-    fresh.addEventListener("click", () => { setWorks(false); heading.startNew(); input.focus(); });
-    workNav.append(fresh);
-    if (!session.works.length) workNav.append(el("p", "assistant-muted", readText("workbench.assistant-island.no-work-yet-send-message-start-first-one")));
-    // Grouped the way the person looks for them: what waits on them, what is running, then the rest by recency.
-    const groups: [string, (work: AssistantWork) => boolean][] = [[readText("workbench.assistant-island.group-waiting"), (work) => heading.markOf(work) === "waiting"], [readText("workbench.assistant-island.group-in-progress"), (work) => work.state === "running" || work.state === "paused"], [readText("workbench.assistant-island.group-recent"), () => true]];
-    const placed = new Set();
-    groups.forEach(([label, fits]) => {
-      const rows = session.works.filter((work) => !placed.has(work.work_id) && fits(work));
-      if (!rows.length) return;
-      workNav.append(el("p", "assistant-works-group", label));
-      rows.forEach((work) => {
-        placed.add(work.work_id);
-        const item = el("button", "assistant-works-item"); item.type = "button"; item.dataset.workId = work.work_id;
-        const mark = heading.markOf(work);
-        if (mark) item.dataset.mark = mark;
-        if (work.work_id === session.curId) item.setAttribute("aria-current", "true");
-        const meta = el("span", "assistant-works-meta", stateLabel(work.state) + " · " + scopeLabel(work.scope, work.scope_title));
-        meta.dataset.state = work.state; meta.dataset.mwState = ringState(work.state);
-        const head = el("span", "assistant-works-head");
-        head.append(heading.tabMark(mark, work), el("span", "assistant-works-title", work.title));
-        item.append(head, meta);
-        item.addEventListener("click", () => { setWorks(false); composer.askAssistant(); switchTo(work.work_id); });
-        workNav.append(item);
-      });
-    });
-    if (focused) [...workNav.querySelectorAll("button")].find((btnEl) => btnEl.dataset.workId === focused)?.focus();
-  };
-  const setWorks = (open: boolean) => {
-    if (!workNav) return;
-    workNav.hidden = !open;
-    worksToggle?.setAttribute("aria-expanded", String(open));
-    if (open) { paintList(); (workNav.querySelector<HTMLElement>("[aria-current]") || workNav.querySelector("button"))?.focus(); listing.loadWorks(); }
-  };
   /* ─── Keeping up with a running work ───────────────────────────────────── */
   const offline = el("div", "assistant-muted");
   offline.setAttribute("role", "status");
@@ -230,11 +192,15 @@ export function createAssistant(host: Host) {
   retry.type = "button";
   retry.onclick = () => follower.retry();
   offline.append(retry);
+  const release = (id: string) => {
+    drafts.draftAdapters.delete(id);
+    sender.release(id);
+  };
   const removed = (id: string) => {
     if (id !== session.curId || lifetime.signal.aborted) return;
     session.works = session.works.filter(work => work.work_id !== id);
     void showWork(null);
-    drafts.draftAdapters.delete(id);
+    release(id);
     showError(new Error(readText("workbench.assistant-stream.closed")));
   };
   const follower = followWork({
@@ -282,7 +248,11 @@ export function createAssistant(host: Host) {
   });
   const permissions = createPermissions({ readText, reload, getWork, session, choices, island });
   const layout = createLayout({
-    changed: () => board.draw(), signal: lifetime.signal,
+    changed() {
+      board.draw();
+      if (!panel.hidden) restoreList();
+    },
+    signal: lifetime.signal,
     paintStrip: (...args) => stripPanel.paintStrip(...args),
     syncComposer: (...args) => composer.syncComposer(...args), side, sideToggle, display, island, panel,
   });
@@ -348,6 +318,11 @@ export function createAssistant(host: Host) {
     targeting, switchTo, paintAim, info, input, thread, host,
     render: (...args) => renderer.render(...args), session, WORK_KIND, reload,
   });
+  const { paintList, setWorks, restore: restoreList } = createWorkList({
+    nav: workNav!, toggle: worksToggle, island, field: input, session, store, scoped, heading, stateLabel, scopeLabel, ringState, readText,
+    spacious: layout.canRestoreList, problem: () => listing.problem(), refresh: () => listing.loadWorks(),
+    select: id => { composer.askAssistant(); void switchTo(id); typeableOrCap(input, session.signal); },
+  });
   const renderer = createRender({
     panel, host, island, pathPanel,
     surroundings: { paint: work => materials.surroundings.paint(work) },
@@ -357,7 +332,7 @@ export function createAssistant(host: Host) {
     thread, session, heading, reading,
   });
   const listing = createWorks({
-    api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, streaming: follower.streaming,
+    api, host, island, input, remember, session, reload, poll, paintList, paintAim, info, heading, removed, release, streaming: follower.streaming,
   });
   const notifications = createNotices({
     conversation, switchTo, setPanel, heading, paintList, panel, api, host, island, session, renderer,
@@ -441,16 +416,6 @@ export function createAssistant(host: Host) {
     btnEl.disabled = false;
   }));
   newButton?.addEventListener("click", () => { heading.startNew(); input.focus(); });
-  worksToggle?.addEventListener("click", () => setWorks(workNav!.hidden));
-  workNav?.addEventListener("keydown", (event) => {
-    if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setWorks(false); worksToggle?.focus(); return; }
-    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
-    const items = [...workNav.querySelectorAll("button")];
-    const at = items.indexOf(document.activeElement as HTMLButtonElement);
-    event.preventDefault();
-    items[(at + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length]?.focus();
-  });
-
   const watchers: (ResizeObserver | MutationObserver)[] = [];
   // The bar grows with the composer: what sits above it (the panel, the side panel, popovers, toasts) reads the bar's real height
   // from --dock-h, written here; while the bar is hidden the sheets' rest height stands.
@@ -477,8 +442,8 @@ export function createAssistant(host: Host) {
     const observer = new MutationObserver(() => {
     if (!panel.hidden && !layout.spacious()) display.drawerOpen = false;
     layout.paintLayout(); board.draw(); materials.paintMats();
-    if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
-    else { reading.show(); void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
+    if (panel.hidden) { renderer.clearObjects(); setWorks(false, false); info.setDetails(false); restIfStale(); }
+    else { if (workNav?.hidden) restoreList(); reading.show(); void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
     });
     observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     watchers.push(observer);
@@ -486,11 +451,6 @@ export function createAssistant(host: Host) {
     column.observe(side, { attributes: true, attributeFilter: ["data-info"] });
     watchers.push(column);
   }
-  // The list of works is a dropdown under the conversation's head: a click anywhere else in the panel puts it away.
-  panel?.addEventListener("pointerdown", (event) => {
-    if (workNav && !workNav.hidden && event.target instanceof Element && !workNav.contains(event.target) && !worksToggle?.contains(event.target)) setWorks(false);
-  });
-
   // The pill names what the page on show would bring, so it follows the page: another object, another surface.
   let materialsFrame = 0;
   const repaintMaterials = () => { if (!materialsFrame) materialsFrame = requestAnimationFrame(() => { materialsFrame = 0; materials.paintMats(); }); };
@@ -508,12 +468,29 @@ export function createAssistant(host: Host) {
   // A work's own draft is known once the list arrives (the composer puts it back only into an empty box).
   // Changes already done before this page loaded are not news; only ones completing from now on are announced.
   void choices.ensureExecutors();
-  listing.loadWorks().then(() => {
-    drafts.worksArrived();
-    if (lifetime.signal.aborted) return;
-    restIfStale();
-    if (session.curId) return reload().then(poll);
-  }).finally(() => { announcing = true; });
+  // Let the chooser select its project before requesting the list. A link
+  // cannot interrupt typing or a later navigation while that read is pending.
+  const requested = requestedWork();
+  queueMicrotask(() => {
+    const initial = session.curId, project = session.project?.id;
+    void listing.loadWorks().then(() => {
+      drafts.worksArrived();
+      if (lifetime.signal.aborted) return;
+      if (requested && project === session.project?.id && initial === session.curId && !input.value && !session.curEvent) {
+        setPanel(true);
+        if (listing.problem()) { setWorks(true, false); return; }
+        if (!session.works.some(work => work.work_id === requested)) {
+          void switchTo(null);
+          showError(new Error(readText("workbench.assistant-stream.closed")));
+          return;
+        }
+        composer.askAssistant();
+        if (initial !== requested) return switchTo(requested);
+      }
+      restIfStale();
+      if (session.curId) return reload().then(poll);
+    }).finally(() => { announcing = true; });
+  });
 
   const dispose = () => {
     if (lifetime.signal.aborted) return;
@@ -567,7 +544,10 @@ export function createAssistant(host: Host) {
       targeting.nextExec = "assistant"; targeting.nextMode = ""; choices.resetChoosers();
       catalog.resetCatalog();
 
+      setWorks(false, false);
       void showWork(store.get(scoped("current")));
+      if (announcing) void listing.loadWorks();
+      if (panel && !panel.hidden) restoreList();
       if (panel && !panel.hidden) void choices.ensureExecutors();
     },
     executors: () => (choices.projectExecutors()),

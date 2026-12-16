@@ -1,7 +1,7 @@
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
-import type { Host, Session, Api } from "./types.js";
+import type { Host, Session, Api, Problem } from "./types.js";
 
 interface Options {
   api: Api;
@@ -10,6 +10,7 @@ interface Options {
   input: HTMLTextAreaElement;
   remember: () => void;
   removed(id: string): void;
+  release(id: string): void;
   session: Session;
   reload: () => Promise<void>;
   poll: () => void;
@@ -21,11 +22,12 @@ interface Options {
 }
 
 export function createWorks({
-  api, host, island, input, remember, removed, session, reload, poll, streaming, paintList, paintAim, info, heading,
+  api, host, island, input, remember, removed, release, session, reload, poll, streaming, paintList, paintAim, info, heading,
 }: Options) {
   // Reads asked while one is in flight share it: the start, the panel opening, coming back to the page and a change the Home said
   // ask for the same list. A caller after a change of its own (fresh) waits for one read that starts after it, shared by every such caller.
   // Shared only for the same address: on the chooser the route follows the selected project, and another project's list is another read.
+  let failure: unknown;
   let worksRead: Promise<void> | null = null, worksAt = "", worksAgain: Promise<void> | null = null, worksGeneration = 0;
   const loadWorks = (fresh?: boolean): Promise<void> => {
     const at = host.route("/api/assistant/works");
@@ -50,6 +52,7 @@ export function createWorks({
         cursor = page.next_cursor;
       } while (cursor);
       if (generation !== worksGeneration || at !== worksAt || at !== host.route("/api/assistant/works") || !island.isConnected) return;
+      failure = undefined;
       // A first receipt can open a work while this older listing is in flight.
       if (session.curId && session.curId !== current && !found.has(session.curId)) {
         void loadWorks(true);
@@ -58,6 +61,7 @@ export function createWorks({
       const drafts = new Map(session.works.map((work) => [work.work_id, { draft: work.draft, draft_revision: work.draft_revision }]));
       const states = (list: AssistantWork[]) => list.map((work) => work.work_id + ":" + work.state).join(" "), was = states(session.works);
       session.works = [...found.values()].map((work) => ({ ...work, ...(work.work_id === session.curId ? drafts.get(work.work_id) : undefined) }));
+      for (const id of drafts.keys()) if (id !== session.curId && !found.has(id)) release(id);
       // A work began, ended or came to wait: the line and the task panel paint from the page's one attention read, asked again now.
       if (was && was !== states(session.works)) document.dispatchEvent(new CustomEvent("molis-work:attention-refresh"));
       if (session.curId && !found.has(session.curId)) { removed(session.curId); return; }
@@ -69,8 +73,18 @@ export function createWorks({
         queueMicrotask(() => { if (session.curId === currentWork.work_id) void reload().then(poll); });
       }
       paintList(); paintAim(); info.paintSum(); heading.drawHead();
-    } catch { /* the list stays as it was; the next refresh retries */ }
+    } catch (error) {
+      if (generation !== worksGeneration || at !== host.route("/api/assistant/works") || !island.isConnected) return;
+      failure = error;
+      if ([401, 403].includes((error as Problem).status ?? 0)) {
+        for (const work of session.works) if (work.work_id !== session.curId) release(work.work_id);
+        session.works = [];
+        if (session.curId) removed(session.curId);
+        heading.paintEmpty();
+      }
+      paintList();
+    }
   };
 
-  return { loadWorks };
+  return { loadWorks, problem: () => failure };
 }

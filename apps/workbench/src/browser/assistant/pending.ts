@@ -7,7 +7,7 @@ import type { ReadText, Session } from "./types.js";
 export function pendingMessages(thread: HTMLElement, session: Session, say: ReadText, spinner: (state: string) => HTMLElement) {
   const pending = new Map<string, {
     key: string; node: HTMLElement; bubble: HTMLElement; mark: HTMLElement; words: HTMLElement;
-    here(): boolean; work?: string;
+    here(): boolean; origin: string | null; work?: string;
   }>();
   const finish = (id: string) => {
     const row = pending.get(id);
@@ -31,7 +31,7 @@ export function pendingMessages(thread: HTMLElement, session: Session, say: Read
     feedback.setAttribute("role", "status");
     node.dataset.pending = id; bubble.dataset.fresh = ""; bubble.dataset.text = text;
     feedback.append(mark, words); node.append(bubble, feedback);
-    pending.set(id, { node, bubble, mark, words, here, key: "send." + request });
+    pending.set(id, { node, bubble, mark, words, here, origin: session.curId, key: "send." + request });
     draw();
   };
   const settle = (id: string, outcome?: AssistantSendResult | "unknown") => {
@@ -58,6 +58,9 @@ export function pendingMessages(thread: HTMLElement, session: Session, say: Read
       draw();
       return bubble;
     },
-    clear() { for (const id of pending.keys()) finish(id); draw(); },
+    clear(work?: string) {
+      for (const [id, row] of pending) if (!work || row.origin === work || row.work === work) finish(id);
+      draw();
+    },
   };
 }

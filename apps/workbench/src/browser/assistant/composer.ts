@@ -78,7 +78,9 @@ export function createComposer({
   /* ─── The input: the platform's composer ──────────────────────────────── */
   const composerWords = () => assistantComposerLabels(readText, /Mac|iPhone|iPad/.test(navigator.platform));
   const words = composerWords();
-  const upload = createAttachments({ readText, api });
+  // Each adapter owns its own attachment references. Dropping a conversation
+  // releases the files even if it was not mounted when access ended.
+  const attachments = new WeakMap<Draft, ReturnType<typeof createAttachments>>();
 
   function enterDiscussion(threadId = "") {
     const page = globalThis.molisBarReceivers?.front() || null;
@@ -287,6 +289,8 @@ export function createComposer({
       if (!drafts.draftAdapters.has(mountedFor)) drafts.draftAdapters.set(mountedFor, globalThis.molisWorkDiscussion.draftAdapter(display.discussionThreadId));
       draftHere = drafts.draftAdapters.get(mountedFor)!;
     } else draftHere = drafts.draftFor(session.curId);
+    let upload = attachments.get(draftHere);
+    if (!upload) attachments.set(draftHere, upload = createAttachments({ readText, api }));
     materials.bindDraft(draftHere);
     receipts.bind(display.discussionMode ? null : draftHere);
     painted = shown();
@@ -353,7 +357,7 @@ export function createComposer({
     if (into && !fill) return { state: "failed", message: readText("workbench.assistant-send.review-target") };
     if (fill && sent.materials.length) return { state: "failed", message: readText("workbench.assistant-composer.this-questionnaire-field-accepts-text-only-remove-the") };
     if (fill) return Promise.resolve(before).then(revision => fill(into.draft_from_composer!, text, revision)).then(() => { host.showToast?.(readText("workbench.assistant-send.written-into-form-goes-back-only-when-press")); return { state: "sent" }; }, (error) => ({ state: "failed", message: error.message }));
-    const { materials, over, positions } = upload.take(sent.materials);
+    const { materials, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     const asked = { projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
     const outcome = (error: SendError): ComposerOutcome => ["ui_host.outcome_unknown", "assistant.pending_request"].includes(error.code!) ? { state: "unknown", check: () => { editorState.sending += 1;
@@ -376,7 +380,7 @@ export function createComposer({
   session.signal.addEventListener("abort", () => {
     if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined;
   }, { once: true });
-  const stripPending = () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? upload.material(one.ref)?.kind || "file" : "object", title: one.title }));
+  const stripPending = () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title }));
   const externalMentions = () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []);
   function pickFile() { compose.querySelector<HTMLElement>("[data-composer-add]")?.click(); }
 
@@ -394,7 +398,7 @@ export function createComposer({
   }, true);
   // What opens from the island besides the composer's own menus, and the button focus returns to.
   type Popover = [HTMLElement | null, (open: boolean) => void, ...(HTMLElement | null)[]];
-  const popovers = (): Popover[] => [[workNav, setWorks, worksToggle], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
+  const popovers = (): Popover[] => [[workNav, setWorks, island.querySelector<HTMLElement>("[data-assistant-more]"), worksToggle, island.querySelector<HTMLElement>("[data-assistant-panel-close]")], [notifications.noticePop, notifications.setNotices, notifications.noticeTrigger, notifications.you]];
   document.addEventListener("pointerdown", (event) => {
     const t = event.target as Node;
     if (!island.isConnected || t?.nodeType !== 1) return;

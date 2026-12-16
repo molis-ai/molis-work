@@ -18,6 +18,7 @@
     "workbench.assistant-process.delegates-directory": "委任できるアシスタント",
     "workbench.assistant-process.missing-source": "原本が見つかりません。場所を確認するか、資料をもう一度添付してください。",
     "workbench.assistant-process.denied-source": "読み取り権限がありません。権限を申請するか、閲覧できるコピーを添付してください。",
+    "workbench.assistant-list.failed": "作業一覧を更新できませんでした。もう一度お試しください。",
     "workbench.assistant-send.question-changed": "質問が変わりました。補足に切り替える",
     "workbench.assistant-send.review-target": "質問が変わりました。下書きの送信先を確認してください。",
     "workbench.assistant-send.run-changed": "別のターンに切り替わったため、送信されませんでした。内容を確認してから送信してください。",

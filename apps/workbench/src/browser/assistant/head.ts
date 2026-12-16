@@ -2,7 +2,8 @@ import type { AssistantWork, AssistantCharacter } from "@molis-ai/molis-work-con
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
 import type { createInfo } from "./info.js";
-import { el, keyed } from "./stage.js";
+import { el, keyed, typeableOrCap } from "./stage.js";
+import { workLink } from "./work-list.js";
 import type { Starter } from "./starters.js";
 import type {
   ReadText, Host, Session, Selection, Display, Subject, LineEvent, View, Round, Put, WaitingRow,
@@ -193,10 +194,12 @@ export function createHead({
     if (recent.length) {
       parts.push(el("p", "assistant-empty-title", readText("workbench.assistant-tabs.continue-recent-work")));
       recent.forEach((work) => {
-        const btnEl = el("button", "assistant-start assistant-start--work"); btnEl.type = "button";
+        const btnEl = workLink(work.work_id, "assistant-start assistant-start--work", () => {
+          void switchTo(work.work_id);
+          typeableOrCap(input, session.signal);
+        });
         const mark = markOf(work); if (mark) btnEl.dataset.mark = mark;
         btnEl.append(el("span", "assistant-tab-mark"), el("span", "assistant-start-title", work.title), el("span", "assistant-start-state", stateLabel(work.state)));
-        btnEl.addEventListener("click", () => { void switchTo(work.work_id); });
         parts.push(btnEl);
       });
     }

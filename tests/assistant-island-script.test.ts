@@ -129,10 +129,10 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const pending: Array<{ route: string; resolve(value: { items: Array<{ work_id: string; draft: string; draft_revision?: number }>; next_cursor?: string | null }): void }> = [];
   let route = "A";
   const session = { works: [] as typeof assistantWorkFixture[], curId: null as string | null };
-  const removed: string[] = [];
+  const removed: string[] = [], released: string[] = [];
   const { loadWorks } = assistantModule("works", { document: new EventTarget(), CustomEvent }).createWorks({
     host: { route: () => route }, api: (_path: string, _method: string, _body: unknown, at: string) => new Promise(resolve => pending.push({ route: at, resolve })),
-    session, removed: (id: string) => removed.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
+    session, removed: (id: string) => removed.push(id), release: (id: string) => released.push(id), island: { isConnected: true }, paintList: noop, paintAim: noop, info: { paintSum: noop }, heading: { drawHead: noop },
   });
   const list = { loadWorks, read: () => structuredClone(session.works), edit: (id: string, draft: string, draft_revision: number) => {
     session.curId = id;
@@ -157,6 +157,7 @@ test("D0007 D0337 actual list script rejects late A/B/A responses and preserves 
   const old = list.loadWorks();
   session.curId = "just-receipted";
   pending[5]!.resolve({ items: [] }); await old;
+  assert.deepEqual(released, ["older-work"], "only a confirmed removal releases a background editor");
   assert.deepEqual(removed, [], "an older listing cannot revoke a just-opened work");
   await new Promise<void>(resolve => setImmediate(resolve));
   pending[6]!.resolve({ items: [{ ...work, work_id: "just-receipted" }] });
@@ -177,7 +178,7 @@ test("a work in front takes the new conversation's starting points out of its de
   }
   const list = new Node();
   const session = { works: [], curId: null, urgentWorks: new Set(), unreadWorks: new Set() };
-  const { paintEmpty } = assistantModule("head", { document: { ...listener, createElement: () => new Node() } }).createHead({
+  const { paintEmpty } = assistantModule("head", { location: { pathname: "/projects/demo/" }, document: { ...listener, createElement: () => new Node() } }).createHead({
     session, thread: listener, WAITING: new Set(), island: { querySelector: (selector: string) => selector === "[data-assistant-empty-list]" ? list : null },
     readText: String, stateLabel: (state: string) => "state:" + state, startersFor: () => [],
   });
@@ -187,6 +188,7 @@ test("a work in front takes the new conversation's starting points out of its de
   island.set({ works: [{ work_id: "w1", title: "Draft the plan", state: "running", updated_at: "2026-12-03T01:00:00Z" }] });
   island.paintEmpty();
   assert.deepEqual(states(), ["state:running"]);
+  assert.equal((list.children.find(node => node.className.includes("assistant-start--work")) as Node & { href: string }).href, "/projects/demo/#assistant-work=w1");
   // That work is opened and finishes: its details no longer carry the list, nor a 「进行中」 for it.
   island.set({ curId: "w1", works: [{ work_id: "w1", title: "Draft the plan", state: "completed", updated_at: "2026-12-03T01:05:00Z" }] });
   island.paintEmpty();

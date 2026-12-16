@@ -18,6 +18,7 @@
     "workbench.assistant-process.delegates-directory": "可委派的助理",
     "workbench.assistant-process.missing-source": "找不到原件。请核对位置，或重新附上材料。",
     "workbench.assistant-process.denied-source": "没有读取权限。请申请权限，或附上可访问的副本。",
+    "workbench.assistant-list.failed": "工作列表没能更新，请重试。",
     "workbench.assistant-send.question-changed": "原问题已变，改为补充",
     "workbench.assistant-send.review-target": "原问题已变。请核对发送方式，草稿还在。",
     "workbench.assistant-send.run-changed": "已切换到另一轮，这句话没有发出。请核对后再发。",

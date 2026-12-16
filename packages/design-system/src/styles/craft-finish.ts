@@ -159,6 +159,7 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-works { position: absolute; z-index: 6; top: 46px; right: 8px; display: flex; flex-direction: column; gap: 1px; width: min(340px, calc(100% - 16px)); max-height: min(440px, 70%); overflow: auto; padding: 6px; border-radius: 10px; background: var(--paper); box-shadow: var(--lift-3); }
   ${ASSIST} .assistant-works[hidden] { display: none; }
   ${ASSIST} .assistant-works-group { margin: 8px 12px 2px; font-size: 11px; color: var(--faint); }
+  ${ASSIST} a:is(.assistant-works-item, .assistant-start) { text-decoration: none; }
   ${ASSIST} .assistant-works-item {
     display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; padding: 8px 12px; border: 0; border-radius: 7px;
     background: transparent; color: var(--ink-soft); font: inherit; text-align: left; cursor: pointer;

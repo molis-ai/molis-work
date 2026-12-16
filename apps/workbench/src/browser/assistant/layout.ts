@@ -21,7 +21,7 @@ const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
  * conversation when asked for.
  */
 export function createLayout({ signal, changed, paintStrip, syncComposer, side, sideToggle, display, island, panel }: Options) {
-  let beside = false;
+  let beside = false, fullWidth = false;
   const spacious = () => beside;
   const sideOpen = () => beside || display.drawerOpen;
   const paintLayout = () => {
@@ -30,7 +30,9 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
     const blocks = document.body.dataset.sideOpen === "true" && !phone ? document.getElementById("side-panel") : null;
     const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
     const room = blocks || phone ? 0 : Math.min(SIDE_MAX, Math.floor(end - box.right - GAP));
-    const was = beside;
+    // A narrow board can still fit on a laptop. Only reopen the saved work list when the full column fits.
+    const was = beside, wasFull = fullWidth;
+    fullWidth = room >= SIDE_MAX;
     beside = room >= SIDE_MIN;
     if (was !== beside) display.drawerOpen = false;
     const width = Math.min(box.width, end - box.left);
@@ -42,7 +44,7 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
     island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
     lift();
     paintStrip(); syncComposer();
-    if (was !== beside) changed();
+    if (was !== beside || wasFull !== fullWidth) changed();
   };
   // On a phone the right column is a sheet over the page's foot, where the conversation opens too: while both are, the sheet stands above it.
   const lift = () => {
@@ -75,5 +77,5 @@ export function createLayout({ signal, changed, paintStrip, syncComposer, side, 
     display.drawerOpen = false;
     paintLayout();
   }, { capture: true, signal });
-  return { spacious, paintLayout, sideOpen };
+  return { spacious, canRestoreList: () => fullWidth, paintLayout, sideOpen };
 }

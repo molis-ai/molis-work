@@ -4,7 +4,7 @@ import type {
 } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createChoosers } from "./choosers.js";
 import type { createConversation } from "./conversation.js";
-import type { createDrafts } from "./drafts.js";
+import type { createDrafts, Draft } from "./drafts.js";
 import type { createHead } from "./head.js";
 import type { createMaterials } from "./materials.js";
 import type { createReceipts } from "./receipts.js";
@@ -21,7 +21,7 @@ export interface Extra {
   before?: Promise<number>; materials?: AssistantMaterial[]; delivery?: AssistantSendInput["delivery"];
 }
 export interface Intent {
-  body: Body; drafted?: boolean; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
+  body: Body; drafted?: boolean; owner?: Draft; unsentKey: string; current: string; projectOnce?: ProjectOnce; work: string | null;
   target: string; route: string; character?: AssistantCharacter | null; tray: AssistantMaterial[];
   files: AssistantMaterial[]; selection: SelectedText | null; removed: string[]; joined: string[];
 }
@@ -65,6 +65,14 @@ export function createSend({
   const page = crypto.randomUUID();
   const unsentSlot = () => scoped("unsent") + ":" + encodeURIComponent(session.curId || (session.curEvent ? "event:" + session.curEvent : "new"));
   const retryable = new Map<string, Intent>();
+  // A work may have been removed, or access withdrawn and later restored.
+  // Neither permits the old editor to republish its earlier response.
+  const detached = (intent: Intent) => !!intent.work && !!intent.owner && drafts.draftAdapters.get(intent.work) !== intent.owner;
+  const release = (id: string) => {
+    for (const [key, intent] of retryable) if (intent.work === id) retryable.delete(key);
+    if (landed?.work_id === id) landed = null;
+    conversation.pending.clear(id);
+  };
   const unsent = (key: string): Partial<Stored> => { try { return JSON.parse(store.get(key) || "null") || {}; } catch { return {}; } };
   const forgetIntent = (intent: { body: { request_id: string }; unsentKey: string }) => {
     retryable.delete(intent.body.request_id);
@@ -125,6 +133,10 @@ export function createSend({
   async function checkSent(intent: Intent, consumed: boolean) {
     const route = intent.route.replace(/\/send$/, "/requests/" + encodeURIComponent(intent.body.request_id));
     const result = await api<Receipt>("", "GET", undefined, route);
+    if (detached(intent)) {
+      if (result.state === "sent") forgetIntent(intent);
+      return result.state;
+    }
     if (result.state === "sent") {
       if (!ownsReceipt(result.result, intent)) { conversation.pending.settle(intent.body.submission_id!); forgetIntent(intent); recoveredWork(result.result.work); return "not-sent"; }
       await acceptSent(result.result, intent);
@@ -139,7 +151,7 @@ export function createSend({
   async function recoverSend(kept: Stored, unsentKey: string) {
     const check = async () => {
       const result = await api<Receipt>("", "GET", undefined, kept.route.replace(/\/send$/, "/requests/" + encodeURIComponent(kept.id)));
-      if (result.state === "sent") recoveredWork(result.result.work);
+      if (result.state === "sent" && !kept.work) recoveredWork(result.result.work);
       // A lost Send that started a conversation did land there: what is sent next from the same place goes on in it (B10-R3). The
       // request key is the page's own; the Host's record of it names the conversation, so nothing is guessed from the words.
       if (result.state === "sent" && !kept.work) landed = { place: kept.target, work_id: result.result.work.work_id };
@@ -220,7 +232,7 @@ export function createSend({
     const again = rejected && rejected.body.submission_id === submission && contentOf(rejected.body) === contentOf(body) ? rejected : undefined;
     const drafted = Boolean(extra.request_id && !extra.written_by && !extra.named);
     const intent: Intent = again ? again
-      : { body, drafted, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
+      : { body, drafted, owner: drafted && session.curId ? drafts.draftAdapters.get(session.curId) : undefined, unsentKey, current: scoped("current"), projectOnce: extra.projectOnce, work: session.curId, target, route, character, tray: tray.files, files: tray.files.slice(), selection: tray.sel, removed: [...tray.removed], joined: [...tray.joined] };
     if (recovering && !again) {
       if (await recoverSend(kept as Stored, unsentKey)) return { consumed: false };
       // The person may have changed receivers during the lookup; this click must not send to that new receiver.
@@ -245,16 +257,18 @@ export function createSend({
       }
     }
     session.signal.throwIfAborted();
+    if (detached(intent)) return { consumed: false };
     retryable.delete(intent.body.request_id);
     store.set(intent.unsentKey, JSON.stringify({ page, edit: extra.edit, work: intent.work || null, id: intent.body.request_id, target: intent.target, route: intent.route }));
     try {
       const res = await api<AssistantSendResult>("/send", "POST", intent.body, intent.route);
       session.signal.throwIfAborted();
+      if (detached(intent)) { forgetIntent(intent); return { consumed: false }; }
       if (!ownsReceipt(res, intent)) { conversation.pending.settle(intent.body.submission_id!); forgetIntent(intent); recoveredWork(res.work); return { consumed: false }; }
       return { ...await acceptSent(res, intent), consumed };
      } catch (cause) {
       // An aborted transport cannot prove non-delivery. Leave its key for a read-only check.
-      if (session.signal.aborted) throw cause;
+      if (session.signal.aborted || detached(intent)) throw cause;
       const error = cause as SendError;
       error.checkSend = () => checkSent(intent, consumed);
       if ([UI_HOST_CLIENT_CODES.outcomeUnknown, "assistant.pending_request"].includes(error.code!)) conversation.pending.settle(intent.body.submission_id!, "unknown");
@@ -270,5 +284,5 @@ export function createSend({
     } finally { poll(); }
   }
 
-  return { reaskQuestion, redoWithSkills, post, previousReceipt };
+  return { reaskQuestion, redoWithSkills, post, previousReceipt, release };
 }

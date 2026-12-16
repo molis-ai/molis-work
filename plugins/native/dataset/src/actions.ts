@@ -90,7 +90,7 @@ export interface DatasetActionPorts extends DatasetStores {
 function columnNamingReason(caller: ActionExecutionContext, access: ActionAvailability) {
   if (!access.available && !modelReadsAction(caller) && access.text_key) {
     const words = tryUiText(access.text_key, access.text_args);
-    if (words !== null) return words;
+    if (words) return words;
   }
   return actionAvailabilityReason(caller, access);
 }

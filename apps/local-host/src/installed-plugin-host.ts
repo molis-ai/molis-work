@@ -24,9 +24,15 @@ import { hasStoredPackage, isPendingUninstall, isPersonalScopePackage, sameInsta
 import { PluginPackageStore } from './plugin-package-store.js';
 import { installedLifecycle, uninstallInstalledRecord, type InstalledLifecycleContext, type InstalledPluginPlatform } from './installed-plugin-lifecycle.js';
 import { isPackageReadFailure, RecoveryErrors } from './installed-recovery-errors.js';
+import type { TextArgs } from '@molis-ai/molis-work-contracts/platform/ui';
 import { hostLog } from './host-log.js';
 import { homeExtensionHost } from './extension-host/home-extension-host.js';
 import type { PluginUninstallTarget } from '@molis-ai/molis-work-contracts/platform/plugin-trust';
+
+
+/** Why the supervisor holds the plugin back (its start failed, it was quarantined …) says more than "not restored": its words, else that. */
+const supervisorWords = (state: { readonly text_key?: string; readonly text_args?: TextArgs } | null | undefined) =>
+  state?.text_key ? { text_key: state.text_key, ...(state.text_args ? { text_args: state.text_args } : {}) } : { text_key: 'workbench.installed.error.restore-failed' };
 
 export interface InstalledPluginHostOptions {
   store: LocalProjectDatabase;
@@ -519,7 +525,7 @@ function installedPackageRecovery(ctx: {
       // The partition owns startup retries. Restoring the same release here must not spend another attempt.
       if (liveRow && liveRow.package_digest === record.package_digest && (liveRow.state === 'crashed' || liveRow.state === 'quarantined') && liveState?.status === 'failed') {
         ctx.registerPrompts(release, 'disabled');
-        throw new ActionError(liveRow.last_error_code ?? liveState.code ?? 'actions.plugin_unavailable', 'Installed plugin failed to recover', { text_key: 'workbench.installed.error.restore-failed' });
+        throw new ActionError(liveRow.last_error_code ?? liveState.code ?? 'actions.plugin_unavailable', 'Installed plugin failed to recover', supervisorWords(liveState));
       }
       const definition = ctx.definition(release);
       const report = await platform.start([{ definition, grants: record.grants }], control);
@@ -533,7 +539,7 @@ function installedPackageRecovery(ctx: {
       if (!running) {
         ctx.registerPrompts(release, 'disabled');
         const failure = platform.supervisor.state(record.plugin_id);
-        throw new ActionError(failure?.code ?? 'actions.plugin_unavailable', 'Installed plugin failed to recover', { text_key: 'workbench.installed.error.restore-failed' });
+        throw new ActionError(failure?.code ?? 'actions.plugin_unavailable', 'Installed plugin failed to recover', supervisorWords(failure));
       }
     };
     if (!assertCurrent) {

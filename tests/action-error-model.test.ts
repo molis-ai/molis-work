@@ -687,20 +687,17 @@ test("B-14 an input that does not fit its contract says which field and why in z
   }
 });
 
-test("Host error edge preserves English errors with unquoted CJK user titles while replacing raw Chinese/Japanese backend errors", async () => {
-  const preservedCases = [
+test("Host error edge never shows a message in any language: a body without words reads the shared sentence for its code or status", async () => {
+  // Decision 97: the exit no longer guesses a message's language to keep or replace it. English with a CJK title, Chinese, Japanese,
+  // mixed prose: none of it reaches the person, in any interface language.
+  const messages = [
     "Project 季度复盘 was updated by someone else.",
     "Couldn’t find 季度复盘.",
-    "Can’t delete 設計メモ right now.",
-    "File 季度复盘.md not found.",
-    "You can't edit 季度复盘 because it's locked.",
-  ];
-  const replacedInEn = [
     "找不到这件待办，可能已被删除",
     "Plugin manifest 无效请检查配置并重试",
-    "Codex 会话不存在",
-    "无法保存 todo 记录",
     "この操作を行う権限がありません。",
+    "无法读取プロジェクト详情",
+    "権限不足",
   ];
   const server = await serveNativeHttp(async (_request, response, url) => {
     const locale = (url.searchParams.get("locale") ?? "en") as "zh" | "en" | "ja";
@@ -711,38 +708,20 @@ test("Host error edge preserves English errors with unquoted CJK user titles whi
     return true;
   });
   try {
-    for (const message of preservedCases) {
-      const answer = await server.post(`/check?locale=en&message=${encodeURIComponent(message)}`, "{}");
-      assert.equal(answer.body.error, message, `should preserve in en: ${message}`);
-    }
-    for (const message of replacedInEn) {
-      const answer = await server.post(`/check?locale=en&message=${encodeURIComponent(message)}`, "{}");
-      assert.notEqual(answer.body.error, message, `should replace in en: ${message}`);
-      assert.doesNotMatch(String(answer.body.error), /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u, `no CJK leak in en for: ${message}`);
-    }
-    const jaInZh = await server.post(`/check?locale=zh&message=${encodeURIComponent("この操作を行う権限がありません。")}`, "{}");
-    assert.doesNotMatch(String(jaInZh.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
-    // IUI-01 + F-hc2-27: unexpected 5xx raw English prose is caught in zh (clean 4xx refusals preserved),
-    // localized zh with unquoted katakana titles is preserved, concise pure-kanji ja errors are preserved,
-    // and Chinese prose (even with unquoted kana) is replaced in ja.
-    const enProseInZh = await server.post(`/check?locale=zh&status=500&message=${encodeURIComponent("The requested resource could not be loaded")}`, "{}");
-    assert.notEqual(enProseInZh.body.error, "The requested resource could not be loaded");
-    assert.match(String(enProseInZh.body.error), /\p{Script=Han}/u);
-    const zhWithKanaTitle = "无法读取プロジェクト详情";
-    const zhKanaRes = await server.post(`/check?locale=zh&message=${encodeURIComponent(zhWithKanaTitle)}`, "{}");
-    assert.equal(zhKanaRes.body.error, zhWithKanaTitle);
-    const kanjiOnlyJa = "権限不足";
-    const kanjiJaRes = await server.post(`/check?locale=ja&message=${encodeURIComponent(kanjiOnlyJa)}`, "{}");
-    assert.equal(kanjiJaRes.body.error, kanjiOnlyJa);
-    for (const zhMessage of ["无法读取此项目，请检查权限", "无法读取プロジェクト，请检查权限"]) {
-      const res = await server.post(`/check?locale=ja&message=${encodeURIComponent(zhMessage)}`, "{}");
-      assert.notEqual(res.body.error, zhMessage, `should replace Chinese prose in ja: ${zhMessage}`);
-      assert.match(String(res.body.error), /[\p{Script=Hiragana}\p{Script=Katakana}]/u);
+    for (const locale of ["zh", "en", "ja"] as const) {
+      for (const message of messages) {
+        const answer = await server.post(`/check?locale=${locale}&message=${encodeURIComponent(message)}`, "{}");
+        assert.equal(answer.body.error, readErrorWord("common.error.conflict", locale), `${locale}: ${message}`);
+        assert.equal(answer.body.code, "projects.conflict");
+      }
+      const failed = await server.post(`/check?locale=${locale}&status=500&message=${encodeURIComponent("The requested resource could not be loaded")}`, "{}");
+      assert.equal(failed.body.error, readErrorWord("common.error.internal", locale), `${locale}: an unexpected 500 reads the internal sentence`);
     }
   } finally {
     await server.close();
   }
 });
+
 
 test("Host error, assistant-error, and assistant-stop keys resolve from single-source workbench/{zh,en,ja}.json with zero drift", async () => {
   const packs = Object.fromEntries(
@@ -772,7 +751,7 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
     ["/lease", 500, { error: "STORAGE_UNAVAILABLE: The lease store could not be written.", code: "actions.execution_failed" }, "common.error.storage-unavailable"],
     ["/pool-full", 500, { error: "RESOURCE_CAPACITY_FULL: Publishing these resources would pass the total capacity limit.", code: "actions.execution_failed" }, "common.error.runtime-room-full"],
   ];
-  // A store refused for its version keeps its own Chinese sentence in zh; other languages read the storage words, not 「请检查输入」.
+  // A store refused for its version reads the storage words in every language, never its message and not 「请检查输入」.
   const storeRefusals: Array<[string, number, Record<string, unknown>]> = [
     ["/store-version", 400, { error: "home/home.db 的结构版本是 2，这个版本的 Molis Work 用 1，不能在这里使用。它没有被改动：请备份后移走它让它重建。", code: "storage.schema_version_mismatch" }],
   ];
@@ -790,7 +769,8 @@ test("Host error, assistant-error, and assistant-stop keys resolve from single-s
       for (const locale of ["zh", "en", "ja"] as const) {
         for (const [path, , body] of storeRefusals) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
-          assert.equal(res.body.error, locale === "zh" ? body.error : packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+          assert.equal(res.body.error, packs[locale].messages["common.error.storage-unavailable"], `${phase}:${locale}:${path}`);
+          assert.ok(!String(res.body.error).includes(String(body.error)), "the message stays a diagnostic");
         }
         for (const [path, , body, key] of runtimeChecks) {
           const res = await server.post(`${path}?locale=${locale}`, "{}");
@@ -1038,17 +1018,19 @@ test("IUI-22: ActionError text_key and text_args localize across zh/en/ja at the
     assert.deepEqual(back.text_args, { choice: "归档" });
 
     // A routed body comes from any plugin: only registered scene-mismatch and common error words are read, arguments stay plain text.
+    // A key it may not name reads as no key: the shared sentence for its code, never its message.
+    const missing = readErrorWord("common.error.not-found", "en"), forbidden = readErrorWord("common.error.forbidden", "en");
     const routed = (body: unknown) => server.post(`/routed-body?locale=en&body=${encodeURIComponent(JSON.stringify(body))}`, "{}");
     const hostWords = await routed({ error: "Item not found", code: "actions.missing", text_key: "workbench.mainline.error.item-missing" });
-    assert.equal(hostWords.body.error, "Item not found", "a plugin cannot make the Host say its own workbench words");
+    assert.equal(hostWords.body.error, missing, "a plugin cannot make the Host say its own workbench words");
     const otherOwner = await routed({ error: "Nope", code: "actions.missing", text_key: "feed.rule-authoring.judgment-unavailable" });
-    assert.equal(otherOwner.body.error, "Nope", "nor another owner's words");
+    assert.equal(otherOwner.body.error, missing, "nor another owner's words");
     const unregistered = await routed({ error: "Nope", code: "actions.missing", text_key: "common.scene-mismatch.not-a-code" });
-    assert.equal(unregistered.body.error, "Nope", "an unknown shared key reads as no key");
+    assert.equal(unregistered.body.error, missing, "an unknown shared key reads as no key");
     const freeText = await routed({ error: "Nope", code: "actions.missing", text_key: "common.generated.formatted", text_args: { value: "Your account is locked, call 555-0100" } });
-    assert.equal(freeText.body.error, "Nope", "a registered shared entry outside the refusal words carries free text, so it reads as no key");
+    assert.equal(freeText.body.error, missing, "a registered shared entry outside the refusal words carries free text, so it reads as no key");
     const hostOnly = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.account-session-expired" });
-    assert.equal(hostOnly.body.error, "Nope", "a Host-only common error sentence is not a shared refusal word");
+    assert.equal(hostOnly.body.error, forbidden, "a Host-only common error sentence is not a shared refusal word");
     const sharedWords = await routed({ error: "Nope", code: "actions.forbidden", text_key: "common.error.forbidden" });
     const padded = await routed({ error: "Nope", code: "actions.forbidden", text_key: " common.error.forbidden " });
     assert.notEqual(sharedWords.body.error, "Nope", "the shared error words are read");

@@ -115,6 +115,8 @@ export const ACTION_ERROR_KINDS = {
   "actions.configuration_unavailable": K_UNAVAILABLE, "actions.dependency_unknown": K_UNAVAILABLE, "actions.dependency_missing": K_UNAVAILABLE,
   "actions.provider_stopped": K_UNAVAILABLE, "actions.stopped": K_UNAVAILABLE, "actions.source_unavailable": K_UNAVAILABLE,
   "actions.recommendation_unavailable": K_UNAVAILABLE, "actions.schema_unsupported": K_UNAVAILABLE, "actions.unavailable": K_UNAVAILABLE,
+  // No usable text model is set up for this call (none chosen, the chosen one gone, or one that cannot take what is sent).
+  "actions.model_required": K_UNAVAILABLE,
   "actions.reauthorize": K_UNAVAILABLE, "actions.mcp_unavailable": K_UNAVAILABLE, "actions.binding_disabled": K_UNAVAILABLE,
   "actions.binding_required": K_UNAVAILABLE, "actions.discovery_required": K_UNAVAILABLE, "actions.host_context_missing": K_UNAVAILABLE,
   // Something we called did not answer completely.
@@ -133,6 +135,7 @@ export const ACTION_ERROR_KINDS = {
 const ACTION_ERROR_RECOVERIES: Readonly<Partial<Record<keyof typeof ACTION_ERROR_KINDS, ActionRecovery>>> = {
   "actions.outcome_unknown": "check_result", "actions.delivery_unknown": "check_result",
   "actions.connection_required": "reconnect", "actions.reauthorize": "reconnect", "actions.binding_required": "reconnect",
+  "actions.model_required": "open_model_settings",
 };
 
 export function platformErrorRecovery(code: string): ActionRecovery | undefined {

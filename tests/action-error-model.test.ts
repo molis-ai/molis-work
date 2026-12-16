@@ -165,6 +165,10 @@ test("104-2 a failure's next step comes from its owner and survives the body, th
   assert.equal(Object.hasOwn(pages.gone("Gone", { key: "common.error.not-found" }), "recovery"), false, "no step unless one is named");
   assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed").recovery, "check_result");
   assert.equal(new ActionError("actions.connection_required", "Connect first").recovery, "reconnect");
+  // No usable text model is the platform's own refusal: any owner raises it with the shared words, and it offers the model settings.
+  assert.equal(new ActionError("actions.model_required", "No text model", { text_key: "common.error.model-required" }).recovery, "open_model_settings");
+  assert.equal(pluginMayNameTextKey("common.error.model-required"), true);
+  assert.equal(actionHttpStatus(new ActionError("actions.model_required", "No text model")), 503);
   assert.equal(new ActionError("actions.outcome_unknown", "Not confirmed", { recovery: "retry_save" }).recovery, "retry_save");
   for (const failure of [pages.save_failed("Save failed"), new ActionError("actions.outcome_unknown", "Not confirmed")]) {
     const response = actionErrorResponse(failure);

@@ -836,6 +836,8 @@ const SHARED_REFUSAL_TEXT_KEYS: ReadonlySet<string> = new Set([
   ...ACTION_INPUT_MISMATCHES.map(inputMismatchTextKey),
   // A plugin refusing a structured answer cut short at the model's output limit says so in the platform's words, not as a bad format (104-1b).
   "common.error.model-output-truncated",
+  // A plugin's call that needs a text model and has none says so in the platform's words, with `actions.model_required` (104-2).
+  "common.error.model-required",
 ]);
 export const isSharedRefusalTextKey = (key: string): boolean => SHARED_REFUSAL_TEXT_KEYS.has(key.trim());
 

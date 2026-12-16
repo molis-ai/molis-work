@@ -38,6 +38,7 @@ import { comparePagesFixedVersions, type PagesFixedVersion, type PagesVersionCho
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput, pageSize } from "./pagination.js";
 import { PAGES_GENERATION_KIND } from "./refresh.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 export { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
 
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
@@ -228,7 +229,7 @@ async function diffFixedVersions(ports: PagesActionPorts, input: InferActionInpu
 function continuedFiles(file: ReturnType<typeof importedDocumentFile>): PagesImportFile[] {
   if (!file || !(file.stored ? file.text?.trim() : materialFormatOf(file.filename)?.document)) {
     throw pagesErrors.unsupported("No readable document in the imported version", {
-      key: "pages.error.version-unsupported", args: { formats: { kind: "list", items: documentExtensions } },
+      key: "pages.error.version-unsupported", args: { formats: listArg(documentExtensions) },
     });
   }
   return [file.stored ? { name: file.filename.replace(/\.[^.]*$/u, "") + ".md", data: Buffer.from(file.text!, "utf8").toString("base64") }

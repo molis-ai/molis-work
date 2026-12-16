@@ -9,6 +9,7 @@ import type { AssistantStore } from "./assistant-store.js";
 import type { MaterialRef } from "@molis-ai/molis-work-contracts/platform/project-materials";
 import { forgetOwnedAttachments, keepConversationFile, type KeptAttachment, holdsConversationAttachment, readConversationAttachment, type AttachmentOwner, type AttachmentRead, type AttachmentReadResult } from "../material-attachments.js";
 import { MATERIAL_PART_UNITS, materialParts } from "./assistant-material-parts.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 export { extractOoxmlText, OoxmlExtractionError, type ExtractOoxmlOptions, type OoxmlErrorReason } from "./ooxml-extract.js";
 
 /** One readable chunk of a long text attachment (aligned with `assistant-round-materials` part sizing). */
@@ -140,7 +141,7 @@ export class AssistantMaterialAccess {
       await letGo();
       const issues = attached.text?.issues.slice(0, 2);
       if (issues?.length) throw assistantErrors.invalid("Attachment extraction reported issues", {
-        key: "workbench.assistant.error.file-issues", args: { title: name, issues: { kind: "list", items: issues } },
+        key: "workbench.assistant.error.file-issues", args: { title: name, issues: listArg(issues) },
       });
       throw assistantErrors.invalid("No text extracted from attachment", { key: "workbench.assistant.error.file-empty", args: { title: name } });
     }

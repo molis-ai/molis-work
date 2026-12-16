@@ -1,4 +1,4 @@
-import { say } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { say, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import {
@@ -866,7 +866,7 @@ async function attachRelationsOf(scope: PlacementScope): Promise<AttachRelations
     if (providers.length === 1) return placementErrors.relation_ambiguous("Conflicting relations from one provider", { key: "common.error.conflict" }, { relation, providers });
     const names = [...owners.values()].map(provider => provider.title_text ? say.text(provider.title_text) : provider.title);
     return placementErrors.relation_ambiguous("Multiple providers claim the same placement relation",
-      { key: "workbench.index.more-than-one-plugin-keeps-relation-link-providers", args: { providers: { kind: "list", items: names } } }, { relation, providers });
+      { key: "workbench.index.more-than-one-plugin-keeps-relation-link-providers", args: { providers: listArg(names) } }, { relation, providers });
   };
   const all: AttachRelation[] = [];
   for (const [name, parts] of byName) {

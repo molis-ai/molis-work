@@ -16,6 +16,7 @@ import { withUninstallOwner } from "./uninstall-owner.js";
 import { assertPurgeComplete, inspectPurgeInventory, purgePathFingerprint, purgeRegisteredPath } from "./uninstall-purge.js";
 import { UNINSTALL_OWNER, type MolisWorkUninstallServiceOptions, type MolisWorkUninstallPlan, type MolisWorkUninstallResult, type MolisWorkUninstallChange, type PreparedUninstallPlan, type UninstallReceipt } from "./uninstall-contract.js";
 import { inspectOwnedHomeAssets, existingPaths, assetKind, assetKindLabel, pathFingerprint, digest, removeEmptyDirectory } from "./uninstall-files.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 export class MolisWorkUninstallService {
   readonly homeDirectory: string;
   readonly receiptPath: string;
@@ -153,7 +154,7 @@ export class MolisWorkUninstallService {
       const conflicts = await inspectPurgeInventory(this.homeDirectory,
         [...prepared.purgeDataPaths, ...prepared.ownedPaths, ...(prepared.webPlan.status === "ready" ? [this.webService.receiptPath] : [])], this.receiptPath);
       if (conflicts.length) throw installerErrors["installer.uninstall.plan_stale"]("Purge inventory changed after preview",
-        { key: "workbench.installer.error.purge-plan-stale", args: { conflicts: { kind: "list", items: conflicts } } });
+        { key: "workbench.installer.error.purge-plan-stale", args: { conflicts: listArg(conflicts) } });
     }
 
     const catalogInspection = await this.options.projects.inspect();

@@ -11,7 +11,7 @@ import { type ConnectorCallControl, type ConnectorCheckObservation, type Connect
 import { isMaterialProxyConfigurationError } from "@molis-ai/molis-work-contracts/services/materials";
 import type { ObservationOwnerSourceClass } from "@molis-ai/molis-work-contracts/services/observation";
 import { type WebSearchQueryResponse, type WebSearchSettingsView, type WebSearchSourceView } from "@molis-ai/molis-work-contracts/services/web-search";
-import { formatDate } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { formatDate, listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { dateTimeLocale } from "../web-locale.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { currentCallId } from "@molis-ai/molis-work-kernel";
@@ -717,7 +717,7 @@ function reachable(service: ConnectorRequestService, url: URL, what: string): st
   if (tenant ? !origin.endsWith(`.${tenant.domain}`) : !service.origins.includes(origin)) {
     throw pluginRequestErrors.origin_refused(`${what} request origin is not allowed`, tenant
       ? { key: "workbench.connectors.error.tenant-domain", args: { domain: tenant.domain } }
-      : { key: "workbench.connectors.error.service-origins", args: { origins: { kind: "list", items: service.origins } } });
+      : { key: "workbench.connectors.error.service-origins", args: { origins: listArg(service.origins) } });
   }
   return origin;
 }

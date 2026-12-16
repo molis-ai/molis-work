@@ -6,6 +6,7 @@ import { delegationError } from "./assistant-errors.js";
 import { acceptanceSubjectOf } from "./assistant-line-actions.js";
 import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** Acceptance's actions, pinned to their owner: a same-named plugin action never takes a delegated delivery (batch 113 W1-f). */
 const acceptanceActions = pinProvider(acceptanceContract, ACCEPTANCE_PROVIDER_ID);
@@ -64,7 +65,7 @@ export function deliveryOf(ports: DeliveryPorts, work: StoredWork): AgentDeliver
     const subject = acceptanceSubjectOf(now), before = (await port.invoke(acceptanceActions.read, { subjects: [subject] })).views[0]!;
     const ids = new Set(before.requirements.map(item => item.id));
     const unknown = [...input.checks.map(check => check.requirement_id), ...(input.touched ?? [])].find(id => !ids.has(id));
-    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", "Delivery names an unknown requirement", { key: "workbench.assistant.error.requirement-missing", args: { item: unknown, items: { kind: "list", items: [...ids] } } });
+    if (unknown !== undefined) throw delegationError("invalid", "deliveryRequirement", "Delivery names an unknown requirement", { key: "workbench.assistant.error.requirement-missing", args: { item: unknown, items: listArg([...ids]) } });
     if (before.round && !input.touched) throw delegationError("invalid", "deliveryTouched", "Follow-up delivery lacks changed requirements", { key: "workbench.assistant.error.delivery-changes" });
     // A requirement this round did not touch keeps what was found and decided on the version it stands on: a check of it against
     // the new version would only read as out of date.

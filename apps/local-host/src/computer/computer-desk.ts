@@ -12,6 +12,7 @@ import type { ComputerRecords } from "./computer-records.js";
 import type { ComputerSettings } from "./computer-settings.js";
 import { type HelperConnection, type HelperEvent, type HelperStatus } from "./helper-connection.js";
 import { eachListener } from "../host-log.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The helper methods the desk calls. A real connection satisfies this, and a test can stand in without starting one. */
 type ComputerHelper = Pick<HelperConnection, "on" | "ensure" | "call" | "status" | "unsupported" | "problem" | "ready" | "generation">;
@@ -287,7 +288,7 @@ export class ComputerDesk implements DeskContext {
       readWorkbenchText(name === "accessibility" ? "workbench.side-panel-computer.accessibility"
         : name === "screen_recording" ? "workbench.side-panel-computer.screen-recording" : "workbench.side-panel-computer.input-monitoring"));
     if (missing.length) return refused("driver-unavailable", "System permission missing", {
-      key: "workbench.settings-assistant.still-missing-system-permissions", args: { permissions: { kind: "list", items: missing } },
+      key: "workbench.settings-assistant.still-missing-system-permissions", args: { permissions: listArg(missing) },
     });
     const presence = this.presence(status);
     if (presence.locked || presence.away) return refused("screen-locked", "Screen locked or person absent", { key: "workbench.computer.error.locked" });

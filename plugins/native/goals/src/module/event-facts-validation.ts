@@ -1,4 +1,5 @@
 import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/actions";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { canonicalJsonValue as canonicalize } from "@molis-ai/molis-work-plugin-sdk";
 import { goalErrors, type GoalErrorCode } from "./errors.js";
 import {
@@ -37,7 +38,7 @@ export function parseOptionalReportProgress(
   if (record == null) return null;
   const unexpected = Object.keys(record).filter((key) => !REPORT_PROGRESS_KEYS.has(key));
   if (unexpected.length) {
-    throw goalErrors["goals.event_report.unknown_progress_field"]("Unexpected report progress fields", { key: "goals.error.event-report.unknown-progress-field", args: { fields: { kind: "list", items: unexpected } } }, {
+    throw goalErrors["goals.event_report.unknown_progress_field"]("Unexpected report progress fields", { key: "goals.error.event-report.unknown-progress-field", args: { fields: listArg(unexpected) } }, {
       fields: unexpected,
     });
   }

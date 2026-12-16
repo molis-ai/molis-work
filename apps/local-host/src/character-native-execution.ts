@@ -10,6 +10,7 @@ import type { CharactersImportPorts, CharacterRunRecord } from "@molis-ai/molis-
 import type { PtySpawnRequest, PtySpawnResult } from "@molis-ai/molis-work-contracts/services/runtime-host";
 import { localSearchPath } from "@molis-ai/molis-work-service-runtime-host";
 import { folderBusyNotice } from "./folder-busy.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const CHARACTER_NATIVE_NOTICE = "外部 AI 工具使用它自己的账号、模型与权限，并读取电脑上的规则、插件和扩展连接。Molis Work 会传入本次角色配置与补充要求；请在下方终端中确认权限与回答提问（内置工具限制仅对 Molis Work 内置 AI 生效）。";
 
@@ -85,7 +86,7 @@ export function characterNativeExecution(options: { home: string; actorId: strin
       if (!content.import_snapshot) throw characterErrors.invalid("Native execution requires an imported character", { key: "workbench.characters.error.not-imported" });
       const snapshot = content.import_snapshot;
       const incomplete = snapshot.skills.filter(skill => skill.incomplete);
-      if (incomplete.length) throw characterErrors.invalid("Incomplete skill resources prevent native execution", { key: "workbench.characters.error.incomplete", args: { skills: { kind: "list", items: incomplete.map(skill => skill.name) } } });
+      if (incomplete.length) throw characterErrors.invalid("Incomplete skill resources prevent native execution", { key: "workbench.characters.error.incomplete", args: { skills: listArg(incomplete.map(skill => skill.name)) } });
       if (typeof input.task !== "string" || !input.task.trim()) throw characterErrors.invalid("Empty native task", { key: "workbench.characters.must-enter-task" });
       if (typeof input.request_id !== "string" || !/^[a-zA-Z0-9-]{20,80}$/.test(input.request_id)) throw characterErrors.invalid("Invalid native request id", { key: "common.error.invalid" });
       const workspace = (await options.workspaces()).find(item => item.workspace_id === input.workspace_id);

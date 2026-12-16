@@ -3,6 +3,7 @@ import type { CharacterRoleContent } from "@molis-ai/molis-work-contracts/module
 import { isDeepStrictEqual } from "node:util";
 import { isAbsolute, relative } from "node:path";
 import { agentErrors } from "./errors.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /** The run reads its admitted role content and selected files. */
 export function importedCharacterInstructions(character: CharacterRoleContent, directory: string | undefined, selectedIds?: string[]): string {
@@ -16,7 +17,7 @@ export function importedCharacterInstructions(character: CharacterRoleContent, d
   if (selectedIds !== undefined && (!Array.isArray(selectedIds) || new Set(selectedIds).size !== selectedIds.length || selectedIds.some(id => !snapshot.skills.some(skill => skill.id === id)))) throw agentErrors.capability_unavailable("Selected skill is not in the character snapshot", { key: "workbench.agent-host.error.character-skill-missing" });
   const selected = selectedIds === undefined ? snapshot.skills : snapshot.skills.filter(skill => selectedIds.includes(skill.id));
   const unsupported = selected.filter(skill => skill.compatibility !== "portable" || skill.files.some(file => file.encoding !== "utf8"));
-  if (unsupported.length) throw agentErrors.capability_unavailable("Imported skills require a different execution environment", { key: "workbench.agent-host.error.skills-incompatible", args: { skills: { kind: "list", items: unsupported.map(skill => skill.name) } } });
+  if (unsupported.length) throw agentErrors.capability_unavailable("Imported skills require a different execution environment", { key: "workbench.agent-host.error.skills-incompatible", args: { skills: listArg(unsupported.map(skill => skill.name)) } });
   // Only the descriptors are encoded. A person's instructions and Skill files keep their original text and line breaks.
   const part = (fields: Record<string, unknown>, body: string) => `${JSON.stringify(fields)}\n${body}`;
   const rules = snapshot.rules.map(rule => part({ source: "character-rule", path: rule.path, scope: rule.scope,

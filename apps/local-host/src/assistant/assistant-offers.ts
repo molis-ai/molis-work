@@ -16,6 +16,7 @@ import type { AssistantJobs } from "./assistant-jobs.js";
 import { assertPersonDecisionProject, type AssistantPersonDecision, type PersonActions } from "./assistant-executor.js";
 import { AUTOMATION_ADOPTION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/automation-recommender";
 import type { AssistantStore, StoredCard, StoredWork } from "./assistant-store.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 const RUNTIME = "prologue";
 /** The Assistant's codes for the shared card rules' refusals. */
@@ -224,7 +225,7 @@ export class AssistantOffers {
       if (reason !== "invalid") return REFUSALS[reason]();
       const questions = card.missing.filter(item => !values[item.field]).map(item => item.question);
       if (questions.length && Object.keys(values).every(field => card.editable.includes(field) || card.missing.some(item => item.field === field)))
-        return assistantErrors.invalid("Card answers missing", { key: "workbench.assistant.error.card-questions", args: { questions: { kind: "list", items: questions } } });
+        return assistantErrors.invalid("Card answers missing", { key: "workbench.assistant.error.card-questions", args: { questions: listArg(questions) } });
       return assistantErrors.invalid("Card field cannot be changed", { key: "workbench.assistant.error.card-fields" });
     };
     const storeFor = (assertCurrent?: () => void) => {

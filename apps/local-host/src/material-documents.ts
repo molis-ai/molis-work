@@ -3,6 +3,7 @@ import type { ActionErrorText } from "@molis-ai/molis-work-contracts/platform/ac
 import type { MaterialDocumentBatch, MaterialDocumentOptions, MaterialDocumentReader, MaterialSource, MaterialUpload } from "@molis-ai/molis-work-contracts/services/materials";
 import { materialErrors } from "./material-text.js";
 import { runMaterialWorker } from "./material-worker.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 function invalid(message: string, text: ActionErrorText): never { throw materialErrors.invalid_document(message, text); }
 function checkCount(sources: readonly unknown[]): void {
@@ -17,7 +18,7 @@ export const readMaterialDocuments: MaterialDocumentReader = async (sources, opt
   const result = await runMaterialWorker<MaterialDocumentBatch>("material-documents-worker.js", { sources }, options, "Document");
   // Only the calling process has the reader’s language for the list of supported types.
   if (!result.documents.length) throw materialErrors.extraction_failed("No supported documents to import",
-    { key: "workbench.material.error.import-types", args: { types: { kind: "list", items: documentExtensions } } });
+    { key: "workbench.material.error.import-types", args: { types: listArg(documentExtensions) } });
   return result;
 };
 

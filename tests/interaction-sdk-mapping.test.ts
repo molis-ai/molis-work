@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { renderInteractionQuestion, type InteractionField } from "@molis-ai/molis-work-design-system";
+import { renderInteractionQuestion, type InteractionField } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * The consumer's conversion, written here as the specimen of how a real adapter reads the SDK's question shape

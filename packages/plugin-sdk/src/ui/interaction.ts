@@ -67,8 +67,8 @@ export function renderInteractionOptions(options: InteractionOption[], group: { 
     ? `<button type="button" class="mw-ix-option" data-ix-option="${esc(option.value)}"${state(option.selected)}${option.disabled ? " disabled" : ""}>
         <span class="mw-ix-option__top"><span class="mw-ix-option__title">${esc(option.label)}</span>${option.recommended ? `<span class="mw-ix-tag">${esc(recommendedLabel)}</span>` : ""}<span class="mw-ix-option__check" aria-hidden="true">${icon("check")}</span></span>
         ${option.description ? `<span class="mw-ix-option__desc">${esc(option.description)}</span>` : ""}</button>`
-    : renderChoice({ label: option.label, selected: option.selected, attrs: { "data-ix-option": option.value, disabled: option.disabled } })
-        .replace(/ aria-pressed="(true|false)"/, radio ? ' role="radio" aria-checked="$1"' : ' aria-pressed="$1"')).join("");
+    : renderChoice({ label: option.label, role: radio ? "radio" : undefined, selected: option.selected,
+        attrs: { "data-ix-option": option.value, disabled: option.disabled } })).join("");
   return `<div class="${described ? "mw-ix-options" : "mw-choice-group mw-ix-choices"}" role="${radio ? "radiogroup" : "group"}" tabindex="-1" id="${esc(group.id)}" data-ix-options${group.multiple ? ` data-ix-multiple` : ""} data-ix-focus${
     renderAttrs({ "aria-labelledby": group.labelledBy, "aria-describedby": group.describedBy })}>${body}</div>`;
 }

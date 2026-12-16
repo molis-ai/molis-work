@@ -1,5 +1,4 @@
 import { currentResult } from "./result-selection.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { readHistory, request } from "./page.js";
 import type { GitPage } from "./page.js";
 import type { ResultRow, Translate } from "./types.js";
@@ -106,7 +105,7 @@ export async function loadResults(page: GitPage, append = false): Promise<void> 
         more.hidden = true;
       }
       renderResult(page);
-      resultStatus.textContent = (messageOf(error));
+      molisWorkRequest.show(resultStatus, error, uiText.text("git.error.read-failed"), { retry: () => void loadResults(page, append) });
     }
   } finally {
     if (current()) more.disabled = false;
@@ -135,7 +134,9 @@ async function saveResult(page: GitPage): Promise<void> {
   finally {
     page.resultSaving = false;
     if (page.lifetime.alive && page.lifetime.visible && page.resultSelection?.kind === "history") renderResult(page);
-    if (failure && showingSaved()) resultStatus.textContent = uiText.text("git.result.save-failed", { reason: messageOf(failure) });
+    if (failure && showingSaved()) molisWorkRequest.show(resultStatus, failure, uiText.text("git.result.save-failed"), {
+      check_result: () => { if (showingSaved()) void loadResults(page); },
+    });
   }
 }
 

@@ -3,7 +3,7 @@ import type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob } from "
 
 export type { GeneratedImage, ImageApiFormat, ImageConnection, ImageJob };
 export type { UiClientTranslate as Translate } from "@molis-ai/molis-work-contracts/platform/ui";
-import type { UiClientScope, UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope, UiClientTranslate as Translate, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 
 /** The view's lifetime, from the browser Host's mount scope: what is started with it ends with it. */
 export interface Scope extends UiClientScope {
@@ -20,7 +20,7 @@ export interface ImagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDia
 export type Failure = Error & { status?: number; code?: string };
 
 /** One request to the Images routes; `path` follows `/api/plugins/9be7b865-e8f0-45b5-9a69-56d79237ad94`. */
-export type ImagesRequest = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => Promise<T>;
+export type ImagesRequest = <T>(method: "GET" | "POST" | "DELETE", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => Promise<T>;
 
 /** A submission that may have reached the Host: its key, so a repeat of the same words reuses the same job. */
 export interface Pending { request_id: string; fingerprint: string }
@@ -87,6 +87,7 @@ export interface ImagesPage {
   readonly statuses: Readonly<Record<string, string>>;
   field<T extends HTMLElement = HTMLElement>(name: string): T;
   projectId(): string;
+  showFailure(error: unknown, fallback?: string, selector?: string, steps?: UiFailureSteps): void;
   say(message: string, isError?: boolean, selector?: string): void;
   pickedConn(): ImageConnection | undefined;
   saveDraft(): void;

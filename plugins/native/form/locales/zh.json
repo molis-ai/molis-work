@@ -129,7 +129,6 @@
     "form.list.failed-title": "列表暂时读不到",
     "form.list.question-count": "{count} 题",
     "form.list.more": "显示更多",
-    "form.list.retry": "重试",
     "form.more.aria": "更多操作",
     "form.more.label": "更多",
     "form.note.collecting": "正在收集答卷：可以在这台电脑上打开填写页，或导出填写页文件发给别人。不会生成外网链接。",

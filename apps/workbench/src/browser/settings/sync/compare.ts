@@ -93,7 +93,7 @@ export function compareVersions({ space, request, root, act, error }: SyncPage, 
       );
     } catch (failure) {
       error.hidden = false;
-      error.textContent = (failure as Error).message;
+      molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
     }
   };
 }

@@ -25,7 +25,6 @@
     "risk.action.new": "记一条风险",
     "risk.action.record": "记下",
     "risk.action.reopen": "重新打开",
-    "risk.action.retry": "重试",
     "risk.action.save": "保存",
     "risk.action.unlink": "取消关联",
     "risk.close.review-confirm-action": "关闭并删除复查",

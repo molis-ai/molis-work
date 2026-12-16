@@ -39,7 +39,12 @@ export function createConnection({ api, thread, session }: Options) {
     const tick = () => { if (!mount.isConnected) gone(); else if (document.hidden) document.addEventListener("visibilitychange", shown); else read(); };
     const shown = () => { if (document.hidden) return; document.removeEventListener("visibilitychange", shown); tick(); };
     const focused = () => { if (!mount.isConnected) gone(); else if (state && state.state === "pending") read(); };
-    const say = (text: string) => { const note = mount.querySelector<HTMLElement>(".connection-need-area__note"); if (note) { note.textContent = text; note.classList.add("is-error"); } };
+    const say = (text: string, error?: unknown) => {
+      const note = mount.querySelector<HTMLElement>(".connection-need-area__note");
+      if (!note) return;
+      molisWorkRequest.show(note, error, text);
+      note.classList.add("is-error");
+    };
     const failed = globalThis.t.text("workbench.assistant-connection.not-connected-nothing-changed-here-can-try-again");
     const settings = (sub: string, body: object, method?: "PATCH") => molisWorkRequest<{ authorization_url: string }>("/api/settings/connectors/" + sub, { method: method || "POST", body, fallback: failed });
     mount.addEventListener("click", async (event) => {
@@ -64,7 +69,7 @@ export function createConnection({ api, thread, session }: Options) {
             : settings("connections", { service_id: setup.service_id, display_name: setup.display_name, token, setup_id: setup.setup_id }));
           await read();
         }
-      } catch (error) { popup?.close(); say((error as Error)?.message || failed); }
+      } catch (error) { popup?.close(); say(failed, error); }
       finally { busy = false; mount.removeAttribute("aria-busy"); }
     });
     window.addEventListener("focus", focused);

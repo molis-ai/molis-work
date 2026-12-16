@@ -93,7 +93,6 @@
     "images.history.empty-help": "这里会留下生成的图片与记录。",
     "images.history.older": "查看更早的生成记录",
     "images.history.refresh": "刷新",
-    "images.history.retry": "点「刷新」再试一次。",
     "images.history.unavailable": "这条生成记录暂时无法打开。",
     "images.page.title": "图片",
     "images.project-deletion.data": "图片生成记录和已生成的图片",

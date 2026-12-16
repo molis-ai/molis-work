@@ -20,12 +20,12 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
         Promise.resolve(run()).catch((failure) => {
           if (root.isConnected) {
             error.hidden = false;
-            error.textContent = (failure as Error).message;
+            molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
           }
         });
       } catch (failure) {
         error.hidden = false;
-        error.textContent = (failure as Error).message;
+        molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
       }
     });
     return el;
@@ -62,7 +62,7 @@ export function dialogs(root: HTMLElement, error: HTMLElement, space: () => stri
             if ((await run()) !== false) dialog.close();
           });
         } catch (error) {
-          problem.textContent = (error as Error).message;
+          molisWorkRequest.show(problem, error, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
           problem.hidden = false;
         } finally {
           otherButtons.forEach((el) => (el.disabled = false));

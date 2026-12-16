@@ -52,7 +52,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
         } catch (error) {
           if (lifetime.signal.aborted) return;
           pending.unshift(page);
-          status.textContent = (error as Error).message;
+          molisWorkRequest.show(status, error, globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));
         } finally {
           more.hidden = !pending.length;
           more.disabled = false;
@@ -86,7 +86,7 @@ export function bindAttachTarget(route: Route, refreshArtifactAfterWrite: (sourc
       // The detail reloads so 「被谁引用」 shows the target.
       refresh();
     } catch (error) {
-      status.textContent = (error as Error).message;
+      molisWorkRequest.show(status, error, globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));
     } finally {
       button.disabled = false;
     }

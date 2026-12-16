@@ -13,7 +13,7 @@ type Activated = { preparation?: string; label?: string; consequence?: string[];
 /** The slot's own status words; labels and confirmations arrive already in the person's language from the Host. */
 const slotNotes = { unavailable: "common.presentation.unreadable", completed: "common.presentation.done", unknown: "workbench.position.unknown", changed: "workbench.position.changed",
   timeout: "common.error.timeout" } as const;
-type SlotNote = { kind: keyof typeof slotNotes; title?: string };
+type SlotNote = { kind: keyof typeof slotNotes; title?: string; failure?: unknown };
 type Entry = { id: number; slot_id: string; subjects: unknown; box: FrameBox | null; slot?: string; area?: FramedArea;
   read?: AbortController; operation?: AbortController; pending?: { id: string; shown: boolean }; render?: Rendered; ready?: boolean; press?: string; preparation?: string;
   corrections: Map<string, SurfaceDisplayCorrection>; correcting?: SurfaceDisplayCorrection; correctionNote?: "saved" | "failed"; recovery?: SurfaceDisplayCorrection["subject"];
@@ -67,6 +67,10 @@ function drawSurfaceSlot(entry: Entry, unsettled: ReturnType<typeof unsettledSur
     else if (entry.corrections.has(button.dataset.presentationAction ?? "")) button.dataset.framedControl = button.dataset.presentationAction!;
   }
   area.redraw(template.innerHTML, true);
+  if (!unknown && !entry.correctionNote && entry.note?.failure) {
+    const line = surface.querySelector("[data-framed-area-foot] [role=status]");
+    if (line) molisWorkRequest.show(line, entry.note.failure, uiText.text(slotNotes[entry.note.kind]));
+  }
   markPending(entry);
   const focus = entry.focusAfter, doc = surface.ownerDocument;
   entry.focusAfter = undefined;
@@ -236,7 +240,7 @@ export function pageSurfaceSlots(port: MessagePort, scope: FrameScope, areas: Pa
         if (correction) entry.correctionNote = "failed";
         // A read that ran out of time says so (the Host's words for it), not that the object changed.
         else entry.note = uncertain ? { kind: "unknown" } : code === "actions.timeout"
-          ? { kind: "timeout", ...(error instanceof Error && error.message ? { title: error.message } : {}) } : { kind: "changed" };
+          ? { kind: "timeout", failure: error } : { kind: "changed" };
         draw(entry);
       }
     } finally {

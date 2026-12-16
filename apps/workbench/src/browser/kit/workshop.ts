@@ -46,7 +46,7 @@ function head(w: Workshop): string {
 
 function askRow(w: Workshop): string {
   const after = w.changed !== undefined ? renderBadge({ label: readText("workbench.skill-improve.ask-changed", { n: w.changed }), tone: "info" }) + button(readText("workbench.skill-improve.see-change"), { variant: "link", attrs: act("sk-side", "compare") }) : "";
-  const failed = w.askFailure ? renderAlert({ title: readText("workbench.skill-improve.ask-failed"), body: w.askFailure, tone: "danger", role: "alert" })
+  const failed = w.askFailure ? renderAlert({ title: readText("workbench.skill-improve.ask-failed"), className: "sk-ask-failure", tone: "danger", role: "alert" })
     : w.askAnswer ? renderAlert({ title: readText(w.askAnswer.truncated ? "workbench.skill-improve.revision-truncated" : "workbench.skill-improve.ask-answer-as-is"), body: w.askAnswer.text,
       tone: w.askAnswer.truncated ? "warning" : "info", className: "sk-ask-answer" }) : "";
   return renderAskRow({ id: "sk-ask", label: readText("workbench.skill-improve.ask-label"), placeholder: readText("workbench.skill-improve.ask-placeholder"), value: w.ask, go: button(readText("workbench.skill-improve.ask-go"), { type: "submit", disabled: w.saving }),
@@ -106,7 +106,7 @@ function caseForm(w: Workshop): string {
     const id = `sk-case-${name}`, error = errors[name];
     const common = `id="${id}" data-sk-case="${name}"${error ? ` aria-invalid="true" aria-describedby="${id}-error"` : ""}`;
     return `<div class="mw-field au-field"><label class="mw-field__label" for="${id}">${esc(readText(CASE_WORD[name]))}</label>${rows ? `<textarea class="mw-textarea" data-slot="textarea" rows="${rows}" ${common}>${esc(form[name] ?? "")}</textarea>`
-      : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${esc(error)}</p>` : ""}</div>`;
+      : `<input class="mw-input" data-slot="input" type="text" autocomplete="off" value="${esc(form[name] ?? "")}" ${common}>`}${error ? `<p class="mw-field__error" id="${id}-error">${typeof error === "string" ? esc(error) : ""}</p>` : ""}</div>`;
   };
   return `<form class="sk-case-form" data-sk-case-form>${row("title", 0)}${row("task", 3)}${row("material", 3)}${row("expected", 5)}
     <div class="au-actions">${button(readText("workbench.skill-improve.case-save"), { variant: "primary", type: "submit" })}${button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-case-cancel") })}</div></form>`;
@@ -123,8 +123,7 @@ function tryPanel(w: Workshop): string {
   }).join("");
   const list = cases ? `<ul class="mw-items sk-cases">${cases}</ul>` : `<p class="kit-inline-empty">${esc(readText("workbench.skill-improve.cases-none"))}</p>`;
   const add = w.caseForm ? caseForm(w) : w.cases.length < 5 ? `<div class="au-actions">${button(readText("workbench.skill-improve.case-add"), { icon: "plus", attrs: act("sk-case-add"), disabled: busy })}</div>` : "";
-  const failed = w.runFailure ? renderAlert({ title: readText("workbench.skill-improve.replay-failed"), body: w.runFailure, tone: "warning", role: "alert",
-    ...(w.runFailureStep === "open_model_settings" ? { actions: [{ label: readText("workbench.skill-improve.model-settings"), variant: "secondary", size: "sm", attrs: act("sk-models") }] } : {}) }) : "";
+  const failed = w.runFailure ? renderAlert({ title: readText("workbench.skill-improve.replay-failed"), tone: "warning", role: "alert", className: "sk-run-failure" }) : "";
   const cost = w.cases.length ? `<p class="sk-note">${icon("info")}<span>${esc(readText("workbench.skill-improve.replay-cost", { n: replayCalls(w) }))}</span></p>` : "";
   return `<div class="sk-try"><p class="sk-lead">${icon("shield")}<span>${esc(readText("workbench.skill-improve.try-lead"))}</span></p>
     <section class="kit-sec"><h4>${esc(readText("workbench.skill-improve.cases"))}</h4>${list}${add}</section>${failed}${cost}${grid(w)}</div>`;
@@ -154,8 +153,7 @@ export function statusOf(w: Workshop): { text: string; state?: "saving" } {
 
 function saveBar(w: Workshop): string {
   const status = statusOf(w), busy = Boolean(w.saving || w.asking || w.running);
-  const failed = w.saveFailure ? renderAlert({ title: readText("workbench.skill-improve.save-failed"), body: w.saveFailure, tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 },
-    actions: [{ label: readText("common.control.retry"), variant: "secondary", size: "sm", attrs: act("sk-save") }] }) : "";
+  const failed = w.saveFailure ? renderAlert({ title: w.saveFailure.title ?? readText("workbench.skill-improve.save-failed"), tone: "danger", role: "alert", className: "au-failure", attrs: { tabindex: -1 } }) : "";
   return `<div class="sk-work__bar" data-sk-bar>${failed}${renderSaveBar({ primary: button(readText("workbench.skill-improve.save"), { variant: "primary", icon: "check", attrs: act("sk-save"), disabled: busy }),
     actions: button(readText("common.control.cancel"), { variant: "ghost", attrs: act("sk-close"), disabled: Boolean(w.saving) }), status: status.text, ...(status.state ? { state: status.state } : {}) })}</div>`;
 }

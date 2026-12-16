@@ -361,7 +361,6 @@
     "goals.event-document-client.record-templates": "記録テンプレート",
     "goals.event-document-client.remove": "削除",
     "goals.event-document-client.required": "必須",
-    "goals.event-document-client.retry-loading-event": "イベントを再読み込み",
     "goals.event-document-client.retry-reading": "再読み込み",
     "goals.event-document-client.review-against-current-version-then-submit": "最新バージョンで確認してから送信",
     "goals.event-document-client.saved-but-page-has-not-read-back-yet": "保存しましたが、このページにはまだ反映されていません。",

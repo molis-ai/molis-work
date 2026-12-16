@@ -361,7 +361,6 @@
     "goals.event-document-client.record-templates": "记录模板",
     "goals.event-document-client.remove": "移除",
     "goals.event-document-client.required": "必填",
-    "goals.event-document-client.retry-loading-event": "重试读取事件",
     "goals.event-document-client.retry-reading": "重试读取",
     "goals.event-document-client.review-against-current-version-then-submit": "按当前版本重新审阅后提交",
     "goals.event-document-client.saved-but-page-has-not-read-back-yet": "已保存，但当前页面还没读回。",

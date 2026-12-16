@@ -6,11 +6,11 @@ import { arrive } from "./dom.js";
 import { renderPreview } from "./fields.js";
 import { openFillPage } from "./fill-page.js";
 import { closeEditor, fillEditor, loadList, remember } from "./list.js";
-import { type FormAnswer, type FormPage, hasUnsaved } from "./page.js";
+import { type FormAnswer, type FormPage } from "./page.js";
 import { addOptionRow, renderQuestion, usesOptions } from "./questions.js";
 import { loadResults } from "./results.js";
-import { queueSave, save } from "./save.js";
-import { ask, placed, setBusy, setTab, showNote } from "./status.js";
+import { queueSave, rereadForm, save, showSaveFailure } from "./save.js";
+import { ask, placed, setBusy, setTab, showFailure, showNote } from "./status.js";
 import type { FormFailure } from "./types.js";
 
 const uiText = globalThis.t;
@@ -50,20 +50,6 @@ const leaveEditing = async (page: FormPage) => {
 };
 const closeMenu = (target: Element) => target.closest("details")?.removeAttribute("open");
 
-/**
- * Reads the open form again, asking first when there are edits not saved; false when the person kept their edits instead. Also how
- * a write whose outcome is not known is checked.
- */
-export const rereadForm = async (page: FormPage): Promise<boolean> => {
-  clearTimeout(page.saveTimer);
-  if (page.savePromise) await page.savePromise.catch(() => {});
-  if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
-  const payload = await page.request<FormAnswer>("GET", path(open(page).id));
-  fillEditor(page, payload.form);
-  await loadList(page);
-  if (page.tab === "results") await loadResults(page);
-  return true;
-};
 const reload: Command = {
   find: (page, _target, button) => page.sel ? button.closest<HTMLElement>("[data-form-reload]") : null,
   async run(page) { await rereadForm(page); },
@@ -320,7 +306,7 @@ const COMMANDS: readonly Command[] = [reload, create, version, pick, back,
 export const onClick = async (page: FormPage, event: MouseEvent) => {
   const target = event.target as Element;
   const button = target.closest("button");
-  if (!button || button.type === "submit" || button.closest("dialog") || button.disabled || page.busy) return;
+  if (!button || button.type === "submit" || button.closest("dialog") || button.matches("[data-molis-failure-step], [data-molis-call-id]") || button.disabled || page.busy) return;
   setBusy(page, true);
   try {
     for (const command of COMMANDS) {
@@ -330,6 +316,7 @@ export const onClick = async (page: FormPage, event: MouseEvent) => {
   } catch (error) {
     const failure = error as FormFailure;
     if (failure.code === "form.conflict") page.saveError = failure;
-    showNote(page, failure.message || uiText.text("form.error.request"), true, page.saveError ? "save" : button.matches("[data-form-artifact]") ? "publication" : "");
+    if (page.saveError) showSaveFailure(page, error);
+    else showFailure(page, error, { scope: button.matches("[data-form-artifact]") ? "publication" : "" });
   } finally { setBusy(page, false); }
 };

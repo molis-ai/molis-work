@@ -93,7 +93,6 @@
     "images.history.empty-help": "生成した画像と履歴がここに残ります。",
     "images.history.older": "以前の生成履歴を表示",
     "images.history.refresh": "更新",
-    "images.history.retry": "「更新」を押してもう一度お試しください。",
     "images.history.unavailable": "この生成履歴は開けません。",
     "images.page.title": "画像",
     "images.project-deletion.data": "画像の生成履歴と生成された画像",

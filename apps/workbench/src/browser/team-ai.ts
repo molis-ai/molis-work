@@ -19,7 +19,8 @@ export function teamAiPanel(signal: AbortSignal) {
   const output = document.createElement("p");
   output.setAttribute("role", "status");
   let attempt: {requestId:string; prompt:string; track:string} | undefined;
-  run.addEventListener("click", async () => {
+  const unchanged = () => attempt?.prompt === prompt.value && attempt.track === track.value;
+  const submit = async () => {
     if (!prompt.value.trim() || run.disabled) return;
     if (!attempt || attempt.prompt !== prompt.value || attempt.track !== track.value) {
       attempt = {requestId:crypto.randomUUID(), prompt:prompt.value, track:track.value};
@@ -27,12 +28,22 @@ export function teamAiPanel(signal: AbortSignal) {
     run.disabled = true;
     output.textContent = t("workbench.team-ai.running");
     try {
-      const result = await molisWorkRequest<{label:string; text:string}>("/api/team-ai", {method:"POST", body:attempt, signal});
+      const result = await molisWorkRequest<{label:string; text:string}>("/api/team-ai", {method:"POST", body:attempt, key:attempt.requestId, signal});
       output.textContent = result.label + "\n" + result.text;
       attempt = undefined;
-    } catch (error) { output.textContent = error instanceof Error ? error.message : t("workbench.spaces.unavailable"); }
-    finally { run.disabled = false; }
-  });
+    } catch (error) {
+      if (!signal.aborted) molisWorkRequest.show(output, error, t("workbench.spaces.unavailable"),
+        unchanged() ? { retry: () => { if (unchanged()) void submit(); } } : undefined);
+    } finally { run.disabled = false; }
+  };
+  const edited = () => {
+    if (attempt && !unchanged()) {
+      output.querySelector("[data-molis-failure-step=retry]")?.remove();
+    }
+  };
+  prompt.addEventListener("input", edited);
+  track.addEventListener("change", edited);
+  run.addEventListener("click", submit);
   panel.append(title, track, prompt, run, output);
   return panel;
 }

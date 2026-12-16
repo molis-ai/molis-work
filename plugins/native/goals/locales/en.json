@@ -361,7 +361,6 @@
     "goals.event-document-client.record-templates": "Record templates",
     "goals.event-document-client.remove": "Remove",
     "goals.event-document-client.required": "Required",
-    "goals.event-document-client.retry-loading-event": "Retry loading event",
     "goals.event-document-client.retry-reading": "Retry reading",
     "goals.event-document-client.review-against-current-version-then-submit": "Review against the current version, then submit",
     "goals.event-document-client.saved-but-page-has-not-read-back-yet": "Saved, but this page hasn’t read it back yet.",

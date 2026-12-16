@@ -1,6 +1,6 @@
 import type { SkillAuthoredFields, SkillCaseFields } from "@molis-ai/molis-work-contracts/services/skills";
 import { check, setState } from "./authoring.js";
-import { failureOf, fieldOf, fieldsOf, messageOf, putCase, removeCase, revise, runTrial, saveSkill, sentFields, type Fields, type Workshop } from "./editor.js";
+import { fieldOf, fieldsOf, type KitFailure, putCase, removeCase, revise, runTrial, saveSkill, sentFields, type Fields, type Workshop } from "./editor.js";
 import type { FieldName, WritingContext } from "./writing-context.js";
 import { readText } from "./common.js";
 
@@ -16,7 +16,6 @@ export type EditorTurns = ReturnType<typeof editorTurns>;
 export function editorTurns(c: WritingContext) {
   const { project, view, draw, say } = c;
   // Model settings are Home-wide: a project settings path has no models page.
-  const modelsHref = "/settings/models";
 
   async function ask(w: Workshop): Promise<void> {
     if (w.asking || w.saving || !w.ask.trim()) return;
@@ -29,22 +28,21 @@ export function editorTurns(c: WritingContext) {
         w.changed = changedFields(sentFields(w.fields), next);
         w.fields = fieldsOf(next); w.fieldsTruncated = next.truncated; w.placeholderBase = undefined; w.ask = "";
       }
-    } catch (cause) { w.askFailure = messageOf(cause); }
+    } catch (cause) { w.askFailure = { cause }; }
     w.asking = false;
     if (view.workshop === w) draw("sk-ask");
   }
   async function replay(w: Workshop, caseId: string): Promise<void> {
     const known = w.cases.find(item => item.case_id === caseId);
     if (w.running || !known) return;
-    w.running = caseId; w.runFailure = undefined; w.runFailureStep = undefined; w.side = "try"; if (w.tab !== "edit") w.tab = "try";
+    w.running = caseId; w.runFailure = undefined; w.side = "try"; if (w.tab !== "edit") w.tab = "try";
     draw();
     const tried = JSON.stringify(sentFields(w.fields));
     try {
       const result = await runTrial(project, w, caseFieldsOf(known));
       if (view.workshop === w) w.trial = { case_id: caseId, result, fields: tried };
     } catch (cause) {
-      w.runFailureStep = failureOf(cause).recovery;
-      w.runFailure = messageOf(cause);
+      w.runFailure = { cause };
     } finally { w.running = undefined; }
     if (view.workshop === w) draw(w.runFailure ? "sk-side" : "sk-replay");
   }
@@ -63,7 +61,7 @@ export function editorTurns(c: WritingContext) {
       if (at >= 0) w.cases[at] = kept; else w.cases.push(kept);
       if (w.trial?.case_id === kept.case_id) w.trial = undefined;
       w.caseForm = undefined; draw("sk-side");
-    } catch (cause) { w.caseErrors = { title: messageOf(cause) }; if (view.workshop === w) draw("sk-case"); }
+    } catch (cause) { w.caseErrors = { title: { cause } }; if (view.workshop === w) draw("sk-case"); }
   }
   async function dropCase(w: Workshop, caseId: string): Promise<void> {
     const known = w.cases.find(item => item.case_id === caseId);
@@ -76,21 +74,21 @@ export function editorTurns(c: WritingContext) {
 
   /** After saving a copy, the original is turned off on this page's place, where the copy now applies (a general Skill installed at
    *  Home is set per project); offered only when the copy goes here. The notice says so only when it was. */
-  async function turnOffSource(w: Workshop): Promise<{ off: boolean; failure?: string }> {
+  async function turnOffSource(w: Workshop): Promise<{ off: boolean; failure?: KitFailure; missing?: boolean }> {
     const source = w.source;
     if (!source || w.kind !== "copy" || !w.turnOffSource) return { off: false };
     const entry = c.skills().find(item => item.skill.ref.install_id === source.install_id && item.skill.ref.skill_id === source.skill_id);
-    if (!entry) return { off: false, failure: readText("workbench.skill-improve.original-missing") };
-    return setState(project, entry.skill, "off", w.scope).then(() => ({ off: true }), cause => ({ off: false, failure: messageOf(cause) }));
+    if (!entry) return { off: false, missing: true };
+    return setState(project, entry.skill, "off", w.scope).then(() => ({ off: true }), cause => ({ off: false, failure: { cause } }));
   }
   /** The known answers written before the Skill was saved, kept with it now; the first that cannot be kept is said. */
-  async function keepCases(w: Workshop, skillId: string): Promise<string | undefined> {
+  async function keepCases(w: Workshop, skillId: string): Promise<KitFailure | undefined> {
     for (const known of w.cases.filter(item => item.local)) {
       try {
         const saved = await putCase(project, w.scope, skillId, { title: known.title, task: known.task, expected: known.expected, ...(known.material ? { material: known.material } : {}) });
         w.cases = w.cases.map(item => item === known ? saved : item);
       }
-      catch (cause) { return messageOf(cause); }
+      catch (cause) { return { cause }; }
     }
   }
   async function save(w: Workshop): Promise<void> {
@@ -104,7 +102,7 @@ export function editorTurns(c: WritingContext) {
       w.skill_id = result.skill_id;
       const casesFailed = await keepCases(w, result.skill_id);
       if (casesFailed) {
-        w.saveFailure = readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim(), m: casesFailed });
+        w.saveFailure = { ...casesFailed, title: readText("workbench.skill-improve.saved-cases-failed", { n: w.fields.name.trim() }) };
         w.saving = false;
         if (view.workshop === w) draw("au-failure");
         return;
@@ -116,13 +114,14 @@ export function editorTurns(c: WritingContext) {
       if (current) c.showOwn(w.scope, result.skill_id);
       if (current) draw("detail");
       if (w.kind === "own") say(readText("workbench.skill-improve.saved-own", { n: name }));
-      else if (turned.failure) say(readText("workbench.skill-improve.saved-copy-original-still-on", { n: name, m: turned.failure }), "danger");
+      else if (turned.failure) c.fail(turned.failure.cause, readText("workbench.skill-improve.saved-copy-original-still-on", { n: name }));
+      else if (turned.missing) say(readText("workbench.skill-improve.saved-copy-original-still-on", { n: name }) + " " + readText("workbench.skill-improve.original-missing"), "danger");
       else say(readText(turned.off ? "workbench.skill-improve.saved-copy" : "workbench.skill-improve.saved-new", { n: name }), "success");
       return;
     } catch (cause) {
       const field = fieldOf(cause) as FieldName;
-      if (field && field in w.fields) { w.errors = { [field]: messageOf(cause) }; w.tab = "edit"; }
-      else w.saveFailure = messageOf(cause);
+      if (field && field in w.fields) { w.errors = { [field]: { cause } }; w.tab = "edit"; }
+      else w.saveFailure = { cause };
     } finally { w.saving = false; }
     if (view.workshop === w) draw(Object.keys(w.errors).length ? "au-error" : "au-failure");
   }
@@ -130,7 +129,6 @@ export function editorTurns(c: WritingContext) {
   /** One of the open form's actions; nothing when it is not one. */
   async function run(w: Workshop, name: string, value: string | undefined): Promise<void> {
     if (name === "sk-close") { if (w.saving) return; view.workshop = undefined; draw("detail"); return; }
-    if (name === "sk-models") { location.href = modelsHref; return; }
     if (name === "au-applies") {
       w.fields.applies_to = value as Fields["applies_to"];
       delete w.errors.applies_to;

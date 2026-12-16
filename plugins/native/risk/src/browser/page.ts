@@ -36,9 +36,14 @@ export const isPermission = (error: unknown) => {
   return status === 403 && typeof code === "string" && code.startsWith("actions.") && !SESSION_REFUSALS.has(code);
 };
 
+export function failureWords(page: RiskPage, error: unknown, fallback: string): string {
+  const { status, code } = failureOf(error);
+  return page.host.readRefusal(status ?? 0, code) || (status === 0 ? uiText.text("risk.error.no-answer") : fallback);
+}
+
 function initialState(): RiskPageState {
-  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: "",
-    loading: true, record: null, recordError: "", review: null, reviewError: "", recordId: "", editing: false, pop: "", busy: false,
+  return { view: "overview", filter: { status: "open", impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }, rows: [], anyClosed: false, owners: [], next: null, overviewError: null,
+    loading: true, record: null, recordError: null, review: null, reviewError: null, recordId: "", editing: false, pop: "", busy: false,
     overviewEpoch: 0, recordEpoch: 0, noteDraft: "" };
 }
 
@@ -69,10 +74,6 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
         const failure = failureOf(error);
         const body = failure.body as { details?: Record<string, unknown> } | undefined;
         if (body?.details) Object.assign(failure, { details: body.details });
-        // A refusal for who-may-read reasons is said as the platform says it; a missing answer is said plainly.
-        const refusal = host.readRefusal(failure.status ?? 0, failure.code);
-        if (refusal) failure.message = refusal;
-        else if (failure.status === 0) failure.message = uiText.text("risk.error.no-answer");
         throw error;
       }
     },
@@ -84,14 +85,10 @@ export function riskPage(host: RiskHost, render: (page: RiskPage) => void): Risk
     },
     failure(error: unknown, steps?: UiFailureSteps) {
       if (!scope.alive) return;
-      toasts.innerHTML = renderToast({ message: "", tone: "danger" });
-      const words = toasts.querySelector<HTMLElement>("[data-slot=toast] > span");
-      if (words) molisWorkRequest.show(words, error, uiText.text("risk.error.failed"), steps);
-      // Held while pointed at or focused, as the platform's toast is, so its step never leaves from under the pointer.
-      const toast = toasts.firstElementChild;
-      const later = () => { timer = setTimeout(() => { if (!scope.alive) return; if (toast?.matches(":hover, :focus-within")) later(); else toasts.innerHTML = ""; }, 8000); };
       clearTimeout(timer);
-      later();
+      toasts.innerHTML = renderToast({ message: "", tone: "danger", className: "rk-failure" });
+      const toast = toasts.querySelector<HTMLElement>("[data-slot=toast]")!;
+      molisWorkRequest.toast(toast, error, failureWords(page, error, uiText.text("risk.error.failed")), { steps, ms: 8000 });
     },
     run(work: () => Promise<unknown>) {
       void Promise.resolve().then(work).catch((error: unknown) => {

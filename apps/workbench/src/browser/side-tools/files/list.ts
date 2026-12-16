@@ -81,7 +81,7 @@ export function paintFileList(list: HTMLElement, query: string, { sources, entri
         '<section class="side-files-group"><h3>' +
         esc(source.title) +
         "</h3>" +
-        (held.error ? '<p class="side-files-note">' + esc(held.error) + "</p>" : "") +
+        (held.error ? '<p class="side-files-note" data-source-error="' + esc(source.id) + '"></p>' : "") +
         rows +
         (held.next && !query
           ? '<button class="mw-btn mw-btn--ghost mw-btn--sm side-files-more" type="button" data-side-files-more="' +
@@ -151,4 +151,8 @@ export function paintFileList(list: HTMLElement, query: string, { sources, entri
               : globalThis.t.text("workbench.side-panel-files.no-pieces"),
       ) +
       "</p>";
+  for (const note of list.querySelectorAll<HTMLElement>("[data-source-error]")) {
+    const failure = entries.get(note.dataset.sourceError!)?.error;
+    if (failure) molisWorkRequest.show(note, failure.cause, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
+  }
 }

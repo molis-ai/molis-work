@@ -37,12 +37,12 @@ export interface RiskPageState {
   owners: string[];
   next: string | null;
   /** The overview could not be read: says so, never shows zero risks. */
-  overviewError: string;
+  overviewError: { error: unknown } | null;
   loading: boolean;
   record: { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] } | null;
-  recordError: string;
+  recordError: { error: unknown } | null;
   review: { state: "ok" | "unavailable"; review: RiskReview | null } | null;
-  reviewError: string;
+  reviewError: { error: unknown } | null;
   /** The record last asked for, so a failed read can be tried again. */
   recordId: string;
   editing: boolean;

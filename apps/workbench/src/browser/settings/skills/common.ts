@@ -23,10 +23,10 @@ const button = (text: string, fn: () => void, variant = "secondary") => {
   return n;
 };
 const projectScope = (project: string) => (project && project !== "personal" ? project : "");
-const api = <K extends keyof SkillReplies>(project: string, path: K, body: object = {}) => {
+const api = <K extends keyof SkillReplies>(project: string, path: K, body: object = {}, key?: string) => {
   const id = projectScope(project);
   return molisWorkRequest<SkillReplies[K]>((id ? "/projects/" + encodeURIComponent(id) : "") + "/api/skills/" + path, {
-    body,
+    body, key,
   });
 };
 const STATES = {
@@ -56,18 +56,15 @@ const error = (box: HTMLElement, failure: unknown, retry?: Retry) => {
   box.hidden = false;
   box.className = "mw-alert";
   box.setAttribute("role", "alert");
-  box.replaceChildren(el("p", "", (failure as Error)?.message || String(failure)));
-  if (retry) {
-    const actions = el("div", "mw-alert__actions");
-    actions.append(button("common.control.retry", retry));
-    box.append(actions);
-  }
+  const words = el("p");
+  molisWorkRequest.show(words, failure, readText("common.request-client.can-t-do-that-right-now-try-again"), { retry });
+  box.replaceChildren(words);
 };
 const stateControls = (
   skill: SkillCatalogEntry,
   project: string,
   changed: (next: SkillCatalogEntry, restore: Restore, committed: boolean) => void,
-  failure: (cause: Error, retry: Retry) => void,
+  failure: (cause: unknown, retry: Retry) => void,
   compact = false,
 ) => {
   const group = el("fieldset", compact ? "skill-segments" : "mw-radio-group");
@@ -96,7 +93,9 @@ const stateControls = (
           ),
         ),
       );
-    radio.addEventListener("change", async () => {
+    const set = async (requestKey: string) => {
+      if (group.disabled) return;
+      radio.checked = true;
       const was = skill.state,
         restore = skill.local_state ?? "inherit",
         scopeId = projectScope(project);
@@ -107,25 +106,18 @@ const stateControls = (
           install_id: skill.ref.install_id,
           skill_id: skill.ref.skill_id,
           state,
-        });
+        }, requestKey);
         Object.assign(skill, next, { enabled: next.enabled, local_state: next.local_state });
         changed(next, restore, true);
       } catch (cause) {
         radio.checked = false;
         group.querySelector<HTMLInputElement>('input[value="' + was + '"]')!.checked = true;
-        failure(
-          new Error(
-            readText("workbench.settings-skills.nothing-changed") +
-              (cause && (cause as Error).message ? " " + (cause as Error).message : ""),
-          ),
-          () => {
-            radio.click();
-          },
-        );
+        failure(cause, () => void set(requestKey));
       } finally {
         group.disabled = !skill.availability.available && LOCKED.has(skill.availability.reason);
       }
-    });
+    };
+    radio.addEventListener("change", () => void set(crypto.randomUUID()));
     group.append(label);
   }
   return group;
@@ -233,7 +225,10 @@ export const enable = async (panel: HTMLElement, project: string, pluginId: stri
         () => {
           fail.hidden = true;
         },
-        (cause, retry) => error(fail, cause, retry),
+        (cause, retry) => {
+          error(fail, cause, retry);
+          fail.querySelector("p")!.prepend(readText("workbench.settings-skills.nothing-changed") + " ");
+        },
         true,
       ),
       fail,

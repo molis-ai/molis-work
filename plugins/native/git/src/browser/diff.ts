@@ -1,6 +1,5 @@
 import { clearResultSelection, currentResult, selectResult, type DiffResult, type ResultSelection } from "./result-selection.js";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { diffState, request, sayRefusal, showReviews } from "./page.js";
 import type { GitPage } from "./page.js";
 import { loadResults } from "./results.js";
@@ -47,12 +46,12 @@ export async function open(page: GitPage, path: string[], side: string, button: 
   try {
     const value = await request<DiffAnswer>(page, "/diff", "POST", { workspace_id: id, path, side });
     if (!currentResult(page, selection)) return;
-    if (value.result.outcome !== "diff") { diffNotice.textContent = (value.result.message ?? ""); return; }
+    if (value.result.outcome !== "diff") { molisWorkRequest.show(diffNotice, value.result, uiText.text("git.error.diff.read-failed")); return; }
     page.selected = value.selected;
     page.reopen.hidden = false;
     await fixed(page, value.selected, selection);
   } catch (error) {
-    if (currentResult(page, selection)) diffNotice.textContent = (messageOf(error));
+    if (currentResult(page, selection)) molisWorkRequest.show(diffNotice, error, uiText.text("git.error.diff.read-failed"));
   } finally {
     if (currentResult(page, selection)) result.setAttribute("aria-busy", "false");
   }
@@ -91,7 +90,7 @@ async function displayIndexReview(page: GitPage, selection: ResultSelection & Di
     if (currentResult(page, selection)) { page.action.hidden = true; page.diffNotice.textContent = uiText.text("git.index.review"); }
   } catch (error) {
     if (currentResult(page, selection)) {
-      page.diffNotice.textContent = messageOf(error);
+      molisWorkRequest.show(page.diffNotice, error, uiText.text("git.error.diff.read-failed"));
       page.action.hidden = false; page.action.textContent = uiText.text("common.control.retry");
     }
   } finally { if (currentResult(page, selection)) page.action.disabled = false; }
@@ -114,7 +113,7 @@ async function reopenSelected(page: GitPage): Promise<void> {
   if (!item) return;
   const selection = selectResult<DiffResult>(page, { kind: "diff", item: null, preparation: { phase: "ready" } }, reopen);
   try { await fixed(page, item, selection); }
-  catch (error) { if (currentResult(page, selection)) page.diffNotice.textContent = (messageOf(error)); }
+  catch (error) { if (currentResult(page, selection)) molisWorkRequest.show(page.diffNotice, error, uiText.text("git.error.diff.read-failed")); }
 }
 
 function closeResult(page: GitPage): void {

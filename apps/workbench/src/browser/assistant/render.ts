@@ -173,7 +173,9 @@ export function createRender({
     if (shown) {
       const box = el("div", "assistant-problem"); box.setAttribute("role", "alert");
       const kicker = el("span", "assistant-card-kicker is-blocked"); kicker.append(kit.spinner("failed"), document.createTextNode(readText("workbench.assistant-island.something-went-wrong")));
-      const message=el("p", "");molisWorkRequest.show(message,shown,shown.message);box.append(kicker,message);
+      const message = el("p", "");
+      molisWorkRequest.show(message, shown, readText("common.request-client.can-t-do-that-right-now-try-again"));
+      box.append(kicker, message);
       if (work && work.state === "needs-check") {
         // What the interrupted round really did, then an explicit close. Nothing is re-run.
         const check = el("button", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.see-what-actually-happened")); check.type = "button";

@@ -23,7 +23,8 @@ export function createView(
     const msg = state.error || "";
     const isErr = Boolean(msg);
     for (const status of document.querySelectorAll<HTMLElement>("[data-discussion-dock-status], [data-discussion-status]")) {
-      status.textContent = msg;
+      if (typeof msg === "string") status.textContent = msg;
+      else molisWorkRequest.show(status, msg.cause, globalThis.t.text("workbench.discussion.request-failed"));
       status.classList.toggle("is-error", isErr);
       if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
       if (state.retryRefresh && isErr) {
@@ -38,7 +39,7 @@ export function createView(
     }
   };
 
-  const setError = (message: string, retryRefresh = false) => {
+  const setError = (message: DiscussionState["error"], retryRefresh = false) => {
     state.error = message || "";
     state.retryRefresh = retryRefresh;
     paintStatus();

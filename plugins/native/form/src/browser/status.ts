@@ -17,12 +17,12 @@ export const showNote = (page: FormPage, text: string, isError: boolean, scope =
 };
 
 /** A failure on the note line as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
-export const showFailure = (page: FormPage, error: unknown, steps?: UiFailureSteps, scope = "") => {
+export const showFailure = (page: FormPage, error: unknown, { steps, scope = "", fallback }: { steps?: UiFailureSteps; scope?: string; fallback?: string } = {}) => {
   page.noteScope = scope;
   const { note } = page;
   if (!note) return;
   note.hidden = false;
-  molisWorkRequest.show(note, error, uiText.text("form.error.request"), steps);
+  molisWorkRequest.show(note, error, fallback ?? uiText.text("form.error.request"), steps);
   note.classList.add("is-error");
   note.scrollIntoView({ block: "nearest" });
 };

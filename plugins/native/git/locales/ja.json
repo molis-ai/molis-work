@@ -235,7 +235,7 @@
     "git.result.region": "固定操作結果",
     "git.result.reviews": "Git 操作確認",
     "git.result.save": "固定結果として保存",
-    "git.result.save-failed": "保存できませんでした：{reason}",
+    "git.result.save-failed": "保存できませんでした",
     "git.result.save-help": "この結果を固定版として保存します（Git 操作は実行されず、目標の承認にもなりません）。",
     "git.result.save-label": "操作結果を保存",
     "git.result.saved": "固定結果を保存しました · v{version}。今後の操作で上書きされることはありません。",

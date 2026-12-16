@@ -1,5 +1,4 @@
 import { skillScenes } from "./scenes.js";
-import type { ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { UiRequest, UiRequestFailure } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { SkillRef } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { skillPlaceholders } from "@molis-ai/molis-work-contracts/services/skill-placeholders";
@@ -35,8 +34,8 @@ export const revise = async (project: string, w: Workshop, instruction: string) 
   call<SkillFieldsProposal>(project, "revise", { scope: w.scope, fields: await workshopFields(w), instruction });
 export const readSourceFields = (project: string, scope: SkillScope, of: { ref: SkillRef } | { skill_id: string }) => call<SkillSourceFields>(project, "sources/read", { scope, ...of });
 /** Saving signs and installs the person's own package, so it is the install service's (as removing a Skill is). */
-export const saveSkill = (project: string, input: SkillAuthoredSaveRequest) =>
-  page.molisWorkRequest<SkillAuthoredSaveResult>(`/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/save`, { body: input });
+export const saveSkill = (project: string, input: SkillAuthoredSaveRequest, key?: string) =>
+  page.molisWorkRequest<SkillAuthoredSaveResult>(`/projects/${encodeURIComponent(project || "personal")}/api/plugin-trust/skills/authored/save`, { body: input, key });
 
 export type Fields = Required<Omit<SkillAuthoredFields, "applies_to">> & Pick<SkillAuthoredFields, "applies_to">;
 export const blank = (): Fields => ({ name: "", description: "", when_not_to_use: "", argument_hint: "", applies_to: "assistant", body: "" });
@@ -80,7 +79,7 @@ export interface Workshop {
   out?: { consumer: SkillTrialConsumer; side: "live" | "editing" };
   ask: string;
   asking?: boolean;
-  askFailure?: string;
+  askFailure?: KitFailure;
   /** The assistant's answer when it was not the form's fields: shown as it came, the form left as it was. */
   askAnswer?: { text: string; truncated: boolean };
   fieldsTruncated?: boolean;
@@ -89,15 +88,12 @@ export interface Workshop {
   /** The latest try: of which known answer, and of which fields, so a change since then is said. */
   trial?: { case_id: string; result: SkillTrial; fields: string };
   running?: string;
-  runFailure?: string;
-  /** The code of the failed try, so only a missing model offers the model-settings link. */
-  /** The next step the replay's failure names (`recovery`): the model settings get a button. */
-  runFailureStep?: ActionRecovery | null;
+  runFailure?: KitFailure;
   caseForm?: CaseForm;
-  caseErrors: Partial<Record<keyof SkillCaseFields, string>>;
+  caseErrors: Partial<Record<keyof SkillCaseFields, string | KitFailure>>;
   saving?: boolean;
-  saveFailure?: string;
-  errors: Partial<Record<keyof SkillAuthoredFields, string>>;
+  saveFailure?: KitFailure;
+  errors: Partial<Record<keyof SkillAuthoredFields, string | KitFailure>>;
   /**
    * A copy's choice to turn the original off once it is saved; offered only when the copy goes where this page sets Skills (a Skill
    * is switched per place it is used, so a copy to another place leaves the original here as it is).
@@ -359,5 +355,5 @@ export function applyReplacements(w: Workshop, placeholder: string, value: strin
 }
 
 export const failureOf = (cause: unknown) => cause as UiRequestFailure;
-export const messageOf = (cause: unknown) => (cause as Error)?.message || String(cause);
+export interface KitFailure { cause: unknown; title?: string }
 export const fieldOf = (cause: unknown) => ((failureOf(cause).body as { details?: { field?: string } } | null)?.details?.field ?? "");

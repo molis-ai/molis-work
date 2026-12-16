@@ -5,8 +5,7 @@ export const contextPath = "/api/onboarding/context";
 export const api = <T>(path: string, body?: unknown) =>
   molisWorkRequest<T>(path, { body, fallback: globalThis.t.text("workbench.context-onboarding.request-failed-try-again") });
 export const failureText = (value: unknown) => (typeof value === "string" ? value : molisWorkRequest.text(value));
-export const message = (err: unknown) => String((err as { message?: unknown } | null)?.message || err);
-export const keepFailure = (err: unknown): Problem => (err && typeof err === "object" && "callId" in err ? err : message(err));
+export const keepFailure = (err: unknown): Problem => (err && typeof err === "object" ? err : globalThis.t.text("workbench.context-onboarding.request-failed-try-again"));
 
 export function journeyRequests(selection: Selection) {
   const params = new URLSearchParams(location.search),

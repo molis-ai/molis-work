@@ -244,7 +244,7 @@
     "git.result.region": "Pinned operation results",
     "git.result.reviews": "Git operation reviews",
     "git.result.save": "Save pinned result",
-    "git.result.save-failed": "Not saved: {reason}",
+    "git.result.save-failed": "Not saved",
     "git.result.save-help": "Save this summary as a fixed version (doesn’t run Git or mark the Goal accepted).",
     "git.result.save-label": "Save an operation’s result",
     "git.result.saved": "Pinned result saved · v{version}. Later operations won’t rewrite it.",

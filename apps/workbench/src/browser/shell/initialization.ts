@@ -829,10 +829,8 @@ export function mountShell(ui: ShellUi) {
       });
       await pluginMembership.restored(stage);
     } catch (reason) {
-      const error = reason as Error & { status: number; body?: { state?: { message: string } } };
       const note = button.nextElementSibling;
-      if (error.status === 409 && typeof error.body?.state?.message === "string") error.message = error.body.state.message;
-      molisWorkRequest.show(note!, error);
+      molisWorkRequest.show(note!, reason, globalThis.t.text("workbench.initialization.couldn-t-change-plugin-state"));
       (note as HTMLElement).hidden = false;
       button.disabled = false;
     }

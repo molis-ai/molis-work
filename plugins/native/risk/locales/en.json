@@ -25,7 +25,6 @@
     "risk.action.new": "Record a risk",
     "risk.action.record": "Record",
     "risk.action.reopen": "Reopen",
-    "risk.action.retry": "Retry",
     "risk.action.save": "Save",
     "risk.action.unlink": "Unlink",
     "risk.close.review-confirm-action": "Close and delete review",

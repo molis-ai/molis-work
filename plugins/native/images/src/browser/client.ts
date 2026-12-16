@@ -43,8 +43,13 @@ export function mountImages(host: ImagesHost): void {
     page.s.connectionCardSignal = signal;
     if (!firstVisit) return;
     firstVisit = false;
-    void refreshPage(page, { trigger: "manual", signal }).catch((error: unknown) => {
-      if (!signal.aborted) page.say(error instanceof Error && error.message ? error.message : uiText.text("images.error.request"), true);
-    });
+    const retry = () => {
+      if (signal.aborted) return;
+      page.say("");
+      void refreshPage(page, { trigger: "manual", signal }).catch(error => {
+        if (!signal.aborted) page.showFailure(error, uiText.text("images.error.request"), undefined, { retry });
+      });
+    };
+    retry();
   });
 }

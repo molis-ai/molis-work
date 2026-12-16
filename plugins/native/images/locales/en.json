@@ -94,7 +94,6 @@
     "images.history.empty-help": "Generated images and their records appear here.",
     "images.history.older": "Show older generations",
     "images.history.refresh": "Refresh",
-    "images.history.retry": "Use Refresh to try again.",
     "images.history.unavailable": "This generation record can’t be opened.",
     "images.page.title": "Images",
     "images.project-deletion.data": "Image jobs and the pictures they made",

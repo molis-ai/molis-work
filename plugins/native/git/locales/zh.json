@@ -190,7 +190,7 @@
     "git.result.region": "固定操作结果",
     "git.result.reviews": "Git 操作审查",
     "git.result.save": "保存固定结果",
-    "git.result.save-failed": "保存未完成：{reason}",
+    "git.result.save-failed": "保存未完成",
     "git.result.save-help": "把这次结果存为固定版本（不会执行 Git 操作，也不代表目标已验收）。",
     "git.result.save-label": "保存操作结果",
     "git.result.saved": "已保存固定结果 · v{version}；后续操作不会改写这份结果。",

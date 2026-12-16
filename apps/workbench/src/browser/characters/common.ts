@@ -47,12 +47,6 @@ export interface CharacterRecord extends CharacterContent {
   character_id: string; state: CharacterState; import_snapshot?: ImportSnapshot;
 }
 
-/** What a failure says: the message of whatever was thrown, empty when it has none. */
-export function messageOf(error: unknown): string {
-  if (typeof error === "object" && error !== null && "message" in error && typeof error.message === "string") return error.message;
-  return "";
-}
-
 /** An element with its text and class name, when given. */
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, className?: string): HTMLElementTagNameMap[K] {
   const item = document.createElement(tag);

@@ -27,7 +27,7 @@ const stopAuth = (entry: Entry) => {
   entry.auth = undefined;
 };
 interface Entry extends ConnectionNeedView { id: number; readonly key: string; readonly target: UiConnectionNeedTarget; readonly area: FramedArea; readonly heights: { narrow: number; wide: number };
-  read: Read | null; auth?: Auth; other?: Choice }
+  read: Read | null; failure?: unknown; auth?: Auth; other?: Choice }
 
 const closed = () => new DOMException("Card closed", "AbortError");
 const SLOT = /^[a-z][a-z0-9-]{0,63}$/u, KEY = "[data-connection-need-key]";
@@ -169,6 +169,10 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     const typed = surface.querySelector<HTMLInputElement>(KEY)?.value ?? "";
     surface.dataset.stage = entry.stage;
     entry.area.redraw(connectionNeedHtml(translate, owner, entry as ConnectionNeedView & { read: Read }));
+    if (entry.danger && entry.failure) {
+      const note = surface.querySelector(".connection-need-area__note");
+      if (note) molisWorkRequest.show(note, entry.failure, entry.note);
+    }
     const key = surface.querySelector<HTMLInputElement>(KEY); if (key) key.value = typed;
   };
   /** Folds the card into its one line, after the page has its answer; the focus, if it was in the card, lands on the line. */
@@ -206,13 +210,14 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     },
     /** One write, at most one at a time; a failure is said in the card, and the person may try again (§13.5 三第 3 条). */
     act: async (entry, work) => {
-      entry.busy = true; entry.note = ""; entry.danger = false; draw(entry);
+      entry.busy = true; entry.note = ""; entry.danger = false; entry.failure = undefined; draw(entry);
       try { await work(); }
       catch (error) {
-        const failure = error as { code?: string; message?: string; name?: string };
+        const failure = error as { code?: string; name?: string };
         if (!live(entry) || failure.name === "AbortError") return;
         if (failure.code === "connector.setup.unsupported") { entry.stage = "unsupported"; return; }
-        c.fail(entry, failure.code === "connector.check.rate_limited" ? wordsFor(entry.target)("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : failure.message);
+        entry.failure = error;
+        c.fail(entry, failure.code === "connector.check.rate_limited" ? wordsFor(entry.target)("common.connection-need.name-limiting-requests-right-now-so-key-wasn", { name: entry.read!.service_title }) : undefined);
       } finally { if (live(entry)) { entry.busy = false; if (entry.stage !== "line") draw(entry); } }
     },
   };
@@ -221,7 +226,7 @@ export function pageConnectionNeed(port: MessagePort, scope: FrameScope, areas: 
     Object.assign(entry.heights, { narrow: CONNECTION_NEED_HEIGHTS.narrow, wide: CONNECTION_NEED_HEIGHTS.wide });
     await c.load(entry);
     if (!live(entry)) return;
-    entry.note = ""; entry.danger = false; c.settle(entry, entry.read!); if (entry.stage !== "line") draw(entry);
+    entry.note = ""; entry.danger = false; entry.failure = undefined; c.settle(entry, entry.read!); if (entry.stage !== "line") draw(entry);
   };
   const cancel = (entry: Entry) => {
     const auth = entry.auth; refused.add(entry.key);

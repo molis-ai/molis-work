@@ -4,7 +4,7 @@ import { formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { escapeHtml as esc, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { blankDraft, changes, currentDraft, draftOf, readDraft, renderDraftForm, setDraft } from "./form.js";
 import { loadOverview, renderOverview } from "./overview.js";
-import { failureOf, isPermission, riskPage } from "./page.js";
+import { failureOf, failureWords, isPermission, riskPage } from "./page.js";
 import { statusLabel } from "./parts.js";
 import { renderRecord } from "./record.js";
 import { customAt, renderReview, reviewAt } from "./review.js";
@@ -23,6 +23,24 @@ let linkSlots: { dispose(): void } | null = null;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let searchSeq = 0;
 
+function showReadFailure(page: RiskPage): void {
+  const alert = page.body.querySelector<HTMLElement>("[data-rk-failure]");
+  if (!alert) return;
+  const { state } = page, part = alert.dataset.rkFailure;
+  const failure = part === "overview" ? state.overviewError : part === "record" ? state.recordError : state.reviewError;
+  if (!failure) return;
+  const words = document.createElement("p");
+  alert.append(words);
+  const fallback = part === "overview" ? globalThis.t.text("risk.overview.failed-body")
+    : part === "record" && failureOf(failure.error).status === 404 ? globalThis.t.text("risk.record.missing") : globalThis.t.text("risk.error.failed");
+  molisWorkRequest.show(words, failure.error, failureWords(page, failure.error, fallback), { retry: () => page.run(async () => {
+    if (!alert.isConnected) return;
+    if (part === "overview") await loadOverview(page);
+    else if (part === "record") await openRecord(page, state.recordId);
+    else { state.reviewError = null; updateReviewSection(page); await loadReview(page); }
+  }) });
+}
+
 function draw(page: RiskPage): void {
   if (!page.scope.alive) return;
   const { state, body } = page;
@@ -34,6 +52,7 @@ function draw(page: RiskPage): void {
   linkSlots = null;
   body.innerHTML = state.view === "overview" ? renderOverview(page) : state.view === "new" ? renderDraftForm(page, "new")
     : state.view === "idle" ? renderEmpty({ icon: "shield", title: globalThis.t.text("risk.side.idle"), body: globalThis.t.text("risk.side.idle-body") }) : renderRecord(page);
+  showReadFailure(page);
   placeLinks(page);
   if (state.pop === "link") body.querySelector<HTMLInputElement>("#rk-link-query")?.focus();
   else if (state.pop === "linked") body.querySelector<HTMLInputElement>("#rk-linked-query")?.focus();
@@ -70,8 +89,8 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
   const epoch = ++state.recordEpoch;
   const current = () => !options.refresh?.aborted && page.scope.alive && state.recordEpoch === epoch && state.view === "record" && (!options.refresh || !state.editing && !state.pop && !state.busy);
   const same = state.record?.risk.risk_id === riskId;
-  Object.assign(state, { view: "record", recordError: "", editing: false, pop: "",
-    ...(same ? {} : { record: null, review: null, reviewError: "", noteDraft: "" }), recordId: riskId });
+  Object.assign(state, { view: "record", recordError: null, editing: false, pop: "",
+    ...(same ? {} : { record: null, review: null, reviewError: null, noteDraft: "" }), recordId: riskId });
   page.render();
   try {
     const answer = await page.call<RecordAnswer>("risk.get", { risk_id: riskId });
@@ -86,7 +105,7 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
       if (options.quiet && failure.status === 404) { state.view = "overview"; void loadOverview(page); return; }
     }
     state.record = null;
-    state.recordError = failure.status === 404 ? globalThis.t.text("risk.record.missing") : (error instanceof Error ? error.message : globalThis.t.text("risk.error.failed"));
+    state.recordError = { error };
     page.render();
     return;
   }
@@ -98,7 +117,10 @@ async function openRecord(page: RiskPage, riskId: string, options: { quiet?: boo
 function updateReviewSection(page: RiskPage): void {
   if (!page.scope.alive) return;
   const section = page.body.querySelector("[data-rk-section=review]"), record = page.state.record;
-  if (section && record) section.outerHTML = renderReview(page, record.risk);
+  if (section && record) {
+    section.outerHTML = renderReview(page, record.risk);
+    showReadFailure(page);
+  }
 }
 
 async function loadReview(page: RiskPage, region: "review" | "record" = "review", expectedEpoch = page.state.recordEpoch, signal?: AbortSignal): Promise<void> {
@@ -110,11 +132,11 @@ async function loadReview(page: RiskPage, region: "review" | "record" = "review"
     const answer = await page.call<ReviewAnswer>("risk.review.get", { risk_id: riskId });
     if (!current()) return;
     state.review = answer;
-    state.reviewError = "";
+    state.reviewError = null;
   } catch (error) {
     if (!current()) return;
     state.review = null;
-    state.reviewError = error instanceof Error ? error.message : globalThis.t.text("risk.error.failed");
+    state.reviewError = { error };
   }
   if (!current()) return;
   if (region === "record") page.render();
@@ -267,7 +289,9 @@ function searchLinks(page: RiskPage, search: string, filter = false): void {
     } catch (error) {
       if (!current()) return;
       if (button) { button.disabled = false; page.failure(error); }
-      else list.textContent = error instanceof Error ? error.message : globalThis.t.text("risk.error.failed");
+      else molisWorkRequest.show(list, error, failureWords(page, error, globalThis.t.text("risk.error.failed")), { retry: () => {
+        if (current()) { list.replaceChildren(); page.run(() => read(cursor)); }
+      } });
     }
   };
   searchTimer = setTimeout(() => page.run(() => read(null)), 200);
@@ -309,7 +333,6 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
       page.render();
       page.body.querySelector<HTMLInputElement>('input[name="title"]')?.focus();
       return;
-    case "reload": await loadOverview(page); return;
     case "more": await loadOverview(page, true); return;
     case "clear-filter": state.filter = { ...state.filter, impact: "", owner_name: "", linked: "", linkedSubject: null, linkedLabel: "" }; await loadOverview(page); return;
     case "filter-status": state.filter.status = value as typeof state.filter.status; await loadOverview(page); return;
@@ -332,9 +355,6 @@ async function onAct(page: RiskPage, action: string, value: string, element: HTM
     case "unlink": if (risk) { const answer = await write(page, "risk.links.remove", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page); else page.render(); } return;
     case "link": if (risk && element.getAttribute("aria-disabled") !== "true") { const answer = await write(page, "risk.links.add", { risk_id: risk.risk_id, subject: subjectOf(value) }); if (answer) await reread(page, globalThis.t.text("risk.record.linked")); else page.render(); } return;
     case "expand": if (risk) page.host.openItem(RISK_PLUGIN_ID, risk.risk_id, risk.title); return;
-    // A record that could not be read is tried again by its id; only with none to try does the page go back to the overview.
-    case "reload-record": if (risk ?? state.recordId) await openRecord(page, risk?.risk_id ?? state.recordId); else { state.view = "overview"; await loadOverview(page); } return;
-    case "reload-review": state.reviewError = ""; updateReviewSection(page); await loadReview(page); return;
     case "review-enabled": await reviewCommand(page, "risk.review.enabled", { enabled: value === "true" }); return;
     case "review-cancel": {
       const epoch = state.recordEpoch;

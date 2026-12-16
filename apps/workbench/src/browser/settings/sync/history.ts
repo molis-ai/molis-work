@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { node, namespace, type Dialogs } from "./dialogs.js";
 import type { SyncPage, Action, Collection } from "./types.js";
 interface HistoryPage<T, C> {
@@ -65,9 +66,9 @@ export function historyViews(
         } else more = null;
       } catch (failure) {
         if (dialog.isConnected) {
-          problem.textContent = (failure as Error).message;
+          molisWorkRequest.show(problem, failure, readText("workbench.settings-sync.sync-temporarily-unavailable"), { retry: () => void load() });
           problem.hidden = false;
-          if (!more) {
+          if (!more && !stepOf(failure)) {
             more = button("common.control.retry", load);
             body.append(more);
           }
@@ -202,7 +203,7 @@ export function historyViews(
                       if (versions.isConnected) {
                         const problem = versions.querySelector<HTMLElement>("[data-sync-history-problem]")!;
                         problem.hidden = false;
-                        problem.textContent = (failure as Error).message;
+                        molisWorkRequest.show(problem, failure, globalThis.t.text("workbench.settings-sync.sync-temporarily-unavailable"));
                       }
                     }
                   }),

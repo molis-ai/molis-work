@@ -5,7 +5,7 @@ import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiSideContext, UiPageMessage } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesCommentThread } from "./contract.js";
 import type { CommentSideHost, CommentDraft, CommentElements, CommentOpening, CommentCommandResult, PendingCommentCommand } from "./comment-browser-types.js";
-import { commentErrorMessage } from "./comment-browser-types.js";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { firstCharacters, statusOf } from "./browser/dom.js";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { readAllPages } from "./browser/read-pages.js";
@@ -61,11 +61,19 @@ export function mountComments(host: CommentSideHost): void {
     } catch { draftFailed(); }
   };
   const error=(text: string)=>{q('error').textContent=text||'';q('error').hidden=!text;q('reload').hidden=!text;};
+  const showFailure = (cause: unknown, retry?: () => void) => {
+    q('error').hidden = false;
+    q('reload').hidden = Boolean(stepOf(cause));
+    molisWorkRequest.show(q('error'), cause, uiText.text('pages.error.request'), {
+      retry, check_result: () => { error(''); void load(); },
+    });
+  };
   const draftFailed = () => error(uiText.text('pages.comments.draft-unsaved'));
   if (teamDrafts) q('draft').name = 'body';
   const request=async<T>(address: string,body?: object,signal?: AbortSignal): Promise<T>=>{
     const url=address+(address.includes('?')?'&':'?')+'project_id='+encodeURIComponent(project);
-    return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),signal,fallback:uiText.text('pages.error.request')});
+    const key = body && 'request_id' in body && typeof body.request_id === 'string' ? body.request_id : undefined;
+    return molisWorkRequest<T>(url,{...(body===undefined?{}:{body}),signal,key,fallback:uiText.text('pages.error.request')});
   };
   const pagePath=(id: string)=>host.pluginRoute('/pages/'+encodeURIComponent(id)+'/comments');
   const button=(label: string,fn: ()=>void)=>{const node=document.createElement('button');node.type='button';node.className='mw-btn mw-btn--ghost';node.textContent=label;node.addEventListener('click',fn);return node;};
@@ -124,7 +132,7 @@ export function mountComments(host: CommentSideHost): void {
     }catch(e){
       if(signal?.aborted||seq!==loadSeq||context?.object_ref.id!==id)return;
       if(statusOf(e)===403||statusOf(e)===404){threads=[];loaded=null;paint();}
-      error(commentErrorMessage(e));
+      showFailure(e, () => { error(""); void load(); });
     }
   };
   q('draft').addEventListener('input',()=>{const d=draft(),area=q('draft');d.body=area.value;q('send').disabled=busy||needsSave()||!d.body.trim();delete d.message_id;d.request_id=crypto.randomUUID();persistComment();});
@@ -153,7 +161,7 @@ export function mountComments(host: CommentSideHost): void {
         window.dispatchEvent(new CustomEvent('molis:assistant-message',{detail:offer}));
         if(before===draftKey())handed=true;}
       if(savedDraft(before)?.request_id===d.request_id)delete saved[before];persist();if(before===draftKey()){await load();paintDraft();}
-    }catch(e){if(before===draftKey()){error(commentErrorMessage(e));if(d.message_id)await load();}}
+    }catch(e){if(before===draftKey()){showFailure(e);if(d.message_id)await load();}}
     finally{busy=false;if(context)paintDraft();}
   };
   const commands=new Map<string,PendingCommentCommand>();
@@ -163,7 +171,7 @@ export function mountComments(host: CommentSideHost): void {
     const request_id=crypto.randomUUID(),timeout=window.setTimeout(()=>{commands.delete(request_id);reject(new Error(uiText.text('pages.comments.no-answer')));},10000);
     const waiting={resolve,reject,timeout,page:context!.object_ref.id,value,epoch};commands.set(request_id,waiting);ask(request_id,waiting);
   });
-  q('locate').addEventListener('click',()=>{const thread=threads.find(t=>t.thread_id===active);if(thread)void command({kind:'focus-mark',mark_id:thread.anchor.mark_id}).catch(e=>error(commentErrorMessage(e)));});
+  q('locate').addEventListener('click',()=>{const thread=threads.find(t=>t.thread_id===active);if(thread)void command({kind:'focus-mark',mark_id:thread.anchor.mark_id}).catch(e=>showFailure(e));});
   const notes=async(signal?: AbortSignal,preserveDrafts=false)=>{
     const id=context?.object_ref.id,seq=++notesSeq;if(!id)return;
     try{const data=await command({kind:'notes'});if(signal?.aborted||seq!==notesSeq||context?.object_ref.id!==id||mode!=='notes')return;
@@ -197,15 +205,15 @@ export function mountComments(host: CommentSideHost): void {
             if(teamDrafts) await teamDrafts.compareAndSwap(noteKey,submitted,null);
             else persist();
             return notes();
-          }).catch(e=>error(commentErrorMessage(e)));
-        }),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>error(commentErrorMessage(e)));}));q('notes').append(label);}
+          }).catch(e=>showFailure(e));
+        }),button(uiText.text('pages.comments.discuss'),()=>{void command({kind:'discuss-note',index:note.index,version:data.version}).catch(e=>showFailure(e));}));q('notes').append(label);}
       container.scrollTop=top;
-    }catch(e){if(!signal?.aborted&&seq===notesSeq&&context?.object_ref.id===id)error(commentErrorMessage(e));}
+    }catch(e){if(!signal?.aborted&&seq===notesSeq&&context?.object_ref.id===id)showFailure(e, () => { error(''); void notes(); });}
   };
   const paintMode=()=>{for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.setAttribute('aria-pressed',String(node.dataset.commentMode===mode));q('discussion').hidden=mode!=='comments';q('notes').hidden=mode!=='notes';q('form').hidden=mode!=='comments'||!context;};
   for(const node of root.querySelectorAll<HTMLElement>('[data-comment-mode]'))node.addEventListener('click',()=>{mode=node.dataset.commentMode!;paintMode();if(mode==='notes')void notes(undefined,true);else void load();});
   host.messages.listen(message=>{
-    const data=message as UiPageMessage & { context_epoch: number; context: UiSideContext|null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string } & CommentCommandResult;
+    const data=message as UiPageMessage & { context_epoch: number; context: UiSideContext|null; target: CommentOpening; request_id: string; object_id: string; stale?: boolean; error?: string; callId?: string; recovery?: string | null } & CommentCommandResult;
     if(data?.type==='molis:side-context'){
       if(data.context_epoch<epoch)return;const id=context?.object_ref.id,revision=context?.revision;context=data.context;epoch=data.context_epoch;
       if(context?.plugin_id!=='94020ba8-1177-4976-a21a-f2ee58b702e2')context=null;
@@ -220,7 +228,7 @@ export function mountComments(host: CommentSideHost): void {
     else if(data?.type==='molis:side-context-result'){
       const waiting=commands.get(data.request_id);if(!waiting||waiting.page!==data.object_id)return;
       if(data.stale){if(waiting.epoch<epoch)ask(data.request_id,waiting);else waiting.stale=true;return;}
-      commands.delete(data.request_id);clearTimeout(waiting.timeout);data.error?waiting.reject(new Error(data.error)):waiting.resolve(data);
+      commands.delete(data.request_id);clearTimeout(waiting.timeout);data.error?waiting.reject(Object.assign(new Error(data.error), { callId: data.callId, recovery: data.recovery })):waiting.resolve(data);
     }
   });
   const scope=host.mountPluginClient?.(root);

@@ -104,6 +104,7 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
     }
   }
   const storage = new Map<string, string>();
+  let nextId = 0;
   const window = new EventTarget();
   const document = Object.assign(new EventTarget(), {
     body: { dataset: project },
@@ -116,7 +117,7 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
     Notification: class { constructor() { assert.fail("the discussion never requests an OS notification"); } },
     localStorage: { getItem: (key: string) => storage.get(key), setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) },
     setTimeout: (fn: () => void) => queueMicrotask(fn), clearTimeout() {},
-    crypto: { randomUUID: () => "c-1" },
+    crypto: { randomUUID: () => "c-" + ++nextId },
     molisWorkPagePrompt: async () => typed,
     molisWorkSubscribeShellEvents() {
       const id = project.projectId;
@@ -137,10 +138,39 @@ async function openDiscussion(body: string, typed: string | null, search?: () =>
     }, { show: showFailureWords }),
   };
   browserModule("side-tools/discussion/entry", page).mountDiscussion(search ? () => ({ search, update() {} }) : undefined);
-  const api = (page as typeof page & { molisWorkDiscussion: { dockRight(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void } }).molisWorkDiscussion;
+  const api = (page as typeof page & { molisWorkDiscussion: {
+    dockRight(): Promise<void>; ensureReady(): Promise<boolean>; syncPrimaryYield(): void;
+    send(text: string): Promise<{ state: string }>; draftKey(): string;
+  } }).molisWorkDiscussion;
   assert.equal(await api.ensureReady(), true);
-  return { window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
+  return { page, window, document, storage, project, api, created, asked, elements, empty, send, status, dockStatus, closed };
 }
+
+test("a confirmed message retires its receipt even when the shared draft changed in flight", async () => {
+  const { page, api, storage } = await openDiscussion("hi", null);
+  const posted = Promise.withResolvers<void>(), ack = Promise.withResolvers<void>();
+  const ids: string[] = [];
+  const request = page.molisWorkRequest;
+  page.molisWorkRequest = async (path, options) => {
+    if (path.endsWith("/messages") && options?.body) {
+      ids.push((options.body as { client_id: string }).client_id);
+      posted.resolve();
+      await ack.promise;
+    }
+    return request(path, options);
+  };
+  const first = api.send("ok");
+  await posted.promise;
+  // Another editor can update the shared draft without touching this member's receipt.
+  const continued = { text: "ok and more", subjects: [] };
+  storage.set(api.draftKey(), JSON.stringify(continued));
+  ack.resolve();
+  assert.equal((await first).state, "sent");
+  assert.deepEqual(JSON.parse(storage.get(api.draftKey())!), continued);
+  assert.equal((await api.send("ok")).state, "sent");
+  assert.equal(ids.length, 2);
+  assert.notEqual(ids[1], ids[0]);
+});
 
 test("BLIND-25 a failed object search shows a retry in place and the dock flushes the active draft", async () => {
   let searches = 0;

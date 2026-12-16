@@ -73,6 +73,13 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
       const unsent = (items: DiscussionState["subjects"]) =>
         items.filter((item) => !subjects.some((sent) => sent.kind === item.kind && sent.id === item.id));
       const saved = savedSubmission(receiptKey);
+      if (saved?.id === entry.id) {
+        try {
+          localStorage.removeItem(receiptKey);
+        } catch {
+          /* Storage failure must not turn a confirmed send into a retry. */
+        }
+      }
       if (!saved || saved.id === entry.id) {
         const draft = readDraft(key);
         const text = draft.text === messageText ? "" : draft.text;

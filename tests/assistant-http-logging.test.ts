@@ -103,15 +103,15 @@ test("RAC-116: learning enqueue refusal stays observable and private while the c
     const round = async (text: string) => {
       modelGate = new Promise<void>(resolve => { finishModel = resolve; });
       const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
-      const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: text });
+      const session = await adapter.createSession({ ...owner, role_id: "assistant", title: text });
       const work = store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: text, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
       store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
       // MEM-35: a prepared task is not evidence of authorship; the real Runtime owns the person's original.
       const original = { input_id: randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
       const originalRef = { session_id: session.session_id, input_id: original.input_id, version: 1 as const };
-      const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant",
+      const run = await adapter.start({ ...owner, session, task: text, role_id: "assistant",
         original_input: original,
-        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+        role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
           memory: (await service.memory.memoryForRound(store.get(LOCAL_PERSON_ACTOR_ID, work.work_id), text)) ?? undefined } });
       store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
       await until(async () => (await service.list()).find(item => item.work_id === work.work_id)?.state, state => state === "running", "real work running before completion");
@@ -209,11 +209,11 @@ async function questionnaire(t: TestContext, f: Awaited<ReturnType<typeof httpFi
     modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: `http://127.0.0.1:${address.port}/v1/messages`, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "fixture-only" });
   f.agents.agentHost.register(adapter);
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_PLUGIN_ID };
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "assistant", title: PRIVATE_TEXT });
+  const session = await adapter.createSession({ ...owner, role_id: "assistant", title: PRIVATE_TEXT });
   const work = f.store.create({ actor_id: LOCAL_PERSON_ACTOR_ID, title: PRIVATE_TEXT, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   f.store.update(LOCAL_PERSON_ACTOR_ID, work.work_id, null, { session_id: session.session_id });
-  const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, workspace: "business", role_id: "assistant",
-    role: { role_id: "assistant", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
+  const run = await adapter.start({ ...owner, session, task: PRIVATE_TEXT, role_id: "assistant",
+    role: { role_id: "assistant", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
   f.store.addRound(work.work_id, { run_id: run.ref.run_id, text: PRIVATE_TEXT, materials: [], context: null, started_at: new Date().toISOString() });
   const running = adapter;
   const waiting = await until(() => running.read(run.ref), value => value.awaiting_input.some(item => item.answerable), "real SDK questionnaire");

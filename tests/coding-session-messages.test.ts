@@ -95,12 +95,12 @@ test("sessions of one project write to each other: a request reaches a running r
     until(`round ${ref.run_id} ends`, async () => ["completed", "failed", "cancelled"].includes((await adapter.read(ref)).phase));
   let { adapter, host } = await open();
   try {
-    const sessionA = await adapter.createSession({ ...owner, directory, title: "改接口" });
-    const sessionB = await adapter.createSession({ ...owner, directory, title: "调用方" });
-    const sessionC = await adapter.createSession({ ...owner, directory, title: "默认值" });
-    const sessionX = await adapter.createSession({ ...owner, directory, title: "自言自语" });
-    const other = await adapter.createSession({ ...owner, project_id: "another", directory, title: "隔壁" });
-    const stranger = await adapter.createSession({ ...owner, actor_id: "someone-else", directory, title: "别人的" });
+    const sessionA = await adapter.createSession({ ...owner, title: "改接口" });
+    const sessionB = await adapter.createSession({ ...owner, title: "调用方" });
+    const sessionC = await adapter.createSession({ ...owner, title: "默认值" });
+    const sessionX = await adapter.createSession({ ...owner, title: "自言自语" });
+    const other = await adapter.createSession({ ...owner, project_id: "another", title: "隔壁" });
+    const stranger = await adapter.createSession({ ...owner, actor_id: "someone-else", title: "别人的" });
     Object.assign(ids, { A: sessionA.session_id, B: sessionB.session_id, C: sessionC.session_id, X: sessionX.session_id, other: other.session_id, stranger: stranger.session_id });
     const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "builder", task: "A_TASK 给 formatLabel 加 options 参数", session_title: "改接口" } as never, authority);
     await until("A is running, its step taken up", () => seen.A.length === 2);

@@ -250,7 +250,7 @@ test("BL-182 (R2-M1): subagent retry preserves parent's frozen resolved model ev
   parentDispatched = false;
   const directDir = { canonical_path: warmView.frozen.directory!.canonical_path, realpath_verified: true as const };
   const owner = { project_id: project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "web-user" };
-  const directSession = await adapter.createSession({ ...owner, directory: directDir, title: "direct-r2-m1" });
+  const directSession = await adapter.createSession({ ...owner, title: "direct-r2-m1" });
   const directRun = await service.agentHost.start(
     "prologue",
     {

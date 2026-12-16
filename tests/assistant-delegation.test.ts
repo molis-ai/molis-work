@@ -281,7 +281,7 @@ test("a sub-task whose session opened under the Assistant's own role carries its
     const child = store.create({ actor_id: "web-user", title: "早先的子任务", scope: parent.work.scope.project_id, origin: { surface: "assistant", title: `「${parent.work.title}」委托` }, project_ref: project,
       delegated_by: { taskboard_id: store.get("web-user", parent.work.work_id).taskboard_id!, node_id: "p-earlier", title: parent.work.title, acceptance: "一段话" } });
     const session = await host.createSession("prologue", { project_id: project.project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, actor_id: "web-user",
-      title: child.title, workspace: "business", role_id: "assistant" }, await assistantRoundActions(local, child, () => new Set()));
+      title: child.title, role_id: "assistant" }, await assistantRoundActions(local, child, () => new Set()));
     store.update("web-user", child.work_id, null, { session_id: session.session_id });
     await service.delegation(store.get("web-user", parent.work.work_id))!.follow_up(child.work_id, "接着把这一部分做完");
     await until(async () => (await service.read(child.work_id)).work.state === "completed", "sub-task completion");
@@ -960,7 +960,7 @@ test("SAI-05/08: an admitted stop fences new input; its replay cannot stop a new
   } finally { first.resolve(); second.resolve(); release.resolve(); await f.close(); }
 });
 
-test("SAI-01/02/04/09: the actual Assistant business role dispatches SDK children and continues only its owned child", { timeout: 60_000 }, async t => {
+test("SAI-01/02/04/09: the actual Assistant role dispatches SDK children and continues only its owned child", { timeout: 60_000 }, async t => {
   const childBodies: string[] = [];
   const f = await delegationFixture(t, [() => {
     const character = f.parentBodies.at(-1)!.match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character);

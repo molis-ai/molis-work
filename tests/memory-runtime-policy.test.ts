@@ -83,7 +83,7 @@ test("WARM-APP-01 production policy accepts the SDK's frozen operation question"
   });
   const plain = await f.save("plain");
   const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Frozen read context" });
+    install_id: "coding", role_id: "coding", title: "Frozen read context" });
   const caller: AgentMemoryCaller = { ...person, session_id: session.session_id, facts: { plugins: ["4195638c-0ef3-4d89-9f95-e97baad5e8c8"] } };
   const manager = f.bound(caller);
   const entry = await manager.write({ scope: "project", owner: "a", text: "Session convention", origin: "person", operation_id: "session-frozen",
@@ -253,7 +253,7 @@ test("only recorded character membership authorizes a task; background sessions 
   await f.bound().write({ scope: "character", owner, text: "Review in small steps", origin: "person", operation_id: "character", meta });
   assert.equal((await f.bound({ ...task, character_id: id }).list("character", owner)).length, 1);
   await assert.rejects(f.bound({ ...task, character_id: "other" }).list("character", owner), { code: "MEMORY_SCOPE_DENIED" });
-  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: "Code" });
+  const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id: "a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", role_id: "coding", title: "Code" });
   const view = await f.adapter.readSession(session), restored = await f.options.callerForSession(view.owner, session.session_id);
   assert.equal(restored?.current_scene, "coding"); assert.equal(restored?.character_id, undefined);
   await assert.rejects(f.bound(restored!).list("character", owner), { code: "MEMORY_SCOPE_DENIED" });
@@ -322,7 +322,7 @@ test("an app or session scope cannot reuse a recorded character owner", async t 
 test("Assistant session owners restore their actual personal/project scope without a private plugin namespace", async t => {
   const f = await fixture(t);
   for (const project_id of [PERSONAL_SPACE_PROJECT_ID, "a"]) {
-    const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, workspace: "none", role_id: "assistant", title: "Assist" });
+    const session = await f.adapter.createSession({ actor_id: person.actor_id, project_id, plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID, role_id: "assistant", title: "Assist" });
     const view = await f.adapter.readSession(session), caller = await f.options.callerForSession(view.owner, session.session_id);
     assert.equal(caller?.consumer, "assistant"); assert.equal(caller?.current_scene, "assistant"); assert.equal(caller?.plugin_id, undefined);
     assert.equal(caller?.project_id, project_id);

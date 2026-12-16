@@ -351,12 +351,12 @@ async function queuedLearning(t: test.TestContext) {
   });
   const start = async (text = "以后周报都把风险放最前面", written_by?: "page") => {
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-    const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: "周报" });
+    const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "周报" });
     const work = originals.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" }, origin: null });
     originals.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
     const original_input = { input_id: crypto.randomUUID(), text, written_by: written_by ? "host" as const : "person" as const, occurred_at: new Date().toISOString() };
-    const handle = await adapter.start({ ...owner, session, workspace: "none", task: text, role_id: "assistant", original_input,
-      role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+    const handle = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
+      role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
         memory: (await service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
     originals.addRound(work.work_id, { run_id: handle.ref.run_id, text, ...(written_by ? { written_by } : {}), materials: [], context: null, started_at: new Date().toISOString() });
     const task = { key: `memory-learn:${work.work_id}:${handle.ref.run_id}`, session_id: session.session_id,
@@ -443,8 +443,8 @@ test("MEM-SOURCE-08: a completed supplementary source without its original time 
   const sent = await fixture.adapter.inputs!.send(first.ref, { text, key: "learning.unknown-time", mode: "after-run" });
   const session = (await fixture.adapter.readSession({ session_id: first.ref.session_id, runtime_id: fixture.adapter.descriptor.runtime_id })).session;
   const next = await fixture.adapter.start({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID,
-    install_id: ASSISTANT_INSTALL_ID, session, workspace: "none", task: "继续处理排队的输入", role_id: "assistant", queued: "carry",
-    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+    install_id: ASSISTANT_INSTALL_ID, session, task: "继续处理排队的输入", role_id: "assistant", queued: "carry",
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
       memory: (await fixture.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", consumer: "assistant" }, { query: "继续处理排队的输入" })) ?? undefined } });
   fixture.originals.addRound(first.work.work_id, { run_id: next.ref.run_id, text: "继续处理排队的输入", written_by: "host",
     materials: [], context: null, started_at: new Date().toISOString() });
@@ -644,7 +644,7 @@ test("MEM-SOURCE-06: a new input after the final async learning check prevents t
 
 test("MEM-V0-A4-L repeated source binding preserves the first business owner's check as well as canonical proofs", async t => {
   const f = await memoryServiceHome(t, { projects: ["binding-project"] }); await f.open();
-  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", workspace: "none" as const, role_id: "assistant", title: "Binding" };
+  const adapter = f.adapter(), actor = LOCAL_PERSON_ACTOR_ID, owner = { actor_id: actor, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install", role_id: "assistant", title: "Binding" };
   const a = await adapter.createSession(owner), b = await adapter.createSession(owner);
   const ref = (session_id: string) => ({ event_id: "molis-input:1:" + JSON.stringify([actor, session_id, "original", "input"]), version: "1" });
   const blocked = new Set<string>(), checked = new Set<string>();

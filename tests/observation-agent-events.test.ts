@@ -17,7 +17,7 @@ const skill: AgentRoundSkill = {
 };
 const material: AgentTextMaterial = { material_id: "m1", title: "Release notes", text: "v2: faster sync" };
 const frozen: AgentRunView["frozen"] = {
-  workspace: "business", call_id: "call-1", role_id: "reader", execution: "read-only", model_id: "m1",
+  call_id: "call-1", role_id: "reader", execution: "read-only", model_id: "m1",
   prompts: [{ prompt_id: "reader.base", hash: "h4", layer: "base" }], skills: [skill], mcp_tools: [], host_tools: [], text_materials: [], budget: null,
 };
 const start: RunObservationStart = { task: "Summarise the release notes", prompts: [{ prompt_id: "reader.base", body: "Read carefully." }], skills: [skill], materials: [material] };

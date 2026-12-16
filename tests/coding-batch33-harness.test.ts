@@ -196,7 +196,7 @@ test("CHO-08, CHO-09, CHO-10: context window scaling, proportional compaction th
         { id: "step-2", title: "补齐回归用例", state: "running", reports: [], owner: { kind: "session", label: "本会话" } },
       ],
     },
-    frozen: { workspace: "none", role_id: "writer", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
 
   const digest = codingHistoryDigest([fakeRun], "继续做完剩余步骤");
@@ -454,7 +454,7 @@ test("Audit hardening: activeLeafSteps, start-command exit digest, material cont
       terminal: false,
       nodes,
     },
-    frozen: { workspace: "none", role_id: "writer", execution: "workspace-write", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
+    frozen: { role_id: "writer", execution: "operate", model_id: "m", prompts: [], skills: [], mcp_tools: [], mcp_sources: [], host_tools: [], text_materials: [], budget: null },
   };
   const digest = codingHistoryDigest([sampleRun], "下一步");
   assert.doesNotMatch(digest, /pnpm build/, "start-command with exit 0 is ok and never misclassified as failed or unknown");

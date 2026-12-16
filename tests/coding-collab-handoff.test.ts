@@ -134,7 +134,7 @@ test("sessions hand work over, tell everyone whose work overlaps, and are stoppe
   const priority = () => prompts.uses("system:agent-host/session-priority");
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const run = async (title: string, input: Record<string, unknown>) => {
-    const session = await adapter.createSession({ ...owner, directory, title });
+    const session = await adapter.createSession({ ...owner, title });
     ids[title] = session.session_id;
     return { session, start: () => host.start("prologue", { ...owner, session, directory, role_id: "builder", session_title: title, ...input } as never, authority) };
   };

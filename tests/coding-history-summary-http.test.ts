@@ -231,7 +231,7 @@ test("PG035-07 Coding holds model:invoke as installed, so its commit and history
   await sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, "long", "sdk", new Date().toISOString());
   const inDirectory = (index: number, task: string, path: string): AgentRunView => {
     const view = run(index, task);
-    return { ...view, frozen: { ...view.frozen, workspace: "required", directory: { canonical_path: path, realpath_verified: true } } };
+    return { ...view, frozen: { ...view.frozen, directory: { canonical_path: path, realpath_verified: true } } };
   };
   const earlier = [inDirectory(1, "给习惯加归档", root), inDirectory(2, "周报跳过已归档的习惯", root)];
   const starts: AgentStartRequest[] = [], drafts: AgentDraftTextRequest[] = [];

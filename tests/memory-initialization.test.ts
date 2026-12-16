@@ -78,13 +78,13 @@ async function learnedAutomatic(home: string, env: Awaited<ReturnType<typeof ope
   const sources: AgentMemorySourceSnapshot[] = [];
   try {
     for (let index = 0; index < 2; index++) {
-      const session = await env.adapter.createSession({ ...owner, workspace: "none", title: "原始约定", role_id: "assistant" });
+      const session = await env.adapter.createSession({ ...owner, title: "原始约定", role_id: "assistant" });
       const work = store.create({ actor_id: owner.actor_id, title: "原始约定", scope: owner.project_id,
         project_ref: { project_id: owner.project_id, storage_key: project.database_path }, origin: null });
       store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
       const original_input = { input_id: crypto.randomUUID(), text: automatic.text, written_by: "person" as const, occurred_at: new Date().toISOString() };
-      const run = await env.adapter.start({ ...owner, session, workspace: "none", task: automatic.text, original_input, role_id: "assistant",
-        role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: (await env.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: automatic.text })) ?? undefined } });
+      const run = await env.adapter.start({ ...owner, session, task: automatic.text, original_input, role_id: "assistant",
+        role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [], memory: (await env.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: automatic.text })) ?? undefined } });
       const view = await untilSetup(async () => { const value = await env.adapter.read(run.ref); return value.phase === "completed" ? value : undefined; }, "current original completed");
       const original = view.original_input; assert.ok(original); assert.equal(original.written_by, "person");
       sources.push({ event_id: "molis-input:1:" + JSON.stringify([owner.actor_id, original.ref.session_id, "original", original.ref.input_id]), version: "1",

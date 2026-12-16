@@ -16,7 +16,7 @@ import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/moli
 
 import * as attentionContracts from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import * as feedContracts from "@molis-ai/molis-work-plugin-feed/contract";
-import { ActionError, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, platformErrorRecovery, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { schedulerErrors } from "@molis-ai/molis-work-contracts/services/scheduler";
 import { actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import * as feedPlugin from "@molis-ai/molis-work-plugin-feed";
@@ -47,7 +47,7 @@ interface OwnerCodes {
   /** The status each owner code answered through its own mapper on the merge-base, by reason. */
   readonly status: Readonly<Record<string, number>>;
 }
-type Raiser = (message: string, details?: Record<string, unknown>) => ActionError;
+type Raiser = (message: string, text?: ActionErrorText, details?: Record<string, unknown>) => ActionError;
 type Declarations = Readonly<Record<string, Raiser>>;
 
 const FEED: OwnerCodes = { prefix: "feed", status: {
@@ -121,7 +121,7 @@ test("each owner declares its codes, every one <owner>.<reason> with the kind it
     assert.ok(declared, `${owner}Errors is exported (Feed's from the plugin's ./contract, Inbox's from contracts modules/attention-resumption, Schedule's from the plugin)`);
     assert.deepEqual(Object.keys(declared).sort(), Object.keys(spec.status).sort(), `${owner}Errors declares exactly the codes ${owner} raises`);
     for (const [reason, status] of Object.entries(spec.status)) {
-      const error = declared[reason]!(`${owner} ${reason}`, { n: 1 });
+      const error = declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 });
       assert.ok(error instanceof ActionError, `${owner}Errors.${reason} raises an ActionError`);
       assert.deepEqual([error.code, error.message, error.details, actionHttpStatus(error)], [`${spec.prefix}.${reason}`, `${owner} ${reason}`, { n: 1 }, status], `${owner}.${reason}`);
     }
@@ -150,7 +150,8 @@ test("a platform code answers one status at Feed, Inbox and Schedule, with the o
     try {
       for (const [code, status] of platformErrors()) {
         const answer = await edge.fail(new ActionError(code, "测试消息"));
-        assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code }]);
+        const recovery = platformErrorRecovery(code);
+        assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code, ...(recovery ? { recovery } : {}) }]);
       }
     } finally { await edge.close(); }
   }
@@ -191,7 +192,7 @@ test("owner details travel in details and nowhere else", async () => {
   try {
     const declared = declarationsOf("feed");
     assert.ok(declared, "feedErrors is exported");
-    const answer = await edge.fail(declared.connector_failed!("授权已失效", { error_code: "connector.needs_auth" }));
+    const answer = await edge.fail(declared.connector_failed!("授权已失效", undefined, { error_code: "connector.needs_auth" }));
     assert.deepEqual(answer, { status: 400, body: { error: "授权已失效", code: "feed.connector_failed", details: { error_code: "connector.needs_auth" } } });
   } finally { await edge.close(); }
 });
@@ -207,8 +208,8 @@ test("the Feed classifies a thrown failure by its new code, and a connector fail
   assert.deepEqual(publicError(feed.source_configuration_changed!("来源配置已变化")), { code: "feed.source_configuration_changed", category: "configuration", retryable: false, user_action: "fix_configuration" });
   assert.deepEqual(publicError(feed.source_sync_interrupted!("同步没有终态")), { code: "feed.source_sync_interrupted", category: "interrupted", retryable: true, user_action: "retry" });
   // The failure a provider reported keeps the provider's own code: that code is what a run and a source fault have always stored.
-  assert.deepEqual(publicError(feed.connector_failed!("授权失效", { error_code: "connector.needs_auth" })), { code: "connector.needs_auth", category: "auth", retryable: false, user_action: "reconnect" });
-  assert.deepEqual(publicError(feed.connector_failed!("稍后再试", { error_code: "connector.rate_limited" })), { code: "connector.rate_limited", category: "rate_limit", retryable: true, user_action: "retry" });
+  assert.deepEqual(publicError(feed.connector_failed!("授权失效", undefined, { error_code: "connector.needs_auth" })), { code: "connector.needs_auth", category: "auth", retryable: false, user_action: "reconnect" });
+  assert.deepEqual(publicError(feed.connector_failed!("稍后再试", undefined, { error_code: "connector.rate_limited" })), { code: "connector.rate_limited", category: "rate_limit", retryable: true, user_action: "retry" });
   // Stored codes are still read as they were written.
   assert.equal(feedPlugin.toFeedPublicError({ code: "connector.rate_limited", message: "Retry later" }).category, "rate_limit");
 });

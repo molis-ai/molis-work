@@ -47,7 +47,7 @@ hostModule.installHostUiText();
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHINESE_REFUSAL = "本地控制请求校验失败";
 
-interface Raisers { readonly [reason: string]: (message: string, details?: Readonly<Record<string, unknown>>) => ActionError }
+interface Raisers { readonly [reason: string]: (message: string, text?: { key: string }, details?: Readonly<Record<string, unknown>>) => ActionError }
 const declared = (module: object, name: string): Raisers => {
   const value = (module as Record<string, unknown>)[name];
   assert.ok(value && typeof value === "object", `${name} is exported`);
@@ -303,7 +303,7 @@ test("the artifact edge answers by kind: a plugin that is off is 403, and the co
   for (const [error, status] of cases) {
     failure.current = error;
     const answer = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-    assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code }], error.code);
+    assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code, ...(error.recovery ? { recovery: error.recovery } : {}) }], error.code);
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });

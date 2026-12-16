@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 
 import { actionMcpToolName, createActionMcpPorts, handleMcpMessage } from "@molis-ai/molis-work-app-mcp";
-import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, bindActionClient, platformErrorRecovery, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { datasetActions } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore, openPagesStore } from "./fixtures/plugin-home-stores.js";
@@ -70,7 +70,7 @@ test("each document plugin declares its codes, and every code answers the status
   for (const owner of OWNERS) {
     const spec = SPECS[owner];
     const module = await import(spec.pkg) as Record<string, unknown>;
-    const declared = module[spec.declarations] as Record<string, (message: string, details?: Record<string, unknown>) => ActionError> | undefined;
+    const declared = module[spec.declarations] as Record<string, (message: string, text?: { key: string }, details?: Record<string, unknown>) => ActionError> | undefined;
     assert.ok(declared, `${spec.pkg} exports ${spec.declarations}`);
     assert.deepEqual(Object.keys(declared).sort(), Object.keys(spec.status).sort(), `${spec.declarations} declares exactly the codes ${owner} raises`);
     for (const [reason, status] of Object.entries(spec.status)) {
@@ -86,14 +86,16 @@ test("each document plugin declares its codes, and every code answers the status
 const PLATFORM_STATUS: Readonly<Record<string, number>> = {
   "actions.input_invalid": 400, "actions.forbidden": 403, "actions.scope_mismatch": 403, "actions.owner_mismatch": 403, "actions.plugin_disabled": 403,
   "actions.missing": 404, "actions.subject_changed": 409, "actions.input_too_large": 413, "actions.cancelled": 499, "actions.execution_failed": 500,
-  "actions.connection_required": 503, "actions.unredeemed": 503,
+  "actions.connection_required": 503, "actions.model_required": 503, "actions.unredeemed": 503,
 };
 
 test("a platform code answers one status at all six document plugins, with the one body { error, code }", () => {
   for (const owner of OWNERS) {
     for (const [code, status] of Object.entries(PLATFORM_STATUS)) {
       const answer = actionErrorResponse(new ActionError(code, "测试消息"));
-      assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code }]);
+      // A code whose meaning implies the person's next step carries it in the body (`platformErrorRecovery`).
+      const recovery = platformErrorRecovery(code);
+      assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code, ...(recovery ? { recovery } : {}) }]);
     }
   }
 });

@@ -39,7 +39,7 @@ import type { ShelfActionPorts } from "@molis-ai/molis-work-module-shelf/surface
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 
 type Owner = "shelf" | "jelly" | "cognia" | "images";
-type Raiser = (message: string, details?: Record<string, unknown>) => ActionError;
+type Raiser = (message: string, text?: { key: string }, details?: Record<string, unknown>) => ActionError;
 
 interface OwnerSpec {
   /** The module that holds `<owner>Errors`. */
@@ -188,7 +188,7 @@ test("each owner declares its codes, every one <owner>.<reason> with the kind th
     const spec = SPECS[owner];
     assert.deepEqual(Object.keys(declared).sort(), Object.keys(spec.status).sort(), `${owner}Errors declares exactly the codes ${owner} raises`);
     for (const [reason, status] of Object.entries(spec.status)) {
-      const error = declared[reason]!(`${owner} ${reason}`, { n: 1 });
+      const error = declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 });
       assert.ok(error instanceof ActionError, `${owner}Errors.${reason} raises an ActionError`);
       assert.deepEqual([error.code, error.message, error.details, actionHttpStatus(error)], [`${owner}.${reason}`, `${owner} ${reason}`, { n: 1 }, status], `${owner}.${reason}`);
     }
@@ -207,7 +207,7 @@ test("every owner code answers, through the Host's real edge, its status with th
     const edge = await failingEdge(owner, t);
     try {
       for (const [reason, status] of Object.entries(SPECS[owner].status)) {
-        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, { n: 1 }));
+        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 }));
         assert.equal(answer.status, status, `${owner}.${reason}`);
         assert.equal(answer.body.code, `${owner}.${reason}`, `${owner}.${reason} keeps its code`);
         assert.equal(answer.body.error, `${owner} ${reason}`);

@@ -10,7 +10,7 @@ import { PPT_BACKGROUND_SWATCHES, PPT_PRIMARY_SWATCHES, PPT_TEXT_SWATCHES } from
 
 export const PPT_UI_CONTRIBUTION_ID = "io.molis.work.native.ppt.ui.v1";
 
-export type PptUiSurface = "directory" | "workbench";
+export type PptUiSurface = "workbench";
 
 export interface PptUiPrimitives {
   escape(value: unknown): string;
@@ -26,7 +26,6 @@ export const pptUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "PPT",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -36,8 +35,6 @@ export const pptUiContribution: UiContribution<PptUiModel> = {
   descriptor: pptUiDescriptor,
   render(request: UiRenderRequest<PptUiModel>): string {
     switch (request.surface as PptUiSurface) {
-      case "directory":
-        return "";
       case "workbench":
         return renderPptWorkbench(request.model);
       default:

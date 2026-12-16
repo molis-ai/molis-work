@@ -664,12 +664,13 @@ export const createPluginWorkbench = (host: MarketHost) => {
     document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId } }));
   };
   // A version's file is fetched here, so its button shows the wait, the save is confirmed, and a failure offers the same save again.
+  const pageOwner = { own: (release: () => void) => (addEventListener("pagehide", release, { once: true }), () => removeEventListener("pagehide", release)) };
   const saveArtifactFile = (link: HTMLAnchorElement): Promise<void> =>
     globalThis.molisBusy(link, async () => {
       try {
         const response = await molisWorkRequest<Response>(link.href, { as: "response" });
         if (!response.ok) throw new Error(molisWorkRequest.text(await response.json()));
-        downloadPageBlob(await response.blob(), responseFileName(response));
+        downloadPageBlob(await response.blob(), responseFileName(response), pageOwner);
         window.molisToast?.(readText("workbench.browser-ui.download-started"), { duration: "short" });
       } catch (error) {
         window.molisToast?.(molisWorkRequest.text(error), {

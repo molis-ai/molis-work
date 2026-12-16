@@ -1469,7 +1469,6 @@
     "workbench.prologue.error.not-run": "The action didn’t run and won’t be retried automatically.",
     "workbench.prologue.error.operation-failed": "The action didn’t finish and won’t be retried automatically. Preview it again if needed.",
     "workbench.prologue.error.withdrawn": "The action was withdrawn and didn’t run.",
-    "workbench.prologue.error.reason-unsaved": "{reason} (The reason couldn’t be saved, so details may be unavailable after a restart.)",
     "workbench.prologue.error.decision-undelivered": "Delivery of your decision couldn’t be confirmed. Check the original action first.",
     "workbench.prologue.error.result-incomplete": "The action didn’t finish. Check this round’s results. It won’t be retried automatically.",
     "workbench.prologue.error.index-busy": "Another operation is using the staging area. Wait for it to finish, then review the changes again.",

@@ -1463,7 +1463,6 @@
     "workbench.prologue.error.not-run": "操作は実行されませんでした。自動で再試行されることはありません。",
     "workbench.prologue.error.operation-failed": "操作は完了していません。自動では再試行されません。必要に応じてもう一度プレビューしてください。",
     "workbench.prologue.error.withdrawn": "操作は取り下げられ、実行されませんでした。",
-    "workbench.prologue.error.reason-unsaved": "{reason}（失敗の理由を保存できなかったため、再起動後に詳細を確認できない場合があります。）",
     "workbench.prologue.error.decision-undelivered": "判断が届いたか確認できません。先に元の操作を確認してください。",
     "workbench.prologue.error.result-incomplete": "操作は完了していません。今回の実行結果を確認してください。自動では再試行されません。",
     "workbench.prologue.error.index-busy": "別の操作がステージング領域を使用しています。終了してから変更内容をもう一度確認してください。",

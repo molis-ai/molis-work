@@ -1463,7 +1463,6 @@
     "workbench.prologue.error.not-run": "已确认操作未执行，系统不会自动重试。",
     "workbench.prologue.error.operation-failed": "操作没有完成，系统不会自动重试。如有需要，请重新预览。",
     "workbench.prologue.error.withdrawn": "操作已撤回，没有执行。",
-    "workbench.prologue.error.reason-unsaved": "{reason}（失败原因没能保存，重启后可能无法查看详情。）",
     "workbench.prologue.error.decision-undelivered": "没能确认你的决定是否送达，请先核对原操作。",
     "workbench.prologue.error.result-incomplete": "操作没有完成，请查看本轮的执行结果。系统不会自动重试。",
     "workbench.prologue.error.index-busy": "另一项操作正在使用暂存区。请等它结束后重新核对改动。",

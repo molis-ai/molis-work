@@ -1580,7 +1580,7 @@
     "workbench.local.error.provider-changed": "The provider of this action changed. Refresh and choose the action again.",
     "workbench.local.error.dependency-cycle": "These actions depend on each other. Check the settings and remove the circular dependency.",
     "workbench.local.error.development-unsupported": "This folder can’t be used for plugin development. Choose an empty folder.",
-    "workbench.local.error.development-occupied": "Plugin development needs its own empty folder. Choose a location outside your project.",
+    "workbench.local.error.development-occupied": "Developing a plugin needs its own empty folder. Choose a location outside your project.",
     "workbench.local.error.development-isolated": "Run this plugin in a separate development environment.",
     "workbench.local.error.catalog-unreadable": "The project list can’t be read. Check access to the data folder and preview the uninstall again.",
     "workbench.local.error.foreign-catalog": "“{path}” doesn’t belong to this app. We can’t verify which projects to remove.",

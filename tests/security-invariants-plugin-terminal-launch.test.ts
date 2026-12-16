@@ -179,7 +179,10 @@ async function run(f: Served, probe: Probe, where: Where, action: keyof Probe["a
   const caller = options.caller ?? await f.host.localPersonContext(options.project?.reference);
   probe.use(use);
   try { return await client.invoke(caller, probe.actions[where][action], {}) as Outcome; }
-  catch (error) { return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) }; }
+  catch (error) {
+    if (error instanceof ActionError && error.text_key) return { outcome: error.code, text_key: error.text_key, message: error.message };
+    return error instanceof Error && "code" in error ? { outcome: String(error.code), message: error.message } : { outcome: "error", message: String(error) };
+  }
 }
 
 /** The panel the Host derives for this installation, project, person and key (`pluginTerminalFor`). */
@@ -1098,8 +1101,12 @@ test("TERM-CATALOG-04 terminal list preserves ActionError identity and refuses a
         : { outcome: "actions.forbidden", text_key: "common.error.plugin-unavailable" };
       // A regrant re-registers the probe's own actions, and the kernel checks a query's registration before handing back its result:
       // the probe's answer (which carries the service's refusal) is itself refused. The service's own refusal is checked below.
-      const answered = invalidation === "cancel" ? expected : { outcome: "actions.provider_changed", message: "能力已重新加载，不能继续原副作用" };
-      assert.deepEqual(answer, answered, invalidation);
+      if (invalidation === "cancel") assert.deepEqual(answer, expected, invalidation);
+      else {
+        const { message, ...refusal } = answer;
+        assert.ok(message);
+        assert.deepEqual(refusal, { outcome: "actions.provider_changed", text_key: "workbench.kernel.error.action-reloaded" }, invalidation);
+      }
       assert.ok(observed instanceof Error && "code" in observed);
       assert.equal(String(observed.code), expected.outcome, "the service itself refuses; the kernel did not merely hide a list result");
       assert.equal(value, undefined, "neither rows nor an empty list escaped");

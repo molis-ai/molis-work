@@ -85,7 +85,7 @@ test("S-upgrade-too-new-untouched: an entry in the vault that is not sealed stop
     const vault = join(directory, "security", "secrets.json"), file = JSON.parse(readFileSync(vault, "utf8")) as { entries: Record<string, string> };
     writeFileSync(vault, JSON.stringify({ ...file, entries: { ...file.entries, "another-owner:entry": "not-sealed" } }));
     const before = readFileSync(vault, "utf8");
-    const refusal = { code: "storage.secret_entry_invalid", message: /凭据格式/u };
+    const refusal = { code: "storage.secret_entry_invalid", kind: "invalid", text_key: "workbench.storage.error.credential-format" };
     await assert.rejects(completeApiOAuth(directory, callback(b.authorization_url), counted(transport("account-b"))), refusal);
     await assert.rejects(resolveApiOAuthToken(directory, a.connection_id, connectorControl(), true, counted(transport("account-a"))), refusal);
     assert.equal(sent, 0, "neither the code nor the refresh token reached the service");

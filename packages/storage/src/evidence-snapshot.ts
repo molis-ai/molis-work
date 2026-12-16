@@ -6,7 +6,7 @@ import { readSealedSecretSnapshotEntry } from "./adapters/file-secret-store.js";
 import { snapshotFileStat } from "./snapshot-files.js";
 
 const errors = defineErrorCodes("storage.evidence_snapshot", { invalid: "invalid" });
-const invalid = () => errors.invalid("归档证据正文、路径、密文或同 Home 原密钥不可用");
+const invalid = () => errors.invalid("Invalid evidence archive or unavailable original key", { key: "common.error.invalid" });
 
 function directory(path: string): boolean {
   const info = lstatSync(path, { throwIfNoEntry: false });

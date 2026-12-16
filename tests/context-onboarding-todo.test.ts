@@ -129,10 +129,16 @@ for (const mode of ["missing", "cancelled"] as const) {
     let calls = 0;
     const { dir, id, ports } = await fixture(t, async () => { calls++; return TODOS; });
     const cancelled = new AbortController();
+    let missing: ActionError | undefined;
     // missing: the drafting action a taker declares is not one the Home has registered (contract-design §2.5: the platform calls what is declared).
     const takers = (kind: Parameters<typeof onboardingTakers>[0]) => onboardingTakers(kind).map(taker => mode === "missing" && kind === "drafts"
       ? { ...taker, take: { ...taker.take, capability_id: "todo.onboarding.unregistered" } } : taker);
     startContextJourney(dir, id, { ...ports, takers, take: async (home: string, projectId: string, definition: ActionDefinition, signal?: AbortSignal): Promise<BoundActionClient> => {
+      if (definition.capability_id === "todo.onboarding.unregistered") {
+        const client = await ports.take(home, projectId, definition, signal);
+        return fakeBoundActionClient({ discover: () => client.discover(), invoke: (action, input, control) =>
+          client.invoke(action, input, control).catch(error => { if (error instanceof ActionError) missing = error; throw error; }) });
+      }
       if (definition.capability_id !== "todo.onboarding.draft") return ports.take(home, projectId, definition, signal);
       const client = await ports.take(home, projectId, definition, AbortSignal.any([signal!, cancelled.signal!]));
       return fakeBoundActionClient({ discover: () => client.discover(), invoke: (action, input, control) => { if (mode === "cancelled") cancelled.abort(); return client.invoke(action, input, control); } });

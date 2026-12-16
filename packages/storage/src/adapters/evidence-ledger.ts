@@ -117,7 +117,7 @@ export class EvidenceLedger {
    * collection here). Whoever triggers it, what is deleted is the ledger's decision: a body any partition or installation still holds is kept.
    */
   collect(caller: { readonly permissions: readonly string[] }, content: Pick<EvidenceContentStore, "collect">, candidates: Iterable<string>): { deleted: string[]; kept: string[] } {
-    if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
+    if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "Evidence collection requires platform permission", { text_key: "common.error.forbidden" });
     const refs = unique([...candidates]);
     withHomeTransaction(this.home, EVIDENCE_HOME_TABLES, db => queueCollection(db, refs));
     return this.drain(content, refs);
@@ -130,7 +130,7 @@ export class EvidenceLedger {
    */
   releaseAndCollect(caller: { readonly permissions: readonly string[] }, content: Pick<EvidenceContentStore, "collect">, holder: EvidenceHolder,
     refs: readonly string[] | "all", candidates: readonly string[]): { released: number; deleted: string[]; kept: string[] } {
-    if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "只有平台能回收没人引用的证据正文");
+    if (!caller.permissions.includes(PLUGIN_EVIDENCE_COLLECT_PERMISSION)) throw new ActionError("actions.forbidden", "Evidence collection requires platform permission", { text_key: "common.error.forbidden" });
     checkHolder(holder);
     const bodies = unique(candidates);
     const named = refs === "all" ? null : unique(refs);
@@ -199,11 +199,11 @@ function heldIn(db: { prepare(sql: string): { get(...params: unknown[]): unknown
 }
 function checkHolder(holder: EvidenceHolder): void {
   if (!holder.partition_id || !holder.owner_install || typeof holder.holder_key !== "string" || holder.holder_key.length < 1 || holder.holder_key.length > 200) {
-    throw new ActionError("actions.input_invalid", "证据引用的持有者不完整");
+    throw new ActionError("actions.input_invalid", "Incomplete evidence holder", { text_key: "common.error.invalid" });
   }
 }
 function unique(refs: readonly string[]): string[] {
   const set = new Set(refs);
-  for (const ref of set) if (!REF.test(ref)) throw new ActionError("actions.input_invalid", "证据正文的引用格式不对");
+  for (const ref of set) if (!REF.test(ref)) throw new ActionError("actions.input_invalid", "Invalid evidence content reference", { text_key: "common.error.invalid" });
   return [...set];
 }

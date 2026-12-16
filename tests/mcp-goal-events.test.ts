@@ -254,7 +254,7 @@ test("missing stable Session identity rejects event writes with no Goal or event
       }),
       (error: unknown) => error instanceof ActionError
         && error.code === "kernel.runtime_identity_missing" && error.kind === "invalid"
-        && /稳定 Session/.test(error.message),
+        && error.text_key === "workbench.kernel.error.session-required",
     );
     const after = await managementGoals(host.actionClient(reference), project.project_id).invoke(goalsActions.snapshot, {});
     assert.equal(after.goals.length, before.goals.length);

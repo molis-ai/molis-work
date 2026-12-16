@@ -312,10 +312,10 @@ test("BL-secret-entry-storage-code an MCP tool call reports unusable saved crede
     const tag = Buffer.from(seal.tag, "base64");
     tag[0] = tag[0]! ^ 1;
     const tampered = Buffer.from(JSON.stringify({ ...seal, tag: tag.toString("base64") })).toString("base64");
-    for (const [label, sealed, code, message] of [
-      ["invalid envelope", "synthetic-not-a-sealed-entry", "storage.secret_entry_invalid", /凭据格式/u],
-      ["non-string entry", null, "storage.secret_entry_invalid", /凭据格式/u],
-      ["authentication failed", tampered, "storage.secret_entry_decryption_failed", /无法解密/u],
+    for (const [label, sealed, code, text_key] of [
+      ["invalid envelope", "synthetic-not-a-sealed-entry", "storage.secret_entry_invalid", "workbench.storage.error.credential-format"],
+      ["non-string entry", null, "storage.secret_entry_invalid", "workbench.storage.error.credential-format"],
+      ["authentication failed", tampered, "storage.secret_entry_decryption_failed", "workbench.storage.error.credential-key"],
     ] as const) {
       await t.test(label, async () => {
         const before = JSON.stringify({ ...file, entries: { ...file.entries, [ref]: sealed } });
@@ -324,9 +324,10 @@ test("BL-secret-entry-storage-code an MCP tool call reports unusable saved crede
         await assert.rejects(host.callMcpConnectionTool(temp, connectionId, "echo", { text: "fixture" }), error => {
           assert.ok(error instanceof ActionError);
           assert.equal(error.code, code, error.message);
-          assert.match(error.message, message);
+          assert.equal(error.kind, "invalid");
+          assert.equal(error.text_key, text_key);
           const text = formatMcpToolError(error);
-          assert.deepEqual(JSON.parse(text), { code, error: error.message });
+          assert.deepEqual(JSON.parse(text), { code, text_key, error: error.message });
           assert.ok(![token, ref, sealed, vault].some(value => typeof value === "string" && text.includes(value)));
           return true;
         });
@@ -429,7 +430,7 @@ test("S-upgrade-too-new-untouched: an entry in the vault that is not sealed stop
     const vault = join(temp, "security", "secrets.json"), file = JSON.parse(readFileSync(vault, "utf8")) as { entries: Record<string, string> };
     writeFileSync(vault, JSON.stringify({ ...file, entries: { ...file.entries, "another-owner:entry": "not-sealed" } }));
     const before = readFileSync(vault, "utf8");
-    const refusal = { code: "storage.secret_entry_invalid", message: /凭据格式/u };
+    const refusal = { code: "storage.secret_entry_invalid", kind: "invalid", text_key: "workbench.storage.error.credential-format" };
     await assert.rejects(host.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin }), refusal);
     clock += 3_600_000;
     await assert.rejects(host.inspectMcpConnection(temp, connected.connectionId), refusal);

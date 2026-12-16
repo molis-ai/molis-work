@@ -196,7 +196,8 @@ test("W3-02-G2 MCP context_resolve names a catalog at another version and its ve
   const path = join("projects", "catalog.db");
   // The catalog's place in its Home, relative, so a page can name the part it stops.
   const { error, ...fields } = line;
-  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported } });
+  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported },
+    text_key: "workbench.storage.error.version-mismatch", text_args: { store: path, found: supported + 1, expected: supported } });
   assert.equal(typeof error === "string" && !error.includes(home), true, "the message names no absolute path");
   const preserved = openTestSqlite(databasePath, { readonly: true });
   try {

@@ -318,7 +318,7 @@ function sealEnvelope(plaintext: string, key: Buffer): string {
 const secretEntryErrors = defineErrorCodes("storage", {
   secret_entry_invalid: "invalid", secret_entry_decryption_failed: "invalid",
 });
-const invalidSecretEntry = () => secretEntryErrors.secret_entry_invalid("本机保存的凭据格式有误。请从备份恢复凭据后重试。");
+const invalidSecretEntry = () => secretEntryErrors.secret_entry_invalid("Invalid stored credential format", { key: "workbench.storage.error.credential-format" });
 
 function readSealedEnvelope(sealed: string) {
   try {
@@ -340,7 +340,7 @@ function openEnvelope(sealed: string, key: Buffer): string {
     const pt = Buffer.concat([decipher.update(Buffer.from(ciphertext, "base64")), decipher.final()]);
     return pt.toString("utf8");
   } catch {
-    throw secretEntryErrors.secret_entry_decryption_failed("无法解密本机保存的凭据。请恢复原来的密钥，或重新连接。");
+    throw secretEntryErrors.secret_entry_decryption_failed("Stored credential decryption failed", { key: "workbench.storage.error.credential-key" });
   }
 }
 
@@ -394,9 +394,9 @@ const snapshotErrors = defineErrorCodes("storage.secrets_snapshot", {
   invalid: "invalid", key_unavailable: "unavailable", integrity_failed: "invalid",
 });
 
-function openSnapshotEnvelope(sealed: string, key: Buffer, message: string): string {
+function openSnapshotEnvelope(sealed: string, key: Buffer): string {
   try { return openEnvelope(sealed, key); }
-  catch { throw snapshotErrors.integrity_failed(message); }
+  catch { throw snapshotErrors.integrity_failed("Credential snapshot authentication failed", { key: "workbench.storage.error.backup-unreadable" }); }
 }
 
 export interface SealedSecretsSnapshotInspection {
@@ -407,15 +407,15 @@ export interface SealedSecretsSnapshotInspection {
 }
 
 function snapshotHome(homeDirectory: string): string {
-  if (typeof homeDirectory !== "string" || !path.isAbsolute(homeDirectory)) throw snapshotErrors.invalid("密文预检需要明确的绝对 Home 路径");
+  if (typeof homeDirectory !== "string" || !path.isAbsolute(homeDirectory)) throw snapshotErrors.invalid("Credential preflight requires an absolute Home path", { key: "common.error.invalid" });
   try {
     runWithMolisWorkHome(homeDirectory, () => {
       const directory = fs.lstatSync(resolveHomeSecurityDirectory(), { throwIfNoEntry: false });
-      if (directory && (!directory.isDirectory() || directory.isSymbolicLink())) throw snapshotErrors.key_unavailable("凭据目录不能是链接");
+      if (directory && (!directory.isDirectory() || directory.isSymbolicLink())) throw snapshotErrors.key_unavailable("Invalid or linked credential directory", { key: "workbench.storage.error.backup-key" });
       const key = fs.lstatSync(installKeyPath(), { throwIfNoEntry: false });
-      if (key && (!key.isFile() || key.nlink !== 1)) throw snapshotErrors.key_unavailable("原密钥必须是只有一个链接的普通文件");
+      if (key && (!key.isFile() || key.nlink !== 1)) throw snapshotErrors.key_unavailable("Original key must be a single-link regular file", { key: "workbench.storage.error.backup-key" });
     });
-  } catch { throw snapshotErrors.key_unavailable("原 Home 的凭据目录或密钥文件不可用"); }
+  } catch { throw snapshotErrors.key_unavailable("Original credential directory or key file unavailable", { key: "workbench.storage.error.backup-key" }); }
   return homeDirectory;
 }
 
@@ -424,7 +424,7 @@ function openSnapshot(homeDirectory: string, contents: string) {
   snapshotHome(homeDirectory);
   let file: SecretsFile;
   try { file = parseSecretsFile(contents); }
-  catch { throw snapshotErrors.invalid("凭据快照不是现行的密文格式或后端"); }
+  catch { throw snapshotErrors.invalid("Unsupported credential snapshot format or backend", { key: "common.error.invalid" }); }
   return openSnapshotFile(homeDirectory, file);
 }
 
@@ -433,9 +433,9 @@ function openSnapshotFile(homeDirectory: string, file: SecretsFile) {
   if (Object.keys(file.entries).length === 0) return { file, opened, master: null };
   let master: ResolvedMaster;
   try { master = runWithMolisWorkHome(homeDirectory, () => readExistingMasterKey(file.backend)); }
-  catch { throw snapshotErrors.key_unavailable("原 Home 的凭据主密钥不可用；不会创建替代密钥"); }
+  catch { throw snapshotErrors.key_unavailable("Original credential master key unavailable", { key: "workbench.storage.error.backup-key" }); }
   for (const [ref, sealed] of Object.entries(file.entries)) {
-    const value = openSnapshotEnvelope(sealed, master.key, "原密钥与凭据快照不匹配，或密文已损坏");
+    const value = openSnapshotEnvelope(sealed, master.key);
     opened.set(ref, value);
   }
   return { file, opened, master };
@@ -470,12 +470,12 @@ function readExistingSecretsFile(homeDirectory: string): SecretsFile | null {
       }
       try {
         const stat = fs.fstatSync(descriptor);
-        if (!stat.isFile() || stat.nlink !== 1) throw snapshotErrors.invalid("凭据文件必须是只有一个链接的普通文件");
+        if (!stat.isFile() || stat.nlink !== 1) throw snapshotErrors.invalid("Credential store must be a single-link regular file", { key: "common.error.invalid" });
         return parseSecretsFile(fs.readFileSync(descriptor, "utf8"));
       } finally { fs.closeSync(descriptor); }
     });
   }
-  catch { throw snapshotErrors.invalid("现 Home 的凭据文件不可用或不是现行格式"); }
+  catch { throw snapshotErrors.invalid("Current credential store unavailable or invalid", { key: "common.error.invalid" }); }
 }
 
 /** A normal owner can read a persisted reference without initializing a store or relying on a cached master. */

@@ -82,8 +82,12 @@ test("ASC-01 ASC-02 ASC-32 S-irreversible-callers: a connected external MCP tool
       links: [{ kind: "function", title_template: "", body_template: "{body}", instructions: "" }] } }),
       { code: "workflows.unavailable", text_key: "workflows.error.action-delete", text_args: { action: view.action.title } });
     const asWorkflow: ActionCallContext = { ...user, audience: "workflow", principal: simulatedPrincipal("workflow") };
-    assert.deepEqual((await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability, { available: false, code: "actions.unavailable", reason: stops });
-    await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", message: stops });
+    const blocked = (await client.discover(asWorkflow)).find(row => row.capability_id === ref.capability_id)?.availability;
+    assert.ok(blocked && !blocked.available);
+    const { reason, ...refusal } = blocked;
+    assert.ok(reason);
+    assert.deepEqual(refusal, { available: false, code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
+    await assert.rejects(client.invoke(asWorkflow, ref, { note: "工作流交来的标题" }), { code: "actions.unavailable", text_key: "workbench.kernel.error.workflow-delete" });
     assert.deepEqual(await notes(), ["直接调用"], "the workflow never reached the server");
 
     // 3. An external MCP client of Molis calls it only with an exact grant, under its own identity.

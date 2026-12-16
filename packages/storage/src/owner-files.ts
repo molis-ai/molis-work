@@ -21,12 +21,11 @@ export const OWNER_FILES_DIRECTORY = "plugin-files";
 const SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/u;
 export const isOwnerFilesSegment = (value: string) => SEGMENT.test(value) && !value.includes("..");
 
-const forbidden = (message: string) => new ActionError("actions.forbidden", message, { kind: "forbidden" });
 
 /** `<root>/plugin-files/<owner>`: the one place the path is made. */
 export function ownerFilesBase(root: string, owner: string): string {
   if (typeof owner !== "string" || !isOwnerFilesSegment(owner)) {
-    throw new ActionError("actions.input_invalid", "主人文件的目录名必须是单个普通目录名", { kind: "invalid" });
+    throw new ActionError("actions.input_invalid", "Owner folder must be a single directory name", { kind: "invalid", text_key: "common.error.invalid" });
   }
   return join(root, OWNER_FILES_DIRECTORY, owner);
 }
@@ -60,7 +59,7 @@ function assertOwnPath(root: string, base: string): void {
     || !(resolvedBase + sep).startsWith(root + sep)
     || lstatSync(base, { throwIfNoEntry: false })?.isSymbolicLink()
   ) {
-    throw forbidden("只能读写它所在分区的库和文件");
+    throw new ActionError("actions.forbidden", "Owner path escapes its partition", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
 }
 
@@ -93,7 +92,7 @@ export function preparedOwnerFilesBase(root: string, owner: string): string {
 /** A platform package's folder, made if missing. Its name is its own constant; one in a plugin's UUID form is refused before anything is made. */
 export function ensurePlatformOwnerFilesBase(root: string, owner: string): string {
   if (isPluginUuid(owner)) {
-    throw new ActionError("actions.input_invalid", "平台包的主人目录名不能用插件 UUID 的形式", { kind: "invalid" });
+    throw new ActionError("actions.input_invalid", "Platform owner folder cannot use a plugin UUID", { kind: "invalid", text_key: "common.error.invalid" });
   }
   return ensureOwnerFilesBase(root, owner);
 }
@@ -107,7 +106,7 @@ export function removeOwnerFiles(root: string, owner: string): void {
   if (!lstatSync(base, { throwIfNoEntry: false })) return;
   const parent = realpathSync(dirname(base));
   if (parent !== join(root, OWNER_FILES_DIRECTORY) || !(parent + sep).startsWith(root + sep)) {
-    throw forbidden("存它文件的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+    throw new ActionError("actions.forbidden", "Owner folder points outside its space", { kind: "forbidden", text_key: "workbench.storage.error.folder-outside" });
   }
   rmSync(base, { recursive: true, force: true });
 }

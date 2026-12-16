@@ -286,9 +286,15 @@ test("RAC-838 S-89 a plugin cannot register a platform scene's id and version", 
   env.registry.registerProvider({ provider: { provider_id: "system-scenes", title: "系统", kind: "system" }, definitions: [], handlers: [], scenes: [system],
     scene_handlers: [{ scene_id: system.scene_id, version: 1, bindings: () => [], bind: () => {}, consume: () => ({}) }] });
   const squat = probe("scenesquat", { sceneId: system.scene_id });
+  const registrations = t.mock.method(env.registry, "registerProvider");
   const squatted = await env.running.start([{ definition: registerHostCode(squat.definition) }]);
   assert.equal(squatted.running.includes(squat.id), false, JSON.stringify(squatted));
-  assert.match(JSON.stringify(squatted.failed), /属于平台/, "the kernel refuses a plugin the name and version of a platform scene");
+  const refusal = registrations.mock.calls.find(call => call.error instanceof ActionError)?.error;
+  assert.ok(refusal instanceof ActionError);
+  assert.equal(refusal.code, "actions.scene_duplicate");
+  assert.equal(refusal.text_key, "common.error.conflict");
+  assert.ok(refusal.message.includes(`${system.scene_id}@${system.version}`));
+  assert.equal(squatted.failed.find(item => item.plugin_id === squat.id)?.message, refusal.message, "the platform reports the kernel's refusal of the reserved scene");
   assert.notEqual(env.running.runtime.list().find(item => item.plugin_id === squat.id)?.state, "running", "the squatter is not running: its actions were never registered and its activation is stopped");
   assert.equal((await inAction(env, env.main, { step: "bind", binding: "after-squat" })).error, undefined, "the plugins' own scenes still work");
 });

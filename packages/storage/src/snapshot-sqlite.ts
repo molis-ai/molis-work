@@ -7,10 +7,10 @@ import type { SqliteDatabase } from "./sqlite.js";
 import { snapshotFileDigest, snapshotFileStat } from "./snapshot-files.js";
 
 const invalid = (message: string) =>
-  new ActionError("actions.input_invalid", message, { kind: "invalid" });
+  new ActionError("actions.input_invalid", message, { kind: "invalid", text_key: "common.error.invalid" });
 const changed = (file: string) =>
-  new ActionError("actions.conflict", `快照期间库文件、版本或结构变化: ${file}`, {
-    kind: "conflict",
+  new ActionError("actions.conflict", `Database changed during snapshot: ${file}`, {
+    kind: "conflict", text_key: "workbench.storage.error.snapshot-changed", text_args: { file },
   });
 
 export interface SqliteSnapshotOptions {
@@ -31,7 +31,7 @@ function inspect(database: SqliteDatabase, file: string, options: SqliteSnapshot
     return inspectDatabase(database, file, previous);
   } catch (error) {
     if (error !== options.signal?.reason && sqliteErrorName(error) === "SQLITE_ERROR")
-      throw invalid(`快照库结构或完整性检查失败: ${file}`);
+      throw invalid(`Snapshot schema or integrity check failed: ${file}`);
     throw error;
   }
 }
@@ -44,9 +44,9 @@ function inspectDatabase(database: SqliteDatabase, file: string, previous?: Sqli
   if (previous && schemaHash !== previous.schema_sha256) throw changed(file);
   const integrity = database.pragma("integrity_check") as Array<Record<string, unknown>>;
   if (!integrity.length || !integrity.every(row => Object.values(row).every(value => value === "ok")))
-    throw invalid(`快照库完整性检查失败: ${file}`);
+    throw invalid(`Snapshot integrity check failed: ${file}`);
   if (database.prepare("PRAGMA foreign_key_check").all().length)
-    throw invalid(`快照库外键检查失败: ${file}`);
+    throw invalid(`Snapshot foreign key check failed: ${file}`);
   return { user_version: userVersion, schema_sha256: schemaHash, integrity_check: "ok", foreign_key_check: "ok" };
 }
 
@@ -97,7 +97,7 @@ export async function backupSnapshotSqlite(
       error !== options.signal?.reason &&
       (sqliteErrorName(error) === "SQLITE_CORRUPT" || sqliteErrorName(error) === "SQLITE_NOTADB")
     )
-      throw invalid(`快照库不是有效的 SQLite 数据: ${source}`);
+      throw invalid(`Invalid SQLite snapshot: ${source}`);
     throw error;
   } finally {
     database?.close();

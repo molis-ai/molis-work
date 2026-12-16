@@ -740,7 +740,7 @@ test("what a click does follows the target's effect: writing actions confirm fir
   const candidates = fragmentCandidates(withEffects, focus());
   assert.equal(candidates.find(item => item.offer_id === "relate")!.apply, "record", "declared as a result, but the target writes");
   assert.equal(candidates.find(item => item.offer_id === "trash")!.available, false);
-  assert.match(candidates.find(item => item.offer_id === "trash")!.reason!, /不可撤回/);
+  assert.partialDeepStrictEqual(candidates.find(item => item.offer_id === "trash"), { code: "actions.unavailable", text_key: "workbench.kernel.error.irreversible" });
 });
 
 test("the judgment is asked about at most sixteen candidates, the rule-ranked first ones", () => {

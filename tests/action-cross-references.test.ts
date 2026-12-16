@@ -276,25 +276,32 @@ function registered(...definitions: Array<Part | object>): ActionError | undefin
   catch (error) { if (error instanceof ActionError) return error; throw error; }
 }
 
+function refused(...definitions: Array<Part | object>) {
+  const error = registered(...definitions);
+  assert.ok(error);
+  assert.equal(error.code, "actions.definition_invalid");
+  assert.equal(error.text_key, "common.error.invalid");
+  return error.cause;
+}
+
 test("the Kernel refuses a registration whose references do not hold, with the problems found", () => {
   assert.equal(registered(add(), remove()), undefined);
   assert.equal(registered(start(), status()), undefined);
-  const refused = (...definitions: Array<Part | object>) => { const error = registered(...definitions); assert.equal(error?.code, "actions.definition_invalid"); return error!.message; };
-  assert.equal(refused(add()), "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
-  assert.equal(refused(add(), remove({ scope: "home" })), "能力 notes.add 的撤销命令 notes.remove 不是同一范围的命令");
-  assert.equal(refused(add({ output_schema: undefined }), remove()), "能力 notes.add 的撤销输入位置 note.id 不在本次输出的合同里");
-  assert.equal(refused(start()), "能力 jobs.start 的后台任务状态查询 jobs.status 不在同一提供方的声明里，或不是同一范围的查询");
-  assert.equal(refused(fragments(fragmentChoice)), "能力 notes.fragments 的片段选项 make 的目标动作 notes.make 不在同一提供方的声明里，或范围不同");
-  assert.equal(refused(subjects(subjectChoice)), "能力 notes.offers 的事项选项 open 的目标动作 notes.open 不在同一提供方的声明里，或范围不同");
-  assert.equal(refused(subject({ id: "note.key" })), "能力 notes.save 的结果对象位置 note.key 不在输出合同里");
-  assert.equal(refused(subject("note.id")), "能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径");
+  assert.deepEqual(refused(add()), ["能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
+  assert.deepEqual(refused(add(), remove({ scope: "home" })), ["能力 notes.add 的撤销命令 notes.remove 不是同一范围的命令"]);
+  assert.deepEqual(refused(add({ output_schema: undefined }), remove()), ["能力 notes.add 的撤销输入位置 note.id 不在本次输出的合同里"]);
+  assert.deepEqual(refused(start()), ["能力 jobs.start 的后台任务状态查询 jobs.status 不在同一提供方的声明里，或不是同一范围的查询"]);
+  assert.deepEqual(refused(fragments(fragmentChoice)), ["能力 notes.fragments 的片段选项 make 的目标动作 notes.make 不在同一提供方的声明里，或范围不同"]);
+  assert.deepEqual(refused(subjects(subjectChoice)), ["能力 notes.offers 的事项选项 open 的目标动作 notes.open 不在同一提供方的声明里，或范围不同"]);
+  assert.deepEqual(refused(subject({ id: "note.key" })), ["能力 notes.save 的结果对象位置 note.key 不在输出合同里"]);
+  assert.deepEqual(refused(subject("note.id")), ["能力 notes.save 的结果对象声明必须是对象，写明 id（可加 revision）在输出里的路径"]);
 });
 
 test("the Kernel reports a shape problem and a reference problem together, shape first, and a shape problem alone when the definition is incomplete", () => {
   const untitled = defined("notes.untitled", "command", { title: "" });
-  assert.equal(registered(untitled)?.message, "能力 notes.untitled 的输入输出、权限或展示定义不完整");
-  assert.equal(registered(untitled, add())?.message, "能力 notes.untitled 的输入输出、权限或展示定义不完整；能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里");
-  assert.equal(registered(add({ undo: undo({ input: { note_id: "not a path" } }) }), remove())?.message, "能力 notes.add 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置");
+  assert.deepEqual(refused(untitled), ["能力 notes.untitled 的输入输出、权限或展示定义不完整"]);
+  assert.deepEqual(refused(untitled, add()), ["能力 notes.untitled 的输入输出、权限或展示定义不完整", "能力 notes.add 的撤销命令 notes.remove 不在同一提供方的声明里"]);
+  assert.deepEqual(refused(add({ undo: undo({ input: { note_id: "not a path" } }) }), remove()), ["能力 notes.add 的撤销声明必须是可撤回的命令，并写明同一提供方的撤销命令与其输入在本次输出里的位置"]);
 });
 
 test("a Manifest whose references do not hold is not a Manifest: parsing it names the problems, and a group that holds parses", () => {

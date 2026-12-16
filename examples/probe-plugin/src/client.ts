@@ -1,11 +1,11 @@
-import type { UiClientTranslate, UiPageMessages, UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
+import type { UiClientTranslate, UiPluginClientHost } from "@molis-ai/molis-work-plugin-sdk";
 import type { ProbeNote } from "./actions.js";
 
 declare const t: UiClientTranslate;
 type Notes = { notes: ProbeNote[] };
 
 /** Both distributions execute this entry only in the visible page. */
-export default async function showNotes(host: UiPluginClientHost<HTMLElement> & { messages: UiPageMessages }) {
+export default async function showNotes(host: UiPluginClientHost<HTMLElement>) {
   const { root, scope, view } = host;
   const side = host.mount?.surface === "aside";
   const heading = document.createElement("h2");

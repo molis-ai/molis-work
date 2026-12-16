@@ -187,10 +187,15 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"),
     ], ["true", source]);
     await preview.waitFor("document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    // When the compositor restores the old frame before its visibility message, only the ring behind it should show.
+    const backgrounds = "[document.documentElement, document.body].map(node => getComputedStyle(node).backgroundColor)";
+    await child.waitFor("document.body.hidden");
+    assert.deepEqual(await child.evaluate(backgrounds), ["rgba(0, 0, 0, 0)", "rgba(0, 0, 0, 0)"]);
     await sourcePanel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
     await sourcePanel.click("[data-note-index]");
     await page.wait(`document.querySelector('#shell-directory-pane').dataset.desktopDirectory === "${PACKAGE_PLUGIN_ID}"`);
     await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore' && !document.body.hidden");
+    assert.ok((await child.evaluate<string[]>(backgrounds)).every(color => color !== "rgba(0, 0, 0, 0)"));
 
     // Closing this group disposes its live preview. The next tab can open the declared surface in a new frame.
     const group = `[data-tab-kind="plugin"][data-plugin="${PACKAGE_PLUGIN_ID}"]`;

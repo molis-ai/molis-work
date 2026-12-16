@@ -321,6 +321,14 @@ export const createSidePane = ({
     draw(target);
     document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: current(), target: target ?? null, open } }));
   };
+  // Chromium can hand focus back to a nested frame as it disappears, after the switch already received it.
+  // Wait for that handoff to finish. A reopened panel or a focus the person moved elsewhere wins.
+  window.addEventListener("blur", () => {
+    if (open || !panel.contains(document.activeElement)) return;
+    setTimeout(() => {
+      if (!open && document.hasFocus() && panel.contains(document.activeElement)) switchButton?.focus({ preventScroll: true });
+    });
+  });
   const setOpen = (next: boolean, options: SideOptions = {}) => {
     clearTimeout(closing);
     const was = open;

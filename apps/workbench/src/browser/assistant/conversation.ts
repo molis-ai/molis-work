@@ -17,7 +17,7 @@ import { el, keyed, placer, setText } from "./stage.js";
 import type { ReadText, Host, Session, Question, Round, View, Api, Problem, Review, Card, Put } from "./types.js";
 
 interface Options {
-  paintJump: () => void;
+  paintJump: (state: "following" | "detached") => void;
   reaskQuestion: (work: AssistantWork, round: Round, question: Question) => void;
   showError: (error: unknown) => void;
   reviews: ReturnType<typeof createReview>;
@@ -86,7 +86,7 @@ export function createConversation({
   };
 
   /* ─── Rendering, updated in place so reading and focus are never disturbed ─ */
-  let follow = null; const scrollOwner = () => follow ||= window.molisFollow?.(thread, { onChange: () => paintJump() }), nearBottom = () => scrollOwner()?.state !== "detached";
+  let follow = null; const scrollOwner = () => follow ||= window.molisFollow?.(thread, { onChange: paintJump }), nearBottom = () => scrollOwner()?.state !== "detached";
 
   /* Questions, action cards and next steps come drawn by the Host (in the person's language); the page binds them with the
      shared client. A node is redrawn only when its key changes, so what the person is typing stays put. */

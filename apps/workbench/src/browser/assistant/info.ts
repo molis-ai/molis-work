@@ -1,3 +1,4 @@
+import { represented } from "./board-lines.js";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWork, AssistantMaterial, AssistantHandover } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createChoosers } from "./choosers.js";
@@ -156,7 +157,7 @@ export function createInfo({
     if (!sideDot) return;
     const objects = work && session.view!.objects ? session.view!.objects : [];
     const children = work && session.view!.delegated ? session.view!.delegated : [];
-    const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state))
+    const look = objects.some((o) => o.state !== "current") || children.some((child) => WAITING.has(child.state) && !represented(session, child.work_id))
       || Boolean(work && (session.view!.memory_candidates === null || session.view!.memory_candidates?.length));
     sideDot.hidden = !look;
   };

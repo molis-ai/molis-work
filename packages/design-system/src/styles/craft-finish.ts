@@ -111,7 +111,9 @@ const CRAFT_BAR_STYLES = `
   ${ASSIST} .assistant-panel {
     /* No higher than the title bar, or than a settings return bar's foot while one shows (--return-bar-bottom, settings-return.ts), so 回去 stays in reach. */
     --assistant-room-y: calc(100dvh - max(var(--desktop-titlebar-height, 0px), var(--return-bar-bottom, 0px)) - var(--dock-h, 76px) - 20px);
-    position: absolute; z-index: 50; left: 0; bottom: calc(100% + 10px); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
+    --assistant-foot: calc(100% + 10px);
+    --reading-height: calc(var(--reading-extent) - var(--assistant-foot));
+    position: absolute; z-index: 50; left: 0; bottom: var(--assistant-foot); height: var(--reading-height, auto); display: flex; flex-direction: column; width: var(--assistant-w, 100%);
     min-height: min(280px, var(--assistant-room-y)); max-height: min(62dvh, 560px, var(--assistant-room-y)); transform-origin: bottom center; animation: craft-dock-rise var(--dur-move) var(--ease-quint) both;
   }
   ${ASSIST} .assistant-panel[hidden] { display: none; }
@@ -540,10 +542,13 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   /* The conversation: the person's words on the right, the Host's in the middle, the answer as text, what it did as quiet lines. */
   ${ASSIST} .assistant-thread { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 24px 22px 16px; font-size: 13px; line-height: 1.7; overscroll-behavior: contain; }
   /* What was said stands on the input (helm.html .pz .lv-b): a short conversation leaves its room above, not under. */
-  ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: auto; margin-bottom: -10px; }
+  ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
   ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
   ${ASSIST} .assistant-empty[hidden] { display: none; }
   ${ASSIST} .assistant-round { display: flex; flex-direction: column; gap: 8px; }
+  ${ASSIST} .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
+  ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
+  ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
   ${ASSIST} .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-msg--user { align-self: flex-end; max-width: 76%; padding: 7px 12px; border-radius: 12px; background: var(--control-fill, var(--nav-active)); color: var(--ink); white-space: pre-wrap; }
   ${ASSIST} .assistant-msg--assistant { max-width: 94%; color: var(--ink); }

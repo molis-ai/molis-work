@@ -54,10 +54,13 @@ interface Reader {
 }
 
 /** A work opened from a different page still belongs to its original partition. */
-export function workUrl(work: AssistantWork, session: Session, route: Host["route"], suffix: string) {
-  const project = work.scope.project_id, path = "/api/assistant/works/" + encodeURIComponent(work.work_id) + suffix;
+export function workRoute(project: string, session: Session, route: Host["route"], path: string) {
   return session.project?.id === project ? route(path)
     : project === PERSONAL_SPACE_PROJECT_ID ? path : "/projects/" + encodeURIComponent(project) + path;
+}
+
+export function workUrl(work: AssistantWork, session: Session, route: Host["route"], suffix: string) {
+  return workRoute(work.scope.project_id, session, route, "/api/assistant/works/" + encodeURIComponent(work.work_id) + suffix);
 }
 
 export function followPersonalWork(work: AssistantWork, reader: Reader) {

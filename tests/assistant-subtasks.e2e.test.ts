@@ -7,21 +7,27 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 const chrome = sharedGoalChrome();
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
-import { OPEN_DETAILS } from "./fixtures/assistant-current-work.js";
 
 const userTexts = (body: ModelWire) => body.messages.filter(message => message.role === "user").map(message => typeof message.content === "string" ? message.content : JSON.stringify(message.content));
 
 // SAI-01/02/04/05/07/11/15: real local HTTP provider, installed SDK, resident Host, native page, original Work/child histories.
 // The model responses are scripted; this is engineering integration evidence, not a real-provider or user acceptance claim.
-for (const place of ["project", "home"] as const) for (const source of ["work", "sdk"] as const) test(`Assistant ${place} ${source} child opens in the shared float, continues its own context, and leaves main input untouched`, { timeout: 120_000 }, async t => {
+for (const place of ["project", "home"] as const) for (const source of ["work", "sdk"] as const) test(`Assistant ${place} ${source} child opens in a conversation tab, continues its own context, and leaves main input untouched`, { timeout: 120_000 }, async t => {
   let parentCalls = 0, childCalls = 0; const bodies: ModelWire[] = [];
-  const followUp = Promise.withResolvers<void>(); t.after(() => followUp.resolve());
+  const followUp = Promise.withResolvers<void>(), last = Promise.withResolvers<void>();
+  t.after(() => { followUp.resolve(); last.resolve(); });
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
     await recordingTextModel(t, home, async body => {
       bodies.push(body);
       const words = userTexts(body).join("\n");
-      if (userTexts(body)[0]?.includes(`CHILD_${source}_59`)) { childCalls++; if (words.includes(`FOLLOW_UP_${source}_59`)) await followUp.promise; return reply(undefined, `Child answer ${childCalls}`); }
+      if (userTexts(body)[0]?.includes(`CHILD_${source}_59`)) {
+        childCalls++;
+        if (words.includes("WAIT_FOR_CHILD_STOP")) await last.promise;
+        if (words.includes(`FOLLOW_UP_${source}_59`)) await followUp.promise;
+        return reply(undefined, `Child answer ${childCalls}`);
+      }
       if (words.includes(`PARENT_${source}_59`) && ++parentCalls === 1) {
         if (source === "work") return reply({ name: "delegate-work", input: { title: "真实子任务 59", brief: `CHILD_${source}_59: reply with one sentence.`, acceptance: "一句话" } });
         const character = JSON.stringify(body.system).match(/molis-child-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/u)?.[0]; assert.ok(character, "real registered child Character is offered");
@@ -55,17 +61,30 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
   assert.ok(childCalls, JSON.stringify(current));
   if (source === "sdk") {
     await browser.waitFor("[...document.querySelectorAll('.assistant-msg--note')].some(node=>node.textContent.includes('Child answer 1'))", 15_000);
+    const report = await browser.evaluate<{ folded: boolean; call: string }>(`(() => {
+      const note = [...document.querySelectorAll('.assistant-msg--note')].find(el => el.textContent.includes('Child answer 1'));
+      const process = note.closest('.assistant-steps');
+      return { folded: Boolean(process && !process.open && !note.checkVisibility()), call: note.closest('[data-mw-step], .assistant-steps')?.getAttribute('data-entry') };
+    })()`);
+    assert.ok(report.folded, "an original subagent report stays available inside the one process summary");
+    const currentRun = (await read()).rounds.at(-1)!;
+    const child = currentRun.activity.find(item => item.verb === "child")!;
+    assert.equal(currentRun.turns.find(turn => turn.text.includes("Child answer 1") && turn.kind === "notice")?.report_for, child.call_id);
+    assert.equal(report.call, currentRun.activity.length === 1 ? "g:work" : "a:" + child.sequence + ":" + child.call_id,
+      "a report belongs to the only step or to its exact child row in a larger process");
     const peer = await browser.evaluate<string[]>("[...document.querySelectorAll('.assistant-msg--note')].map(node=>node.textContent)");
     assert.doesNotMatch(peer.join("\n"), /resume: subagent|board-report|A person added input to subagent/, "SAI-07: parent notices show the original report summary, without model protocol");
   }
   const notices = () => browser.evaluate<{ notices: AssistantNotice[] }>(`fetch(${JSON.stringify(base + "/notices")}).then(r=>r.json())`);
   await notices();
   await browser.evaluate(`fetch(${JSON.stringify(base + "/notices")},{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({work_id:${JSON.stringify(sent.work.work_id)},state:'seen'})}).then(r=>r.json())`);
-  // Read the existing path list after the parent has settled, then use its actual child-name button.
-  await browser.evaluate("window.dispatchEvent(new Event('focus'))");
-  await browser.waitFor("document.querySelector('.assistant-subtask-name')", 15_000);
-  // The work's details (its path, sub-tasks, results and changes) are behind 更多 › 详情 (36A-3).
-  await browser.evaluate(OPEN_DETAILS);
+  const entry = ".assistant-board button.mw-task-line:not([data-board-group])";
+  const ready = async () => {
+    await browser.waitFor("document.querySelector('.assistant-board button.mw-task-line')", 15_000);
+    if (width === 390) await browser.click(".mw-task-glance");
+    await browser.waitFor(`document.querySelector('${entry}')?.offsetWidth > 0`);
+  };
+  await ready();
   await browser.evaluate(`(() => { const input=document.querySelector('[data-assistant-composer] .mw-composer__input');input.value='main draft stays';input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
   if (place === "home" && source === "sdk") {
     // P1-11 / localhost-02: retired SDK subtask /wait long-polling endpoint returns 404; live updates arrive over `/api/events` SSE.
@@ -80,33 +99,34 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     const off = browser.on("Fetch.requestPaused", (event, session) => held.resolve({ requestId: String(event.requestId), session }));
     t.after(off);
     await browser.command("Fetch.enable", { patterns: [{ urlPattern: "*/assets/molis-work-assistant-subtasks.js", requestStage: "Request" }] }, browser.sessionId);
-    await browser.click(".assistant-subtask-name");
+    await browser.click(entry);
     const request = await held.promise;
     await browser.click("[data-assistant-panel-close]");
     await browser.command("Fetch.failRequest", { requestId: request.requestId, errorReason: "ConnectionFailed" }, request.session);
     await browser.command("Fetch.disable", {}, browser.sessionId); off();
     await browser.waitFor("!document.querySelector('script[data-assistant-subtasks]')");
-    assert.equal(await browser.evaluate("!!document.querySelector('[data-work-task-float]')"), false);
+    assert.equal(await browser.evaluate("!!document.querySelector('[data-child-record]')"), false);
     await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open',{detail:{work_id:${JSON.stringify(sent.work.work_id)}}}))`);
-    // The work's details (its path, sub-tasks, results and changes) are behind 更多 › 详情 (36A-3).
-    await browser.evaluate(OPEN_DETAILS);
-    await browser.waitFor("document.querySelector('.assistant-subtask-name')?.getBoundingClientRect().width > 0");
+    await ready();
   }
   const workPath = source === "work" ? base + "/works/" + current!.delegated![0]!.work_id : undefined;
   const draftPath = place === "home" ? workPath : undefined;
   const followUpText = `FOLLOW_UP_${source}_59`;
   const writeDraft = (draft: string) => browser.evaluate<boolean>(`fetch(${JSON.stringify(draftPath + "/draft")},{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({draft:${JSON.stringify(draft)}})}).then(response=>response.ok)`);
   if (draftPath) assert.equal(await writeDraft(followUpText), true);
-  await browser.evaluate("window.__subtaskEntry=document.querySelector('.assistant-subtask-name')");
-  await browser.click(".assistant-subtask-name");
-  try { await browser.waitFor("document.querySelector('[data-work-task-float] .mw-subtask__composer .mw-composer__input')", 15_000); }
-  catch (error) { t.diagnostic(JSON.stringify(await browser.evaluate("({errors:window.__subtaskErrors,bar:!!document.querySelector('[data-work-bar]'),float:document.querySelector('[data-work-task-float]')?.outerHTML.slice(0,1500)})"))); throw error; }
+  await browser.evaluate(`window.__subtaskEntry=document.querySelector('${entry}')`);
+  assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-board button.mw-task-line').length"), 1);
+  await browser.click(entry);
+  try { await browser.waitFor("document.querySelector('[data-child-record] .mw-subtask__composer .mw-composer__input')", 15_000); }
+  catch (error) { t.diagnostic(JSON.stringify(await browser.evaluate("({errors:window.__subtaskErrors,bar:!!document.querySelector('[data-work-bar]'),float:document.querySelector('[data-child-record]')?.outerHTML.slice(0,1500)})"))); throw error; }
   assert.equal(await browser.evaluate("document.querySelectorAll('script[data-assistant-subtasks]').length"), 1, "both native shells load the same shared program once");
-  const childInput = "document.querySelector('[data-work-task-float] .mw-subtask__composer .mw-composer__input')";
+  const childInput = "document.querySelector('[data-child-record] .mw-subtask__composer .mw-composer__input')";
   await browser.waitFor(`${childInput} && !${childInput}.disabled`);
-  // SAI-13: the actual shell/float, not a component fixture, contains both inputs at the supported widths.
+  // SAI-13: the tab keeps both drafts but exposes only the active recipient.
+  assert.deepEqual(await browser.evaluate(`[!!document.querySelector('[data-work-task-float]'), document.querySelector('[data-assistant-composer]').offsetHeight,
+    ${childInput}.offsetWidth > 0, ${childInput}.placeholder.length > 0, document.querySelectorAll('.assistant-records [aria-selected=true]').length]`), [false,0,true,true,1]);
   const layout = await browser.evaluate<{ left: number; right: number; top: number; bottom: number; viewport: number; height: number; theme: string; locale: string }>(`(() => {
-    const rect=document.querySelector('[data-work-task-float]').getBoundingClientRect();
+    const rect=document.querySelector('.assistant-task-record').getBoundingClientRect();
     return {left:rect.left,right:rect.right,top:rect.top,bottom:rect.bottom,viewport:innerWidth,height:innerHeight,theme:document.documentElement.dataset.resolvedTheme,locale:document.documentElement.lang};
   })()`);
   assert.ok(layout.left >= 0 && layout.right <= layout.viewport + 1 && layout.top >= 0 && layout.bottom <= layout.height + 1, JSON.stringify(layout));
@@ -132,40 +152,46 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     const failure = await failedDraft.promise;
     await browser.command("Fetch.failRequest", { requestId: failure.requestId, errorReason: "ConnectionFailed" }, failure.session);
     await browser.command("Fetch.disable", {}, browser.sessionId);
-    const retry = '[data-work-task-float] [data-composer-status-action="retry"]';
+    const retry = '[data-child-record] [data-composer-status-action="retry"]';
     await browser.waitFor(`document.querySelector(${JSON.stringify(retry)})`);
     assert.equal(await browser.evaluate(`${childInput}.value`), followUpText);
     assert.equal(childCalls, before);
     await browser.click(retry);
   }
-  try { await browser.waitFor(`document.querySelector('[data-work-task-float]')?.textContent.includes('FOLLOW_UP_${source}_59')`, 20_000); }
-  catch (error) { t.diagnostic(JSON.stringify({ parentCalls, childCalls, view: await read(), ui: await browser.evaluate("({errors:window.__subtaskErrors,float:document.querySelector('[data-work-task-float]')?.outerHTML})") })); throw error; }
+  try { await browser.waitFor(`document.querySelector('[data-child-record]')?.textContent.includes('FOLLOW_UP_${source}_59')`, 20_000); }
+  catch (error) { t.diagnostic(JSON.stringify({ parentCalls, childCalls, view: await read(), ui: await browser.evaluate("({errors:window.__subtaskErrors,float:document.querySelector('[data-child-record]')?.outerHTML})") })); throw error; }
   for (const end = Date.now() + 20_000; childCalls === before && Date.now() < end;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.equal(childCalls, before + 1);
   assert.ok(bodies.some(body => userTexts(body).some(text => text.includes(`FOLLOW_UP_${source}_59`))));
   if (draftPath) assert.equal((await browser.evaluate<AssistantWorkView>(`fetch(${JSON.stringify(draftPath)}).then(response=>response.json())`)).work.draft, "a newer draft from another page");
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "main draft stays");
   await browser.evaluate("window.dispatchEvent(new Event('focus'))");
-  try { await browser.waitFor("!window.__subtaskEntry.isConnected", 15_000); }
+  try { await browser.waitFor("document.querySelector('.assistant-task-record [data-subtask-action=stop]') && document.querySelector('.assistant-board [aria-current=true]')?.dataset.task === window.__subtaskEntry.dataset.task", 15_000); }
   catch (error) { t.diagnostic(JSON.stringify({ before, parentCalls, childCalls, original: current, now: await read(), ui: await browser.evaluate("({hidden:document.hidden,entry:window.__subtaskEntry.outerHTML,path:document.querySelector('[data-assistant-side-path]')?.textContent,errors:window.__subtaskErrors})") })); throw error; }
   await browser.evaluate(`${childInput}.focus()`);
   await browser.command("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
   await browser.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, browser.sessionId);
-  await browser.waitFor("!document.querySelector('[data-work-task-float]')");
-  await browser.waitFor("document.activeElement===document.getElementById(window.__subtaskEntry.id)");
-  assert.notEqual(await browser.evaluate("document.activeElement===window.__subtaskEntry"), true, "focus returns to the same logical entry after its actual state refresh");
+  await browser.waitFor("!document.querySelector('[data-child-record]')");
+  await browser.waitFor("document.activeElement?.dataset.task===window.__subtaskEntry.dataset.task");
+  assert.equal(await browser.evaluate("document.activeElement===window.__subtaskEntry"), true, "the live row and its focus survive a refresh");
+  assert.equal(await browser.evaluate("!!document.querySelector('.assistant-task-record [data-subtask-action], .assistant-task-record [data-subtask-message],.assistant-task-input textarea')"), false, "closed tabs retain reading and draft references, never hidden original actions or content");
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] .mw-composer__input').value"), "main draft stays");
   // A result still being read in the open parent is correctly marked seen. Close it before this new reply arrives.
-  await browser.click(".assistant-subtask-name"); await browser.waitFor(childInput);
-  await browser.click("[data-work-task-float] [data-subtask-close]");
-  await browser.waitFor("!document.querySelector('[data-work-task-float]') && document.activeElement===document.getElementById(window.__subtaskEntry.id)");
-  await browser.click(".assistant-subtask-name"); await browser.waitFor(childInput);
+  await browser.click(entry); await browser.waitFor(childInput);
+  await browser.click(".assistant-records [data-current] [data-record-close]");
+  await browser.waitFor("!document.querySelector('[data-child-record]') && document.activeElement?.dataset.task===window.__subtaskEntry.dataset.task");
+  await browser.click(entry); await browser.waitFor(childInput);
+  // CUI-22 replaces the former floating card. Choose the conversation explicitly
+  // before typing there; the child remains open, with its separate draft.
+  await browser.click(".assistant-records .mw-record-tab:first-child [role=tab]");
   await browser.click("[data-assistant-composer] .mw-composer__input");
-  // WLN-36 (36A-3): the task's card stands in the info column's place and the conversation beside it does not change, in a
-  // project as on Home; it is put away by its own key.
-  assert.equal(await browser.evaluate("document.activeElement===document.querySelector('[data-assistant-composer] .mw-composer__input')"), true, "choosing the main input preserves its focus; both conversations stay open");
-  assert.equal(await browser.evaluate("!!document.querySelector('[data-work-task-float]')"), true, "the card stays beside the conversation");
-  await browser.click("[data-work-task-float] [data-subtask-close]"); await browser.waitFor("!document.querySelector('[data-work-task-float]')");
+  assert.equal(await browser.evaluate("document.activeElement===document.querySelector('[data-assistant-composer] .mw-composer__input')"), true);
+  assert.equal(await browser.evaluate("document.activeElement.value"), "main draft stays");
+  assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-records [role=tab]').length"), width === 390 ? 3 : 2);
+  await browser.click(".assistant-records .mw-record-tab:last-child [role=tab]");
+  await browser.waitFor(childInput);
+  await browser.click(".assistant-records [data-current] [data-record-close]");
+  await browser.waitFor("!document.querySelector('[data-child-record]')");
   await browser.click("[data-assistant-panel-close]");
   assert.equal(await browser.evaluate("document.querySelector('[data-assistant-panel]').hidden"), true, "minimize closes the parent before the reply arrives");
   followUp.resolve();
@@ -175,28 +201,71 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     if (updates.length) break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
-  assert.equal(updates.length, 1, "a closed child float still leaves the new result at the parent entry");
+  assert.equal(updates.length, 1, "a closed task tab still leaves the new result at the parent entry");
   assert.ok("key" in updates[0]!.text && updates[0]!.text.key === "workbench.assistant-notice.subtask-result");
   assert.equal((await read()).rounds.length, source === "work" ? 2 : 1, "result observation never restarts the parent");
   await browser.evaluate(`fetch(${JSON.stringify(base + "/notices")},{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({notice_id:${JSON.stringify(updates[0]!.notice_id)},state:'seen'})}).then(r=>r.json())`);
   assert.equal((await notices()).notices.filter(one => one.work_id === sent.work.work_id && one.kind === "result").length, 0, "original result replay preserves the read state");
+  if (place === "project" && workPath) {
+    // Lose both the actual stop response and the automatic check. An explicit
+    // check after reopening the child must address the same request exactly once.
+    await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open',{detail:{work_id:${JSON.stringify(sent.work.work_id)}}}))`);
+    await ready();
+    await browser.click(entry);
+    await browser.waitFor(`${childInput} && !${childInput}.disabled`);
+    await browser.evaluate(`(() => { const input=${childInput};input.value='WAIT_FOR_CHILD_STOP';input.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await browser.click("[data-child-record] .assistant-task-input [data-composer-send]");
+    const stop = "[data-child-record] [data-subtask-action=stop]", check = "[data-child-record] [data-subtask-check]";
+    await browser.waitFor(`document.querySelector('${stop}') && document.querySelector('[data-child-record]').textContent.includes('WAIT_FOR_CHILD_STOP')`);
+    const originalRounds = (await read()).rounds.map(round => round.run_id), originalCalls = parentCalls;
+    const control = await sendBarrier(browser, [{ urlPattern: `*${workPath}/control`, requestStage: "Response" }]);
+    try {
+      await browser.click(stop);
+      const first = await control.next(), command = JSON.parse(first.request.postData!);
+      assert.equal(command.kind, "stop");
+      assert.ok(command.request_id);
+      assert.equal(command.subtask.work_id, current!.delegated![0]!.work_id);
+      await control.drop(first);
+      const auto = await control.next();
+      const original = { kind: "check-stop", request_id: command.request_id };
+      assert.deepEqual(JSON.parse(auto.request.postData!), original);
+      await control.drop(auto);
+      await browser.waitFor(`document.querySelector('${check}')`);
+      await browser.click(".assistant-records [data-current] [data-record-close]");
+      await browser.waitFor("!document.querySelector('[data-child-record]')");
+      await browser.click(entry);
+      await browser.waitFor(`document.querySelector('${check}')`);
+      await browser.click(check);
+      const manual = await control.next();
+      assert.deepEqual(JSON.parse(manual.request.postData!), original);
+      assert.equal(manual.responseStatusCode, 200);
+      await control.release(manual);
+      await browser.waitFor(`!document.querySelector('${check}') && document.querySelector('[data-child-record] [data-subtask-action=continue]')`);
+      assert.equal((await read()).delegated![0]!.state, "stopped");
+      const receipt = await browser.evaluate<{ state: string; result: { outcome: string; work: { state: string } } }>(
+        `fetch(${JSON.stringify(workPath + "/subtask/requests/")}+${JSON.stringify(command.request_id)}).then(r=>r.json())`);
+      assert.equal(receipt.state, "applied");
+      assert.equal(receipt.result.outcome, "stopped");
+      assert.equal(receipt.result.work.state, "stopped");
+      assert.equal(parentCalls, originalCalls, "checking the original stop does not invoke the parent again");
+      assert.deepEqual((await read()).rounds.map(round => round.run_id), originalRounds);
+    } finally { last.resolve(); await control.close(); }
+  }
   if (place === "home" && source === "sdk") {
-    // B59-FIX-01/02: a close before the first budget POST leaves the same action usable on the actual Home float.
+    // B59-FIX-01/02: a close before the first budget POST leaves the same action usable on the Home tab.
     await browser.evaluate("document.dispatchEvent(new CustomEvent('molis:assistant-open',{detail:{work_id:" + JSON.stringify(sent.work.work_id) + "}}))");
-    await browser.waitFor("document.querySelector('.assistant-subtask-name')");
-    // The work's details (its path, sub-tasks, results and changes) are behind 更多 › 详情 (36A-3).
-    await browser.evaluate(OPEN_DETAILS);
-    const extend = "[data-work-task-float] [data-subtask-action=extend-budget]";
-    await browser.click(".assistant-subtask-name");
+    await ready();
+    const extend = "[data-child-record] [data-subtask-action=extend-budget]";
+    await browser.click(entry);
     await browser.waitFor("document.querySelector(" + JSON.stringify(extend) + ") && " + childInput + ".disabled");
     const held = await holdSubtaskDraft(browser, "extend-budget");
     try {
       await browser.click(extend);
       await held.wait();
-      await browser.click("[data-work-task-float] [data-subtask-close]");
-      await browser.waitFor("!document.querySelector('[data-work-task-float]')");
+      await browser.click(".assistant-records [data-current] [data-record-close]");
+      await browser.waitFor("!document.querySelector('[data-child-record]')");
     } finally { await held.release(); }
-    await browser.click(".assistant-subtask-name");
+    await browser.click(entry);
     await browser.waitFor("document.querySelector(" + JSON.stringify(extend + ":not(:disabled)") + ")");
     assert.equal(held.posts(), 0, "closing during draft CAS prevents the intercepted request");
     assert.equal(childCalls, 2);
@@ -208,8 +277,10 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     const beforeRetry = (await read()).sdk_subtasks;
     assert.ok(beforeRetry && "children" in beforeRetry && beforeRetry.children[0]?.budget?.max_attempts === 5);
     await browser.evaluate("(() => { const input=" + childInput + ";input.value='SAI_THIRD_ASSISTANT';input.dispatchEvent(new Event('input',{bubbles:true})); })()");
-    await browser.click("[data-work-task-float] [data-composer-send]");
-    await browser.waitFor("document.querySelector('[data-work-task-float]')?.textContent.includes('Child answer 3')");
+    const send = "[data-child-record] .assistant-task-input [data-composer-send]";
+    assert.deepEqual(await browser.evaluate(`[...document.querySelectorAll('[data-child-record] [data-composer-send]')].filter(node=>node.offsetWidth).map(node=>node.matches('${send}'))`), [true]);
+    await browser.click(send);
+    await browser.waitFor("document.querySelector('[data-child-record]')?.textContent.includes('Child answer 3')");
     assert.equal(childCalls, 3);
     assert.ok(bodies.some(body => userTexts(body).join("\n").includes("SAI_THIRD_ASSISTANT") && JSON.stringify(body.messages).includes("Child answer 2")));
     const afterRetry = await read(), children = afterRetry.sdk_subtasks;
@@ -219,4 +290,83 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     assert.notEqual(children.children[0]?.child_run?.run_id, beforeRetry.children[0]!.child_run!.run_id);
     assert.equal(afterRetry.rounds.length, 1);
   }
+});
+
+test("CUI-21/22: a child question reaches the original card, one answer, one return, one take-back", { timeout: 120_000 }, async t => {
+  let parent = 0, child = 0;
+  const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, prepareHome: async home => {
+    await recordingTextModel(t, home, async body => {
+      const first = userTexts(body)[0] ?? "";
+      if (first.includes("QUESTION_DURATION")) {
+        if (++child === 1) return reply({ name: "ask-user", input: { why: "确认时长", questions: [{ id: "minutes", type: "number", prompt: "活动几分钟？", min: 15, max: 120, integer: true }] } });
+        return reply(undefined, "活动为 45 分钟。");
+      }
+      if (first.includes("ASSIGN_DURATION") && ++parent === 1) return reply({ name: "delegate-work", input: { title: "核对活动时长", brief: "QUESTION_DURATION", acceptance: "明确活动时长。" } });
+      return reply(undefined, "收到。");
+    });
+  } });
+  if (!browser) return;
+  const { waitFor, click, evaluate, command, sessionId } = browser;
+  await command("Emulation.setDeviceMetricsOverride", { width: 1440, height: 960, deviceScaleFactor: 1, mobile: false }, sessionId);
+  await browser.navigate(() => command("Page.navigate", { url: browser.origin + "/", }, sessionId));
+  await waitFor("document.querySelector('[data-assistant-composer] textarea')");
+  const result = await evaluate<AssistantSendResult>(`fetch("/api/assistant/send",{method:"POST",headers:molisWorkControlHeaders(),body:JSON.stringify({
+    text:"ASSIGN_DURATION", scope:${JSON.stringify(PERSONAL_SPACE_PROJECT_ID)},request_id:crypto.randomUUID()
+  })}).then(r=>r.json())`);
+  assert.ok(result.work);
+  const path = "/api/assistant/works/" + result.work.work_id;
+  const read = () => evaluate<AssistantWorkView>(`fetch("${path}").then(r=>r.json())`);
+  await evaluate(`document.dispatchEvent(new CustomEvent("molis:assistant-open",{detail:{work_id:"${result.work.work_id}"}}))`);
+  for (const end = Date.now() + 30_000; Date.now() < end;) {
+    const view = await read();
+    if (child && view.work.state === "completed") break;
+    for (const review of view.reviews) await evaluate(`fetch("${path}/reviews/${review.review_id}",{method:'POST',headers:molisWorkControlHeaders(),body:JSON.stringify({decision:'approve',version:${JSON.stringify(review.version)}})}).then(r=>r.json())`);
+    await new Promise(resolve => setTimeout(resolve, 100));
+  }
+  assert.equal(child, 1);
+  const row = ".assistant-board button[data-task][data-state=waiting]";
+  const form = ".assistant-task-record [data-subtask-owner-mounted]";
+  const answer = form + ' [data-ix-action=answer]';
+  const input = form + ' input:not([type=hidden])';
+  const ui = () => evaluate(`[...document.querySelectorAll(".assistant-board,.assistant-task-record,.assistant-record-message")].map(node=>[node.innerText,node.querySelector('[data-state]')?.dataset.state])`);
+  try {
+    await waitFor(`document.querySelector("${row}")?.offsetWidth`);
+    await evaluate(`window.originRow = document.querySelector("${row}")`);
+    await click(row);
+    await waitFor(`document.querySelector("${input}")?.offsetHeight`);
+    assert.equal(await evaluate(`document.querySelectorAll("${answer}").length`), 1);
+    // innerText also includes the clipped, accessible fieldset legend. Check both roles and the rendered size.
+    assert.deepEqual(await evaluate(`(() => {
+      const record = document.querySelector(".assistant-task-record");
+      const legend = record.querySelector("[data-ix-fields] > legend");
+      const box = legend.getBoundingClientRect();
+      const clipped = box.width <= 1 && box.height <= 1 && getComputedStyle(legend).clip !== "auto";
+      const title = record.querySelector("[data-ix-question] h3");
+      return [title.innerText, title.offsetWidth > 1, legend.innerText, clipped,
+        record.innerText.split("确认时长").length - 1 - Number(clipped)];
+    })()`), ["确认时长", true, "确认时长", true, 1], "one visible heading and a named fieldset for screen readers");
+    assert.equal(await evaluate(`document.activeElement?.matches("${input}")`), true, "focus goes to the unanswered field on the original card");
+    await waitFor("document.querySelector('.assistant-task-input [data-composer-send]')?.offsetWidth");
+    assert.deepEqual(await evaluate(`[
+      document.querySelector(".assistant-task-input .mw-composer__status")?.innerText ?? "",
+      document.querySelector(".assistant-task-input [data-composer-send]").innerText.trim()
+    ]`), ["", "补充"], "waiting for an answer is not executing; the composer still sends supplements");
+    assert.equal(child, 1, "opening a pending task must not call a model");
+    await click(input);
+    await command("Input.insertText", { text: "45" }, sessionId);
+    await evaluate(`(() => {const button=document.querySelector("${answer}");button.focus();button.click();button.click()})()`);
+    await waitFor(`!document.querySelector("${answer}") && document.querySelector(".assistant-task-record").innerText.includes("活动为 45 分钟")`, 20_000);
+    assert.equal(child, 2);
+    await waitFor("document.querySelector('.assistant-board [data-task][data-state=done]')");
+    assert.equal(await evaluate("document.activeElement.matches('[data-subtask-thread]')"), true, "the submitted question yields focus to its own thread");
+    for (const type of ["rawKeyDown", "keyUp"]) await command("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 }, sessionId);
+    await waitFor("document.activeElement === window.originRow");
+    await evaluate("window.originRow.click()");
+    const take = "[data-subtask-action=take-back]";
+    await waitFor(`document.querySelector("${take}:not(:disabled)")`);
+    await evaluate(`(() => {const button=document.querySelector("${take}");button.click();button.click()})()`);
+    await waitFor(`!document.querySelector("${take}")`);
+    assert.equal((await read()).delegated![0]!.taken_back, true);
+    assert.equal(child, 2);
+  } catch (error) { t.diagnostic(JSON.stringify({ parent, child, ui: await ui() })); throw error; }
 });

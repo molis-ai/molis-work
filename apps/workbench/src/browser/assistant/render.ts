@@ -148,17 +148,7 @@ export function createRender({
       if (!earlier) {
         earlier = el("button", "mw-btn mw-btn--ghost", readText("workbench.assistant-island.earlier-rounds"));
         earlier.type = "button"; earlier.dataset.earlierRounds = "";
-        earlier.onclick = async () => {
-          const id = session.curId!, before = session.view!.earlier_rounds;
-          earlier!.disabled = true;
-          try {
-            const page = await api("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before!));
-            if (session.curId !== id || session.view?.earlier_rounds !== before) return;
-            session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
-            render();
-          } catch (error) { if (session.curId === id) showError(error); }
-          finally { earlier!.disabled = false; }
-        };
+        earlier.onclick = () => earlierPage();
       }
       put(earlier);
     } else earlier?.remove();
@@ -251,6 +241,20 @@ export function createRender({
     heading.paintJump();
   };
 
+  const earlierPage = async () => {
+    const before = session.view?.earlier_rounds, work = session.view?.work;
+    const earlier = thread.querySelector<HTMLButtonElement>("[data-earlier-rounds]");
+    if (!work || !before || !earlier || earlier.disabled) return;
+    earlier.disabled = true;
+    const { work_id: id } = work;
+    try {
+      const page = await api("/works/" + encodeURIComponent(id) + "/rounds?before=" + encodeURIComponent(before));
+      if (session.curId !== id || session.view?.earlier_rounds !== before) return;
+      session.view = { ...session.view!, rounds: [...page.rounds, ...session.view!.rounds].sort((a, b) => a.started_at.localeCompare(b.started_at)), earlier_rounds: page.earlier_rounds };
+      render();
+    } catch (error) { if (session.curId === id) showError(error); }
+    finally { earlier.disabled = false; }
+  };
   const clearObjects = () => conversationObjects?.clear();
   const updateObjects = () => { void conversationObjects?.update(false); };
 
@@ -267,5 +271,5 @@ export function createRender({
     if (conversation.nearBottom()) conversation.scrollOwner()?.pin();
     else if (!session.unseen) { session.unseen = true; heading.paintJump(); }
   };
-  return { render, renderLive, clearObjects, updateObjects };
+  return { render, renderLive, earlierPage, clearObjects, updateObjects };
 }

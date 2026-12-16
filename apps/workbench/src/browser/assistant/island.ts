@@ -1,3 +1,4 @@
+import { workRoute } from "./work-stream.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -28,7 +29,9 @@ import { el, createPresentation, measureDock } from "./stage.js";
 import { createStarters } from "./starters.js";
 import { createStepRow } from "./step-row.js";
 import { createStrip } from "./strip.js";
-import { createSubtaskEntry } from "./subtask-entry.js";
+import { createSubtaskEntry, type AssistantTaskPage } from "./subtask-entry.js";
+import { taskBoard } from "./task-board.js";
+import { taskRecords } from "./task-records.js";
 import { createSummary } from "./summary.js";
 import { createThreadReply } from "./thread-reply.js";
 import type {
@@ -74,7 +77,7 @@ export function createAssistant(host: Host) {
   const scoped = (name: string) => "molis.assistant." + name + (session.project ? ":" + session.project.id : "") + (session.currentWorkItem ? ":item:" + session.currentWorkItem.id : "");
   session.curId = store.get(scoped("current"));
 
-  const api: Api = (path,method,body,route=host.route("/api/assistant"+path),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
+  const api: Api = (path,method,body,route=host.route("/api/assistant"+path),signal)=>molisWorkRequest(route,{method:method||"GET",signal,
     ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
     fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
   const receipts = createReceipts({
@@ -89,11 +92,12 @@ export function createAssistant(host: Host) {
   const SUB_RING: Record<string, string> = { completed: "round-ended", "reconcile-required": "verify", cancelled: "stopped", "awaiting-input": "answer", "awaiting-review": "approval", compacting: "running", pausing: "paused" }; // a sub-agent's states the ring has no name for, as the ring's (one that waits for the person, in amber)
   const scopeLabel = (scope: AssistantWork["scope"], title?: string) => !scope ? "" : scope.project_id === personalSpaceId ? readText("workbench.assistant-island.personal")
     : title || (session.project && scope.project_id === session.project.id ? (session.project.title || readText("workbench.assistant-island.project")) : readText("workbench.assistant-island.another-project"));
-  const getWork = () => session.works.find((work) => work.work_id === session.curId) || (session.view && session.view.work.work_id === session.curId ? session.view.work : null);
+  const getWork = () => session.view?.work.work_id === session.curId ? session.view.work
+    : session.works.find((work) => work.work_id === session.curId) ?? null;
 
   const isLive = (state: string) => state === "running" || state === "waiting-input" || state === "waiting-review" || state === "paused";
   let seeWorksAgain: (() => void) | undefined;
-  const setPanel = (open: boolean) => { if (!open) { reading.remember(); subtasks.closeSubtask(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
+  const setPanel = (open: boolean) => { if (!open) { records.reset(); reading.remember(); display.presentation?.set(false); if (display.discussionMode) globalThis.molisWorkDiscussion?.leaveBottom?.(); } if (panel && panel.hidden === open) { panel.hidden = !open; if (open) { if (display.discussionMode) void globalThis.molisWorkDiscussion?.openInBottom?.(display.discussionThreadId); else { notifications.seeOpenWork(); seeWorksAgain?.(); } } } };
   /* ─── Where the next Send goes: the composer's receiver tag, its controls and the placeholder ─── */
   const paintAim = (sync = true) => {
     if (display.discussionMode) { input.readOnly = false; input.placeholder = readText("workbench.discussion.write-placeholder"); if (sync) composer.syncComposer(); return; }
@@ -121,7 +125,7 @@ export function createAssistant(host: Host) {
   // `about`: the event the conversation is about. A work that is the conversation about an opened event is shown as that event's.
   const showWork = async (id: string | null, about: string | null = null) => {
     if (id && !about) about = session.eventTabs.find((one) => heading.aboutEvent(one.subject)?.work_id === id)?.key || null;
-    reading.leave(); conversation.reset();
+    records.reset(); reading.leave(); conversation.reset();
     session.curEvent = about; session.curId = id; remember(); session.problem = null; session.view = null; targeting.pendingChar = undefined;
     follower.stop();
     if (!layout.spacious()) display.drawerOpen = false;
@@ -225,10 +229,16 @@ export function createAssistant(host: Host) {
   offline.append(retry);
   const follower = followWork({
     thread, route: host.route, session, get: getWork, live: isLive, failed: showError,
-    snapshot() { void choices.ensureExecutors(); renderer.render(); },
+    snapshot() { void choices.ensureExecutors(); renderer.render(); records.render(); board.draw(); },
     changed: (...args) => renderer.renderLive(...args),
-    board: state => { session.board = state; },
-    subtasks() { const work = session.view?.work ?? null; pathPanel.renderPath(work); info.paintSum(); info.paintSideDot(work); },
+    board: state => {
+      session.board = state;
+      if (!state) records.reset();
+      layout.paintLayout(); records.render(); board.draw();
+      const work = session.view?.work;
+      if (state && work) { pathPanel.renderAttention(work); pathPanel.renderPath(work); info.paintSideDot(work); }
+    },
+    subtasks() { records.render(); board.draw(); const work = session.view?.work ?? null; pathPanel.renderPath(work); info.paintSum(); info.paintSideDot(work); },
     offline(lost) { if (lost) thread.append(offline); else offline.remove(); },
     removed(id) {
       if (id !== session.curId) return;
@@ -267,6 +277,7 @@ export function createAssistant(host: Host) {
   });
   const permissions = createPermissions({ readText, reload, getWork, session, choices, island });
   const layout = createLayout({
+    changed: () => board.draw(), signal: lifetime.signal,
     paintStrip: (...args) => stripPanel.paintStrip(...args),
     syncComposer: (...args) => composer.syncComposer(...args), side, sideToggle, display, island, panel,
   });
@@ -274,20 +285,41 @@ export function createAssistant(host: Host) {
   const kit = createSideKit({ island, host, showObject: (...args) => conversation.showObject(...args), store, session });
   const reviews = createReview({ kit, bindReviewCode: (...args) => conversation.bindReviewCode(...args) });
   const conversation = createConversation({
-    paintJump: (...args) => heading.paintJump(...args),
+    paintJump(state) { reading.align(state); heading.paintJump(); },
     reaskQuestion: (...args) => sender.reaskQuestion(...args), showError, reviews, adoptView, poll,
     render: (...args) => renderer.render(...args), reload, input, showWorkError, connection, api, readText,
     redoWithSkills: (...args) => sender.redoWithSkills(...args), when, getWork, host, receipts, thread, kit,
     session,
   });
   const reading = readingPlaces(thread, panel, session, scoped, conversation.scrollOwner, lifetime.signal);
-  const subtasks = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError });
+  const page: AssistantTaskPage = {
+    root: el("section", "assistant-task-record"), input: el("div", "assistant-task-input"),
+    back: () => records.back(), close: () => records.close(), activityLine: kit.activityLine,
+    openSession(open, title, project) {
+      if (host.openBeside && session.project?.id === project) {
+        if (!layout.spacious()) setPanel(false);
+        host.openBeside(open.surface, open.id, title);
+      } else conversation.openOnItsPage(open, title, project);
+    },
+  };
+  page.root.hidden = true;
+  thread.after(page.root); compose.after(page.input);
+  const inPartition = (id: string, path: string) => workRoute(id, session, host.route, path);
+  const children = createSubtaskEntry({ readText, side, reviews, permissions, island, host, showError, page,
+    base() { const work = getWork(); return work ? inPartition(work.scope.project_id, "/api/assistant") : host.route("/api/assistant"); } });
   const stripPanel = createStrip({
     handback, kit, readText, when, conversation, thread, island, getWork, display, session, isLive, panel, layout,
     WAITING, stateLabel, ringState,
   });
+  const records = taskRecords({
+    island, panel, thread, say: readText, signal: lifetime.signal, session, host, workKind: WORK_KIND, subtasks: children, jump: stripPanel.jumpTo,
+    release: reading.read, earlier: () => renderer.earlierPage(), paint: () => board.draw(),
+    show() { setPanel(true); if (!layout.spacious()) { display.drawerOpen = false; layout.paintLayout(); } },
+  });
+  const board = taskBoard({ island, panel, thread, side, host, session, layout, records, say: readText, retry: follower.retry, signal: lifetime.signal });
+  const subtasks = { ...children, openSubtask: records.openChild };
   const pathPanel = createSidePath({
-    readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, isLive, poll, subtasks, subtaskPhaseLabel,
+    readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel,
     reload, session, api, adoptView, host, kit, WAITING, stripPanel,
   });
   const results = createSummary({
@@ -437,15 +469,15 @@ export function createAssistant(host: Host) {
   if (panel && "MutationObserver" in window) {
     const observer = new MutationObserver(() => {
     if (!panel.hidden && !layout.spacious()) display.drawerOpen = false;
-    layout.paintLayout();
-    // What goes with the next message stands over the input while the conversation is open: drawn as it opens, not at the next
-    // focus, or the first press in the conversation would push its head out from under the pointer.
-    materials.paintMats();
+    layout.paintLayout(); board.draw(); materials.paintMats();
     if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
     else { reading.show(); void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
     });
     observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     watchers.push(observer);
+    const column = new MutationObserver(() => board.draw());
+    column.observe(side, { attributes: true, attributeFilter: ["data-info"] });
+    watchers.push(column);
   }
   // The list of works is a dropdown under the conversation's head: a click anywhere else in the panel puts it away.
   panel?.addEventListener("pointerdown", (event) => {

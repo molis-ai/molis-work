@@ -8,9 +8,27 @@ type Position = { top: number; state: ScrollFollower["state"] };
 export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: Session, scoped: (name: string) => string,
   follow: () => ScrollFollower | undefined, signal: AbortSignal) {
   let key = "", restore: Position | undefined, frame = 0;
+  // A short transcript is bottom-aligned. Merely releasing scrollTop still lets the spare space
+  // above the first sentence disappear when a reply arrives. Preserve it once, at hand-off.
+  const align = (state: ScrollFollower["state"]) => {
+    if (state === "following") {
+      thread.style.removeProperty("--reading-lead");
+      panel.style.removeProperty("--reading-extent");
+      return;
+    }
+    if (!key || panel.hidden || panel.dataset.record || panel.hasAttribute("data-max")) return;
+    // Measure once against the actual containing block. The dock can change height while
+    // the person is reading, and switches between absolute and fixed placement on resize.
+    const extent = panel.offsetHeight + parseFloat(getComputedStyle(panel).bottom);
+    const lead = !thread.scrollTop && thread.scrollHeight <= thread.clientHeight
+      ? parseFloat(getComputedStyle(thread, "::before").marginTop) : 0;
+    if (lead > 0) thread.style.setProperty("--reading-lead", lead + "px");
+    // Long transcripts have no spare space, but the first/last board can still resize the sheet.
+    if (extent > 0) panel.style.setProperty("--reading-extent", extent + "px");
+  };
   const remember = () => {
     const owner = follow();
-    if (!key || !owner || restore || panel.hidden) return;
+    if (!key || !owner || restore || panel.hidden || panel.dataset.record) return;
     const state = owner.state;
     try {
       if (state === "following") sessionStorage.removeItem(key);
@@ -86,5 +104,5 @@ export function readingPlaces(thread: HTMLElement, panel: HTMLElement, session: 
     if (summary || event.target.closest(".assistant-msg-more, .assistant-code-more, .assistant-attachment, [data-assistant-object]")) read();
   }, { signal, capture: true });
   signal.addEventListener("abort", leave, { once: true });
-  return { leave, show, remember, read };
+  return { leave, show, remember, read, align };
 }

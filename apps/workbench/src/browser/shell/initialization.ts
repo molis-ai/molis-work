@@ -514,6 +514,7 @@ export function mountShell(ui: ShellUi) {
     lineCard: workLine ? (slot, card) => workLine.card(slot, card as Parameters<typeof workLine.card>[1]) : undefined,
     lineConversation: (now) => workLine?.conversation(now),
     lineAttention: () => workLine?.conversation({ unread: false }),
+    openBeside: (plugin, id, title) => page.tabWorkspace?.openBeside(plugin, id, title),
     openItem: (plugin, id, title) => page.tabWorkspace?.openItem(plugin, id, title),
     pluginTitle: (plugin) => page.tabWorkspace?.pluginTitle(plugin)!,
     project: { id: project.project_id, title: project.display_name },

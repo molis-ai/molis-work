@@ -1,4 +1,5 @@
-import type { ComposerDraftAdapter } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { ComposerDraftAdapter, InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { Host, Session, Api, Store } from "./types.js";
 
 type Change = { value: string | null; typedBase?: string; expected?: string };
@@ -10,6 +11,25 @@ export interface Draft extends Omit<ComposerDraftAdapter, "write"> {
   settle?(revision: number): Promise<void>;
 }
 export interface Flight { text: string; mount: string | null }
+
+type SavedQuestion = Pick<AssistantWork, "draft" | "draft_revision">;
+
+/** A card and its composer fill edit the same answers. Start the first save
+ * synchronously for page flush and keep later edits in submission order. */
+export function questionDraft(path: string, target: { run_id: string; pending_id: string; pending_revision?: number }, post: (path: string, body: unknown) => Promise<SavedQuestion>) {
+  let writing: Promise<SavedQuestion> | undefined;
+  return {
+    write(values: InteractionValues, draft_revision?: number) {
+      const save = () => post(path + "/question-draft", { ...target, values, draft_revision });
+      const next = writing ? writing.then(save, save) : save();
+      writing = next;
+      const done = () => { if (writing === next) writing = undefined; };
+      void next.then(done, done);
+      return next;
+    },
+    pending: () => writing,
+  };
+}
 
 interface Options {
   newDraftKey: () => string;

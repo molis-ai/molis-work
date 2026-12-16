@@ -25,7 +25,17 @@ export function placer(parent: Element) {
   let last: Element | null = null;
   return <T extends Element>(child: T) => {
     const want = last ? last.nextElementSibling : parent.firstElementChild;
-    if (want !== child) parent.insertBefore(child, want);
+    if (want !== child) {
+      // Reordering a live row with insertBefore detaches its focused control
+      // and restarts its animation. Use a state-preserving move where available.
+      const target = parent as Element & { moveBefore?(node: Node, before: Node | null): void };
+      if (target.moveBefore && child.parentElement === parent) target.moveBefore(child, want);
+      else {
+        const focus = document.activeElement;
+        parent.insertBefore(child, want);
+        if (focus instanceof HTMLElement && child.contains(focus) && document.activeElement === document.body) focus.focus({ preventScroll: true });
+      }
+    }
     last = child;
     return child;
   };

@@ -1,3 +1,4 @@
+import { represented } from "./board-lines.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { renderAssistantSavedText as savedAssistantText } from "../../assistant-text-html.js";
 import type { createSideKit } from "./side-kit.js";
@@ -14,7 +15,6 @@ interface Options {
   nextRow: HTMLElement | null;
   ringState: (state: string) => string;
   stateLabel: (state: string) => string;
-  isLive: (state: string) => boolean;
   poll: () => void;
   subtasks: ReturnType<typeof createSubtaskEntry>;
   subtaskPhaseLabel: (state: string) => string;
@@ -29,7 +29,7 @@ interface Options {
 }
 
 export function createSidePath({
-  readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, isLive, poll, subtasks, subtaskPhaseLabel,
+  readText, blocks, switchTo, thread, nextRow, ringState, stateLabel, poll, subtasks, subtaskPhaseLabel,
   reload, session, api, adoptView, host, kit, WAITING, stripPanel,
 }: Options) {
   /* 还等你处理: everything in this work that waits on the person besides the conversation's own cards, each with its button. */
@@ -37,7 +37,7 @@ export function createSidePath({
     const node = blocks.attention;
     if (!node) return;
     const objects = work && session.view!.objects ? session.view!.objects.filter((o) => o.state !== "current") : [];
-    const children = work && session.view!.delegated ? session.view!.delegated.filter((child) => WAITING.has(child.state) && !child.taken_back) : [];
+    const children = work && session.view!.delegated ? session.view!.delegated.filter((child) => WAITING.has(child.state) && !child.taken_back && !represented(session, child.work_id)) : [];
     const suggestions = work && session.view!.memory_candidates ? session.view!.memory_candidates : [];
     const suggestionsUnavailable = Boolean(work && session.view!.memory_candidates === null);
     const signature = JSON.stringify([work && work.work_id, objects.map((o) => [o.subject.id, o.state, o.title, o.current_revision]), children.map((c) => [c.work_id, c.state, c.title]), suggestionsUnavailable, suggestions.map((c) => c.candidate_id)]);
@@ -71,10 +71,11 @@ export function createSidePath({
     if (!node) return;
     const objects = work && session.view!.objects ? session.view!.objects : [];
     const parent = work && work.delegated_by ? work.delegated_by : null;
-    const children = work && session.view!.delegated ? session.view!.delegated : [];
+    const children = work && session.view!.delegated ? session.view!.delegated.filter(child => !represented(session, child.work_id)) : [];
     const sdk = work && session.view!.sdk_subtasks;
+    const separate = sdk?.children?.filter(child => !represented(session, work!.work_id, child.parent_run.run_id, child.subagent_id));
     const scheduled = work && session.view!.scheduled ? session.view!.scheduled : [];
-    const signature = JSON.stringify([work && work.work_id, work && work.executor, work && work.origin, parent, children, sdk,
+    const signature = JSON.stringify([work && work.work_id, work && work.executor, work && work.origin, parent, children, sdk?.error, separate,
       objects.filter((o) => o.relation === "origin" || o.relation === "session").map((o) => [o.relation, o.subject.id, o.state, o.title, o.current_revision]),
       scheduled.map((f) => [f.followup_id, f.next_at, f.enabled, f.last]), work && session.view!.schedule_survives_close, kit.latestSteps(work), stripPanel.waitsOn(work), work && work.ask_each_step]);
     if (node.dataset.signature === signature) return;
@@ -136,22 +137,14 @@ export function createSidePath({
           name.id = subtasks.subtaskEntryId(child.work_id);
           name.addEventListener("click", event => { event.stopPropagation(); subtasks.openSubtask(child.work_id); });
           row.append(mark, name, el("span", "assistant-subtask-state", (child.taken_back ? globalThis.t.text("workbench.assistant-side-path.taken-back") : stateLabel(child.state)) + (child.follow_ups ? " · " + globalThis.t.text("workbench.assistant-side-path.follow-ups") + " " + child.follow_ups : "")));
-          /* Stop one sub-task from here, without opening it; what it already did stays. */
-          if (!child.taken_back && isLive(child.state)) row.append(kit.sideAct(globalThis.t.text("workbench.assistant-side-path.stop"), child.title, async () => { await api("/works/" + encodeURIComponent(child.work_id) + "/control", "POST", { kind: "stop" }); await reload(); }, true));
-          /* Take the part back: it stops, what it made stays, and this work finishes that part itself. */
-          if (!child.taken_back) {
-            const takeBack = kit.sideAct(globalThis.t.text("workbench.assistant-side-path.take-back"), child.title, async () => { const next = await api("/works/" + encodeURIComponent(child.work_id) + "/take-back", "POST", {}); adoptView(work!.work_id, next); }, true);
-            takeBack.title = globalThis.t.text("workbench.assistant-side-path.stop-sub-task-finish-that-part-work-what");
-            row.append(takeBack);
-          }
           return row;
         });
         step(done + "/" + children.length, waiting ? "attention" : done === children.length ? "done" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), meter, ...rows);
       }
       if (sdk?.error) step("workflow", "attention", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"),
         kit.card({ title: globalThis.t.text("workbench.subtask-conversation.read-failed"), sub: sdk.error, actions: [kit.sideAct(globalThis.t.text("workbench.subtask-conversation.retry"), "", async () => { await reload(); poll(); })] }));
-      else if (sdk?.children?.length) {
-        const rows = sdk.children.map(child => {
+      else if (separate?.length) {
+        const rows = separate.map(child => {
           const row = el("div", "assistant-subtask"), mark = el("span", "assistant-subtask-mark");
           mark.append(kit.spinner(child.state === "completed" ? "round-ended" : child.state === "reconcile-required" ? "verify" : child.state));
           const name = el("button", "assistant-subtask-name", child.role_name || child.role_id); name.type = "button"; name.title = child.task;
@@ -160,7 +153,7 @@ export function createSidePath({
           row.append(mark, name, el("span", "assistant-subtask-state", subtaskPhaseLabel(child.state)));
           return row;
         });
-        step("workflow", sdk.children.some(child => child.state === "running") ? "attention" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), ...rows);
+        step("workflow", separate.some(child => child.state === "running") ? "attention" : "", globalThis.t.text("workbench.assistant-side-path.sub-tasks-handed-out"), ...rows);
       }
       const FOLLOW_LAST = {
         failed: "workbench.assistant-followup.last-failed",

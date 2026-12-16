@@ -278,7 +278,7 @@ export function createHead({
   // heard it wait; folded once it no longer waits. 「去处理」 opens the event; nothing opens or takes the caret by itself. The
   // conversation's own work waiting is not one of these rows: what it asks is already in front, on its own card.
   let waitingNow: WaitingRow[] = [], waitingShown = "";
-  const waitingHere = () => Boolean(host.lineWaiting) && !session.curEvent && !workById(session.curId)?.reply_target;
+  const waitingHere = () => Boolean(host.lineWaiting) && !session.board && !session.curEvent && !workById(session.curId)?.reply_target;
   const waitingOthers = () => { const own = session.curId ? eventKey({ kind: WORK_KIND, id: session.curId! }) + "|" : null; return host.lineWaiting!().filter((row) => !own || !row.key.startsWith(own)); };
   function waitingRows(_work: AssistantWork | null, rounds: Round[], at = -1, put?: Put) {
     // (Without a placer: the rows are read again, and those of tasks this page no longer shows here go.)

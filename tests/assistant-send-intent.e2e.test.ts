@@ -1,6 +1,5 @@
 import { selectMatter } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -740,16 +739,27 @@ test("PWA-130: viewing a background task's progress does not change where the co
     `fetch(${JSON.stringify(`/projects/${projectId}/api/attention`)}, { headers: molisWorkControlHeaders() }).then(r => r.json())`);
   const taskRow = attention.tasks.tasks.find(row => row.subject.id === task);
   assert.ok(taskRow, "the running task is in the task table");
+  // CUI-20: a conversation only reports its own tasks. Enter the project list
+  // through Home, without changing the conversation that owns the editor.
+  await browser.waitFor("document.querySelector('[data-assistant-panel][data-personal-thread]')");
+  assert.equal(await browser.evaluate("[...document.querySelectorAll('[data-assistant-side] [data-task-open]')].some(row => row.checkVisibility())"), false);
+  await browser.click("[data-assistant-panel-close]");
+  const list = await browser.evaluate<string>(`[...document.querySelectorAll('[data-assistant-side] [data-task-open]')].find(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)})?.closest('[data-work-list-rows]')?.dataset.workListRows`);
+  assert.ok(list, "the project list contains the actual task");
   const CARD = "document.querySelector('[data-work-task-float] [data-task-card]')";
-  const REACH = `(() => {
-    if (${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)}) return true;
-    const rows = [...document.querySelectorAll('[data-assistant-side] [data-task-open]')].filter(row => row.dataset.taskOpen === ${JSON.stringify(taskRow.id)});
-    const seen = rows.find(row => row.getClientRects().length), list = rows[0]?.closest('[data-work-list-rows]');
-    if (seen) seen.click();
-    else if (list) document.querySelector('[data-info-tab="' + list.dataset.workListRows + '"]')?.click();
-    return false;
-  })()`;
-  await browser.waitFor(REACH, 20_000);
+  const viewTask = async () => {
+    if (await browser.evaluate(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`)) return;
+    if (await browser.evaluate("!document.querySelector('[data-assistant-panel]').hidden")) await browser.click("[data-assistant-panel-close]");
+    await browser.click("[data-work-state]");
+    if (await browser.evaluate("document.querySelector('[data-work-overview-open]')?.checkVisibility()")) {
+      await browser.click("[data-work-overview-open]");
+    }
+    const row = `[data-work-overview] [data-task-open=${JSON.stringify(taskRow.id)}]`;
+    await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`, 20_000);
+    await browser.click(row);
+    await browser.waitFor(`${CARD}?.dataset.taskCard === ${JSON.stringify(taskRow.id)} && ${CARD}.checkVisibility()`, 20_000);
+  };
+  await viewTask();
   assert.deepEqual(await receiver(), before, "viewing the task changes neither the conversation in front nor 「发给」");
   assert.equal(await browser.evaluate(`${FIELD}.value`), SAID, "the conversation's draft stays in the input");
 
@@ -768,7 +778,7 @@ test("PWA-130: viewing a background task's progress does not change where the co
     assert.doesNotMatch(JSON.stringify(await readWork(browser, task)), /PWA-130 对话的补充/u, "the viewed task did not receive the conversation's words");
 
     // The contrast: 「打开」 on the same card enters the task's conversation, and only then does the task receive what is sent.
-    await browser.waitFor(REACH, 20_000);
+    await viewTask();
     await browser.click("[data-work-task-float] [data-task-go]");
     await browser.waitFor(`${CURRENT_WORK} === ${JSON.stringify(task)} && Boolean(${TO}?.querySelector('[data-tag-remove]')) && ${TO}.textContent.includes(${JSON.stringify(TASK)})`, 15_000);
     const TOLD = "PWA-130 给任务的补充：只看第三季度";

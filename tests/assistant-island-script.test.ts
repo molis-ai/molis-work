@@ -327,7 +327,7 @@ test("the sidebar starts reading a new work or revision immediately and ignores 
   assert.deepEqual(shown, ["latest"]);
 });
 
-test("the subtask float submits Work and SDK decisions against the original child and binding", async () => {
+test("the subtask record submits Work and SDK decisions against the original child and binding", async () => {
   class Trigger {}
   const focus = new Trigger(), document = new EventTarget();
   const decisions: unknown[] = [];
@@ -343,7 +343,7 @@ test("the subtask float submits Work and SDK decisions against the original chil
   runInNewContext(pageTextScript("en"), globals);
   const reviews = assistantModule("review", globals).createReview({ kit: {}, bindReviewCode: noop });
   const entry = assistantModule("subtask-entry", globals).createSubtaskEntry({
-    host: { route: (path: string) => "/projects/p" + path }, island: { isConnected: true }, reviews, permissions: {},
+    host: { route: (path: string) => "/projects/p" + path }, base: () => "/projects/p/api/assistant", island: { isConnected: true }, reviews, permissions: {},
     showError: (error: unknown) => { throw error; },
   });
   await entry.openSubtask("child-work");

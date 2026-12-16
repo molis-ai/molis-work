@@ -20,8 +20,8 @@ interface DraftPorts {
   readonly note: (text: string, isError: boolean) => void;
   /** A failure on the same line as the platform shows one, with the next step it names that `steps` can take. */
   readonly failure: (error: unknown, steps?: UiFailureSteps) => void;
-  /** Reads the open form again. */
-  readonly reread: () => Promise<void>;
+  /** Reads the open form again; false when the person kept their unsaved edits instead. */
+  readonly reread: () => Promise<boolean>;
 }
 
 /**
@@ -58,7 +58,11 @@ export function formDraft({ host, request, ask, prompt, button, form, done, note
       if (bound && errors) { bound.showErrors(errors, { focus: true }); note("", false); }
       else if (extra.interaction && (failure as FormFailure).code === "actions.configuration_changed") note(uiText.text("form.ai.binding-changed"), true);
       // Whether questions were added is not known: reading the form again shows it.
-      else showFailure(failure, { check_result: () => { close(); note("", false); void reread().catch((next: unknown) => showFailure(next)); } });
+      // The card and its picks stay until the reread has shown the form; one the person declines (unsaved edits) changes nothing.
+      // Once the person has looked, the next ask is a new one.
+      else showFailure(failure, { check_result: () => {
+        void reread().then(read => { if (read) { asked = null; close(); note("", false); } }, (next: unknown) => showFailure(next));
+      } });
     }
   };
   const show = (interaction: { interaction_id: string; html?: string }) => {

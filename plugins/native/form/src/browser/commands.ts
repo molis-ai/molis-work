@@ -50,19 +50,23 @@ const leaveEditing = async (page: FormPage) => {
 };
 const closeMenu = (target: Element) => target.closest("details")?.removeAttribute("open");
 
-/** Reads the open form again, asking first when there are edits not saved: also how a write whose outcome is not known is checked. */
-export const rereadForm = async (page: FormPage): Promise<void> => { await reload.run(page, page.bench, page.bench); };
+/**
+ * Reads the open form again, asking first when there are edits not saved; false when the person kept their edits instead. Also how
+ * a write whose outcome is not known is checked.
+ */
+export const rereadForm = async (page: FormPage): Promise<boolean> => {
+  clearTimeout(page.saveTimer);
+  if (page.savePromise) await page.savePromise.catch(() => {});
+  if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return false;
+  const payload = await page.request<FormAnswer>("GET", path(open(page).id));
+  fillEditor(page, payload.form);
+  await loadList(page);
+  if (page.tab === "results") await loadResults(page);
+  return true;
+};
 const reload: Command = {
   find: (page, _target, button) => page.sel ? button.closest<HTMLElement>("[data-form-reload]") : null,
-  async run(page) {
-    clearTimeout(page.saveTimer);
-    if (page.savePromise) await page.savePromise.catch(() => {});
-    if (hasUnsaved(page) && !await ask(page, uiText.text("form.dialog.reload-confirm"), uiText.text("form.action.reload"))) return;
-    const payload = await page.request<FormAnswer>("GET", path(open(page).id));
-    fillEditor(page, payload.form);
-    await loadList(page);
-    if (page.tab === "results") await loadResults(page);
-  },
+  async run(page) { await rereadForm(page); },
 };
 
 const create: Command = {

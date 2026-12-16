@@ -1,5 +1,6 @@
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 import { pageText } from "./fixtures/page-text.js";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, readFile, writeFile, rm } from "node:fs/promises";
@@ -609,6 +610,28 @@ test("Git uses the SDK's durable effect receipt and blocks redispatch after an u
   } finally { await adapter!?.close(); await rm(root, { recursive: true, force: true }); }
 });
 
+
+// 104-2: in production a plugin's error reaches the Host from its own process with a key always set (its kind's sentence when it named none,
+// or its own key, which the Host cannot read at settle time). An unconfirmed outcome must still read as unconfirmed and never retried,
+// not as the kind's "please try again".
+test("104-2: an uncertain plugin operation whose error carries only its kind's sentence is recorded as unconfirmed, never as try again", t => inAssistantPage("en", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "git-effect-kind-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const queue = new AgentReviewQueue({ permissions: testPermissionService() });
+  const adapter = await createPrologueNodeAdapter({ permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "molis.git.kind", appVersion: "1.0.0" },
+    storageRoot: path.join(root, "sdk"), reviewQueue: queue, modelConfiguration: async () => { throw new Error("manual Git operations must not request a model"); } });
+  t.after(() => adapter.close());
+  for (const [operation_id, text_key] of [["kind-only", "common.error.internal"], ["unreadable-own", "some-plugin.error.result-unknown"]] as const) {
+    const request = await adapter.pluginOperations!.prepare(gitIntent({ project_id: "board", workspace_id: "workspace-" + operation_id, operation_id,
+      proposal_fingerprint: reviewProposalVersion({ operation_id }) }), { authority: held, check: async () => {}, execute: async () => {
+      throw new ActionError("EFFECT_RECONCILE_REQUIRED", "receipt unavailable after dispatch", { kind: "internal", recovery: "check_result", text_key });
+    } });
+    const result = await queue.respond({ review_id: request.review_id, version: request.reference.version, decision: "approve", actor_id: "tester" });
+    assert.equal(result.effect_settled, false);
+    assert.equal(result.effect_uncertain, pageText("en")("workbench.assistant-card-view.status-unknown"), operation_id);
+    assert.doesNotMatch(result.effect_uncertain!, /try again/iu, operation_id);
+  }
+}));
 
 test("integration with an uncertain write retains its original review and blocks replay after restart", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "integration-uncertain-"));

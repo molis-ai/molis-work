@@ -54,11 +54,12 @@ interface Options {
   thread: HTMLElement;
   session: Session;
   heading: ReturnType<typeof createHead>;
+  setPanel: (open: boolean) => void;
 }
 
 export function createRender({
   panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
-  showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, paintAim, paintList,
+  showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
   info, conversation, thread, session, heading,
 }: Options) {
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
@@ -179,6 +180,8 @@ export function createRender({
       const kicker = el("span", "assistant-card-kicker is-blocked"); kicker.append(kit.spinner("failed"), document.createTextNode(readText("workbench.assistant-island.something-went-wrong")));
       const message = el("p", "");
       molisWorkRequest.show(message, shown, readText("common.request-client.can-t-do-that-right-now-try-again"));
+      // Its settings link opens the settings in this window: the island steps aside, unless the person opens them elsewhere.
+      message.addEventListener("click", (event) => { if ((event.target as Element).closest?.("a[href]") && !event.metaKey && !event.ctrlKey) setPanel(false); });
       box.append(kicker, message);
       if (work && work.state === "needs-check") {
         // What the interrupted round really did, then an explicit close. Nothing is re-run.

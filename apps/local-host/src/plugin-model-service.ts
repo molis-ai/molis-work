@@ -3,7 +3,7 @@ import { MODEL_FAILURE_TEXT_KEYS, type ModelProviderCheckReason } from "@molis-a
 import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
-import { createPluginModelClient, platformRefusal, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
+import { createPluginModelClient, isPluginRaised, platformRefusal, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
 import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal, type PrologueExecutionReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
@@ -147,9 +147,11 @@ export function createPluginModelPort(
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
           // The provider's reason travels as data beside the plugin's code; the Host's exits pick the words from it (`ui-error-words.ts`).
-          const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
+          // Only the provider's own reason, as the Host's model client read it: one the plugin's code raised (its `onText`) is not the Host's.
+          const provider = error instanceof ActionError && error.code.startsWith("model_provider.") && !isPluginRaised(error) ? error : undefined;
           const reason = provider?.code.slice("model_provider.".length);
-          const key = reason && Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : "common.error.upstream";
+          const key = empty ? "workbench.host-complete-text.error.empty-answer"
+            : reason && Object.hasOwn(MODEL_FAILURE_TEXT_KEYS, reason) ? MODEL_FAILURE_TEXT_KEYS[reason as ModelProviderCheckReason] : "common.error.upstream";
           // The failure the Host builds is its own refusal: the plugin's door passes it with its words (`platformRefusal`). One passed on
           // unchanged may be the plugin's own (its `validateResult`), so only the door decides what it may say.
           const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : platformRefusal(pluginModelErrors.model_failed(

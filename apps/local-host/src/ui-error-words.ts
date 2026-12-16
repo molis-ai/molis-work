@@ -452,7 +452,7 @@ export function gatewayActionErrorResponse(
 /** Only the original refusal carries its trusted owner: its own key reads with that owner's dictionary. A plugin's refusal with no key
  * of its own reads as its sync reason or its code's sentence; any other failure goes on to the body's words (`bodyWords`). */
 function webRefusalWords(error: unknown, { status, body }: ReturnType<typeof actionErrorResponse>, locale?: string | null): string | null {
-  // The Host's model failure names only its kind's sentence (decision 97); its reason says more, and is read first.
+  // A model failure that names only its kind's sentence (one a plugin's process copied on, say) reads its reason, which says more.
   const modelFailure = !refusingActivation(error) && kindSentenceOnly(body) ? pluginModelFailure(body, locale) : null;
   if (modelFailure !== null) return modelFailure.error;
   const keyed = resolveActionErrorText(error, locale);

@@ -165,10 +165,11 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
       "account.invalid_configuration": readText("workbench.account.account-service-not-configured-local-features-remain-available"),
     } as Record<string, string>)[code] : undefined;
     const fail = (error: unknown) => {
-      const failure = error as { code?: string; callId?: unknown; body?: { details?: { authCode?: string; retryAfterSeconds?: number } } } | null;
+      const failure = error as { code?: string; callId?: unknown; recovery?: unknown; body?: { details?: { authCode?: string; retryAfterSeconds?: number } } } | null;
       const wait = failure?.body?.details?.retryAfterSeconds;
       const words = accountWords(failure?.body?.details?.authCode || failure?.code);
-      const shown = words ? Object.assign(new Error(words), typeof failure?.callId === "string" ? { callId: failure.callId } : {}) : error;
+      const shown = words ? Object.assign(new Error(words), typeof failure?.callId === "string" ? { callId: failure.callId } : {},
+        typeof failure?.recovery === "string" ? { recovery: failure.recovery } : {}) : error;
       molisWorkRequest.show(message, shown, readText("workbench.account.unable-complete-step-try-again-start-over"));
       if (wait) {
         retryAt = Date.now() + wait * 1000;

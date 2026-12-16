@@ -1,7 +1,7 @@
 import { savedRefusal, type SavedRefusal } from "./prologue-refusals.js";
 import { createHash } from "node:crypto";
 import type { Effect, ExactRef, PolicyRule, Runtime } from "@prologue/sdk";
-import { ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, isPlatformTextKey } from "@molis-ai/molis-work-contracts/platform/actions";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { AgentPluginOperation, AgentPluginReviewDocument, AgentReviewReceipt, AgentReviewRequest } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { agentErrors } from "../errors.js";
@@ -72,15 +72,20 @@ async function savedOf(ports: Ports, effect: Effect): Promise<StoredReview | nul
   return value;
 }
 /**
- * Keep the executor's specific refusal (every raise names its words), even across a restart. An error without words of its own keeps none:
- * the record says what it knows in its own sentence (not run, failed, or unconfirmed and never retried), never a generic "try again".
+ * Keep the executor's specific refusal (every raise names its words), even across a restart. A failure with nothing specific to say keeps
+ * no words: no key, only its kind's sentence (what every error from a plugin's process carries when it named none), or the plugin's own key
+ * that cannot be read here. The record then says what it knows in its own sentence (not run, failed, or unconfirmed and never retried),
+ * never a kind's generic "try again", which would be wrong advice for an outcome that may have happened.
  */
 function operationFailure(error: Error): SavedRefusal {
   const failure = savedRefusal(error);
-  if (!failure.text_key || isPlatformTextKey(failure.text_key)) return failure;
+  if (!failure.text_key || KIND_SENTENCES.has(failure.text_key)) return withoutWords(failure);
+  if (isPlatformTextKey(failure.text_key)) return failure;
   const words = tryUiText(failure.text_key, failure.text_args);
-  return words ? { ...failure, words } : failure;
+  return words ? { ...failure, words } : withoutWords(failure);
 }
+const KIND_SENTENCES: ReadonlySet<string> = new Set(Object.values(ACTION_ERROR_TEXT_KEYS));
+const withoutWords = ({ text_key: _key, text_args: _args, ...failure }: SavedRefusal): SavedRefusal => failure;
 
 /** Carry an effect's settled outcome onto its review; an outcome not yet known stays uncertain and is never retried. */
 async function settleReview(ports: Ports, effect: Effect, request: AgentReviewRequest, error?: unknown, restored = false) {

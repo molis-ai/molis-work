@@ -121,8 +121,9 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     await writeFile(path.join(directory, "note"), "changed after review\n");
     const staleResult = await decide(staleReview); assert.equal(staleResult.status, 200); assert.equal(staleResult.body.receipt.effect_settled, false);
     const zh = pageText("zh");
-    // Git's own key is readable only inside Git's call; the receipt, read the same everywhere, gives the shared sentence for its kind.
-    assert.equal(staleResult.body.receipt.effect_error, zh("workbench.prologue.error.not-run-reason", { reason: zh("common.error.conflict") }));
+    // Git's own key is readable only inside Git's call, so the receipt keeps no words of it and says what the record knows: not run, and
+    // not retried — never a kind's generic "try again".
+    assert.equal(staleResult.body.receipt.effect_error, zh("workbench.prologue.error.not-run"));
     await assert.rejects(review.check(), (error: unknown) => {
       assert.ok(error instanceof ActionError);
       assert.equal(error.code, "git.changed");

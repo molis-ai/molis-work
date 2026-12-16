@@ -35,6 +35,8 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await h.install(codeBundle(undefined, (files, manifest) => {
       const descriptor = { contribution_id: manifest.plugin_uuid + ".notes", kind: "primary-page", label: manifest.name, slots: [], surfaces: [
         { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+        { surface_id: "source-workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+        { surface_id: "persisted-detail", target_slot_id: "workbench.main", format: "declarative-html" },
       ] };
       files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!
         .replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)} }]`)
@@ -47,18 +49,31 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
           input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"], additionalProperties: false } } }];
       manifest.ui.page_routes = [{ route_id: "note", path: "/field-notebook/:object_id", query: ["tab"] }];
       manifest.ui.contributions = [descriptor.contribution_id];
-      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias], stage_data: { action: PACKAGE_ACTIONS.list, input: ["object_id", "tab"], object_action: "fixture.notes.detail" } }];
+      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias], stage_surfaces: ["workbench", "source-workbench"], stage_data: { action: PACKAGE_ACTIONS.list, input: ["object_id", "tab"], object_action: "fixture.notes.detail" } }];
       manifest.ui.search_row = { selector: "[data-note-key]", id_dataset: "noteKey" };
       manifest.ui.record_row = { selector: "[data-log-key]", id_dataset: "logKey" };
       manifest.ui.style_features = ["companion-panels"];
       files[PLUGIN_PACKAGE_FILES.client] = `export default host => {
         const [note] = host.view.initial.data;
+        if (host.mount.surface === "source-workbench") {
+          host.root.textContent = note.text;
+          host.root.dataset.sourceNote = note.id;
+          host.root.tabIndex = -1;
+          host.root.addEventListener("molis-work:select-item", event => {
+            if (event.detail.intent !== "open") return;
+            event.preventDefault();
+            host.root.dataset.sourceVisibleAtOpen = String(!document.body.hidden);
+            host.root.focus();
+          });
+          return;
+        }
         host.root.dataset.firstNote = note.id;
         host.root.dataset.firstText = note.text;
         host.root.addEventListener("molis-work:select-item", event => {
           if (event.detail.view !== note.id || event.detail.intent !== "open") return;
           event.preventDefault();
           const row = host.root.querySelector("[data-note-key]");
+          host.root.dataset.noteVisibleAtOpen = String(!document.body.hidden);
           row.click();
           row.focus();
         });
@@ -73,7 +88,11 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
           if (detail.data.length === 1 && detail.object.id === created.id) reload.textContent = detail.data[0].text;
         };
         host.root.innerHTML = '<button data-note-key="shore">Shore</button><button data-log-key="ridge">Ridge</button>';
-        host.root.append(reload);
+        const open = document.createElement("button");
+        open.dataset.noteSource = "";
+        open.textContent = "Open source";
+        open.onclick = () => host.openView({ surface: "source-workbench", id: note.id, intent: "open" });
+        host.root.append(reload, open);
         host.root.querySelector('[data-note-key]').onclick = () => { host.root.dataset.opened = 'shore'; };
       };`;
     }));
@@ -129,6 +148,30 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     assert.equal(await page.evaluate("document.querySelector('[data-plugin-stage]').inert"), false);
     await child.click("[data-reload-notes]");
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
+
+    // A plugin's second main area (its declared stage_surfaces) opens from its own page in a frame of its own, takes the focus,
+    // and opens again after its group was closed (129-2 #3315; the plugin-drawn directory that also led there is gone, decision 104).
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
+    await child.waitFor("!document.body.hidden && document.querySelector('[data-note-source]')?.checkVisibility()");
+    const source = PACKAGE_PLUGIN_ID + ":source-workbench";
+    const preview = await pluginFrameBrowser(t, driver, source, undefined, `[data-work-surface="${source}"] iframe[data-plugin-frame]`);
+    await child.click("[data-note-source]");
+    await preview.waitFor("!document.body.hidden && document.querySelector('[data-source-note=shore]')?.checkVisibility()");
+    assert.equal(await preview.evaluate("document.querySelector('[data-source-note]').textContent"), "Coast </script><em>Bay</em>");
+    await preview.waitFor("document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    assert.equal(await preview.evaluate("document.querySelector('[data-source-note]').dataset.sourceVisibleAtOpen"), "true");
+    const group = `[data-tab-kind="plugin"][data-plugin="${PACKAGE_PLUGIN_ID}"]`;
+    await page.click(group + " [data-tab-close]");
+    await page.wait(`!document.querySelector('${group}') && !document.querySelector('[data-work-surface="${source}"] iframe')`);
+    await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+    await child.waitFor("!document.body.hidden && document.querySelector('[data-note-source]')?.checkVisibility()");
+    await child.click("[data-note-source]");
+    await preview.waitFor("!document.body.hidden && document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
+    await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
+    await child.waitFor("innerWidth <= 390 && document.querySelector('[data-note-source]') && !document.body.hidden");
+    await child.click("[data-note-source]");
+    await preview.waitFor("!document.body.hidden && document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
 
     await h.control("uninstall", { plugin_id: PACKAGE_PLUGIN_ID, keep_data: true });
     await page.wait("!(" + tileExists + ")");

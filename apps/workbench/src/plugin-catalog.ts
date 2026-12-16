@@ -42,17 +42,6 @@ export interface RailEntry {
   platform?: true;
 }
 
-/** A kind a person can make new from a Goal, as the plugin's view declares it (`creates`). */
-export interface PluginCreatableKind {
-  /** The plugin (its Manifest `plugin_id`) whose words translate `title`: the text is its own, whoever published it. */
-  readonly plugin_id: string;
-  /** The plugin's create station, which `placement.create` calls. */
-  readonly station: string;
-  /** The kind's name; a new one is called 未命名 followed by it. */
-  readonly title: string;
-  readonly label?: string;
-}
-
 function entryFor(projectPluginId: ProjectPluginId): BuiltinPluginEntry | undefined {
   return BUILTIN_PLUGIN_CATALOG.find((entry) => entry.manifest.plugin_uuid === projectPluginId);
 }
@@ -141,23 +130,6 @@ export function islandEntries(enabled: readonly ProjectPluginId[], directory: Pl
 function navigationEntries(enabled: readonly ProjectPluginId[], directory: PluginDirectory): RailEntry[] {
   const registry = registryFor(directory, enabled);
   return [...railFrom(registry), ...placedDirectoryViews(registry, "island").map(railEntry)];
-}
-
-function launchViews(enabled: readonly ProjectPluginId[], directory: PluginDirectory): PlacedDirectoryView[] {
-  const registry = registryFor(directory, enabled);
-  return [...placedDirectoryViews(registry, "navigator"), ...placedDirectoryViews(registry, "island")];
-}
-
-/**
- * What can be made new from a Goal with the enabled plugins (their views' `creates`; W5-06 2b, BL-387): the directory views by
- * their `order`, then the islands. Not the rail's order, which puts the islands first.
- */
-export function creatableKinds(enabled: readonly ProjectPluginId[], directory: PluginDirectory = builtinPluginDirectory()): PluginCreatableKind[] {
-  return launchViews(enabled, directory)
-    .flatMap(({ entry, view }) => {
-      const create = entry.ui.views.find(item => item.view_id === view.view_id)?.creates;
-      return create ? [{ plugin_id: entry.plugin_id, ...create }] : [];
-    });
 }
 
 /**

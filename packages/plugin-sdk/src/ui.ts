@@ -11,6 +11,8 @@ export * from "./ui/state-ring-states.js";
 export * from "./ui/state-ring-geometry.js";
 export * from "./ui/state-ring.js";
 export * from "./ui/plugin-stage-shell.js";
+export * from "./ui/page.js";
+export * from "./ui/artifact.js";
 export * from "./ui/button.js";
 export * from "./ui/feedback.js";
 export * from "./ui/source-ladder.js";

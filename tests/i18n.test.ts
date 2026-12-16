@@ -4,7 +4,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { htmlLang, installHostUiText, localeSetCookie, registeredBuiltinText, resolveWebLocale, runWithLocale, runWithRegisteredText, safeNextPath } from "@molis-ai/molis-work-app-local-host";
 import { BUILTIN_PLUGIN_CATALOG, createWorkbenchLocale } from "@molis-ai/molis-work-app-workbench";
-import { renderImagesWorkbench } from "@molis-ai/molis-work-plugin-images";
 import { createGoalStateExplainer, type GoalPresentationState } from "@molis-ai/molis-work-plugin-goals";
 import { format, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isProductSource, scanTree, summarise, workingTreeSnapshot } from "../scripts/gates/translations.mjs";
@@ -174,9 +173,8 @@ test("SYS-48 clipboard Copy and Pages Duplicate stay distinct; their exact owner
   });
 });
 
-test("RAC-56 RAC-57 images words reach their renderer and browser reader in all three languages", () => {
+test("RAC-56 RAC-57 images words reach their host and browser readers in all three languages", () => {
   const expectedTitle = { zh: "生成结果", en: "Results", ja: "生成結果" } as const;
-  const expectedSnippet = { zh: "描述你想要的图片", en: "Describe your image", ja: "画像を生成" } as const;
   for (const locale of ["zh", "en", "ja"] as const) runWithLocale(locale, () => asOwner("images", () => {
     const shown = browserWords(locale, "images");
     const messages = pagePack("images", locale).messages;
@@ -185,9 +183,6 @@ test("RAC-56 RAC-57 images words reach their renderer and browser reader in all 
       assert.equal(shown(key), word, key);
     }
     assert.equal(t.text("images.result.title"), expectedTitle[locale]);
-    const page = renderImagesWorkbench({ primitives: { text: t.text, escape: String } });
-    assert.doesNotMatch(page, /images\.(?:compose|service|history|account|result)\./);
-    assert.ok(page.includes(expectedSnippet[locale]), locale);
   }));
 });
 

@@ -1,5 +1,5 @@
 import { WORK_SURFACE } from "@molis-ai/molis-work-contracts/platform/object-link";
-import { PLUGIN_ROUTE_OWNER_HEADER } from "@molis-ai/molis-work-contracts/platform/ui";
+import { PLUGIN_ROUTE_OWNER_HEADER, UI_ITEM_TITLE_LIMIT } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pageDialogs } from "./dialogs.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pageTaskFloat, type TaskFrame, type TaskFrameContext } from "./task-parent.js";
@@ -304,7 +304,7 @@ export function frameUi(host: FrameHost, pack: FramePack, message: Extract<Frame
       openPlugin(host, args[0], prefix, claimReload, consumeGesture, message.credential, args[1], args[2]);
     }
   } else if (message.name === "openItem" || message.name === "openBeside") {
-    if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2])) || (args[3] !== undefined && !text(args[3], 100))) return;
+    if (!text(args[0], 101) || !WORK_SURFACE.test(args[0]) || !text(args[1]) || !args[1] || (args[2] !== undefined && !text(args[2], UI_ITEM_TITLE_LIMIT)) || (args[3] !== undefined && !text(args[3], 100))) return;
     const view = typeof args[3] === "string" ? args[3] : undefined;
     if (slot) {
       if (message.itemTabId === undefined) slot.open({ surface: args[0], itemId: args[1], title: args[2] }, view);
@@ -635,7 +635,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     environment.publishState(shown);
     refresh.setVisible(shown);
   };
-  environment.observeState(state);
+  const stateChanges = environment.observeState(state);
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
   const fail = (error: Error) => {
     settleSlow();
@@ -977,6 +977,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }
+    // A selection can unhide this frame and ask it to focus a row in the same turn.
+    if (stateChanges.takeRecords().length) state();
     port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey() } satisfies FrameDown);
   });
   scope.observe(new MutationObserver(() => {

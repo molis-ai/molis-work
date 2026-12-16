@@ -355,7 +355,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
         health: { ok: true, status: "healthy", checked_at: new Date(0).toISOString() },
         poll: { ok: true, emitted_artifacts: 0, polled_at: new Date(0).toISOString() },
         artifacts: [],
-        rendered_ui: [],
+        locale: null, pages: [],
       }),
       install: async () => ({}),
     },

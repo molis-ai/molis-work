@@ -4,7 +4,6 @@ export * from "./manifest.js";
 export * from "./service.js";
 export * from "./error.js";
 export * from "./ui.js";
-export * from "./client.js";
 export * from "./styles.js";
 export * from "./routes.js";
 

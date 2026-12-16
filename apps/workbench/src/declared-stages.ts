@@ -133,7 +133,7 @@ export function renderStagePage(contribution: UiPageContribution, model: unknown
         const title = options?.title ?? (manifest ? drawCatalogText(manifest, resolve => pluginNameWords(manifest, resolve).name) : contribution.descriptor.label);
         const installed = projection ? { owner, page: projection } : undefined;
         return renderPluginFrameSurface({ request: (own as UiPageData | null)?.request, query: Boolean(manifest && stageDataAction(manifest)) },
-          owner, title, true, false, owner, mount, owner,
+          surface === "workbench" ? owner : `${owner}:${surface}`, title, true, false, owner, mount, owner,
           options?.producer, false, installed, manifest?.ui.help);
       }
       const html = draw({ contribution_id, surface, model: publishing ? scoped : own });

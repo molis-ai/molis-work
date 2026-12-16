@@ -211,7 +211,7 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         calls.push({ method, url, body: init?.body });
         if (url.includes("/forms/f1/draft-questions")) {
           draftStage += 1;
-          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", html: "<div>ask</div>" } };
+          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", view: { id: "q-i1", kicker: "", title: "Which?", fields: [], footer: { note: "", actions: [] } } } };
           return holdDraft ? await holdDraft.promise : { status: "done", form: { ...formA, title: "AI 生成表单", version: version + 5 } };
         }
         if (url.includes("/forms/f1/delete")) return { deleted: true };

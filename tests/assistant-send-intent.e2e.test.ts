@@ -514,6 +514,8 @@ for (const changedMaterials of [false, true]) test(`B10-R3: same-page retry clai
     } else {
       assert.ok(retry.request.url.endsWith('/send')); const body = JSON.parse(retry.request.postData!);
       assert.equal(body.request_id, original.request_id); assert.equal(body.submission_id, original.submission_id);
+      assert.equal(retry.request.url, old.request.url);
+      assert.deepEqual(body, original, "the original context, complete materials and route stay fixed on retry");
       await barrier.release(retry); await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === ''");
       assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] [data-composer-send]').disabled"), true, "the successful unchanged retry is consumed, so another click cannot repeat it");
     }
@@ -797,4 +799,40 @@ test("PWA-130: viewing a background task's progress does not change where the co
     await waitWork(browser, task, view => JSON.stringify(view).includes(TOLD));
     assert.doesNotMatch(JSON.stringify(await readWork(browser, talk)), /PWA-130 给任务的补充/u, "and the conversation did not take the task's words");
   } finally { await barrier.close(); }
+});
+
+test("CUI-18: sending during the previous draft save writes the submitted generation once and leaves no phantom draft", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome);
+  if (!browser) return;
+  const id = await seedWork(browser, "草稿顺序");
+  await openWork(browser, id);
+  const path = "/api/assistant/works/" + id + "/draft";
+  const drafts: string[] = [];
+  const { command, sessionId, waitFor, evaluate } = browser;
+  await command("Network.enable", {}, sessionId);
+  const off = browser.on("Network.requestWillBeSent", (event, session) => {
+    const request = event.request as { url: string; postData?: string };
+    if (session === sessionId && new URL(request.url).pathname.endsWith(path) && request.postData) drafts.push(JSON.parse(request.postData).draft);
+  });
+  t.after(off);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*" + path, requestStage: "Request" }]);
+  try {
+    await putInput(browser, "上一版");
+    const older = await barrier.next();
+    await putInput(browser, "最后一版");
+    await browser.click("[data-assistant-composer] [data-composer-send]");
+    await waitFor(`document.querySelector("[data-pending] .assistant-msg--user")?.textContent === "最后一版"`);
+    await barrier.release(older);
+  } finally { await barrier.close(); }
+  const sent = await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+  assert.equal(sent.rounds.at(-1)?.text, "最后一版");
+  await waitFor("!document.querySelector('[data-pending]')");
+  await evaluate(`(async () => {
+    const writes = [];
+    document.dispatchEvent(new CustomEvent("molis-work:draft-flush", {detail: {waitUntil: pending => writes.push(pending)}}));
+    await Promise.all(writes);
+  })()`);
+  assert.deepEqual(drafts, ["上一版", "最后一版"]);
+  assert.equal((await readWork(browser, id)).work.draft, "");
+  assert.equal(browser.model!.requests.length, 2);
 });

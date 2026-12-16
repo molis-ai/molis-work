@@ -30,7 +30,7 @@ export function createBrowserHandback({ paintSum, session, api, host, getWork, r
         const seen = session.view && session.view.work.work_id === holder.work_id ? session.view : await api("/works/" + encodeURIComponent(holder.work_id));
         latest = seen.rounds[seen.rounds.length - 1] || null;
       } catch { host.showToast?.(globalThis.t.text("workbench.assistant-browser-handback.browser-back-assistant-when-ask-continue-will-look")); return; }
-      if (latest && (latest.phase === "awaiting-input" || (latest.awaiting_input && latest.awaiting_input.length))) { host.showToast?.(globalThis.t.text("workbench.assistant-browser-handback.browser-back-assistant-still-waiting-answer-question-above")); return; }
+      if (latest && (latest.phase === "awaiting-input" || latest.awaiting_input.some(item => item.answerable !== false))) { host.showToast?.(globalThis.t.text("workbench.assistant-browser-handback.browser-back-assistant-still-waiting-answer-question-above")); return; }
       if (holder.state === "needs-check" || (latest && latest.phase === "reconcile-required")) { host.showToast?.(globalThis.t.text("workbench.assistant-browser-handback.browser-back-assistant-check-result-last-step-first")); return; }
       try {
         await api("/send", "POST", { work_id: holder.work_id, request_id: crypto.randomUUID(), written_by: "page", text: globalThis.t.text("workbench.assistant-browser-handback.i-ve-handed-browser-back-look-page-again") });

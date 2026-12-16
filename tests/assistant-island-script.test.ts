@@ -20,7 +20,7 @@ test("the Assistant module exports one factory and tolerates a page without a do
 });
 
 test("the browser hand-back, re-ask and skill redo are page sends, while the input preserves its author", async () => {
-  const sent: Array<{ written_by?: string; text?: string; submission_id?: string }> = [];
+  const sent: Array<{ written_by?: string; text?: string; submission_id?: string; target?: string; answer_to?: unknown; materials?: unknown[]; context?: unknown }> = [];
   const work = { ...assistantWorkFixture, session_id: "held" };
   const session = { signal: new AbortController().signal, works: [work], curId: work.work_id, view: { work, rounds: [] } };
   const api = async (path: string, method: string, body: typeof sent[number]) => {
@@ -33,10 +33,10 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   const shared = { api, session, reload: async () => {}, poll: noop, getWork: () => work, host: { route: (path: string) => path } };
   assistantModule("browser-handback", globals).createBrowserHandback({ ...shared, paintSum: noop });
   doc.dispatchEvent(new CustomEvent("molis:side-browser-control", { detail: { session_id: "held", action: "handback" } }));
-  const sender = assistantModule("send", globals).createSend({ ...shared, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
+  const sender = assistantModule("send", globals).createSend({ ...shared, inPartition: (_: string, path: string) => path, readText: t.text, remember: noop, paintList: noop, setPanel: noop,
     drafts: { writing: new Map() }, heading: { drawHead: noop }, scoped: String, store: { get: () => null, set: noop },
-    targeting: {}, choices: {}, materials: { pageContext: () => ({}), sendMaterials: () => [], takeMaterials: noop },
-    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: noop }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
+    targeting: {}, choices: {}, materials: { pageContext: () => ({ selection: { text: "not for the page" } }), sendMaterials: () => [], takeMaterials: noop },
+    tray: { files: [], joined: new Set(), removed: new Set() }, receipts: { target: () => "answer", answerTo: () => ({ run_id: "held", pending_id: "q", pending_revision: 1 }) }, conversation: { scrollOwner: noop, pending: { settle: noop, draw: noop } },
   });
   await sender.reaskQuestion(work, { run_id: "r" }, { pending_id: "q" });
   await sender.redoWithSkills(work, { text: "redo" }, []);
@@ -44,13 +44,42 @@ test("the browser hand-back, re-ask and skill redo are page sends, while the inp
   await sender.post("page", { written_by: "page" });
   assert.deepEqual(sent.map(body => body.written_by), ["page", "page", "page", undefined, "page"]);
   assert.equal(sent[3]!.text, "person");
+  assert.equal(sent[3]!.target, "answer");
+  assert.ok(sent[3]!.answer_to);
+  assert.notEqual(sent[4]!.target, "answer", "a page handover cannot answer a question waiting in the person's composer");
+  assert.equal(sent[4]!.answer_to, undefined);
+  assert.equal(sent[4]!.context, undefined);
+});
+
+test("CUI-18: a read-only check after refresh unlocks the draft only while this page owns the checked attempt", async () => {
+  const work = assistantWorkFixture.work_id, id = crypto.randomUUID();
+  const record = { id, submission_id: crypto.randomUUID(), work, target: work, partition: assistantWorkFixture.scope.project_id, route: "/api/assistant/send", page: "prior" };
+  let stored = JSON.stringify(record);
+  const reads: string[] = [];
+  const sender = assistantModule("send", { crypto, encodeURIComponent }).createSend({
+    scoped: String, host: { route: String }, readText: t.text, editorState: {}, session: { curId: work, signal: new AbortController().signal },
+    store: { get: () => stored, set: (_key: string, value: string) => { stored = value; } },
+    inPartition: (_: string, path: string) => path, api: (_: string, method: string, _body: unknown, route: string) => {
+      reads.push(method + " " + route); return { state: "not-sent" };
+    },
+  });
+  const previous = sender.previousReceipt(noop, noop);
+  assert.equal(sender.checkingReceipt(), true);
+  await previous().action.run();
+  assert.deepEqual(reads, ["GET /api/assistant/requests/" + id]);
+  assert.equal(JSON.parse(stored).id, id, "a delayed original still shares the same idempotency key");
+  assert.equal(sender.checkingReceipt(), false);
+  assert.equal(previous(), null);
+  stored = JSON.stringify({ ...record, page: "a different window retrying with the same key" });
+  assert.equal(sender.checkingReceipt(), true, "the other attempt has no receipt yet");
+  assert.ok(previous().action);
 });
 
 test("a page handover sends directly with stable keys without touching the person's input", async () => {
   const sent: Array<[string, { named: string; written_by: string }]> = [];
   const { delegate } = assistantModule("page-messages", { document: listener, window: listener, crypto, TextEncoder }).createPageMessages({
     session: { signal: new AbortController().signal }, tray: { files: [], materialRevision: 0 }, editorState: { sending: 0 }, choices: { ensureExecutors: async () => {} }, heading: { aboutObject: async () => {} },
-    composer: { say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
+    composer: { checkingReceipt: () => false, say: (...args: typeof sent[number]) => sent.push(args) }, materials: { paintMats: noop }, targeting: {},
   });
   const text = "from the page", long = "page-message-".repeat(8);
   for (const message_id of ["handover", long + "a", long + "a", long + "b"]) {
@@ -271,7 +300,7 @@ test("the recipient uses a clone of the named page glyph from its own sprite", (
 test("files from the side pane explain why a page receiver cannot accept them", () => {
   const notes: string[] = [];
   const composer = assistantModule("composer", { document: listener, navigator: { platform: "Mac" } }).createComposer({
-    session: { signal: new AbortController().signal }, readText: t.text, input: listener, compose: listener, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
+    session: { signal: new AbortController().signal }, readText: t.text, input: listener, compose: listener, sender: { checkingReceipt: () => false }, editorState: { boundPage: {} }, host: { showToast: (text: string) => notes.push(text) },
   });
   composer.addFiles([new File(["draft"], "draft.txt")]);
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);

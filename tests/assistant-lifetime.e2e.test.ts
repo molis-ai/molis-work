@@ -109,6 +109,34 @@ test("CUI-01/18: a late receipt cannot put a cleared conversation, its files or 
   } finally { await paused.close(); }
 });
 
+test("CUI-18: an attachment alone keeps the intended conversation when an old finished work is folded away", { timeout: 90_000 }, async t => {
+  const page = await replayWork(t);
+  if (!page) return;
+  const { evaluate, waitFor, click, workId } = page;
+  const file = "document.querySelector('[data-assistant-composer] .mw-upload')";
+  const close = async () => {
+    await click("[data-assistant-panel-close]");
+    await waitFor("document.querySelector('[data-assistant-panel]').hidden");
+  };
+  await evaluate(`(() => {
+    sample.work.updated_at = new Date(Date.now() - 16 * 60 * 1000).toISOString();
+    sample.work.revision++;
+    snapshot();
+    const data = new DataTransfer();
+    data.items.add(new File(["原始记录"], "上次的补充.txt", { type: "text/plain" }));
+    document.querySelector('[data-assistant-composer] textarea').dispatchEvent(new ClipboardEvent("paste", { bubbles: true, clipboardData: data }));
+  })()`);
+  await waitFor(`${file}?.textContent.includes("上次的补充.txt") && !${file}.classList.contains("is-reading")`);
+  await close();
+  assert.equal(await evaluate(CURRENT_WORK), workId);
+  assert.equal(await evaluate(`${file}?.textContent.includes("上次的补充.txt")`), true);
+  await openWork(page, workId);
+  await click("[data-assistant-composer] .mw-upload [data-composer-remove]");
+  await waitFor(`!${file}`);
+  await close();
+  await waitFor(`!${CURRENT_WORK}`);
+});
+
 test("CUI-17: a question draft joins the page flush before an account change", { timeout: 90_000 }, async t => {
   const page = await sendBrowser(t, true, ["pages"], { question: "free-text", replyText: "" });
   if (!page) return;

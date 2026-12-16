@@ -4,7 +4,7 @@ import type {
 } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BarReceiver } from "../plugin-frame/composer-bridge.js";
 import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
-import { isActionRecovery, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { assistantComposerLabels } from "../../assistant-composer-labels.js";
 import { createAttachments } from "./attachments.js";
 import type { createCatalog } from "./catalog.js";
@@ -216,11 +216,13 @@ export function createComposer({
     }
     const id = session.curId, projectOnce = editorState.itemScopeDismissed && session.currentWorkItem, mine = { text: sent.text, mount: mountedFor };
     const before = id ? drafts.draftFor(id).prepare!(sent.text) : undefined;
-    const settleChoice = receipts.submitted();
+    const owner = draftHere!;
     editorState.sending += 1; if (id) drafts.going.set(id, mine);
     try {
-      const outcome = await submit(sent, before, projectOnce);
-      if (outcome.state !== "unknown") settleChoice(outcome.state === "sent");
+      // submit captures the visible destination before the composer starts the next edit.
+      const pending = submit(sent, before, projectOnce);
+      receipts.submitted(owner);
+      const outcome = await pending;
       const settleProjectSend = async () => {
         if (!projectOnce) return;
         if (session.currentWorkItem?.id === projectOnce.id) {
@@ -235,7 +237,6 @@ export function createComposer({
       if (outcome.state === "sent") await settleProjectSend();
       if (outcome.state === "unknown") return { ...outcome, check: async () => {
         const state = await outcome.check();
-        if (state !== "unknown") settleChoice(state === "sent");
         if (state === "sent") await settleProjectSend();
         return state;
       } };
@@ -299,11 +300,11 @@ export function createComposer({
       notice: display.discussionMode ? undefined : sender.previousReceipt(() => composer?.refresh("lines"), (edit, id) => {
         // Only the original, unedited opening can be put away after reload.
         // Even retyping the same words or adding a single file keeps the new draft.
-        if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit ||
-          composer?.files().length || composer?.materials().length || materials.sendMaterials().length) return;
+        if (session.signal.aborted || editorState.boundPage || display.discussionMode || draftHere?.savedEdit !== edit || hasMaterials()) return;
         void draftHere.sent?.();
         void switchTo(id);
       }),
+      captureTarget: receipts.captureTarget,
       newDraftOnSend: display.discussionMode ? undefined : { checking: readText("workbench.assistant-send.checking"), restore: readText("workbench.assistant-send.recover"), returnToDraft: readText("workbench.assistant-send.return-to-draft") },
       receiver: receiverNow, delivery: deliveryNow, get controls() { return controlsNow(); }, get commands() { return display.discussionMode ? [] : catalog.commands(); },
       attachments: upload, onMaterials: () => materials.paintMats(),
@@ -346,11 +347,6 @@ export function createComposer({
     if (display.discussionMode) globalThis.molisWorkDiscussion?.syncPrimaryYield?.();
   }
   const asOutcome = (res: Awaited<ReturnType<typeof sender.post>>, id: string): ComposerOutcome => res.consumed === false ? { state: "failed", message: readText("workbench.assistant-composer.the-original-send-is-confirmed-the-draft-here") } : ({ state: "sent", ...(res.elsewhere ? { elsewhere: true } : {}),...(res.outcome === "repeated" || res.outcome === "queued" ? { receipt: { input_id: "send." + id, replayed: res.outcome === "repeated", delivered: res.outcome === "queued" ? "queued" : "run" } } : {}) });
-  // The failure's own next step (a settings link, nothing for an unknown outcome) replaces the composer's "send again" (`failedStatus`).
-  const recoveryOf = (error: SendError): { recovery?: ActionRecovery } => {
-    const recovery = error.recovery ?? error.body?.recovery;
-    return isActionRecovery(recovery) ? { recovery } : {};
-  };
   async function submit(sent: ComposerSubmission, before: Promise<number> | undefined, projectOnce: ProjectOnce): Promise<ComposerOutcome> {
     const text = sent.text.trim(), into = !projectOnce && session.curId && receipts.into(), fill = into && conversation.fillFor(into);
     if (into && !fill) return { state: "failed", feedback: "page", message: readText("workbench.assistant-send.review-target") };
@@ -366,15 +362,32 @@ export function createComposer({
     const { materials, over, positions } = attachments.get(draftHere!)!.take(sent.materials);
     if (over.length) return { state: "failed", message: over[0].reason, unreadable: over };
     const asked = { projectOnce, edit: draftHere?.savedEdit, request_id: sent.request_id, delivery: sent.delivery, materials, ...(before ? { before } : {}) };
-    const outcome = (error: SendError): ComposerOutcome => ["ui_host.outcome_unknown", "assistant.pending_request"].includes(error.code!) ? { state: "unknown", check: () => { editorState.sending += 1;
-      return error.checkSend().finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); }); } }
-      : { state: "failed", message: error.message, ...recoveryOf(error),
+    const outcome = (error: SendError): ComposerOutcome => {
+      const { checkSend } = error;
+      if (checkSend) return { state: "unknown", check: () => {
+        editorState.sending += 1;
+        return checkSend().finally(() => { editorState.sending -= 1; setTimeout(syncComposer, 0); });
+      } };
+      return { state: "failed", message: error.message, recovery: stepOf(error) ?? undefined,
+        feedback: error.feedback,
         unreadable: (error.body?.details?.unreadable || []).flatMap(one => positions.has(one.material_id) ? [{ index: positions.get(one.material_id)!, reason: one.reason }] : []) };
+    };
     return sender.post(text, asked).then((res) => asOutcome(res, sent.request_id), outcome);
   }
   /** Words sent for the person by a page or by search, not typed in the box: what the person is writing stays where it is. */
-  const say = (text: string, extra: Extra) => { editorState.sending += 1; return sender.post(text, extra).catch((error) => { if (!String(input.value || "").trim()) starters.setWords(text); showError(error); })
-    .finally(() => { editorState.sending -= 1; syncComposer(); }); };
+  const say = (text: string, extra: Extra) => {
+    const mount = editorState.mountedEditor;
+    editorState.sending += 1;
+    return sender.post(text, extra).catch(error => {
+      if (mount !== editorState.mountedEditor || session.signal.aborted) return;
+      if (!extra.written_by && !input.value.trim()) starters.setWords(text);
+      showError(error);
+    }).finally(() => {
+      editorState.sending -= 1;
+      syncComposer();
+      if (!session.signal.aborted && mount === editorState.mountedEditor) composer?.refresh("lines");
+    });
+  };
   // Files the side pane takes go where every file goes: onto the composer's strip, whose upload reads them; 待发送 names what
   // the strip carries (a read file as a picture or a file, a pick as the object it is), told again by the composer's onMaterials.
   // A page in front takes no files; say so instead of dropping them (the words are the side pane's existing line).
@@ -386,6 +399,7 @@ export function createComposer({
   session.signal.addEventListener("abort", () => {
     if (globalThis.molisBarReceiverChanged === syncComposer) globalThis.molisBarReceiverChanged = undefined;
   }, { once: true });
+  const hasMaterials = () => Boolean(composer?.files().length || composer?.materials().length || materials.includedSelection() || materials.sendMaterials().length);
   const stripPending = () => (composer && !editorState.boundPage ? composer.materials() : []).map((one) => ({ kind: one.kind === "attachment" ? attachments.get(draftHere!)?.material(one.ref)?.kind || "file" : "object", title: one.title }));
   const externalMentions = () => (composer && !editorState.boundPage ? composer.materials() : []).flatMap(one => one.kind === "material" && one.ref?.subject?.kind === "external_session" ? [{ id: one.ref.subject.id, title: one.title }] : []);
   function pickFile() { compose.querySelector<HTMLElement>("[data-composer-add]")?.click(); }
@@ -426,10 +440,10 @@ export function createComposer({
   const rememberChoice = (event: Event) => {
     if (!editorState.boundPage && !display.discussionMode) receipts.edit(Boolean(input.value), event.type === "molis-work:composer-draft-restored");
   };
-  input.addEventListener("input", rememberChoice);
-  input.addEventListener("molis-work:composer-draft-restored", rememberChoice);
+  input.addEventListener("input", rememberChoice, { signal: session.signal });
+  input.addEventListener("molis-work:composer-draft-restored", rememberChoice, { signal: session.signal });
   const destroyComposer = () => composer?.destroy();
   const getDraft = () => draftHere;
 
-  return { syncComposer, askAssistant, stripPending, leaveDiscussion, externalMentions, addFiles, pickFile, getDraft, enterDiscussion, openConversation, say, destroyComposer };
+  return { syncComposer, askAssistant, stripPending, hasMaterials, leaveDiscussion, externalMentions, addFiles, pickFile, getDraft, enterDiscussion, openConversation, say, checkingReceipt: sender.checkingReceipt, destroyComposer };
 }

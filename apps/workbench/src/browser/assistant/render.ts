@@ -3,7 +3,7 @@ import type { AssistantWork, AssistantRecovery } from "@molis-ai/molis-work-cont
 import type { createConversation } from "./conversation.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
-import type { createReceipts } from "./receipts.js";
+import { inputRound, type createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import type { createSidePath } from "./side-path.js";
 import { el, keyed, placer } from "./stage.js";
@@ -18,7 +18,7 @@ export const problemOf = (error: unknown) => {
 };
 
 /** A failure whose fix is elsewhere (`ACTION_RECOVERY_SETTINGS`): the model settings, or the service connections. */
-const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
+export const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
 
 /**
  * What the island adds below a failure: the step its details name, as words. The failure's own recovery (a settings link, a retry) is
@@ -144,7 +144,7 @@ export function createRender({
     }
     pathPanel.renderAttention(work); pathPanel.renderPath(work); surroundings.paint(work); sideContext.paint(); results.renderResults(work); usagePane.paint(work);
     if (empty) { empty.hidden = Boolean(session.curId || session.curEvent); empty.textContent = readText("workbench.assistant-dock.empty-line", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") }); }
-    heading.paintEmpty(); receipts.paint(work && session.view!.rounds[session.view!.rounds.length - 1]);
+    heading.paintEmpty(); receipts.paint(work && inputRound(session.view!));
     const rounds = work ? session.view!.rounds : [];
     if (work) announceEffects(work, rounds);
     [...thread.children as HTMLCollectionOf<HTMLElement>].forEach((node) => { if (node.dataset.round && !rounds.some((round) => round.run_id === node.dataset.round)) { conversation.releaseQuestions(node); node.remove(); } });

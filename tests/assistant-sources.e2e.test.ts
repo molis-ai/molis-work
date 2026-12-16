@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { PassThrough } from "node:stream";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
 import { recordingTextModel } from "./fixtures/recording-text-model.js";
 import { roundSourceTexts } from "./fixtures/round-parts.js";
+import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { assistantStepRow } from "@molis-ai/molis-work-app-local-host";
 import { assistantTextHtml } from "@molis-ai/molis-work-app-workbench";
 import { pageText } from "./fixtures/page-text.js";
 import { replayWork } from "./fixtures/assistant-stream-replay.js";
-import { putInput } from "./fixtures/assistant-send-journey.js";
+import { putInput, sendBarrier } from "./fixtures/assistant-send-journey.js";
 
 const thread = "[data-assistant-thread]";
 const marker = thread + " .mw-citation";
@@ -303,4 +305,93 @@ test("CUI-11: equal visible versions and changing access keep source links on th
   assert.equal(await evaluate(`document.querySelector('${list}') === null`), true, "no stale source links after access changes");
   assert.equal(await evaluate(`document.querySelector('[data-side-files-body]').textContent.includes('周五这一版的正文')`), false,
     "a source removed from the authorized view disappears from the open reader too");
+});
+
+const retry = "[data-ix-step-id=retry]", field = `document.querySelector('${input}')`;
+const strip = "document.querySelector('[data-assistant-context-strip]:not([hidden])')";
+async function failedRound(t: TestContext) {
+  const browser = await replayWork(t, "project"); if (!browser) return;
+  const { evaluate, waitFor } = browser;
+  const view = await evaluate<AssistantWorkView>("sample");
+  const round = view.rounds.at(-1)!;
+  const failed = { ...view, work: { ...view.work, state: "failed" as const },
+    rounds: [{ ...round, phase: "failed" as const, materials: [{ material_id: "old", title: "旧轮原件",
+      explicit: true, kind: "object" as const, object: { kind: "document", id: "old-source", version: "one" } }] }] };
+  await evaluate(`Object.assign(sample, ${JSON.stringify({ ...failed, ...assistantStepRow(failed, pageText("zh")) })}); snapshot()`);
+  await waitFor(`document.querySelector('${retry}')?.offsetHeight`);
+  return { browser, round };
+}
+
+test("CUI-18: taking up a failed round never puts its objects into a newer draft", { timeout: 90_000 }, async t => {
+  const opened = await failedRound(t); if (!opened) return;
+  const { browser, round } = opened, { evaluate, waitFor, click } = browser;
+  const draft = "这条另算";
+  await putInput(browser, draft);
+  await evaluate(`${field}.setSelectionRange(1,3,'backward')`);
+  await click(retry);
+  assert.deepEqual(await evaluate(`[${field}.value, ${field}.selectionStart, ${field}.selectionEnd, ${field}.selectionDirection,
+    ${strip}?.textContent.includes("旧轮原件") ?? false]`), [draft, 1, 3, "backward", false]);
+  await putInput(browser, "");
+  await evaluate(`(() => {
+    const files = new DataTransfer();
+    files.items.add(new File(["新材料"], "new.txt", {type:"text/plain"}));
+    ${field}.dispatchEvent(new ClipboardEvent("paste", {clipboardData:files,bubbles:true}));
+  })()`);
+  const remove = "[data-assistant-composer] [data-composer-remove]";
+  await waitFor(`document.querySelector('${remove}')`);
+  await click(retry);
+  assert.deepEqual(await evaluate(`[${field}.value, !!document.querySelector('${remove}'), ${strip}?.textContent.includes("旧轮原件") ?? false]`), ["", true, false]);
+  await click(remove);
+  await click(retry);
+  await waitFor(`${strip}?.textContent.includes("旧轮原件")`);
+  assert.equal(await evaluate(`${field}.value`), round.text);
+  assert.equal(browser.model!.requests.length, 1, "taking a round into the box does not run it");
+});
+
+test("CUI-18: an included page selection belongs to the new draft until explicitly removed", { timeout: 90_000 }, async t => {
+  const opened = await failedRound(t); if (!opened) return;
+  const { browser, round } = opened, { evaluate, waitFor, click } = browser;
+  const selected = "[data-strip-key=selection]", toggle = selected + " .assistant-strip-act";
+  await evaluate(`(() => {
+    const surface = document.body.appendChild(document.createElement('section'));
+    surface.dataset.workSurface = "sessions";
+    surface.textContent = "新稿的选区";
+    getSelection().selectAllChildren(surface);
+  })()`);
+  await waitFor(`document.querySelector('${selected}.is-optional')`);
+  await click(toggle);
+  await waitFor(`document.querySelector('${selected}:not(.is-optional)')`);
+  await click(retry);
+  assert.deepEqual(await evaluate(`[${field}.value, !!document.querySelector('${selected}:not(.is-optional)'), ${strip}?.textContent.includes("旧轮原件")]`),
+    ["", true, false], "the picked passage must not be coupled with a different question");
+  await click(toggle);
+  await waitFor(`!document.querySelector('${selected}:not(.is-optional)')`);
+  await click(retry);
+  assert.equal(await evaluate(`${field}.value`), round.text);
+  assert.equal(await evaluate(`${strip}?.textContent.includes("旧轮原件")`), true);
+  assert.equal(browser.model!.requests.length, 1);
+});
+
+test("CUI-18: checked non-delivery keeps its retry identity without locking the previous round", { timeout: 90_000 }, async t => {
+  const opened = await failedRound(t); if (!opened) return;
+  const { browser, round } = opened, { evaluate, waitFor, click } = browser;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  const check = "[data-assistant-composer] [data-composer-status-action=check]";
+  try {
+    await putInput(browser, "这条没到");
+    await click(send);
+    await barrier.drop(await barrier.next());
+    await waitFor(`document.querySelector('${check}')`);
+    await evaluate("snapshot()");
+    await waitFor(`document.querySelector('${retry}')?.offsetHeight`);
+    await click(retry);
+    assert.equal(await evaluate(`${strip}?.textContent.includes("旧轮原件") ?? false`), false);
+    await click(check);
+    await waitFor(`!document.querySelector('${check}') && !document.querySelector('[data-assistant-composer] .mw-composer[data-state=sending]')`);
+    await putInput(browser, "");
+    await click(retry);
+    assert.equal(await evaluate(`${field}.value`), round.text);
+    assert.equal(await evaluate(`${strip}?.textContent.includes("旧轮原件")`), true);
+    assert.equal(browser.model!.requests.length, 1);
+  } finally { await barrier.close(); }
 });

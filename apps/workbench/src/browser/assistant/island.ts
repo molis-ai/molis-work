@@ -1,4 +1,4 @@
-import type { AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantSendInput, AssistantWork } from "@molis-ai/molis-work-contracts/services/assistant";
 import { PERSONAL_SPACE_PROJECT_ID as personalSpaceId } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ASSISTANT_WORK_STATE_TRAITS } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createBrowserHandback } from "./browser-handback.js";
@@ -18,7 +18,7 @@ import { createNotices } from "./notices.js";
 import { createPageMessages } from "./page-messages.js";
 import { createPermissions } from "./permissions.js";
 import { readingPlaces } from "./reading.js";
-import { createReceipts } from "./receipts.js";
+import { createReceipts, requireSendReceipt } from "./receipts.js";
 import { createRecipients } from "./recipients.js";
 import { createRender, problemOf } from "./render.js";
 import { createReview } from "./review.js";
@@ -92,14 +92,18 @@ export function createAssistant(host: Host) {
   const request: Api = (path,method,body,route=workAddress(path, body),signal)=>molisWorkRequest(route,{method:method||"GET", signal,
     ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
     fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
-  const api: Api = (path, method, body, route, signal) => request(path, method, body, route,
-    signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal);
+  const api: Api = async <T>(...[path, method, body, route, signal]: Parameters<Api>) => {
+    const result = await request<T>(path, method, body, route, signal ? AbortSignal.any([signal, lifetime.signal]) : lifetime.signal);
+    if (path === "/send") requireSendReceipt(result, readText, (body as AssistantSendInput).submission_id);
+    return result;
+  };
   const receipts = createReceipts({
     readText,
     shared: host.receipts,
     chip: compose.querySelector<HTMLElement>("[data-assistant-answer]")!, api,
     work: () => session.curId,
-    reload: () => reload(),
+    reload: force => { void (force ? refresh() : reload()); },
+    check: (id, key): Promise<"sent" | "not-sent" | "unknown"> => sender.checkCorrection(id, key),
   });
   const confirmMemoryRemoval = (title: string, body: string, confirmLabel: string) => globalThis.molisWorkPageConfirm({ title, body, confirmLabel, tone: "danger" });
   const stateLabel = (state: string) => STATE_LABELS[state] ? readText(STATE_LABELS[state]) : state || ""; const ringState = (state: string) => ({ "waiting-input": "answer", "waiting-review": "approval", "needs-check": "verify", unreadable: "unavailable", completed: "round-ended" } as Record<string, string>)[state] || state;
@@ -379,11 +383,11 @@ export function createAssistant(host: Host) {
   const drafts = createDrafts({
     // Leaving the page flushes captured edits to their original routes. A view's
     // abort must not cancel those writes. Account transitions await the same saves.
-    newDraftKey, store, host, api: request, session,
+    newDraftKey, store, host, api: request, session, workAddress,
     getDraft: (...args) => composer.getDraft(...args), input,
   });
   const sender = createSend({
-    drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped,
+    inPartition, drafts, paintList, showError, readText, getWork, receipts, choices, materials, targeting, heading, scoped,
     tray, host, editorState, remember, setPanel, conversation, store, api, session, reload, renderer, poll,
   });
   const composer = createComposer({
@@ -417,11 +421,14 @@ export function createAssistant(host: Host) {
       else if (id === "check") stripPanel.jumpTo(".assistant-problem");
       else if (id.startsWith("work:")) switchTo(id.slice(5));
       else if (id === "retry" && last) {
-        // What the person typed since stays: only an empty box takes the round's words back. Its materials that name an object go
-        // back on the tray; nothing is sent until the person sends.
-        if (!String(input.value || "").trim()) starters.setWords(last.text);
-        messages.bringRound(last);
-        input.focus();
+        // Words and objects belong to the same round. Never put one half on a different draft.
+        if (editorState.sending || composer.checkingReceipt()) host.showToast?.(readText("workbench.assistant-send.pending-request"));
+        else if (input.value || composer.hasMaterials()) host.showToast?.(readText("workbench.assistant-send.keep-draft"));
+        else {
+          starters.setWords(last.text);
+          messages.bringRound(last);
+        }
+        input.focus({ preventScroll: true });
       }
     } });
   display.presentation = createPresentation({ island, panel, signal: lifetime.signal });
@@ -458,10 +465,11 @@ export function createAssistant(host: Host) {
   }
   // A finished work is where the next message goes only while it is fresh: once it has rested a while (and its panel is
   // closed, the input empty) a message starts a new work. It stays in the list, and its notices still open it.
+  // Owner decision 2026-09-30, specs/archive/system-assistant/implementation.md (the continuation window).
   const RESTING_MS = 15 * 60 * 1000;
   const restIfStale = () => {
     const work = getWork();
-    if (!work || isLive(work.state) || (panel && !panel.hidden) || String(input.value || "").trim()) return;
+    if (!work || isLive(work.state) || !panel.hidden || input.value || editorState.sending || composer.checkingReceipt() || composer.hasMaterials()) return;
     const at = Date.parse(work.updated_at || "");
     if (Number.isFinite(at) && Date.now() - at > RESTING_MS) void switchTo(null);
   };
@@ -516,7 +524,8 @@ export function createAssistant(host: Host) {
         composer.askAssistant();
         if (initial !== requested) return switchTo(requested);
       }
-      restIfStale();
+      // The saved draft may still be on its way into the editor.
+      if (!getWork()?.draft) restIfStale();
       if (session.curId) return reload().then(poll);
     }).finally(() => { announcing = true; });
   });

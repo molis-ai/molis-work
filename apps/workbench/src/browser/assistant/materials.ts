@@ -255,6 +255,8 @@ export function createMaterials({
     if (event.relatedTarget instanceof Node && island.contains(event.relatedTarget)) return;
     queueMicrotask(() => { if (!session.signal.aborted) contextStrip?.paint(); });
   }, { signal: session.signal });
+  // The same selection guards draft replacement and travels with the next Send.
+  const includedSelection = () => tray.sel && !tray.removed.has("selection") && (!tray.sel.externalSession || tray.joined.has("selection")) ? tray.sel : null;
   const pageContext = () => {
     const ctx = pageCtx();
     const active = document.querySelector<HTMLElement>(".plugin-rail-items [aria-current][data-plugin-id]");
@@ -264,7 +266,8 @@ export function createMaterials({
     const page = pageObject();
     if (page && page.included) res.object = page.object;
     if (ctx && ctx!.unsaved && page && page.included && !page.externalSession) res.unsaved = true;
-    if (tray.sel && !tray.removed.has("selection") && (!tray.sel.externalSession || tray.joined.has("selection"))) res.selection = { text: tray.sel.text };
+    const selected = includedSelection();
+    if (selected) res.selection = { text: selected.text };
     return Object.assign(res, contextStrip ? contextStrip.carried() : {});
   };
   const sendMaterials = () => {
@@ -291,5 +294,5 @@ export function createMaterials({
     paintMats();
   };
 
-  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, sendMaterials, pageObject, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
+  return { pickable, executorSession, surroundings, sideContext, usagePane, pageCtx, paintMats, takeMaterials, pageContext, includedSelection, sendMaterials, pageObject, visible, forgetRelated, belongsToWork, changeMaterialProject, bindDraft };
 }

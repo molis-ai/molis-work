@@ -50,6 +50,9 @@ test("no model → settings → template → a failing check saves nothing → a
     input: document.querySelector('[data-assistant-composer] .mw-composer__input').value, work: document.querySelector('[data-assistant-work-title]')?.textContent || '' })`);
   assert.equal(asked.input, "帮我总结一下这个项目目前的进展", "the question stays in the input");
 
+  assert.equal(await evaluate(`document.querySelectorAll('[data-assistant-thread] .assistant-problem a[href], [data-assistant-composer] [data-composer-status-action]').length`), 1,
+    "the settings link belongs to the failure, not a second settings or retry prompt on the composer");
+
   // 2. The pointer leads to the model settings, which open over the page. With no provider they offer one-click templates.
   await click("[data-assistant-thread] .assistant-problem a");
   await waitFor("document.querySelector('[data-cover-chip=settings]') && document.querySelector('[data-model-settings] [data-model-template]')", 10_000);

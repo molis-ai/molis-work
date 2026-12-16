@@ -337,7 +337,7 @@ export function createConversation({
           changed = drawReply(bubble, round, turn, live && work.state === "running");
           if (sourcesChanged) sources.markers(bubble, round, true);
         } else if (bubble.dataset.text !== turn.text) { bubble.dataset.text = turn.text; bubble.textContent = turn.text; }
-        put(bubble); receipts.line(thread, node, put, turn, round);
+        put(bubble); receipts.line(thread, node, put, turn, round, work.executor.kind);
         // The Skills this round used, one line under its first reply (SKL-11; POLISH-19: none used, no line); drawn by the Host, opened by the shell's panel.
         if (kind === "assistant" && !run.length && round.skills_html && !skillsPut) {
           skillsPut = true;
@@ -421,7 +421,7 @@ export function createConversation({
   const reset = () => {
     if (!session.signal.aborted && session.works.some(work => work.work_id === session.curId)) flushQuestions();
     releaseQuestions();
-    connection.reset(); sources.reset(); lastBubble = undefined; folds.reset(); session.justSent = undefined;
+    receipts.release(thread); connection.reset(); sources.reset(); lastBubble = undefined; folds.reset(); session.justSent = undefined;
   };
   const dispose = () => { reset(); pending.clear(); sources.dispose(); scrollOwner()?.dispose(); };
   return { reset, dispose, refreshSources: sources.refresh, saveRound, forgetQuestions, pending, removeReview, showObject, bindReviewCode, scrollOwner, nearBottom, pageCard, placeCard, appendReply, renderRound, renderReview, openOnItsPage, materialTitle, sidePanelHere, readBack, EXPIRED_IMAGE, fillFor, releaseQuestions, drawn, bindText };

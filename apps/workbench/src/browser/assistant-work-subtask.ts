@@ -1,9 +1,11 @@
-import { questionDraft } from "./assistant/drafts.js";
+import { beforeSendFailure, questionDraft, savedDraft } from "./assistant/drafts.js";
 import type { AgentPendingQuestion } from "@molis-ai/molis-work-contracts/services/agent-interaction";
 import type { AssistantTaskPage } from "./assistant/subtask-entry.js";
 import { queuedAnswerFor } from "@molis-ai/molis-work-contracts/services/agent-inputs";
 import type { AssistantSubtaskBinding, AssistantWork, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import { UI_HOST_CLIENT_CODES, type UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
+import { codeOf, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { needsReceiptCheck, requireSendReceipt } from "./assistant/receipts.js";
+import type { UiPageDrafts } from "@molis-ai/molis-work-contracts/platform/ui";
 import { subtaskDraft, type SubtaskActionOutcome, type SubtaskConversationSource } from "@molis-ai/molis-work-plugin-sdk/subtask-conversation";
 import type { ComposerDraftAdapter } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { t, type MwSubtaskConversationView, type MwSubtaskDetail, type StateRingState } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -37,7 +39,8 @@ const NOTICE_WORD = {
 } as const;
 
 export type AssistantSubtaskRequest = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
-const pathOf = (target: string) => "/works/" + encodeURIComponent(JSON.parse(target)[1]);
+const workIdOf = (target: string): string => JSON.parse(target)[1];
+const pathOf = (target: string) => "/works/" + encodeURIComponent(workIdOf(target));
 
 /** The server's original question renderer restores these values; saving uses the same owner as the main question card. */
 export function assistantWorkQuestionDraft(api: AssistantSubtaskRequest, target: string, binding: string,
@@ -59,7 +62,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
     let writing: Promise<unknown> = Promise.resolve();
     let editor: { text: string; revision: Promise<number>; failed?: boolean } | undefined;
     const write = (text: string) => {
-      const saved = writing.catch(() => {}).then(() => api<{ work: AssistantWork }>(pathOf(target) + "/draft", { draft: text })).then(result => result.work.draft_revision);
+      const saved = writing.catch(() => {}).then(() => api<{ work: AssistantWork }>(pathOf(target) + "/draft", { draft: text })).then(result => savedDraft(result, workIdOf(target), t.text).draft_revision);
       const edit = { text, revision: saved, failed: false };
       editor = edit; writing = saved;
       void saved.catch(() => { edit.failed = true; });
@@ -91,7 +94,7 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
       const stop = (await record.pendings()).some(p => p.requestId === requestId && p.action?.id === "stop");
       const found = stop ? await api<Receipt>(pathOf(target) + "/control", { kind: "check-stop", request_id: requestId }, signal)
         : await api<Receipt>(pathOf(target) + "/subtask/requests/" + encodeURIComponent(requestId), undefined, signal);
-      if (found.state === "unknown") return { state: "unknown", check: again };
+      if (found?.state !== "applied" && found?.state !== "not-applied") return { state: "unknown", check: again };
       await record.settle(requestId, found.state === "applied");
       return found.state === "applied" ? { state: "applied" } : { state: "not-applied", reason: t.text("workbench.subtask-conversation.action-failed") };
     } catch { return { state: "unknown", check: again }; }
@@ -108,11 +111,11 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
     if (signal.aborted) return cancel();
     try { await operation(); }
     catch (error) {
-      const code = error && typeof error === "object" && "code" in error ? error.code : undefined;
-      if (!code || code === UI_HOST_CLIENT_CODES.outcomeUnknown || code === "assistant.pending_request") return check(view.target, requestId, new AbortController().signal);
+      const recovery = stepOf(error);
+      if (!codeOf(error) || needsReceiptCheck(error)) return check(view.target, requestId, new AbortController().signal);
       await record.settle(requestId, false);
       const errors = (error as { details?: { errors?: Record<string, string> } })?.details?.errors;
-      return { state: "not-applied", reason: error instanceof Error ? error.message : t.text("workbench.subtask-conversation.action-failed"), ...(errors ? { errors } : {}) };
+      return { state: "not-applied", recovery: recovery ?? undefined, reason: error instanceof Error ? error.message : t.text("workbench.subtask-conversation.action-failed"), ...(errors ? { errors } : {}) };
     }
     try { await record.settle(requestId, true); return { state: "applied" }; }
     catch { return { state: "unknown", check: () => check(view.target, requestId, new AbortController().signal) }; }
@@ -170,10 +173,13 @@ export function assistantWorkSubtaskSource(api: AssistantSubtaskRequest, storage
         const binding = JSON.parse(view.binding) as AssistantSubtaskBinding;
         let revision: number;
         try { revision = await draft(view.target).prepare(input.text); }
-        catch (error) { return { state: "failed", message: error instanceof Error ? error.message : t.text("workbench.subtask-conversation.draft-unsaved") }; }
+        catch (error) {
+          const failure = beforeSendFailure(error, t.text);
+          return { state: "failed", message: failure.message, recovery: stepOf(failure) ?? undefined };
+        }
         const outcome = await perform(view, input.request_id, "input", signal, () => api("/send", { work_id: binding.work_id, text: input.text, request_id: input.request_id, submission_id: input.request_id,
-          draft_revision: revision, target: "steer", subtask: { binding, operation: view.running ? "send" : "continue" } }, signal));
-        return outcome.state === "applied" ? { state: "sent" } : outcome.state === "not-applied" ? { state: "failed", message: outcome.reason }
+          draft_revision: revision, target: "steer", subtask: { binding, operation: view.running ? "send" : "continue" } }, signal).then(result => requireSendReceipt(result, t.text, input.request_id)));
+        return outcome.state === "applied" ? { state: "sent" } : outcome.state === "not-applied" ? { state: "failed", message: outcome.reason, recovery: outcome.recovery }
           : { state: "unknown", check: async () => { const found = await outcome.check(); return found.state === "applied" ? "sent" : found.state === "not-applied" ? "not-sent" : "unknown"; } };
       },
     }),

@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { openWork, putInput, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { openWork, putInput, readWork, seedWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 
 const chrome = sharedGoalChrome();
 const field = "document.querySelector('[data-assistant-composer] textarea')";
@@ -43,7 +44,8 @@ async function submitTwice(browser: SendBrowser) {
   })()`), [1, a, true, "", 0], "before any promise settles, one visible pending message and a new draft");
 }
 
-for (const stage of ["Request", "Response"]) test(`CUI-18: dropped ${stage} while editing, changing receivers and checking A with B selected`, { timeout: 90_000 }, async t => {
+for (const fault of ["Request", "Response", "truncated JSON", "missing receipt", "missing submission", "damaged conflict", "empty error object"] as const) test(`CUI-18: dropped ${fault} while editing, changing receivers and checking A with B selected`, { timeout: 90_000 }, async t => {
+  const stage = fault === "Request" ? "Request" : "Response";
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
   const id = await seedWork(browser, "本周"), other = await seedWork(browser, "无关工作");
   await openWork(browser, id);
@@ -60,17 +62,35 @@ for (const stage of ["Request", "Response"]) test(`CUI-18: dropped ${stage} whil
     assert.equal(JSON.parse(save.request.postData!).draft, a);
     await write(browser, "B");
     await barrier.release(save);
-    const pending = await barrier.next();
+    // A's response can arrive after the editor has already started saving B.
+    // Hold both independently, including the write triggered by switching away.
+    const first = await barrier.next();
+    const earlySave = first.request.url.endsWith("/draft") ? first : undefined;
+    const pending = earlySave ? await barrier.next() : first;
     assert.ok(pending.request.url.endsWith("/api/assistant/send"));
+    assert.equal(pending.responseStatusCode !== undefined, stage === "Response");
     const body: AssistantSendInput = JSON.parse(pending.request.postData!);
     assert.equal(body.text, a); assert.deepEqual(body.materials?.map(item => [item.title, item.text]), [["A.txt", "A 的原文"]]);
     await openWork(browser, other);
-    const saving = await barrier.next();
+    const saving = earlySave ?? await barrier.next();
+    assert.ok(saving.request.url.endsWith(`/works/${id}/draft`));
     assert.equal(JSON.parse(saving.request.postData!).draft, b);
     await barrier.release(saving);
     assert.equal(await browser.evaluate(`document.querySelectorAll('${fileRows}, .assistant-round[data-pending]').length`), 0);
     await putInput(browser, "保留在另一处");
-    await barrier.drop(pending);
+    if (fault === "Request" || fault === "Response") await barrier.drop(pending);
+    else {
+      assert.equal(pending.responseStatusCode, 200, "the Host actually accepted A");
+      const [responseCode, damaged] = ({
+        "truncated JSON": [200, '{"work":'],
+        "missing receipt": [200, ""],
+        "missing submission": [200, JSON.stringify({ work: { work_id: id }, outcome: "started" })],
+        "damaged conflict": [409, '{"code":'],
+        "empty error object": [409, "{}"],
+      } as const)[fault];
+      await browser.command("Fetch.fulfillRequest", { requestId: pending.requestId, responseCode,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(damaged).toString("base64") }, browser.sessionId);
+    }
     await barrier.close();
     assert.equal(await browser.evaluate(`${field}.value`), "保留在另一处");
     await openWork(browser, id);
@@ -88,6 +108,11 @@ for (const stage of ["Request", "Response"]) test(`CUI-18: dropped ${stage} whil
       assert.equal(posts.length, 2);
       assert.equal(posts[1]!.request_id, body.request_id);
       assert.equal(posts[1]!.submission_id, body.submission_id);
+      const after = await readWork(browser, id);
+      assert.equal(after.work.draft, "", "a restored, delivered A cannot come back on reload as an unsent draft");
+      assert.ok(posts[1]!.draft_revision! > body.draft_revision!, "putting A back after B was a separate draft edit");
+      assert.deepEqual(posts[1], { ...body, draft_revision: posts[1]!.draft_revision },
+        "only the saved revision changes: keep the original destination, context, attachment identities and full request");
       await browser.click(restore); await checkDraft(browser, "B");
     }
     const view = await waitWork(browser, id, v => v.work.state === "completed" && v.work.draft === b && v.rounds.length === 2);
@@ -99,8 +124,42 @@ for (const stage of ["Request", "Response"]) test(`CUI-18: dropped ${stage} whil
   } finally { off(); await barrier.close(); }
 });
 
+test("CUI-18: a missing draft acknowledgement keeps the edit without claiming that Send is pending", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const id = await seedWork(browser, "等待草稿");
+  await openWork(browser, id);
+  const barrier = await sendBarrier(browser, [{ urlPattern: `*/api/assistant/works/${id}/draft`, requestStage: "Response" }]);
+  try {
+    await write(browser, "A");
+    await submitTwice(browser);
+    const draft = await barrier.next();
+    assert.equal(draft.responseStatusCode, 200);
+    await browser.command("Fetch.fulfillRequest", { requestId: draft.requestId, responseCode: 200, body: "" }, browser.sessionId);
+    await barrier.close();
+    await browser.waitFor(`${idle} && ${field}.value === ${JSON.stringify(a)}`);
+    await checkDraft(browser, "A");
+    assert.equal(await browser.evaluate(`!!document.querySelector('${check}')`), false);
+    const status = await browser.evaluate<string>("document.querySelector('[data-assistant-composer]').innerText");
+    assert.ok(status.includes(pageText("zh")("workbench.assistant-send.draft-unconfirmed")), status);
+    assert.equal(browser.model!.requests.length, 1);
+    await browser.click(send);
+    const delivered = await waitWork(browser, id, view => view.rounds.length === 2 && view.work.state === "completed");
+    assert.equal(delivered.rounds.at(-1)?.text, a);
+    assert.equal(browser.model!.requests.length, 2);
+  } finally { await barrier.close(); }
+});
+
 test("CUI-18: the first receipt adopts the pending bubble and the next draft in place", { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const saves: string[] = [];
+  await browser.command("Network.enable", {}, browser.sessionId);
+  const off = browser.on("Network.requestWillBeSent", (event, session) => {
+    const req = event.request as { method: string; url: string; postData: string };
+    if (session === browser.sessionId && req.method === "POST" && req.url.includes("/api/assistant/works/") && req.url.endsWith("/draft")) {
+      saves.push(JSON.parse(req.postData).draft);
+    }
+  });
+  t.after(off);
   const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
   try {
     await write(browser, "A"); await submitTwice(browser);
@@ -115,6 +174,12 @@ test("CUI-18: the first receipt adopts the pending bubble and the next draft in 
     assert.equal(view.rounds.length, 1);
     assert.equal(view.rounds[0]!.submission_id, JSON.parse(post.request.postData!).submission_id);
     assert.equal(await browser.evaluate("document.querySelector('.assistant-msg--user') === window.pendingBubble"), true);
+    await browser.evaluate(`(async () => {
+      const writes = [];
+      document.dispatchEvent(new CustomEvent("molis-work:draft-flush", {detail: {waitUntil: pending => writes.push(pending)}}));
+      await Promise.all(writes);
+    })()`);
+    assert.deepEqual(saves, [b], "the new conversation saves the transferred edit only once");
   } finally { await barrier.close(); }
 });
 
@@ -176,6 +241,76 @@ test("CUI-18: a page selection is retained only by its originating draft", { tim
   assert.doesNotMatch(await browser.evaluate<string>(context), /乙的材料/);
 });
 
+for (const accepted of ["earlier", "later"]) test(`CUI-18: two windows reuse a request key, reload settles only the ${accepted} submission`, { timeout: 120_000 }, async t => {
+  const browser = await sendBrowser(t, true, [], {}, chrome); if (!browser) return;
+  const { command, sessionId, waitFor, evaluate } = browser;
+  const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });
+  t.after(() => command("Target.closeTarget", { targetId }).catch(() => undefined));
+  const first = await browser.openPage(targetId);
+  await first.viewport(1280, 900);
+  await first.command("Page.navigate", { url: browser.origin + "/" });
+  await first.wait(`${field} && document.querySelector('.chooser')?.dataset.selected === ${JSON.stringify(browser.projectId)}`);
+  const urlPattern = "*/api/assistant/send";
+  const original = await sendBarrier({ ...browser, sessionId: first.sessionId }, ["Request", "Response"].map(requestStage => ({ urlPattern, requestStage })));
+  const next = await sendBarrier(browser, [{ urlPattern, requestStage: accepted === "earlier" ? "Request" : "Response" }]);
+  const notice = "[data-assistant-composer] [data-composer-notice]";
+  try {
+    await first.evaluate(`(() => { const field = ${field}; field.value = ${JSON.stringify(a)}; field.dispatchEvent(new Event('input',{bubbles:true})); })()`);
+    await first.click(send);
+    const held = await original.next();
+    const opening = JSON.parse(held.request.postData!) as AssistantSendInput;
+    assert.equal(opening.text, a);
+    await command("Page.bringToFront", {}, sessionId);
+    await browser.reloadPage();
+    await waitFor(`document.querySelector('${notice}') && ${field}.value === ${JSON.stringify(a)}`);
+    await putInput(browser, b);
+    await browser.click(notice);
+    await waitFor(`!document.querySelector('${notice}') && ${field}.value === ${JSON.stringify(b)}`);
+    await browser.click(send);
+    const alternative = await next.next();
+    const newer = JSON.parse(alternative.request.postData!) as AssistantSendInput;
+    assert.equal(newer.text, b);
+    assert.equal(newer.request_id, opening.request_id);
+    assert.notEqual(newer.submission_id, opening.submission_id);
+    assert.equal(alternative.responseStatusCode, accepted === "later" ? 200 : undefined);
+    await next.drop(alternative);
+    await waitFor(`document.querySelector('${check}')`);
+    if (accepted === "earlier") {
+      await original.release(held);
+      const arrived = await original.next();
+      assert.equal(arrived.responseStatusCode, 200);
+      await original.drop(arrived);
+      await first.wait(`document.querySelector('${check}')`);
+    } else {
+      // The first attempt was refused before handoff. Its error reaches that page after the other submission was accepted.
+      await command("Fetch.fulfillRequest", { requestId: held.requestId, responseCode: 409,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }],
+        body: Buffer.from(JSON.stringify({ code: "assistant.stale", error: "原先的工作已变化" })).toString("base64") }, first.sessionId);
+      await first.wait("document.querySelector('[data-assistant-composer] .mw-composer[data-state=failed]')");
+    }
+    await next.close();
+    await original.close();
+    const works = await evaluate<Array<{ work_id: string }>>("fetch('/api/assistant/works').then(r => r.json()).then(b => b.items)");
+    assert.equal(works.length, 1);
+    const id = works[0]!.work_id;
+    const work = await waitWork(browser, id, view => view.work.state === "completed");
+    assert.deepEqual(work.rounds.map(r => [r.text, r.submission_id]), accepted === "earlier" ? [[a, opening.submission_id]] : [[b, newer.submission_id]]);
+    await browser.reloadPage();
+    await waitFor(`${field}?.value === ${JSON.stringify(b)}`);
+    await waitFor(`document.querySelector('${notice}')`);
+    await browser.click(notice);
+    await waitFor("!document.querySelector('[data-assistant-composer] .mw-composer__notice')");
+    if (accepted === "earlier") {
+      assert.equal(await evaluate(`${field}.value`), b);
+      await browser.reloadPage();
+      await waitFor(`${field}?.value === ${JSON.stringify(b)}`);
+    } else {
+      await waitFor(`${CURRENT_WORK} === ${JSON.stringify(id)} && ${field}.value === ""`);
+    }
+    assert.equal(browser.model!.requests.length, 1);
+  } finally { await next.close(); await original.close(); }
+});
+
 for (const edited of [false, true]) test(`CUI-18: a confirmed opening after reload clears only its exact edit (retyped: ${edited})`, { timeout: 90_000 }, async t => {
   const browser = await sendBrowser(t, true, [], {}, chrome);
   if (!browser) return;
@@ -216,4 +351,74 @@ for (const edited of [false, true]) test(`CUI-18: a confirmed opening after relo
     }
     assert.equal(browser.model!.requests.length, 1);
   } finally { await barrier.close(); }
+});
+
+test("CUI-18: a personal conversation viewed from another project saves, sends and checks in its original partition", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome);
+  if (!browser) return;
+  const id = await seedWork(browser, "个人工作", "personal");
+  const { evaluate, waitFor, click, command, sessionId } = browser;
+  const paths: string[] = [];
+  await command("Network.enable", {}, sessionId);
+  const off = browser.on("Network.requestWillBeSent", event => {
+    if (event.request && typeof event.request === "object" && "url" in event.request) paths.push(new URL(String(event.request.url)).pathname);
+  });
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Response" }]);
+  try {
+    await openWork(browser, id);
+    const project = await evaluate("document.querySelector('.chooser').dataset.selected");
+    assert.equal(project, browser.projectId);
+    await putInput(browser, a);
+    await click(send);
+    const request = await barrier.next();
+    assert.equal(request.responseStatusCode, 200);
+    const body = JSON.parse(request.request.postData!) as AssistantSendInput;
+    assert.equal(body.work_id, id);
+    await barrier.drop(request);
+    await waitFor(`document.querySelector('${check}')?.offsetWidth`);
+    await putInput(browser, b);
+    await waitWork(browser, id, view => view.work.draft === b);
+    await click(check);
+    await waitFor(`!document.querySelector('${check}') && ${field}.value === ${JSON.stringify(b)}`);
+    const view = await waitWork(browser, id, value => value.work.state === "completed");
+    assert.deepEqual(view.rounds.map(round => round.text), ["个人工作", a]);
+    assert.equal(view.work.draft, b);
+    assert.equal(await evaluate("document.querySelector('.chooser').dataset.selected"), project);
+    for (const path of ["/works/" + id + "/stream", "/works/" + id + "/draft", "/send", "/requests/" + body.request_id]) {
+      const relevant = paths.filter(item => item.endsWith("/api/assistant" + path));
+      assert.ok(relevant.length && relevant.every(item => item === "/api/assistant" + path), JSON.stringify(relevant));
+    }
+    assert.equal(browser.model!.requests.length, 2);
+  } finally { off(); await barrier.close(); }
+});
+
+test("CUI-18: a supplement with an attachment adopts its bubble and can be withdrawn before use", { timeout: 90_000 }, async t => {
+  const gate = Promise.withResolvers<void>();
+  const browser = await sendBrowser(t, true, ["pages"], { held: gate.promise }, chrome);
+  if (!browser) return;
+  const { click, evaluate, waitFor } = browser;
+  try {
+    await putInput(browser, "先写周报"); await click(send);
+    await waitFor(`${CURRENT_WORK} && ${idle} && document.querySelector('[data-assistant-composer] [data-composer-stop]')`);
+    const id = await evaluate<string>(CURRENT_WORK);
+    await write(browser, "A");
+    await submitTwice(browser);
+    const receipt = ".assistant-round .mw-receipt:not(.mw-receipt--host)";
+    await waitFor(`${idle} && !document.querySelector(".assistant-round[data-pending]") && document.querySelector("${receipt}")`);
+    assert.deepEqual(await evaluate(`(() => {
+      const mine = [...document.querySelectorAll(".assistant-msg--user")].filter(node => node.textContent === ${JSON.stringify(a)});
+      return [mine.length, mine[0] === window.pendingBubble, document.querySelectorAll("${receipt}").length,
+        [...document.querySelectorAll(".assistant-msg")].some(node => node.textContent.includes("A 的原文"))];
+    })()`), [1, true, 1, false]);
+    const waiting = (await readWork(browser, id)).rounds[0]!.turns.find(turn => turn.steer)!;
+    assert.equal(waiting.text, a);
+    assert.equal(waiting.steer?.state, "received");
+    await click(receipt + " summary");
+    await click(receipt + " .mw-receipt__acts .mw-btn--secondary");
+    await waitWork(browser, id, view => view.rounds[0]!.turns.some(turn =>
+      turn.steer?.id === waiting.steer!.id && turn.steer?.state === "withdrawn"));
+    gate.resolve();
+    await waitWork(browser, id, view => view.work.state === "completed");
+    assert.equal(browser.model!.requests.length, 1, "a withdrawn attachment starts no further model call");
+  } finally { gate.resolve(); }
 });

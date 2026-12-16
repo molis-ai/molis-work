@@ -7,6 +7,7 @@ import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 const chrome = sharedGoalChrome();
 import { recordingTextModel, type ModelWire } from "./fixtures/recording-text-model.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
+import { pageText } from "./fixtures/page-text.js";
 import { sendBarrier } from "./fixtures/assistant-send-journey.js";
 import { holdSubtaskDraft } from "./fixtures/subtask-draft-barrier.js";
 
@@ -156,7 +157,22 @@ for (const place of ["project", "home"] as const) for (const source of ["work", 
     await browser.waitFor(`document.querySelector(${JSON.stringify(retry)})`);
     assert.equal(await browser.evaluate(`${childInput}.value`), followUpText);
     assert.equal(childCalls, before);
-    await browser.click(retry);
+    // The original turn entered recovery just before dispatch. The Host refused this Send before handing it off.
+    const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+    const refused = pageText("zh")("workbench.assistant-conversation.operation-s-outcome-unconfirmed-check-first");
+    try {
+      await browser.click(retry);
+      const attempt = await barrier.next();
+      const body = JSON.stringify({ code: "assistant.needs_check", recovery: "check_result", error: refused });
+      await browser.command("Fetch.fulfillRequest", { requestId: attempt.requestId, responseCode: 409,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(body).toString("base64") }, browser.sessionId);
+      const own = `${childInput}.closest(".mw-composer")`;
+      await browser.waitFor(`${own}.matches("[data-state=unknown],[data-state=failed]")`);
+      assert.deepEqual(await browser.evaluate(`[${childInput}.value, ${own}.dataset.state,
+        ${own}.innerText.includes(${JSON.stringify(refused)})]`), [followUpText, "failed", true]);
+      assert.equal(childCalls, before);
+    } finally { await barrier.close(); }
+    await browser.click("[data-child-record] .assistant-task-input [data-composer-send]");
   }
   try { await browser.waitFor(`document.querySelector('[data-child-record]')?.textContent.includes('FOLLOW_UP_${source}_59')`, 20_000); }
   catch (error) { t.diagnostic(JSON.stringify({ parentCalls, childCalls, view: await read(), ui: await browser.evaluate("({errors:window.__subtaskErrors,float:document.querySelector('[data-child-record]')?.outerHTML})") })); throw error; }

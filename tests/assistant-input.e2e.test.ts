@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { AssistantSendInput } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CURRENT_WORK } from "./fixtures/assistant-current-work.js";
-import { putInput, readWork, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
+import { putInput, readWork, sendBarrier, sendBrowser, waitWork, type SendBrowser } from "./fixtures/assistant-send-journey.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -24,6 +24,58 @@ async function trace(browser: SendBrowser) {
   return { posts, close };
 }
 
+test("CUI-17: Enter on the first screen keeps its exact words through a slow composer load", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const { posts, close } = await trace(browser);
+  await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
+  const text = "核对本期";
+  try {
+    const page = browser.reloadPage(), script = await barrier.next();
+    await browser.waitFor(`${field} && window.molisComposer && !window.molisComposerProgram`);
+    await putInput(browser, text); await browser.evaluate(`${field}.focus()`);
+    await key(browser, "Enter"); await key(browser, "Enter");
+    const before = await browser.evaluate(`[${field}.value, document.querySelector('[data-assistant-composer] [data-composer-send]').disabled]`);
+    await barrier.release(script); await page;
+    assert.deepEqual(before, [text, true], "no stray line break or second submission while the program loads");
+    await browser.waitFor(`${CURRENT_WORK} && ${ready}`);
+    assert.equal(posts.length, 1);
+    assert.equal(posts[0]!.text, text);
+    assert.equal(posts[0]!.delivery, undefined);
+    assert.equal(await browser.evaluate(`${field}.value`), "");
+  } finally { close(); await barrier.close(); }
+});
+
+test("CUI-17: a candidate or a changed edit on the first screen cannot submit on load", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], {}, chrome); if (!browser) return;
+  const { posts, close } = await trace(browser);
+  await browser.command("Network.setCacheDisabled", { cacheDisabled: true }, browser.sessionId);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/assets/molis-work-composer.js", requestStage: "Response" }]);
+  const send = "[data-assistant-composer] [data-composer-send]";
+  try {
+    const page = browser.reloadPage(), script = await barrier.next();
+    await browser.waitFor(`${field} && window.molisComposer && !window.molisComposerProgram`);
+    await putInput(browser, "待核对");
+    const candidate = await browser.evaluate(`(() => {
+      const field = ${field}; field.focus();
+      field.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      return field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    })()`);
+    assert.equal(candidate, false, "the return that confirmed a candidate stays in the input method");
+    assert.equal(await browser.evaluate(`document.querySelector('${send}').disabled`), false, "no send is pending");
+    await browser.click(send);
+    await browser.waitFor(`document.querySelector('${send}').disabled`);
+    assert.equal(await browser.evaluate(`document.activeElement === ${field}`), true, "the user can continue typing");
+    await putInput(browser, "待核对，口径改了");
+    await barrier.release(script); await page;
+    await browser.waitFor(`Boolean(window.molisComposerProgram) && !document.querySelector('${send}').disabled`);
+    assert.equal(await browser.evaluate(`${field}.value`), "待核对，口径改了");
+    assert.equal(posts.length, 0, "a click cannot be replayed on different words");
+    await browser.click(send); await browser.waitFor(`${CURRENT_WORK} && ${ready}`);
+    assert.deepEqual(posts.map(post => post.text), ["待核对，口径改了"]);
+  } finally { close(); await barrier.close(); }
+});
+
 test("CUI-17: an incoming free-text question leaves a supplement in place and only an explicit answer reaches the card", { timeout: 90_000 }, async t => {
   const gate = Promise.withResolvers<void>();
   const behavior = { question: "free-text" as const, replyText: "", held: gate.promise };
@@ -44,6 +96,10 @@ test("CUI-17: an incoming free-text question leaves a supplement in place and on
     await browser.waitFor(`document.querySelector('${chip}')?.checkVisibility()`);
     const view = await waitWork(browser, id, v => v.rounds.at(-1)?.phase === "awaiting-input");
     const round = view.rounds.at(-1)!, question = round.awaiting_input[0]!;
+    assert.deepEqual(round.activity.map(item => [item.verb, item.state]), [["ask", "started"]]);
+    await browser.waitFor("document.querySelector('[data-assistant-thread] [data-question]')?.checkVisibility()");
+    const process = "document.querySelector('[data-assistant-thread] .assistant-steps[data-state]')";
+    assert.equal(await browser.evaluate(`${process}?.checkVisibility()`), false, "the pending question is already on its card");
     behavior.replyText = "已记录两名同事遇到的切换问题。";
     assert.equal(await browser.evaluate(`document.querySelector('${chip}').textContent`), "补充这一轮");
     await browser.evaluate(`${field}.focus()`);
@@ -55,22 +111,50 @@ test("CUI-17: an incoming free-text question leaves a supplement in place and on
     assert.equal(posts[1]?.answer_to, undefined);
     assert.equal(await browser.evaluate("document.querySelectorAll('.assistant-round[data-pending]').length"), 0);
     await browser.waitFor(`document.querySelector('${chip}').textContent === '回答上面的问题'`);
-    await putInput(browser, "在工作台首页切换标签时，编辑内容消失了");
+    const reply = "在工作台首页切换标签时，编辑内容消失了\n" + "对照记录  保留空格\n".repeat(1_800) + "最后一行 🟢";
+    await putInput(browser, reply);
     await browser.evaluate(`${field}.focus()`);
     await key(browser, "Enter", 8 | 2);
     await browser.waitFor(`document.querySelector('[data-assistant-composer] .mw-composer__status')?.checkVisibility()`);
     assert.equal(posts.length, 2, "queue is unavailable for an answer and must not fall through to Enter");
-    assert.equal(await browser.evaluate(`${field}.value`), "在工作台首页切换标签时，编辑内容消失了");
+    assert.equal(await browser.evaluate(`${field}.value`), reply);
     await browser.click(chip); await browser.click(chip);
     await browser.evaluate(`${field}.focus()`); await key(browser, "Enter");
     await browser.waitFor(ready);
     const result = await waitWork(browser, id, v => v.work.state === "completed");
-    assert.equal(result.rounds[0]!.activity.find(step => step.verb === "ask")?.answer, "在工作台首页切换标签时，编辑内容消失了");
+    assert.equal(result.rounds[0]!.activity.find(step => step.verb === "ask")?.answer, reply);
+    await browser.waitFor(`${process}?.checkVisibility() && ${process}.innerText.includes("在工作台首页切换标签时，编辑内容消失了")`);
+    await browser.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: false }, browser.sessionId);
+    await browser.evaluate(`${process}.querySelector("summary").focus()`);
+    await key(browser, "Enter");
+    await browser.waitFor(`${process}.open`);
+    const visible = await browser.evaluate<{ content: string; clipped: boolean }>(`(() => {
+      const node = ${process}.querySelector(".assistant-step-slot > span");
+      return { content: node.innerText, clipped: node.scrollWidth > node.clientWidth || node.scrollHeight > node.clientHeight };
+    })()`);
+    assert.equal(visible.clipped, false);
+    assert.ok(visible.content.includes(reply), "the expanded receipt contains every line with spaces intact");
     assert.equal(posts.length, 3);
     assert.equal(posts[2]?.target, "answer");
     assert.deepEqual(posts[2]?.answer_to, { run_id: round.run_id, pending_id: question.pending_id, pending_revision: question.pending_revision });
     assert.equal(posts[2]?.delivery, undefined); assert.equal(posts[2]?.steer_run_id, undefined);
   } finally { gate.resolve(); close(); }
+});
+
+test("CUI-10: a project's own conversation is a process, only a handed-off task is delegated", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], { question: "free-text", replyText: "" }, chrome);
+  if (!browser) return;
+  await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
+  await browser.waitFor(`${field} && document.querySelector('[data-work-line]')`);
+  await putInput(browser, "核对本期预算");
+  await browser.click("[data-assistant-composer] [data-composer-send]");
+  await browser.waitFor("document.querySelector('[data-assistant-thread] [data-question]')?.checkVisibility()");
+  const work = await browser.evaluate<string>(CURRENT_WORK);
+  const task = "document.querySelector('[data-assistant-event-card] [data-card-tasks]')";
+  await browser.waitFor(`${task}?.querySelector('[data-task-open]')`, 25_000);
+  assert.equal(await browser.evaluate(`${task}.querySelector('small').textContent`), "过程",
+    "the conversation's own work keeps its task and controls without claiming a handoff");
+  assert.equal(await browser.evaluate(`${task}.closest('[data-event-card]').dataset.eventCard`), "assistant_work:" + work);
 });
 
 test("CUI-17: Esc only closes the menu, the queue waits for a real next round, and interruption is explicit", { timeout: 90_000 }, async t => {
@@ -214,4 +298,187 @@ test("CUI-03/17: inserting, undoing and reinserting multiline text delivers ever
   assert.ok(result.rounds[0]!.turns.some(turn => turn.text === original));
   assert.equal(await evaluate(`${user}.textContent`), original);
   assert.equal(await evaluate(`${user}.offsetHeight > 300 && !${user}.hasAttribute('data-folded')`), true);
+});
+
+test("CUI-18: checking a committed correction after a dropped reply preserves the next edit and does not send twice", { timeout: 90_000 }, async t => {
+  const gate = Promise.withResolvers<void>();
+  const browser = await sendBrowser(t, true, ["pages"], { held: gate.promise }, chrome);
+  if (!browser) return;
+  const { posts, close } = await trace(browser);
+  try {
+    await putInput(browser, "写客户通知");
+    await browser.evaluate(`${field}.focus()`); await key(browser, "Enter");
+    await browser.waitFor(`${CURRENT_WORK} && ${ready} && document.querySelector('[data-assistant-composer] [data-composer-stop]')`);
+    const id = await browser.evaluate<string>(CURRENT_WORK);
+    await putInput(browser, "周四上线");
+    await browser.evaluate(`${field}.focus()`); await key(browser, "Enter");
+    const receipt = "[data-assistant-thread] .mw-receipt[data-entry]";
+    await browser.waitFor(`${ready} && document.querySelector('${receipt} summary')`);
+    await browser.click(receipt + " summary");
+    await browser.click(receipt + " .mw-receipt__acts .mw-btn--ghost");
+    const area = `document.querySelector('${receipt} form textarea')`;
+    const change = async (value: string) => browser.evaluate(`(() => {const a=${area}; a.value=${JSON.stringify(value)}; a.dispatchEvent(new InputEvent('input', {bubbles:true}));})()`);
+    const submit = receipt + " form .mw-btn--primary";
+    const barrier = await sendBarrier(browser, [
+      { urlPattern: "*/api/assistant/send", requestStage: "Response" },
+      { urlPattern: "*/api/assistant/requests/*", requestStage: "Request" },
+    ]);
+    try {
+      await change("改为周五");
+      await browser.click(submit);
+      const sent = await barrier.next();
+      const body = JSON.parse(sent.request.postData!) as AssistantSendInput;
+      assert.equal(sent.responseStatusCode, 200);
+      assert.equal(body.work_id, id); assert.ok(body.about);
+      await barrier.drop(sent);
+      await browser.waitFor(`document.querySelector('${submit}').textContent === "核对送达"`);
+      await browser.click(submit);
+      const check = await barrier.next();
+      assert.equal(new URL(check.request.url).pathname, `/projects/${browser.projectId}/api/assistant/requests/${body.request_id}`);
+      await change("这句还没发，保留在这里");
+      await browser.evaluate(`${area}.focus(); ${area}.setSelectionRange(1,5)`);
+      await barrier.release(check);
+      await browser.waitFor(`document.querySelector('${submit}')?.textContent === "发送更正" && !document.querySelector('${submit}').disabled`);
+      assert.deepEqual(await browser.evaluate(`((a)=>[a.value,a===document.activeElement,a.selectionStart,a.selectionEnd])(${area})`), ["这句还没发，保留在这里", true, 1, 5]);
+      assert.equal(posts.length, 3);
+      const view = await readWork(browser, id);
+      assert.deepEqual(view.rounds[0]!.turns.filter(turn => turn.steer?.about === body.about).map(turn => turn.text), ["改为周五"]);
+    } finally { await barrier.close(); }
+  } finally { gate.resolve(); close(); }
+});
+
+test("CUI-17/18: losing a questionnaire draft reply never appends the same words on retry or answers the form", { timeout: 90_000 }, async t => {
+  const browser = await sendBrowser(t, true, ["pages"], { replyText: "", question: {
+    why: "核实交付信息", questions: [
+      { id: "minutes", type: "number", prompt: "时长", integer: true, unit: "分钟" },
+      { id: "details", type: "text", prompt: "备注" },
+    ],
+  } }, chrome);
+  if (!browser) return;
+  const { click, evaluate, waitFor } = browser;
+  const send = "[data-assistant-composer] [data-composer-send]";
+  const form = "document.querySelector('[data-assistant-thread] [data-question]')";
+  const entry = form + "?.querySelector('[data-ix-value=t1]')";
+  await putInput(browser, "准备复盘会"); await click(send);
+  await waitFor(`${entry} && document.querySelector('${chip}')?.checkVisibility()`);
+  const id = await evaluate<string>(CURRENT_WORK);
+  const text = "带上两份周报。";
+  await putInput(browser, text);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/works/*/question-draft", requestStage: "Response" }]);
+  try {
+    await click(send);
+    const first = await barrier.next();
+    assert.equal(first.responseStatusCode, 200);
+    assert.equal(JSON.parse(first.request.postData!).values.t1, text);
+    await barrier.drop(first);
+    await waitFor(`${ready} && ${entry}?.value === '${text}'`);
+    assert.equal(await evaluate(field + ".value"), "", "once placed, words must not also be offered to send a second time");
+    const retry = "[data-assistant-thread] [data-question] [data-ix-note] button";
+    await waitFor(`document.querySelector('${retry}')?.checkVisibility()`);
+    await putInput(browser, "别的事情");
+    await click(retry);
+    const retried = await barrier.next();
+    assert.equal(retried.responseStatusCode, 200);
+    assert.equal(JSON.parse(retried.request.postData!).values.t1, text);
+    await barrier.release(retried);
+    await waitFor(`!document.querySelector('${retry}')`);
+    assert.equal(await evaluate(field + ".value"), "别的事情");
+    assert.equal(await evaluate(entry + ".value"), text);
+    const view = await readWork(browser, id);
+    assert.equal(view.work.state, "waiting-input");
+    assert.equal(browser.model!.requests.length, 1);
+    const card = view.rounds[0]!.awaiting_input[0]!;
+    assert.ok("html" in card && typeof card.html === "string" && card.html.split(text).length === 2);
+  } finally { await barrier.close(); }
+});
+
+test("CUI-17/18: restoring an unsent answer after a supplement preserves both destinations", { timeout: 90_000 }, async t => {
+  const behavior = { replyText: "", question: "free-text" as const };
+  const browser = await sendBrowser(t, true, ["pages"], behavior, chrome);
+  if (!browser) return;
+  const { click, evaluate, waitFor } = browser;
+  const send = "[data-assistant-composer] [data-composer-send]";
+  const restore = "[data-assistant-composer] [data-composer-status-action=restore]";
+  const choice = `document.querySelector('${chip}')`;
+  await putInput(browser, "问一下要用的日期"); await click(send);
+  await waitFor(`${choice}?.checkVisibility() && ${ready}`);
+  const id = await evaluate<string>(CURRENT_WORK), view = await readWork(browser, id);
+  const round = view.rounds.at(-1)!, original = round.awaiting_input[0]!;
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/send", requestStage: "Request" }]);
+  const answer = "按签收日", more = "请把表格按门店排序。";
+  try {
+    await putInput(browser, answer); await click(send);
+    const first = await barrier.next();
+    const body = JSON.parse(first.request.postData!);
+    assert.deepEqual(body.answer_to, { run_id: round.run_id, pending_id: original.pending_id, pending_revision: original.pending_revision });
+    await click(chip); await putInput(browser, more);
+    assert.equal(await evaluate(choice + ".textContent"), "补充这一轮");
+    await barrier.drop(first);
+    const check = "[data-assistant-composer] [data-composer-status-action=check]";
+    await waitFor(`document.querySelector('${check}')?.checkVisibility()`);
+    await click(check);
+    await waitFor(`document.querySelector('${restore}')?.checkVisibility()`);
+    await click(restore);
+    assert.deepEqual(await evaluate(`[${field}.value, ${choice}.textContent]`), [answer, "回答上面的问题"]);
+    await click(restore);
+    assert.deepEqual(await evaluate(`[${field}.value, ${choice}.textContent]`), [more, "补充这一轮"]);
+    await click(restore);
+    await click(send);
+    const retried = await barrier.next();
+    const next = JSON.parse(retried.request.postData!);
+    assert.equal(next.request_id, body.request_id);
+    assert.deepEqual(next.answer_to, body.answer_to);
+    assert.equal(next.target, "answer");
+    behavior.replyText = "已按签收日统计。";
+    await barrier.release(retried);
+    await waitWork(browser, id, work => work.work.state === "completed");
+    assert.equal(browser.model!.requests.length, 2);
+  } finally { await barrier.close(); }
+});
+
+test("CUI-17: a question answered elsewhere while its draft is moving keeps the original words and asks before retargeting", { timeout: 90_000 }, async t => {
+  const behavior = { replyText: "", question: {
+    why: "安排会议", questions: [
+      { id: "minutes", type: "number" as const, prompt: "时长", integer: true },
+      { id: "details", type: "text" as const, prompt: "议程" },
+    ],
+  } };
+  const browser = await sendBrowser(t, true, ["pages"], behavior, chrome);
+  if (!browser) return;
+  const { click, evaluate, waitFor } = browser;
+  const send = "[data-assistant-composer] [data-composer-send]";
+  const choice = `document.querySelector('${chip}')`;
+  await putInput(browser, "准备例会"); await click(send);
+  await waitFor(`${choice}?.textContent === "写进问卷" && ${ready}`);
+  const id = await evaluate<string>(CURRENT_WORK);
+  const text = "还要说明预算变更。";
+  await putInput(browser, text);
+  const barrier = await sendBarrier(browser, [{ urlPattern: "*/api/assistant/works/*/question-draft", requestStage: "Request" }]);
+  const { posts, close } = await trace(browser);
+  try {
+    await click(send);
+    const late = await barrier.next();
+    const { run_id, pending_id, pending_revision, values } = JSON.parse(late.request.postData!);
+    assert.equal(values.t1, text);
+    behavior.replyText = "例会安排完成。";
+    const answer = { run_id, pending_id, pending_revision, values: { n0: "45", t1: "本次先讨论合同。" } };
+    const answerUrl = new URL("answer", late.request.url);
+    const result = await evaluate<{ status: number; code?: string }>(`fetch(${JSON.stringify(answerUrl)}, {
+      method: "POST", headers: molisWorkControlHeaders(), body: JSON.stringify(${JSON.stringify(answer)})
+    }).then(async response => ({ status: response.status, code: (await response.json()).code }))`);
+    assert.equal(result.status, 200, result.code);
+    await waitWork(browser, id, view => view.work.state === "completed");
+    await barrier.release(late);
+    await waitFor(`${ready} && ${field}.value === '${text}' && ${choice}?.textContent === '原问题已变，改为补充'`);
+    await evaluate(`${field}.focus()`); await key(browser, "Enter");
+    const status = 'document.querySelector("[data-assistant-composer] .mw-composer__status")';
+    await waitFor(`${status}?.innerText.includes("核对发送方式")`);
+    assert.equal(await evaluate(`!!${status}.querySelector("button")`), false, "the closed question cannot be retried");
+    assert.equal(posts.length, 0);
+    assert.equal(await evaluate(field + ".value"), text);
+    const final = await readWork(browser, id);
+    assert.equal(final.work.draft, text);
+    assert.equal(final.rounds.at(-1)?.awaiting_input.length, 0);
+    assert.equal(browser.model!.requests.length, 2);
+  } finally { close(); await barrier.close(); }
 });

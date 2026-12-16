@@ -49,10 +49,19 @@ export interface Receipts {
   rows: ReturnType<ReturnType<typeof providers>["readBack"]>;
 }
 
-async function finish(api: Checkout, adapter: Adapter, queue: Queue, run: AgentRunRef, reviews: Review[]) {
+/** A live model can leave a round waiting on something no sample answers; past this the round is stopped and scored from its receipts. */
+export const RUN_LIMIT_MS = 600_000;
+
+async function finish(api: Checkout, adapter: Adapter, queue: Queue, run: AgentRunRef, reviews: Review[], limitMs = RUN_LIMIT_MS) {
+  const started = Date.now();
+  let stopped = false;
   for (;;) {
     const view = await adapter.read(run);
     if (api.isTerminalOrReconcilingAgentPhase(view.phase)) return view;
+    if (!stopped && Date.now() - started > limitMs) {
+      stopped = true;
+      await adapter.control(run, { kind: "stop" });
+    }
     if (view.phase === "awaiting-input" || view.phase === "paused") {
       // A one-turn sample cannot answer a follow-up on the person's behalf.
       await adapter.control(run, { kind: "stop" });

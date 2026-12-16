@@ -13,6 +13,13 @@ export async function pressSideTool(page: { click(selector: string): Promise<unk
   await page.click(`${menu} > button:nth-child(${index + 1})`);
 }
 
+/** Reloading the workspace can restore an expanded block. Pressing its tool again would close it. */
+export async function openSideTool(page: Parameters<typeof pressSideTool>[0], key: string) {
+  const fold = `[data-side-block="${key}"]:not([hidden]) [data-side-fold]`;
+  const open = await page.evaluate(`document.body.dataset.sideOpen === 'true' && document.querySelector(${JSON.stringify(fold)})?.ariaExpanded === 'true'`);
+  if (!open) await pressSideTool(page, key);
+}
+
 type TabPage = { click(selector: string): Promise<unknown>; evaluate(expression: string): Promise<unknown> };
 
 /** The layout button can move another tab or create an empty pane. Use the tab's own menu for a particular copy. */

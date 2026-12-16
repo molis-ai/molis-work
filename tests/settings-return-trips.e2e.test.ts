@@ -1,4 +1,4 @@
-import { copyTabBeside, moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
+import { copyTabBeside, moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 // Return trips through the settings, in the browser (specs/draft-and-return/spec.md §7: DRT-03, DRT-05, DRT-06, DRT-10, DRT-15, DRT-20, DRT-22,
 // DRT-23, DRT-25, and S-return-trip-source ④). The
@@ -204,7 +204,7 @@ test("DRT-25 a page in the side cell: its go still waiting gets the result; it h
   const { browser, standIn, side, go, went, arrived } = at;
   const openShelf = async () => {
     const expanded = `document.body.dataset.sideOpen === 'true' && document.querySelector('[data-side-block="${SHELF_TAB}"] [data-side-fold]')?.ariaExpanded === 'true'`;
-    if (!(await browser.evaluate(expanded))) await pressSideTool(browser, SHELF_TAB);
+    await openSideTool(browser, SHELF_TAB);
     await browser.waitFor(expanded, 10_000);
     await side.waitFor("window.pageHost?.returns", 20_000);
   };

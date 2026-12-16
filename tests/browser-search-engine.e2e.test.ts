@@ -1,4 +1,4 @@
-import { pressSideTool } from "./fixtures/workbench-bar.js";
+import { openSideTool } from "./fixtures/workbench-bar.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { BrowserHost } from "@molis-ai/molis-work-app-local-host";
@@ -25,7 +25,7 @@ test("the address bar waits for the person's choice, remembers it and follows ch
   };
   const openBrowser = async () => {
     const visible = "document.querySelector('[data-browser-address]')?.getClientRects().length";
-    if (!(await ui.evaluate(visible))) await pressSideTool(ui, "browser");
+    await openSideTool(ui, "browser");
     await ui.waitFor(visible);
   };
   await visit("/locale?lang=ja&next=" + encodeURIComponent(project));

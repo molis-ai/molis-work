@@ -1,4 +1,4 @@
-import { copyTabBeside, moveTabToSide, pressSideTool } from "./fixtures/workbench-bar.js";
+import { copyTabBeside, moveTabToSide, openSideTool } from "./fixtures/workbench-bar.js";
 import { openPluginTestDatabase } from "./fixtures/plugin-test-database.js";
 import { connectorControl } from "./fixtures/connector-control.js";
 import { ISOLATED_OWNERS } from "./fixtures/isolated-host.js";
@@ -74,7 +74,7 @@ test("91B-0a the sample ignores late replies after returning to the same note", 
   }
 });
 
-test("91B-0a the packed sample opens both side tabs, follows its own notes and withdraws the tabs when disabled", sandboxTimeout, async t => {
+test("91B-0a the packed sample opens both side tools, follows its own notes and withdraws the tools when disabled", sandboxTimeout, async t => {
   const h = await openTestHome(t);
   const project = await createPackageProject(h, "Side views");
   const sample = fileURLToPath(new URL("../examples/plugin-sample/", import.meta.url));
@@ -115,7 +115,7 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
     await stage.waitFor("document.querySelectorAll('li input').length === 2");
     const ids = await stage.evaluate<string[]>("[...document.querySelectorAll('li input')].map(input => input.value)");
     assert.notEqual(ids[0], ids[1]);
-    await pressSideTool(page, `plugin:${plugin_id}/detail`);
+    await openSideTool(page, `plugin:${plugin_id}/detail`);
     const detail = await side("detail");
     for (const id of [ids[0], ids[1], ids[0]]) {
       await stage.click(`input[value="${id}"]`);
@@ -144,7 +144,7 @@ test("91B-0a the packed sample opens both side tabs, follows its own notes and w
       { plugin_id, expected_installation: projectInstallation(disabled) });
     await page.wait(tabs + ".length === 2");
     assert.deepEqual(await page.evaluate(tabs), expected);
-    await pressSideTool(page, `plugin:${plugin_id}/checklist`);
+    await openSideTool(page, `plugin:${plugin_id}/checklist`);
     await tool.waitFor("document.querySelectorAll('li').length === 2");
     await project.uninstall(plugin_id);
     await page.wait(gone);

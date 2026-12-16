@@ -15,7 +15,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost<HTMLElement>, "onRefresh" | "mount" | "pluginId" | "openItem" | "invalidate"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost<HTMLElement>, "onRefresh" | "mount" | "pluginId" | "openView"> {
   readonly drafts: UiPageDrafts;
   readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;

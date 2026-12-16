@@ -3,10 +3,9 @@ import type { GitFactoryHost } from "./types.js";
 
 const uiText = globalThis.t;
 
-/** The compact directory shares the list and toolbar. Source control and results live on the main page. */
-export function renderGitBrowserDirectory(compact = false): string {
+function renderGitBrowserDirectory(): string {
   return `<section class="git-browser mw-dir" data-git-browser><div class="mw-toolbar git-directory-toolbar"><span class="mw-dir__label">${uiText("git.dir.title")}</span><button class="mw-btn mw-btn--ghost" type="button" data-git-refresh><span class="mw-spinner" hidden></span><span>${uiText("git.dir.refresh")}</span></button></div>
-    ${compact ? "" : `<section class="git-sc" data-git-sc aria-label="${uiText("git.dir.source-control")}" hidden>
+    <section class="git-sc" data-git-sc aria-label="${uiText("git.dir.source-control")}" hidden>
       <div class="git-sc-branch"><strong data-git-branch></strong><span class="git-sc-sync" data-git-sync></span><button class="mw-btn mw-btn--ghost" type="button" data-git-branch-toggle aria-expanded="false">${uiText("git.branch.toggle")}</button></div>
       <form class="git-sc-form" data-git-branch-form hidden>
         <label class="mw-field"><span class="mw-field__label">${uiText("git.branch.switch-to")}</span><select class="mw-select" data-git-branch-choice aria-label="${uiText("git.branch.switch-label")}"></select></label>
@@ -48,8 +47,8 @@ export function renderGitBrowserDirectory(compact = false): string {
       <button type="button" class="mw-btn mw-btn--ghost" data-git-operations-more hidden>${uiText("git.history.older")}</button>
     </section>
     <button class="mw-btn mw-btn--ghost" type="button" data-git-history disabled>${uiText("git.history.title")}</button>
-    <button class="mw-btn mw-btn--ghost" type="button" data-git-reopen hidden>${uiText("git.dir.reopen")}</button>`}
-    <p data-git-status role="status"></p><div class="mw-dir__list" data-git-list></div>
+    <button class="mw-btn mw-btn--ghost" type="button" data-git-reopen hidden>${uiText("git.dir.reopen")}</button>
+    <p data-git-status role="status" tabindex="-1"></p><div class="mw-dir__list" data-git-list></div>
     <button type="button" class="mw-btn mw-btn--ghost" data-git-changes-more hidden>${uiText("git.list.more-changes")}</button>
   </section>`;
 }

@@ -174,7 +174,7 @@ export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, w
 }
 
 /** The refresh button's busy look, and the list's. */
-export function reading(page: Pick<GitPage, "refreshButton" | "list">, on: boolean): void {
+export function reading(page: GitPage, on: boolean): void {
   const { refreshButton, list } = page;
   refreshButton.disabled = on;
   refreshButton.toggleAttribute("data-loading", on);

@@ -9,16 +9,42 @@ import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 const chrome = sharedGoalChrome();
 import test from "node:test";
 
-test("129-2 Git opens a pinned change from its own directory and keeps it usable after collapse", { timeout: 120_000 }, async t => {
+test("129-2 Git directory locates the only change list and keeps the pinned diff usable after collapse", { timeout: 120_000 }, async t => {
   const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
   const { browser, root, frame, git } = ctx;
-  await browser.setViewport(1536, 1000);
-  const directory = await pluginFrameBrowser(t, browser, builtinPluginUuid("git") + ":changes");
+  const plugin = builtinPluginUuid("git"), directory = await pluginFrameBrowser(t, browser, plugin + ":changes");
   const path = join(root, "one.txt"), line = '<strong>literal</strong><script>window.ran=true</script>';
   await writeFile(path, line + "\n");
   await chmod(path, 0o755);
-  await directory.click("[data-git-refresh]");
-  await directory.click("[data-git-path]");
+  const api = `/projects/${browser.projectId}/api/plugins/${plugin}`;
+  const reads: string[] = [];
+  browser.server.on("request", request => {
+    const url = request.url?.split("?")[0];
+    if (url === api + "/state" || url === api + "/diff" || url === api + "/invalidate") reads.push(url.slice(api.length));
+  });
+
+  await browser.setViewport(1440, 1000);
+  await browser.reloadPage();
+  await ctx.show();
+  const locate = async (draft: string) => {
+    await directory.click("[data-git-show-changes]");
+    await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");
+    assert.equal(await directory.evaluate("!!document.querySelector('[data-git-list], [data-git-refresh], [data-git-path]')"), false);
+    assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), draft);
+  };
+  // The directory must hand off keyboard focus even before the first interaction inside the workbench.
+  await locate("");
+  assert.deepEqual(reads, ["/state"], "opening the directory and locating the change never rereads Git");
+  await frame.click("[data-git-branch-toggle]");
+  await frame.waitFor("document.querySelector('[data-git-branch-name]').checkVisibility()");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-branch]').textContent"), "main");
+  await frame.click("[data-git-branch-toggle]");
+  await edit(ctx, "commit-message", "Keep my draft");
+  await browser.setViewport(1024, 900);
+  await locate("Keep my draft");
+  const enter = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+  await browser.command("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...enter }, browser.sessionId);
+  await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...enter }, browser.sessionId);
   await frame.waitFor("document.querySelector('[data-git-diff] .mw-diff-rows') && !document.querySelector('[data-git-index-action]').hidden", 30_000);
   assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "one.txt");
   assert.ok(await frame.evaluate(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`));
@@ -33,7 +59,19 @@ test("129-2 Git opens a pinned change from its own directory and keeps it usable
   await frame.click("[data-git-close]");
   await frame.click("[data-git-reopen]");
   await frame.waitFor(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`);
+  assert.deepEqual(reads, ["/state", "/diff"], "reopening reads the same pinned version without pinning the later edit");
   assert.equal(git("diff", "--cached", "--name-only"), "");
+
+  // A fresh compact page starts with the drawer closed and loads it on demand.
+  reads.length = 0;
+  await browser.reloadPage();
+  await ctx.show();
+  await browser.click("[data-directory-show]");
+  await browser.waitFor("document.querySelector('.is-directory-drawer-open #shell-directory-pane')?.checkVisibility()");
+  await locate("Keep my draft");
+  await browser.waitFor("!document.querySelector('#shell-directory-pane').checkVisibility()");
+  await directory.waitFor("document.body.hidden");
+  assert.deepEqual(reads, ["/state"]);
 });
 
 for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{

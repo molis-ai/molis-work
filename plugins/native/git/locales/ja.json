@@ -102,6 +102,7 @@
     "git.diff.title": "Git 差分",
     "git.diff.unstage": "ステージ解除…",
     "git.diff.unstaged-scope": "未ステージ · ステージング領域 → 作業ツリー",
+    "git.dir.changes": "変更一覧",
     "git.dir.refresh": "更新",
     "git.dir.reopen": "前回開いた固定差分",
     "git.dir.source-control": "コミットとブランチ",

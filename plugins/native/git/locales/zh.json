@@ -82,6 +82,7 @@
     "git.diff.title": "Git 差异",
     "git.diff.unstage": "取消暂存…",
     "git.diff.unstaged-scope": "未暂存 · 暂存区 → 工作区",
+    "git.dir.changes": "改动列表",
     "git.dir.refresh": "刷新",
     "git.dir.reopen": "上次查看的固定差异",
     "git.dir.source-control": "提交与分支",

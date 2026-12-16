@@ -128,6 +128,14 @@ function closeResult(page: GitPage): void {
 
 export function installDiff(page: GitPage): void {
   const { lifetime } = page;
+  if (page.host.root) lifetime.listen(page.host.root, "molis-work:select-item", event => {
+    const detail = (event as CustomEvent<{ view?: string; intent?: string; itemId?: string }>).detail;
+    if (detail?.view !== "changes" || detail.intent !== "open" || detail.itemId) return;
+    event.preventDefault();
+    clearResultSelection(page);
+    const row = page.list.querySelector<HTMLElement>("[data-git-path].is-selected") ?? page.list.querySelector<HTMLElement>("[data-git-path]");
+    (row ?? page.notice).focus();
+  });
   lifetime.listen(page.action, "click", () => void prepareIndex(page));
   lifetime.listen(page.history, "click", () => void openHistory(page));
   lifetime.listen(page.reopen, "click", () => void reopenSelected(page));

@@ -2,7 +2,8 @@ import { gitClient } from "./client.js";
 import { gitRequests } from "./request.js";
 import type { GitBrowser, GitFactoryHost, GitHost } from "./types.js";
 import { renderGitStage } from "./workbench.js";
-import { mountDirectory } from "./directory.js";
+import { renderDirectoryRow } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { required } from "./dom.js";
 
 /** The ports Git needs on its own isolated `srcdoc` page. */
 function ports(host: GitFactoryHost, openResult: () => void, closeResult: () => void, browser: () => GitBrowser | null): GitHost {
@@ -28,6 +29,13 @@ function onOwnPage(host: GitFactoryHost, root: HTMLElement): GitBrowser | null {
 export function mountGit(host: GitFactoryHost): GitBrowser | null {
   const root = host.root;
   if (!(root instanceof HTMLElement)) return null;
-  if (host.mount?.target_slot_id === "workbench.directory") { mountDirectory(host); return null; }
+  if (host.mount?.target_slot_id === "workbench.directory") {
+    const scope = host.mountPluginClient(root);
+    if (!scope) return null;
+    // The workbench owns the live list, the draft and the pinned result. The directory only navigates.
+    root.innerHTML = renderDirectoryRow({ title: globalThis.t.text("git.dir.changes"), attrs: { "data-git-show-changes": true } });
+    scope.listen(required(root, "[data-git-show-changes]"), "click", () => host.openView({ surface: "workbench", id: "changes", intent: "open" }));
+    return null;
+  }
   return onOwnPage(host, root);
 }

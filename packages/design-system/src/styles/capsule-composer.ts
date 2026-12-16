@@ -85,12 +85,12 @@ export const CAPSULE_COMPOSER_STYLES = `
   /* A finger: 44px targets, in the same height. */
   @media (max-width: 600px), (pointer: coarse) {
     :is(${DOCK}, .work-line-slot) { --capsule-pad: 6px; --capsule-h: 44px; }
-    /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
-    ${DOCK}:not(:focus-within) > ${REST} .mw-composer__more { display: none; }
     ${DOCK} > .assistant-next-row .mw-ix-steps { --mw-ix-step-h: 44px; }
     ${BOX} > .mw-composer__text > .mw-composer__input:not(#mw-composer) { min-height: 44px; padding-block: 10px; font-size: 16px; }
     ${IN} .mw-composer__foot .mw-btn--icon-only { width: 44px; min-width: 44px; }
     ${REST} .mw-composer__to .mw-tag { max-width: 6em; }
     .assistant-composer > .assistant-answer { height: 44px; border-radius: 22px; }
   }
+  /* A phone's one line keeps its words: the scene's choices come once the person is in it. */
+  @media (max-width: 600px) { ${DOCK}:not(:focus-within) > ${REST} .mw-composer__more { display: none; } }
 `;

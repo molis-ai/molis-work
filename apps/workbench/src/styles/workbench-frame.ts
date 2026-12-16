@@ -68,15 +68,16 @@ ${PAGE} .tab-strip{
   &>.tab-strip-spacer{flex:1 1 0;align-self:stretch;min-width:0}
 }
 
-/* The sheet. Its ground is drawn behind the page, so the page stops above the bar and the ground can go on fading past it. */
+/* The sheet. Its ground is drawn behind the page, so the page stops above the bar and the ground can go on fading past it. The bar's
+   real height (--dock-h, measured as the input grows) says where. */
 ${STAGE} :is(.tab-workspace,.tab-workspace-panes,.tab-pane){background:none;box-shadow:none;border:0;border-radius:0;overflow:visible}
 ${STAGE} ${SHEET_BODY}{position:relative;isolation:isolate;overflow:visible;border-radius:0;background:none;box-shadow:none}
 ${STAGE} .tab-workspace[data-exclusive]>.tab-workspace-exclusive{position:absolute;inset:0}
 ${STAGE} ${SHEET_BODY}::before{content:"";position:absolute;z-index:-1;inset:0;border-radius:18px;background:var(--paper);box-shadow:var(--sheet-shadow)}
 ${STAGE} ${SHEET_BODY}>*{border-radius:18px;background:none}
 ${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive){clip-path:inset(-60px -60px 0 -60px)}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--bar-h) - var(--foot-fade)),transparent calc(100% - var(--bar-h) + 8px));mask-clip:no-clip}
-${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--bar-h) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)::before{border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--dock-h) - var(--foot-fade)),transparent calc(100% - var(--dock-h) + 8px));mask-clip:no-clip}
+${STAGE} :is(.tab-pane[data-at-foot]>.tab-pane-body,.tab-workspace-exclusive)>*{bottom:calc(var(--dock-h) - 4px);block-size:auto;border-radius:18px 18px 0 0;mask-image:linear-gradient(#000 calc(100% - var(--foot-fade)),transparent)}
 ${STAGE} ${SHEET_BODY}${SHEET_BODY}>[data-page-dialog]{border-radius:0;mask-image:none}
 /* Split: each pane has its own strip and its body is the sheet; the space between two is the divider's. The strips at the top stand
    in the top strip itself, each over its own sheet and clear of the keys at the two ends; what they leave empty still drags the window. */
@@ -90,6 +91,7 @@ ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top]>
 ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-start]>.tab-strip{padding-inline-start:max(0px,calc(var(--strip-safe) + var(--strip-keys) - var(--stage-start)))}
 ${STAGE} .tab-workspace[data-split] .tab-workspace-panes>.tab-pane[data-at-top][data-at-end]>.tab-strip{padding-inline-end:max(0px,calc(53px - var(--stage-end)))}
 ${STAGE} .tab-workspace[data-split] .tab-sash::before{content:none}
+${STAGE} .tab-workspace[data-split] .tab-split[data-direction="row"]:has(.tab-pane[data-at-foot])>.tab-sash{height:calc(100% - var(--dock-h) + 4px)}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle{width:4px;height:44px;border-radius:2px;background:var(--line-strong);box-shadow:none;opacity:0}
 ${STAGE} .tab-workspace[data-split] .tab-split[data-direction="column"]>.tab-sash>.tab-sash-handle{width:44px;height:4px}
 ${STAGE} .tab-workspace[data-split] .tab-sash-handle>svg{display:none}
@@ -132,7 +134,6 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-eve
 ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
 ${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
 ${BAR} .mw-bar-tools{grid-column:3;grid-row:1;box-sizing:border-box;justify-content:flex-end;width:100%;min-width:0;padding:0 10px 11px 8px}
-${BAR} .mw-bar-tool:is([hidden],[data-tucked]){display:none}
 .mw-bar-tool__count{position:absolute;top:0;right:0;min-width:16px;height:16px;padding:0 4px;box-sizing:border-box;border-radius:8px;background:var(--accent);color:var(--paper);font-size:11px;font-weight:600;line-height:16px;text-align:center}
 .mw-bar-tool__count[hidden]{display:none}
 .side-tools-menu{position:fixed;inset:auto;margin:0}
@@ -239,10 +240,18 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
   .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
 }
 @media (max-width:600px),(pointer:coarse){${BAR} :is(.work-line-slot,[data-assistant-island]){--capsule-key:44px}}
+/* A phone, words being written to a work: its tag opens the conversation, so the key that does the same and the state circle
+   step aside while the person writes, and come back when the input is at rest. */
+@media (max-width:440px){
+  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag) :is([data-assistant-island],.mw-composer__box){--capsule-key:0px;--capsule-state:0px}
+  ${BAR} .work-line-slot:has(.mw-composer:not([data-rest]) .mw-composer__to .mw-tag)>:is(.work-keys,.mw-capsule__state){display:none}
+}
 @media (pointer:coarse){
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-item,${PAGE} .tab-strip .tab-add-button{min-height:44px}
   ${TOP} .mw-btn,${PAGE} .tab-strip .tab-add-button{min-width:44px}
   ${TOP} :is(.titlebar-start,.titlebar-layout) .mw-btn{width:44px;height:44px}
+  .bar-panel--plugins .plugin-rail-ops>.mw-btn{width:44px;min-width:44px;height:44px;min-height:44px}
+  .bar-panel :is(.mw-menu__item,button,input){min-height:44px}
   /* A tab's close mark stays small; a finger reaches it through the ring around it. */
   ${PAGE} .tab-strip :is(.tab-item .tab-item-close,.tab-view-chip .tab-view-chip-close){position:relative;width:24px;height:24px}
   ${PAGE} .tab-strip .tab-item .tab-item-close{margin-right:-8px}

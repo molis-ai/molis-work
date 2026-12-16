@@ -54,6 +54,8 @@ export const WORKSPACE_FRAME_STYLES = `
     &:hover { background: var(--nav-hover); color: var(--ink); }
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -1px; }
     &[aria-pressed="true"] { background: var(--paper); color: var(--ink); box-shadow: var(--lift-1); }
+    /* A tool with no room stands behind the last one (data-tucked); a tool not offered here, nowhere. */
+    &:is([hidden], [data-tucked]) { display: none; }
   }
 
   @media (pointer: coarse) { .mw-text-dir :is(.mw-text-dir__row, .mw-text-dir__group) { min-height: 44px; } :is(.mw-bar-circle, .mw-bar-tool) { width: 44px; height: 44px; } }

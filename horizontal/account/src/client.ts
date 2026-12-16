@@ -13,7 +13,7 @@ export interface AccountServicePorts {
 }
 
 function checkpoint(control: AccountCallControl): void {
-  if (control.signal?.aborted) throw accountErrors.cancelled("Account call was cancelled");
+  if (control.signal?.aborted) throw accountErrors.cancelled("Account call was cancelled", { key: "common.error.cancelled" });
   control.assertCurrent();
 }
 function sameReference(left: AccountCredentialReference | null, right: AccountCredentialReference | null): boolean {
@@ -36,7 +36,7 @@ class CentralAccountService implements AccountService {
     checkpoint(control);
     let original: AccountCredentialReference | null;
     try { original = await this.ports.currentCredential(); }
-    catch { throw accountErrors.unavailable("Account credential store is unavailable", undefined, { reason: "credential_store" }); }
+    catch { throw accountErrors.unavailable("Account credential store is unavailable", { key: "common.error.account-credential-store" }, { reason: "credential_store" }); }
     checkpoint(control);
     if (original === null) return null;
     const value = Object.freeze({ secretRef: original.secretRef, issuer: original.issuer, environmentId: original.environmentId,
@@ -44,13 +44,13 @@ class CentralAccountService implements AccountService {
     if (value.issuer !== this.config.authOrigin || value.environmentId !== this.config.environmentId
       || value.clientId !== this.config.clientId || value.applicationId !== this.config.applicationId
       || !validateNamed("Id", value.userId) || !validateNamed("Id", value.sessionId)
-      || typeof value.secretRef !== "string" || !value.secretRef || value.secretRef.length > 2048) throw accountErrors.forbidden("Account credential belongs to another context");
+      || typeof value.secretRef !== "string" || !value.secretRef || value.secretRef.length > 2048) throw accountErrors.forbidden("Account credential belongs to another context", { key: "common.error.forbidden" });
     return value;
   }
 
   private async recheck(reference: AccountCredentialReference | null, control: AccountCallControl): Promise<void> {
     checkpoint(control);
-    if (!sameReference(reference, await this.credential(control))) throw accountErrors.conflict("Current account changed during the operation", undefined, { reason: "changed" });
+    if (!sameReference(reference, await this.credential(control))) throw accountErrors.conflict("Current account changed during the operation", { key: "workbench.account.account-state-changed-go-back-reload-before-continuing" }, { reason: "changed" });
     checkpoint(control);
   }
 
@@ -58,9 +58,9 @@ class CentralAccountService implements AccountService {
     checkpoint(control);
     let value: string | null;
     try { value = await this.ports.resolveSecret(reference); }
-    catch { throw accountErrors.unavailable("Account credential store is unavailable", undefined, { reason: "credential_store" }); }
+    catch { throw accountErrors.unavailable("Account credential store is unavailable", { key: "common.error.account-credential-store" }, { reason: "credential_store" }); }
     checkpoint(control);
-    if (!validateNamed("OpaqueSecret", value)) throw accountErrors.login_required("Account credential is unavailable");
+    if (!validateNamed("OpaqueSecret", value)) throw accountErrors.login_required("Account credential is unavailable", { key: "workbench.account.error.sign-in-required" });
     return String(value);
   }
 
@@ -69,7 +69,7 @@ class CentralAccountService implements AccountService {
     if (operationId === "listLoginMethods" || operationId === "getCurrentSession") {
       // Auth owns both profile and presentation policy; this action only projects its snapshot.
       const result = await this.execute("getMe", input, control, credential);
-      if (!isRecord(result.data) || !isRecord(result.data.user)) throw accountErrors.upstream_invalid("Invalid account profile");
+      if (!isRecord(result.data) || !isRecord(result.data.user)) throw accountErrors.upstream_invalid("Invalid account profile", { key: "common.error.upstream" });
       if (operationId === "getCurrentSession") return { ...result, data: result.data.session };
       return { ...result, data: { loginMethods: result.data.loginMethods, version: result.data.user.version } };
     }
@@ -81,17 +81,17 @@ class CentralAccountService implements AccountService {
     const operation = accountOperation(operationId);
     let snapshot: AccountOperationInput;
     try { snapshot = structuredClone(input); }
-    catch { throw accountErrors.invalid_request("Invalid account operation input"); }
+    catch { throw accountErrors.invalid_request("Invalid account operation input", { key: "common.error.invalid" }); }
     const prepared = prepareOperation(this.config, operation, snapshot);
-    if (prepared.requiresSession && !credential) throw accountErrors.login_required("Account login is required");
+    if (prepared.requiresSession && !credential) throw accountErrors.login_required("Account login is required", { key: "workbench.account.error.sign-in-required" });
     const headers: Record<string, string> = { Accept: "application/json", Origin: this.config.productOrigin };
     if (snapshot.body !== undefined) headers["Content-Type"] = "application/json";
     if (credential) headers.Authorization = `Bearer ${await this.secret(credential.secretRef, control)}`;
     if (snapshot.idempotencyKey) headers["Idempotency-Key"] = snapshot.idempotencyKey;
     if (prepared.requiresInitiator) {
-      if (!control.initiatorProofRef) throw accountErrors.forbidden("Account initiator proof is required");
+      if (!control.initiatorProofRef) throw accountErrors.forbidden("Account initiator proof is required", { key: "common.error.forbidden" });
       headers["X-Auth-Initiator-Proof"] = await this.secret(control.initiatorProofRef, control);
-    } else if (control.initiatorProofRef !== undefined) throw accountErrors.invalid_request("Unexpected account initiator proof");
+    } else if (control.initiatorProofRef !== undefined) throw accountErrors.invalid_request("Unexpected account initiator proof", { key: "common.error.invalid" });
     await control.beforeEffect?.();
     await this.recheck(credential, control);
     let result: AccountEnvelope;
@@ -108,17 +108,17 @@ class CentralAccountService implements AccountService {
   private validateIdentity(data: unknown, credential: AccountCredentialReference | null): void {
     if (!isRecord(data)) return;
     if (typeof data.loginSessionId === "string" && credential && data.loginSessionId !== credential.sessionId)
-      throw accountErrors.forbidden("Account session does not match this Host");
+      throw accountErrors.forbidden("Account session does not match this Host", { key: "common.error.forbidden" });
     const session = validateNamed("SessionView", data) ? data : data.session;
     if (isRecord(session) && (session.clientId !== this.config.clientId || session.applicationId !== this.config.applicationId
-      || (credential && session.loginSessionId !== credential.sessionId))) throw accountErrors.forbidden("Account session does not match this Host");
-    if (isRecord(session) && (Date.parse(String(session.idleExpiresAt)) <= Date.now() || Date.parse(String(session.absoluteExpiresAt)) <= Date.now())) throw accountErrors.login_required("Account session has expired");
+      || (credential && session.loginSessionId !== credential.sessionId))) throw accountErrors.forbidden("Account session does not match this Host", { key: "common.error.forbidden" });
+    if (isRecord(session) && (Date.parse(String(session.idleExpiresAt)) <= Date.now() || Date.parse(String(session.absoluteExpiresAt)) <= Date.now())) throw accountErrors.login_required("Account session has expired", { key: "common.error.account-session-expired" });
     const user = "userId" in data && "issuer" in data ? data : data.user;
-    if (isRecord(user) && (user.issuer !== this.config.authOrigin || (credential && user.userId !== credential.userId))) throw accountErrors.forbidden("Account user does not match the current session");
+    if (isRecord(user) && (user.issuer !== this.config.authOrigin || (credential && user.userId !== credential.userId))) throw accountErrors.forbidden("Account user does not match the current session", { key: "common.error.forbidden" });
     if (typeof data.browserStartUrl === "string") {
       const url = new URL(data.browserStartUrl);
       if (url.origin !== this.config.authOrigin || !/^\/api\/v1\/auth\/external\/(google|github)\/browser-start$/u.test(url.pathname)
-        || url.username || url.password || url.hash) throw accountErrors.upstream_invalid("Account provider start URL is not trusted");
+        || url.username || url.password || url.hash) throw accountErrors.upstream_invalid("Account provider start URL is not trusted", { key: "common.error.upstream" });
     }
   }
 
@@ -126,9 +126,9 @@ class CentralAccountService implements AccountService {
     const credential = await this.credential(control);
     if (!credential) { await this.recheck(null, control); return { state: "ANONYMOUS" }; }
     const result = await this.execute("getMe", {}, control, credential);
-    if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid account profile");
+    if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid account profile", { key: "common.error.upstream" });
     const view = { state: "AUTHENTICATED", user: result.data.user, session: result.data.session, capabilities: result.data.platformCapabilities };
-    if (!validateNamed("AccountView", view)) throw accountErrors.upstream_invalid("Invalid account view");
+    if (!validateNamed("AccountView", view)) throw accountErrors.upstream_invalid("Invalid account view", { key: "common.error.upstream" });
     return { state: "AUTHENTICATED", user: view.user as UserView, session: view.session as SessionView,
       capabilities: view.capabilities as Extract<AccountView, { state: "AUTHENTICATED" }>["capabilities"] };
   }

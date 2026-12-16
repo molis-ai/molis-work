@@ -63,7 +63,7 @@ export const accountManagementActions = declarations.map(([operation, capability
     input_schema: object(properties, required), output_schema: response.properties.data,
   } };
   const product = Object.entries(openapi.paths).find(([path, methods]) => path.startsWith('/api/account/') && Object.values(methods).some(d => d.operationId === 'product_' + operation));
-  if (!product) throw accountErrors.invalid_configuration("Missing product management route");
+  if (!product) throw accountErrors.invalid_configuration("Missing product management route", { key: "common.error.invalid" });
   return { operation, definition, path: product[0], method: central.method };
 });
 
@@ -77,11 +77,11 @@ export function matchAccountManagementRoute(method: string, url: URL): { action:
     if (!matched) continue;
     const params: Record<string, string> = {}, query: Record<string, string | number> = {};
     try { names.forEach((name, i) => { params[name] = decodeURIComponent(matched[i + 1]!); }); }
-    catch { throw accountErrors.invalid_request("Invalid account route encoding"); }
+    catch { throw accountErrors.invalid_request("Invalid account route encoding", { key: "common.error.invalid" }); }
     const parameters = accountOperation(route.operation).declaration.parameters;
     for (const [key, value] of url.searchParams) {
       const p = parameters.find(p => p.in === "query" && p.name === key);
-      if (!p || Object.hasOwn(query, key) || (p.schema.type === "integer" && !/^[1-9][0-9]*$/u.test(value))) throw accountErrors.invalid_request("Invalid account query");
+      if (!p || Object.hasOwn(query, key) || (p.schema.type === "integer" && !/^[1-9][0-9]*$/u.test(value))) throw accountErrors.invalid_request("Invalid account query", { key: "common.error.invalid" });
       query[key] = p.schema.type === "integer" ? Number(value) : value;
     }
     return { action: route.definition, input: { ...(names.length ? { params } : {}), ...(Object.keys(query).length ? { query } : {}) }, write: method !== "GET", idempotency: parameters.some(p => p.name === "Idempotency-Key") };

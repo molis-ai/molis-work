@@ -30,13 +30,13 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
         }
       }
     }
-    if (pending.size >= 32) throw accountErrors.conflict("Too many account verifications");
+    if (pending.size >= 32) throw accountErrors.conflict("Too many account verifications", { key: "workbench.account.error.too-many-verifications" });
     pending.set(t.handle, t);
   };
   const lookup = (handle: string, control: AccountCallControl) => {
-    control.assertCurrent(); if (control.signal?.aborted) throw accountErrors.cancelled("Authentication request cancelled");
+    control.assertCurrent(); if (control.signal?.aborted) throw accountErrors.cancelled("Authentication request cancelled", { key: "common.error.cancelled" });
     const t = pending.get(handle);
-    if (!t) throw accountErrors.not_found("Authentication transaction not found");
+    if (!t) throw accountErrors.not_found("Authentication transaction not found", { key: "workbench.account.error.restart-verification" });
     t.binding?.assertCurrent();
     if (!t.finished && !["CANCELLED", "EXPIRED"].includes(t.status) && Date.parse(t.expiresAt) <= Date.now()) {
       discard(t); t.status = "EXPIRED"; if (t.attempt) sessions.cancelLogin(t.attempt);
@@ -46,7 +46,7 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
   const management = createAuthenticationManagement(config, sessions, { get: lookup, keep, discard });
   async function exclusive<T>(handle: string, control: AccountCallControl, run: (t: AuthenticationTransaction) => Promise<T>) {
     const t = lookup(handle, control); assertAuthentication(t);
-    if (t.busy) throw accountErrors.conflict("Authentication operation in progress", undefined, { reason: "busy" });
+    if (t.busy) throw accountErrors.conflict("Authentication operation in progress", { key: "common.error.account-busy" }, { reason: "busy" });
     t.busy = true; try { return await run(t); } finally { t.busy = false; }
   }
   async function startLogin(input: unknown, control: AccountCallControl, password: boolean) {
@@ -66,7 +66,7 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
         ...input, clientId: config.clientId, redirectUri: config.redirectAllowlist[0], state: t.state,
         codeChallenge: authenticationDigest(t.verifier), codeChallengeMethod: "S256", initiatorChallenge: authenticationDigest(t.proof),
       } }, guarded);
-      if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid login response");
+      if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid login response", { key: "common.error.upstream" });
       if (password) return await protocol.acceptLogin(t, result.data, guarded);
       t.id = String(result.data.verificationId); t.expiresAt = String(result.data.expiresAt); t.nextStep = "LOGIN_CODE";
       return { verificationId: t.handle, expiresAt: t.expiresAt, retryAfterSeconds: result.data.retryAfterSeconds };
@@ -89,10 +89,10 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
     async loginCode(input: unknown, control: AccountCallControl) {
       validAuthentication("LoginCodeRequest", input);
       return exclusive(String(input.verificationId), control, async t => {
-        if (t.purpose !== "LOGIN" || t.nextStep !== "LOGIN_CODE") throw accountErrors.forbidden("Verification is not for login");
+        if (t.purpose !== "LOGIN" || t.nextStep !== "LOGIN_CODE") throw accountErrors.forbidden("Verification is not for login", { key: "workbench.account.sign-was-not-completed-please-start-again" });
         const guarded = { ...control, initiatorProofRef: t.handle, assertCurrent: () => { control.assertCurrent(); assertAuthentication(t); } };
         const result = await protocol.service(t).invoke("loginCode", { body: { verificationId: t.id, code: input.code } }, guarded);
-        if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid login response");
+        if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid login response", { key: "common.error.upstream" });
         return protocol.acceptLogin(t, result.data, guarded);
       });
     },
@@ -112,7 +112,7 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
         const result = await protocol.service(t).invoke("createTransaction", { body: { clientId: config.clientId, redirectUri: config.redirectAllowlist[0], state: t.state,
           purpose: t.purpose, method: t.method, codeChallenge: authenticationDigest(t.verifier), codeChallengeMethod: "S256", initiatorChallenge: authenticationDigest(t.proof) } },
           { ...control, assertCurrent: () => { control.assertCurrent(); attempt.assertCurrent(); } });
-        if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid authentication result");
+        if (!isRecord(result.data)) throw accountErrors.upstream_invalid("Invalid authentication result", { key: "common.error.upstream" });
         t.id = String(result.data.transactionId); t.expiresAt = String(result.data.expiresAt); t.nextStep = String(result.data.nextStep); return authenticationView(t);
       } catch (error) {
       sessions.cancelLogin(attempt);
@@ -146,10 +146,10 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
       return exclusive(t.handle, control, async transaction => {
         await protocol.sync(transaction, control);
         if (url.searchParams.get("result") !== "VERIFIED") {
-          if (transaction.status !== "CANCELLED") throw accountErrors.forbidden("Provider cancellation not confirmed");
+          if (transaction.status !== "CANCELLED") throw accountErrors.forbidden("Provider cancellation not confirmed", { key: "workbench.account.error.authorization-unconfirmed" });
           if (transaction.attempt) sessions.cancelLogin(transaction.attempt); return { status: "CANCELLED" };
         }
-        if (transaction.status !== "VERIFIED") throw accountErrors.forbidden("Provider verification not confirmed");
+        if (transaction.status !== "VERIFIED") throw accountErrors.forbidden("Provider verification not confirmed", { key: "workbench.account.error.authorization-unconfirmed" });
         await protocol.complete(transaction, control); return { status: "COMPLETE" };
       });
     },
@@ -174,7 +174,7 @@ export function createAccountAuthentication(config: AccountEnvironmentConfig, se
     async reset(input: unknown, control: AccountCallControl) {
       validAuthentication("ProductPasswordResetRequest", input);
       return exclusive(String(input.resetHandle), control, async t => {
-        if (t.purpose !== "PASSWORD_RESET" || !t.reset || !t.attempt) throw accountErrors.conflict("Password reset is not ready");
+        if (t.purpose !== "PASSWORD_RESET" || !t.reset || !t.attempt) throw accountErrors.conflict("Password reset is not ready", { key: "workbench.account.error.verify-before-reset" });
         const proof = t.reset; t.reset = undefined;
         const result = await protocol.service(t).invoke("resetPassword", { body: { transactionId: t.id, resetProof: proof, newPassword: input.newPassword } },
           { ...control, initiatorProofRef: t.handle, assertCurrent: () => { control.assertCurrent(); assertAuthentication(t); } });

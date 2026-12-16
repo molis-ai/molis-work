@@ -13,13 +13,13 @@ export class AccountRefreshJob {
     for (const participant of this.participants) {
       try { checkAccountControl(participant); return; } catch { /* Another original participant may still be authorized. */ }
     }
-    throw accountErrors.cancelled("Account refresh has no active request");
+    throw accountErrors.cancelled("Account refresh has no active request", { key: "common.error.cancelled" });
   }
   async wait(control: AccountCallControl): Promise<void> {
     checkAccountControl(control); this.participants.add(control);
     let stop: (() => void) | undefined;
     const cancelled = new Promise<never>((_resolve, reject) => {
-      stop = () => reject(accountErrors.cancelled("Account request was cancelled"));
+      stop = () => reject(accountErrors.cancelled("Account request was cancelled", { key: "common.error.cancelled" }));
       control.signal?.addEventListener("abort", stop, { once: true });
     });
     try { await Promise.race([this.promise, cancelled]); checkAccountControl(control); }

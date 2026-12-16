@@ -10,8 +10,8 @@ export type PrivateAccountOperation = "exchangeToken" | "getMe" | "logoutCurrent
 export async function privateAccountRequest(config: AccountEnvironmentConfig, fetcher: typeof fetch, id: PrivateAccountOperation,
   input: AccountOperationInput, signal: AbortSignal, accessToken?: string): Promise<AccountEnvelope> {
   const operation = accountOperation(id), prepared = prepareOperation(config, operation, input);
-  if (prepared.requiresSession && !accessToken) throw accountErrors.login_required("Account login is required");
-  if (accessToken && isRecord(input.body) && "refreshProof" in input.body) throw accountErrors.invalid_request("Conflicting account credentials");
+  if (prepared.requiresSession && !accessToken) throw accountErrors.login_required("Account login is required", { key: "workbench.account.error.sign-in-required" });
+  if (accessToken && isRecord(input.body) && "refreshProof" in input.body) throw accountErrors.invalid_request("Conflicting account credentials", { key: "common.error.invalid" });
   const headers: Record<string, string> = { Accept: "application/json", Origin: config.productOrigin };
   if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
   if (input.body !== undefined) headers["Content-Type"] = "application/json";
@@ -26,7 +26,7 @@ export async function identifyAccountTokens(config: AccountEnvironmentConfig, fe
   if (!isRecord(value) || !validUser(config, value.user) || !validSession(config, value.session)
     || value.session.loginSessionId !== tokens.session.loginSessionId || value.session.authenticatedAt !== tokens.session.authenticatedAt
     || value.session.absoluteExpiresAt !== tokens.session.absoluteExpiresAt || !Array.isArray(value.platformCapabilities))
-    throw accountErrors.forbidden("Account identity does not match the issued session");
+    throw accountErrors.forbidden("Account identity does not match the issued session", { key: "common.error.forbidden" });
   return { tokens: { ...tokens, session: value.session }, user: value.user, capabilities: value.platformCapabilities };
 }
 export function sameLogin(left: SessionView, right: SessionView): boolean {

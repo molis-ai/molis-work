@@ -119,11 +119,11 @@ test("08-10 pack-content.json is read strictly: a key it does not take refuses t
     await cp(PACK, copy, { recursive: true });
     const options = JSON.parse(await readFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), "utf8")) as Record<string, unknown>;
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, trust: "host" }));
-    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /trust/u.test(error.message));
+    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.unknown-field" && error.text_args?.field === "trust");
     assert.equal(existsSync(join(out, "bundled")), false);
     // User decision 2026-11-28: `scope` accepts only `"project"` or `"home"`; any other value is refused by name.
     await writeFile(join(copy, BUNDLED_PACK_OPTIONS_FILE), JSON.stringify({ ...options, scope: "global" }));
-    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /scope/u.test(error.message));
+    await assert.rejects(packBundledContent(copy, join(out, "bundled")), (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.scope" && error.text_args?.field === "scope");
     assert.equal(existsSync(join(out, "bundled")), false);
   } finally { await rm(out, { recursive: true, force: true }); }
 });

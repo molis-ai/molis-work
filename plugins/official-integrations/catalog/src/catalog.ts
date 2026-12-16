@@ -377,7 +377,7 @@ const CATALOG = [
       nextPage: (_json, headers) => {
         const page = headers.get("x-next-page")?.trim();
         if (!page) return null;
-        if (!/^[1-9][0-9]*$/u.test(page)) throw new CatalogLiveError("provider", undefined, "GitLab 返回了无效页码");
+        if (!/^[1-9][0-9]*$/u.test(page)) throw new CatalogLiveError("provider", undefined, "Invalid GitLab page number");
         return { page };
       },
       read: (json, ctx) => mapList(json, "gitlab", (row) => item({
@@ -431,7 +431,7 @@ const CATALOG = [
       request: (ctx) => get("https://api.cloudflare.com/client/v4/user/tokens/verify", bearer(ctx)),
       read: (json) => {
         const result = asRecord(asRecord(json)?.result);
-        if (asRecord(json)?.success !== true || result?.status !== "active") throw new CatalogLiveError("needs_auth", 401, "Cloudflare API Token 已失效");
+        if (asRecord(json)?.success !== true || result?.status !== "active") throw new CatalogLiveError("needs_auth", 401, "Cloudflare token is inactive");
         return text(result.id);
       },
     },
@@ -682,7 +682,7 @@ const CATALOG = [
   spec("loom", "Loom", "work", { key: "loom.connection.summary" }, { key: "loom.connection.inbound" }, {
     token_label: "", token_placeholder: "", auth_help: { key: "loom.connection.auth-help" },
     permission_host: "mcp.atlassian.com", source_available: false,
-    identity: { request() { throw new CatalogLiveError("configuration", undefined, "请通过官方 Rovo MCP 连接 Loom"); }, read() { return ""; } },
+    identity: { request() { throw new CatalogLiveError("configuration", undefined, "Loom requires the Rovo connector", undefined, "catalog.error.loom-connection"); }, read() { return ""; } },
     feed: { async collect() { return []; } },
   }),
   spec("figma", "Figma", "design", { key: "figma.connection.summary" }, { key: "figma.connection.inbound" }, {
@@ -803,7 +803,7 @@ const CATALOG = [
         const result = asRecord(json);
         if (!result?.has_more) return null;
         const last = asRecord(asList(result.data).at(-1))?.id;
-        if (typeof last !== "string" || !last) throw new CatalogLiveError("provider", undefined, "Stripe 缺少下一页的事件标识");
+        if (typeof last !== "string" || !last) throw new CatalogLiveError("provider", undefined, "Missing Stripe pagination event ID");
         return { starting_after: last };
       },
       read: (json, ctx) => mapList(asRecord(json)?.data, "stripe", (row) => item({

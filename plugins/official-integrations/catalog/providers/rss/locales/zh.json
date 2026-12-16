@@ -5,6 +5,11 @@
   "messages": {
     "rss.directory.name": "RSS",
     "rss.directory.summary": "读取你订阅的公开 RSS 与 Atom 源更新。",
+    "rss.error.address-invalid": "请输入公开的 HTTPS 订阅地址，不要在链接中包含账号、密码或自定义端口。",
+    "rss.error.address-too-long": "订阅地址超过了 {limit} 个字符，请换用短一些的地址。",
+    "rss.error.use-channel": "请在「YouTube 公开频道」里添加这个频道。",
+    "rss.error.reddit-unsupported": "自定义订阅暂不支持 Reddit 链接。",
+    "rss.error.channel-invalid": "请输入 YouTube 公开频道的完整链接，或以 UC 开头的频道编号。",
     "rss.permission.pages.reason": "读取公开视频字幕和笔记中的图片",
     "rss.permission.images.reason": "从公开笔记中的图片提取文字",
     "rss.permission.network.reason": "读取你选择的公开 RSS 订阅地址",

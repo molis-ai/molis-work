@@ -143,7 +143,7 @@ export async function createPluginProject(given: CreatePluginProjectInput): Prom
   };
   // Validate and render the whole project first, so a malformed manifest leaves no partial scaffold.
   await mkdir(directory, { recursive: true });
-  if ((await readdir(directory)).length) throw pluginErrors.package_invalid(`目录不是空的，不会写进去：${directory}`);
+  if ((await readdir(directory)).length) throw pluginErrors.package_invalid("Plugin project directory is not empty", { key: "workbench.plugin-cli.error.directory-occupied", args: { directory: input.directory } });
   await mkdir(join(directory, "locales"));
   await mkdir(join(directory, "prompts"));
   await mkdir(join(directory, "skills/guide"), { recursive: true });

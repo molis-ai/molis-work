@@ -59,11 +59,11 @@ function readState(context: PluginStartContext, input: InferActionInput<typeof s
     try {
       const record = context.services?.artifacts?.read(input.reference);
       if (!record || ![DIFF_CHANGESET_TYPE, CODING_CHANGESET_TYPE].includes(record.artifact_type_id) || record.schema_version !== (record.artifact_type_id === DIFF_CHANGESET_TYPE ? DIFF_CHANGESET_SCHEMA_VERSION : 1)
-        || record.availability !== "available" || record.lifecycle_state !== "active") throw diffErrors.invalid("固定差异不可用");
+        || record.availability !== "available" || record.lifecycle_state !== "active") throw diffErrors.invalid("Pinned diff is unavailable or incompatible", { key: "diff.error.choose-change" });
       if (record.artifact_type_id === CODING_CHANGESET_TYPE) return compareRunChangeSet({ content: parseCodingChangeSet(record.payload),
         source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
       return compareChangeSet({ content: record.payload, source_plugin_id: record.producer_plugin_id, content_version: record.version });
-    } catch { throw diffErrors.invalid("固定差异不可用，请重新选择原变更"); }
+    } catch { throw diffErrors.invalid("Cannot read the pinned diff", { key: "diff.error.choose-change" }); }
   }
   const inputs = context.services?.inputs;
   if (inputs?.selectedGroup() === "change-set") {
@@ -71,14 +71,14 @@ function readState(context: PluginStartContext, input: InferActionInput<typeof s
       const record = inputs.read("changeset");
       if (!record || record.availability !== "available") return emptyDiff("change-set");
       return compareRunChangeSet({ content: parseCodingChangeSet(record.payload), source_plugin_id: record.producer_plugin_id, content_version: record.version }, undefined, input.change_index ?? 0);
-    } catch { throw diffErrors.invalid("Coding 固定变更当前不可读，请保留原会话后重试"); }
+    } catch { throw diffErrors.invalid("Cannot read the pinned run changes", { key: "diff.error.keep-conversation" }); }
   }
   if (inputs?.selectedGroup() === "git-change-set") {
     try {
       const record = inputs.read("git-changeset");
       if (!record || record.availability !== "available" || record.lifecycle_state !== "active") return emptyDiff("git-change-set");
       return compareChangeSet({ content: record.payload, source_plugin_id: record.producer_plugin_id, content_version: record.version });
-    } catch { throw diffErrors.invalid("Git 固定变更当前不可读，请重新选择原变更"); }
+    } catch { throw diffErrors.invalid("Cannot read the pinned Git changes", { key: "diff.error.choose-change" }); }
   }
   if (inputs?.selectedGroup() !== "snapshots") return chooseSnapshots();
   const records = [inputs.read("before"), inputs.read("after")];

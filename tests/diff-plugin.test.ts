@@ -24,6 +24,7 @@ import {
   splitLines,
   textDiffRow,
 } from "@molis-ai/molis-work-plugin-sdk";
+import { person } from "./fixtures/home-runtime.js";
 import { diffPageText } from "./fixtures/diff-page-text.js";
 
 const WS = { workspace_id: "ws-1", name: "项目" };
@@ -34,6 +35,9 @@ test("Diff refreshes its two comparison views when the bound input changes", asy
     deployment: "local", grants: diffManifest.permissions.map(item => item.permission), project_id: "project", actor_id: "web-user", requireGrant() {},
     services: { ui: { register() {}, unregister() {}, invalidate(target) { notices.push(target); } } } };
   const app = await createDiffPlugin().start(context), signal = new AbortController().signal;
+  const state = app.actions!.find(action => action.capability_id === "diff.state")!;
+  await assert.rejects(async () => state.handle({ ...person(["artifact:read"], "project"), async beforeEffect() {} },
+    { reference: { version_uuid: "a00f7285-2514-4321-ae88-e9e5647a0912" } }), { code: "diff.invalid", text_key: "diff.error.choose-change" });
   const revoked = new Error("input was revoked");
   await assert.rejects(async () => app.onUpstreamReady!({}, { signal, beforeEffect() { throw revoked; } }), error => error === revoked);
   assert.deepEqual(notices, []);

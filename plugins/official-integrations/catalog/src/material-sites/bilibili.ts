@@ -11,7 +11,7 @@ const subtitlesPolicy = { minSegments: 30, minLetters: 200, maxSegments: 10_000,
 function matches(url: URL): boolean {
   return url.protocol === "https:" && (url.hostname === "b23.tv" || (domain(url.hostname, "bilibili.com") && url.pathname.startsWith("/video/")));
 }
-function responseJSON(response: SiteResponse): unknown { try { return JSON.parse(new TextDecoder().decode(response.data)); } catch { throw siteErrors.invalid_json("来源返回的数据无法解析；原链接保留"); } }
+function responseJSON(response: SiteResponse): unknown { try { return JSON.parse(new TextDecoder().decode(response.data)); } catch { throw siteErrors.invalid_json("Invalid Bilibili response JSON", { key: "workbench.material.error.page-unreadable" }); } }
 function metadata(html: string, property: string): string | undefined {
   for (const match of html.matchAll(/<meta\b[^>]*>/giu)) {
     const tag = match[0]; const key = tag.match(/(?:property|name)\s*=\s*["']([^"']+)["']/iu)?.[1];
@@ -21,7 +21,7 @@ function metadata(html: string, property: string): string | undefined {
 }
 function apiData(response: SiteResponse): Record<string, unknown> {
   // R8: third-party player API status codes and response fields.
-  const json = object(responseJSON(response)); if (typeof json.code === "number" && json.code !== 0) throw ([-403, 403, -101, -412].includes(json.code) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("B站公开接口未返回可读内容；不尝试登录或绕过限制");
+  const json = object(responseJSON(response)); if (typeof json.code === "number" && json.code !== 0) throw ([-403, 403, -101, -412].includes(json.code) ? materialSourceErrors.restricted : materialSourceErrors.unavailable)("Bilibili refused the public player request", { key: "workbench.material.error.video-unreadable" });
   return object(json.data);
 }
 export const bilibili: SiteReader = {
@@ -29,9 +29,9 @@ export const bilibili: SiteReader = {
     if (!matches(new URL(source))) return null;
     const html = pageHtml(response);
     const final = new URL(response.final_url);
-    if (!matches(final) || final.hostname === "b23.tv") throw siteErrors.redirect_mismatch("短链接未跳转到B站视频页");
+    if (!matches(final) || final.hostname === "b23.tv") throw siteErrors.redirect_mismatch("Short link did not resolve to a Bilibili video", { key: "workbench.material.error.video-redirect" });
     const state = object(materialSourceEmbeddedJSON(html, "__INITIAL_STATE__")); const video = object(state.videoData); const bvid = video.bvid ?? state.bvid; const cid = Number(video.cid ?? state.cid);
-    if (typeof bvid !== "string" || !/^BV[A-Za-z\d]+$/u.test(bvid) || !Number.isSafeInteger(cid) || cid <= 0) throw materialSourceErrors.unavailable("B站公开页缺少视频身份；原链接保留");
+    if (typeof bvid !== "string" || !/^BV[A-Za-z\d]+$/u.test(bvid) || !Number.isSafeInteger(cid) || cid <= 0) throw materialSourceErrors.unavailable("Missing or invalid Bilibili video identifiers", { key: "workbench.material.error.video-unreadable" });
     const query = new URLSearchParams({ bvid, cid: String(cid) }); const headers = { ...desktopHeaders, referer: safeReferer(response.final_url) };
     const player = apiData(await ports.fetch(`https://api.bilibili.com/x/player/v2?${query}`, { headers }));
     const preferred = new Intl.Locale(ports.locale);
@@ -70,7 +70,6 @@ export const bilibili: SiteReader = {
         if (!(error instanceof ActionError) || !error.code.startsWith("material.source.") || error.kind === "forbidden" || error.kind === "cancelled") throw error;
       }
     }
-    const key = "common.error.subtitles-missing";
-    throw siteErrors.subtitles_missing(ports.text(key), { key });
+    throw siteErrors.subtitles_missing("No usable public subtitles", { key: "common.error.subtitles-missing" });
   },
 };

@@ -22,43 +22,43 @@ export async function readResearchLibrary(input: {
   readText(path: string): Promise<string>;
 }): Promise<ResearchLibraryEntry[]> {
   const registry = object(JSON.parse(await input.readText("sources.json")));
-  if (!Array.isArray(registry.sources)) throw new Error("研究库缺少来源列表");
+  if (!Array.isArray(registry.sources)) throw new Error("Research library has no source list");
   const source = objects(registry.sources).find((row) => row.id === input.source_id);
   if (!source || source.publication_state !== "ENABLED") throw errors.unpublished("Research source is not published", { key: "common.error.unavailable" });
   const catalog = object(JSON.parse(await input.readText("catalog.json")));
-  if (!Array.isArray(catalog.packages)) throw new Error("研究库缺少发布索引");
+  if (!Array.isArray(catalog.packages)) throw new Error("Research library has no publication index");
   const entries: ResearchLibraryEntry[] = [];
   const packages = objects(catalog.packages).filter((row) => row.source_id === input.source_id);
   for (const pkg of packages) {
     const packageId = string(pkg.id);
     const path = `packages/${input.source_id}/${packageId}`;
-    if (!/^[a-zA-Z0-9_-]+$/.test(packageId) || pkg.path !== path) throw new Error("研究包路径无效");
+    if (!/^[a-zA-Z0-9_-]+$/.test(packageId) || pkg.path !== path) throw new Error("Invalid research package path");
     const manifestText = await input.readText(`${path}/manifest.json`);
     verify(manifestText, pkg.manifest_sha256, "manifest.json");
     const manifest = object(JSON.parse(manifestText));
-    if (manifest.id !== packageId || manifest.source_id !== input.source_id) throw new Error("研究包身份与索引不一致");
+    if (manifest.id !== packageId || manifest.source_id !== input.source_id) throw new Error("Research package identity does not match the index");
     const researchText = await input.readText(`${path}/research.json`);
     const reportText = await input.readText(`${path}/report.md`);
     const files = objects(manifest.files);
     verify(researchText, files.find((file) => file.path === "research.json")?.sha256, "research.json");
     verify(reportText, files.find((file) => file.path === "report.md")?.sha256, "report.md");
     const research = object(JSON.parse(researchText));
-    if (!Array.isArray(research.source_records) || !Array.isArray(research.findings)) throw new Error("研究包缺少材料或发现列表");
-    if (!Number.isFinite(Date.parse(string(pkg.published_at)))) throw new Error("研究包发布时间无效");
+    if (!Array.isArray(research.source_records) || !Array.isArray(research.findings)) throw new Error("Research package lacks source records or findings");
+    if (!Number.isFinite(Date.parse(string(pkg.published_at)))) throw new Error("Invalid research package publication date");
     const sources = objects(research.source_records);
     const findings = objects(research.findings);
     const seen = new Set<string>();
     for (const finding of findings) {
       const id = string(finding.id);
-      if (!id || seen.has(id)) throw new Error("研究发现缺少唯一 id");
+      if (!id || seen.has(id)) throw new Error("Missing or duplicate research finding ID");
       seen.add(id);
       const refs = strings(finding.source_ids).map((ref) => {
         const row = sources.find((source) => source.id === ref);
-        if (!row) throw new Error("研究发现引用了不存在的材料");
+        if (!row) throw new Error("Research finding references a missing source");
         return row;
       });
       const claim = string(finding.claim);
-      if (!claim) throw new Error("研究发现没有正文");
+      if (!claim) throw new Error("Research finding has no claim");
       const url = `https://github.com/${input.repository}/blob/${input.revision}/${path}/report.md`;
       const usage = string(pkg.usage) || string(manifest.usage);
       const limitations = [...strings(manifest.limitations), ...strings(research.unknowns)];
@@ -93,7 +93,7 @@ function verify(text: string, expected: unknown, label: string): void {
   }
 }
 function object(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("研究库 JSON 格式无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected a research library object");
   return value as Record<string, unknown>;
 }
 function objects(value: unknown): Record<string, unknown>[] { return Array.isArray(value) ? value.map(object) : []; }

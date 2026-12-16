@@ -9,6 +9,8 @@
     "probe.service": "ノートの同期と検索",
     "probe.token": "トークン",
     "probe.name": "テスト用ノート",
+    "probe.error.note-missing": "このメモはもうありません。",
+    "probe.error.note-changed": "メモが更新されたため、削除しませんでした。最新の内容を確認してください。",
     "probe.notebook": "既定のノートブック",
     "probe.notes.list": "ノートを読む",
     "probe.notes.create": "ノートを追加",

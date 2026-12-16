@@ -342,7 +342,7 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
       },
     );
     assert.equal(devUncodedStatus, 1);
-    assert.deepEqual(JSON.parse(devUncodedStderr.join("")), { developed: false, code: "plugin.development_failed", message: "boom in plugin code" });
+    assert.deepEqual(JSON.parse(devUncodedStderr.join("")), { developed: false, code: "plugin.development_failed", message: "boom in plugin code", text_key: "common.error.internal" });
     // Unserializable error.details (circular reference or BigInt) degrades cleanly to valid JSON without details.
     const circularDetails: Record<string, unknown> = { reason: "loop" };
     circularDetails.self = circularDetails;
@@ -430,9 +430,11 @@ test("clean developer project uses packed public SDK from CLI scaffold through i
     writeFileSync(zhPath, zhSource.replace("{names}", "{who}"));
     const differingArgs = devIn("zh", "state-zh-args");
     assert.equal(differingArgs.status, 1, differingArgs.stderr);
-    assert.equal(JSON.parse(differingArgs.stderr).code, "plugin.package_invalid");
-    assert.ok(differingArgs.stderr.includes(`locales/zh.json ${prefix}.main.source`), differingArgs.stderr);
-    assert.match(differingArgs.stderr, /locales\/en\.json/);
+    const mismatch = JSON.parse(differingArgs.stderr);
+    assert.equal(mismatch.code, "plugin.package_invalid");
+    assert.equal(mismatch.text_key, "workbench.plugin-cli.error.translations");
+    assert.ok(mismatch.details.locale_problems.some((issue: { code: string; file: string; key: string; reason: string }) =>
+      issue.code === "ui.locale_args" && issue.file === "locales/zh.json" && issue.key === `${prefix}.main.source` && issue.reason.includes("locales/en.json")), differingArgs.stderr);
     assert.equal(existsSync(join(directory, "state-zh-args")), false, "a broken language file makes no state directory");
     const zhWithoutTitle = JSON.parse(zhSource) as { messages: Record<string, unknown> };
     delete zhWithoutTitle.messages[`${prefix}.main.title`];

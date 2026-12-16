@@ -379,7 +379,7 @@ test("the import's failures are declared, each with the status of its kind: 415 
 
 /** What `ExternalDocumentImportError` answered on the merge-base, by reason (its own `status`); needs_auth was 401 and the three 422s are 400 now. */
 const EXTERNAL_DOCUMENT_STATUS: Readonly<Record<string, number>> = {
-  invalid_url: 400, needs_auth: 503, permission_denied: 403, not_found: 404, rate_limited: 429, network: 502, timeout: 504, provider: 502, too_large: 413,
+  invalid_url: 400, needs_auth: 503, permission_denied: 403, not_found: 404, rate_limited: 429, network: 502, provider: 502, too_large: 413,
   incomplete_content: 400, empty_content: 400, unsupported_document: 400,
 };
 

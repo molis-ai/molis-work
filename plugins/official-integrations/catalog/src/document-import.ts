@@ -21,21 +21,15 @@ export const externalDocumentErrors = defineErrorCodes("catalog_integration", {
   not_found: "not_found",
   rate_limited: "rate_limited",
   network: "upstream",
-  timeout: "timeout",
   provider: "upstream",
   too_large: "too_large",
   incomplete_content: "invalid",
   empty_content: "invalid",
   unsupported_document: "invalid",
-});
-type ExternalDocumentImportErrorCode = keyof typeof externalDocumentErrors;
+}, { needs_auth: "reconnect" });
 
 const RESOURCE_ID = /^[A-Za-z0-9_-]{10,128}$/u;
 const NOTION_ID = /(?:^|-)([a-f\d]{32}|[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})$/iu;
-
-function fail(code: ExternalDocumentImportErrorCode, message: string): never {
-  throw externalDocumentErrors[code](message, undefined, code === "needs_auth" ? { credential_refused: true } : undefined);
-}
 
 function record(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
@@ -53,13 +47,13 @@ function isHost(host: string, base: string): boolean {
 function documentReference(input: { source: ExternalDocumentSource; url: string }) {
   let url: URL;
   try {
-    if (typeof input.url !== "string" || input.url.length > 2048) throw new Error();
+    if (typeof input.url !== "string" || input.url.length > 2048) throw new Error("Invalid document URL type or length");
     url = new URL(input.url.trim());
   } catch {
-    return fail("invalid_url", "请输入完整的文档 HTTPS 链接。");
+    throw externalDocumentErrors.invalid_url("Missing or invalid document URL", { key: "workbench.import.enter-document-s-https-url" });
   }
   if (url.protocol !== "https:" || url.username || url.password || (url.port && url.port !== "443")) {
-    return fail("invalid_url", "文档链接必须使用 HTTPS，且不能包含账号、密码或自定义端口。");
+    throw externalDocumentErrors.invalid_url("Document URL requires HTTPS without credentials or a custom port", { key: "workbench.import.error.unsafe-link" });
   }
   const host = url.hostname.toLowerCase();
   const path = url.pathname.replace(/\/$/u, "");
@@ -93,7 +87,7 @@ function documentReference(input: { source: ExternalDocumentSource; url: string 
       break;
     }
   }
-  if (!id) fail("invalid_url", "链接与所选数据源不匹配，或不是支持的文档。请使用 Notion 页面、飞书/Lark 新版文档或 Google Docs 链接。");
+  if (!id) throw externalDocumentErrors.invalid_url("Document URL does not match a supported source", { key: "workbench.import.error.source-mismatch" });
   // Sharing parameters can contain sensitive tokens. Keep only the document location.
   url.search = "";
   url.hash = "";
@@ -103,13 +97,13 @@ function documentReference(input: { source: ExternalDocumentSource; url: string 
 function checkCode(code: unknown): void {
   if (typeof code === "number" && code !== 0) {
     if ([99991661, 99991663, 99991664, 99991668].includes(code)) {
-      fail("needs_auth", "连接凭据已失效，请到设置重新连接数据源。");
+      throw externalDocumentErrors.needs_auth("Document service rejected the credentials", { key: "common.service.reauth-required" }, { credential_refused: true });
     }
     if ([99991672, 99991679, 1770032, 131006].includes(code)) {
-      fail("permission_denied", "应用没有读取该文档或知识库的权限。请检查开放平台的文档只读权限及文档共享设置。");
+      throw externalDocumentErrors.permission_denied("Document or wiki access denied", { key: "workbench.import.error.read-permission" });
     }
-    if ([1770002, 131005].includes(code)) fail("not_found", "找不到该文档，或应用无权读取。请检查文档链接及共享设置。");
-    fail("provider", "数据源拒绝读取文档，请检查应用权限、文档共享设置后重试。");
+    if ([1770002, 131005].includes(code)) throw externalDocumentErrors.not_found("Document not found or inaccessible", { key: "workbench.import.error.not-found" });
+    throw externalDocumentErrors.provider("Document read refused by provider", { key: "workbench.import.error.read-permission" });
   }
 }
 
@@ -117,35 +111,35 @@ function createReader(control: ConnectorCallControl, lifetime: ExecutionLifetime
   async function text(url: string, headers?: Record<string, string>): Promise<string> {
     lifetime.assertActive();
     await lifetime.wait(control.beforeEffect());
-    if (!control.account) fail("needs_auth", "请先在设置中连接所选数据源。");
+    if (!control.account) throw externalDocumentErrors.needs_auth("No account selected for document import", { key: "workbench.import.document-tool-not-connected-yet-connect-capabilities-connections" }, { credential_refused: true });
     let response;
     try {
       response = await lifetime.wait(control.account.request({ url, headers }));
     } catch (error) {
       lifetime.assertActive();
       if (error instanceof ActionError) {
-        if (error.code === "connector.connection.invalid") fail("needs_auth", "请在设置中以 app_id:app_secret 格式连接该数据源的自建应用。");
+        if (error.code === "connector.connection.invalid") throw externalDocumentErrors.needs_auth("Invalid app credentials for document import", { key: "workbench.import.error.app-credentials" }, { credential_refused: true });
         if (error.details?.exchange_refused) {
           checkCode(error.details.provider_code);
-          fail("needs_auth", "应用凭据无法换取访问令牌，请检查所选数据源和应用凭据。");
+          throw externalDocumentErrors.needs_auth("Document access token exchange failed", { key: "workbench.import.error.app-credentials" }, { credential_refused: true });
         }
-        if (error.code === "connector.plugin_requests.too_large") fail("too_large", "文档超过 2 MB 导入上限，请拆分后导入。");
+        if (error.code === "connector.plugin_requests.too_large") throw externalDocumentErrors.too_large("Document response exceeds the import limit", { key: "workbench.import.error.too-large", args: { limit: 2 } });
         if (error.code !== "connector.plugin_requests.upstream") throw error;
       }
-      return fail("network", "读取文档失败，请检查网络后重试。");
+      throw externalDocumentErrors.network("Document request failed", { key: "workbench.import.error.network" });
     }
-    if (response.status === 401) fail("needs_auth", "连接凭据已失效，请到设置重新连接数据源。");
-    if (response.status === 403) fail("permission_denied", "当前连接没有读取该文档的权限。请检查只读权限，并将文档共享给连接的应用。");
-    if (response.status === 404) fail("not_found", "找不到该文档，或当前连接无权读取。请检查链接和文档共享设置。");
-    if (response.status === 429) fail("rate_limited", "数据源请求过于频繁，请稍后重试。");
-    if (response.status < 200 || response.status >= 300) fail("provider", "数据源暂时无法提供文档，请稍后重试。");
+    if (response.status === 401) throw externalDocumentErrors.needs_auth("Document request returned HTTP 401", { key: "common.service.reauth-required" }, { credential_refused: true });
+    if (response.status === 403) throw externalDocumentErrors.permission_denied("Document request returned HTTP 403", { key: "workbench.import.error.read-permission" });
+    if (response.status === 404) throw externalDocumentErrors.not_found("Document request returned HTTP 404", { key: "workbench.import.error.not-found" });
+    if (response.status === 429) throw externalDocumentErrors.rate_limited("Document request returned HTTP 429", { key: "common.service.rate-limited" });
+    if (response.status < 200 || response.status >= 300) throw externalDocumentErrors.provider(`Document request returned HTTP ${response.status}`, { key: "common.error.upstream" });
     return response.body;
   }
   async function json(url: string, headers?: Record<string, string>): Promise<Record<string, unknown>> {
     const content = await text(url, headers);
     let value: unknown;
     try { value = JSON.parse(content); }
-    catch { fail("provider", "数据源没有返回有效文档数据，请稍后重试。"); }
+    catch { throw externalDocumentErrors.provider("Invalid document response JSON", { key: "common.error.upstream" }); }
     const result = record(value);
     checkCode(result.code);
     return result;
@@ -159,13 +153,13 @@ async function notionDocument(id: string, reader: Reader) {
   const headers = { "Notion-Version": NOTION_VERSION };
   const page = await reader.json(`https://api.notion.com/v1/pages/${id}`, headers);
   if (page.object !== "page" || page.archived === true || page.in_trash === true) {
-    fail("not_found", "Notion 页面不存在或已移入回收站。");
+    throw externalDocumentErrors.not_found("Notion page missing, archived or trashed", { key: "workbench.import.error.page-missing" });
   }
   const data = await reader.json(`https://api.notion.com/v1/pages/${id}/markdown`, headers);
   if (data.object !== "page_markdown" || typeof data.markdown !== "string"
-    || typeof data.truncated !== "boolean" || !Array.isArray(data.unknown_block_ids)) fail("provider", "Notion 没有返回有效页面正文。");
+    || typeof data.truncated !== "boolean" || !Array.isArray(data.unknown_block_ids)) throw externalDocumentErrors.provider("Invalid Notion markdown response", { key: "common.error.upstream" });
   if (data.truncated === true || (Array.isArray(data.unknown_block_ids) && data.unknown_block_ids.length > 0)) {
-    fail("incomplete_content", "Notion 返回的正文不完整，可能包含无权读取的子页面或超过读取上限。请修复共享权限或拆分文档后重试。");
+    throw externalDocumentErrors.incomplete_content("Notion markdown is truncated or has unknown blocks", { key: "workbench.import.error.incomplete" });
   }
   const titleProperty = Object.values(record(page.properties)).map(record).find((item) => item.type === "title");
   const title = Array.isArray(titleProperty?.title)
@@ -185,15 +179,15 @@ async function feishuDocument(source: "feishu" | "lark", reference: ReturnType<t
   if (reference.wiki) {
     const result = await reader.json(`${origin}/open-apis/wiki/v2/spaces/get_node?token=${encodeURIComponent(id)}`);
     const node = record(record(result.data).node);
-    if (node.obj_type !== "docx") fail("unsupported_document", "该知识库节点不是新版文档，暂不支持直接导入。请导出为 Markdown、文本或 HTML 后导入。");
+    if (node.obj_type !== "docx") throw externalDocumentErrors.unsupported_document("Wiki node is not a docx document", { key: "workbench.import.error.unsupported" });
     id = string(node.obj_token);
-    if (!RESOURCE_ID.test(id)) fail("provider", "知识库没有返回有效的文档标识。");
+    if (!RESOURCE_ID.test(id)) throw externalDocumentErrors.provider("Invalid wiki document token", { key: "common.error.upstream" });
   }
   const page = await reader.json(`${origin}/open-apis/docx/v1/documents/${id}`);
   const document = record(record(page.data).document);
-  if (string(document.document_id) !== id) fail("provider", "数据源没有返回有效的文档信息。");
+  if (string(document.document_id) !== id) throw externalDocumentErrors.provider("Document ID does not match the requested document", { key: "common.error.upstream" });
   const body = await reader.json(`${origin}/open-apis/docx/v1/documents/${id}/raw_content`);
-  if (typeof record(body.data).content !== "string") fail("provider", "数据源没有返回有效的文档正文。");
+  if (typeof record(body.data).content !== "string") throw externalDocumentErrors.provider("Document response has no body text", { key: "common.error.upstream" });
   return {
     source_id: id,
     title: string(document.title).trim() || catalogFallback(source === "feishu" ? "catalog.fallback.feishu-document" : "catalog.fallback.lark-document"),
@@ -205,8 +199,8 @@ async function feishuDocument(source: "feishu" | "lark", reference: ReturnType<t
 
 async function googleDocument(id: string, reader: Reader) {
   const page = await reader.json(`https://www.googleapis.com/drive/v3/files/${id}?fields=id,name,mimeType,capabilities(canDownload)&supportsAllDrives=true`);
-  if (page.id !== id || page.mimeType !== "application/vnd.google-apps.document") fail("unsupported_document", "此链接不是 Google Docs 文档。请导出为 Markdown、文本或 HTML 后导入。");
-  if (record(page.capabilities).canDownload === false) fail("permission_denied", "文档所有者禁止下载该文档，无法导入正文。");
+  if (page.id !== id || page.mimeType !== "application/vnd.google-apps.document") throw externalDocumentErrors.unsupported_document("Drive file does not match a Google document", { key: "workbench.import.error.unsupported" });
+  if (record(page.capabilities).canDownload === false) throw externalDocumentErrors.permission_denied("Document owner disabled downloads", { key: "workbench.import.error.download-disabled" });
   const content = await reader.text(`https://www.googleapis.com/drive/v3/files/${id}/export?mimeType=text%2Fplain`);
   return {
     title: string(page.name).trim() || catalogFallback("catalog.fallback.google-document"), content, format: "text" as const,
@@ -224,7 +218,7 @@ async function readExternalDocument(input: { source: ExternalDocumentSource; url
       : input.source === "google-docs" ? await googleDocument(reference.id, reader)
         : await feishuDocument(input.source, reference, reader);
     lifetime.assertActive();
-    if (!content.content.trim()) fail("empty_content", "文档没有可导入的正文。请确认文档内容和当前应用的读取权限。");
+    if (!content.content.trim()) throw externalDocumentErrors.empty_content("Document has no importable text", { key: "workbench.import.error.empty" });
     return { source_id: reference.id, source_url: reference.sourceUrl, ...content };
   } finally { lifetime.dispose(); }
 }

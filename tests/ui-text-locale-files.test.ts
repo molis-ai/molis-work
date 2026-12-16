@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { PLUGIN_PACKAGE_FILES, type PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, defineArtifactPreviewAction } from "@molis-ai/molis-work-contracts/platform/actions";
 import { BUILTIN_PLUGIN_CATALOG, HOST_FRAMED_SURFACES } from "@molis-ai/molis-work-app-workbench";
 import { PLUGIN_INSTALL_PERMISSIONS, pluginInstallActions, readKeptPackage } from "@molis-ai/molis-work-app-local-host";
 import { packPluginProject, runPluginCli, validatePluginLocaleFiles, validatePluginManifestFile } from "@molis-ai/molis-work-plugin-cli";
@@ -167,14 +167,28 @@ test("FSS-53 pack reads only the install format's files: a package.json or any o
   assert.deepEqual(bundle.payload.files.map((file) => file.path).sort(), ["index.mjs", "locales/en.json", "locales/zh.json", "manifest.json"]);
 }));
 
+function localeRefusal(code: string, value?: string) {
+  return (error: unknown) => {
+    assert.ok(error instanceof ActionError);
+    assert.equal(error.code, "plugin.package_invalid");
+    assert.equal(error.text_key, "workbench.plugin-cli.error.translations");
+    const problems = error.details?.locale_problems;
+    assert.ok(Array.isArray(problems));
+    const issue = problems.find(item => item.file === "locales/zh.json" && item.code === code);
+    assert.ok(issue);
+    if (value !== undefined) assert.ok(issue.reason.includes(value));
+    return true;
+  };
+}
+
 test("FSS-53 pack refuses a missing file, a wrong owner and a wrong language, and writes nothing", withProject(async (directory) => {
   const output = path.join(directory, "out.json");
   writeProject(directory, manifestOf(), { "locales/en.json": GOOD["locales/en.json"]! });
-  await assert.rejects(packPluginProject(directory, output), { code: "plugin.package_invalid", message: /locales\/zh\.json/u });
+  await assert.rejects(packPluginProject(directory, output), localeRefusal("ui.locale_file_missing"));
   writeProject(directory, manifestOf(), { ...GOOD, "locales/zh.json": packText("zh", { "notes.a": "x" }, { owner: "e09bb1cc-e709-492a-a1f8-b27ed89514c8" }) });
-  await assert.rejects(packPluginProject(directory, output), { message: /owner 是 e09bb1cc-e709-492a-a1f8-b27ed89514c8/u });
+  await assert.rejects(packPluginProject(directory, output), localeRefusal("ui.locale_owner", "e09bb1cc-e709-492a-a1f8-b27ed89514c8"));
   writeProject(directory, manifestOf(), { ...GOOD, "locales/zh.json": packText("en", { "notes.main.saved": "x {count}" }) });
-  await assert.rejects(packPluginProject(directory, output), { message: /文件里写的 locale 是 en/u });
+  await assert.rejects(packPluginProject(directory, output), localeRefusal("ui.locale_file_mismatch", "en"));
   assert.throws(() => lstatSync(output), { code: "ENOENT" });
 }));
 
@@ -187,7 +201,7 @@ test("FSS-53 pack does not follow a symbolic link out of the project", withProje
   rmSync(path.join(project, "locales/zh.json"));
   writeFileSync(path.join(outside, "secret.json"), GOOD["locales/zh.json"]!);
   symlinkSync(path.join(outside, "secret.json"), path.join(project, "locales/zh.json"));
-  await assert.rejects(packPluginProject(project, path.join(directory, "out.json")), { code: "plugin.package_invalid", message: /symlink/u });
+  await assert.rejects(packPluginProject(project, path.join(directory, "out.json")), { code: "plugin.package_invalid", text_key: "workbench.plugin-cli.error.regular-file", text_args: { file: "locales/zh.json" } });
 }));
 
 type LocaleIssue = { code: string; key: string | null; locale: string; file: string; line?: number; blocking: boolean };
@@ -428,8 +442,10 @@ test("FSS-53 the CLI's pack reads the language files beside the Manifest: both a
   assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-2.json")], output), 1);
   const refused = JSON.parse(output.lines[0]!);
   assert.equal(refused.packed, false);
-  assert.match(refused.message, /locales\/zh\.json/u);
-  assert.match(refused.message, /\{标题\}/u);
+  assert.equal(refused.code, "plugin.package_invalid");
+  assert.equal(refused.text_key, "workbench.plugin-cli.error.translations");
+  assert.ok(refused.details.locale_problems.some((issue: LocaleIssue & { reason: string }) =>
+    issue.file === "locales/zh.json" && issue.code === "ui.locale_placeholder" && issue.reason.includes("{标题}")));
   writeFileSync(path.join(directory, "locales/en.json"), packText("en", { "notes.main.saved": "Saved {count}", "notes.main.more": "More" }));
   writeFileSync(path.join(directory, "locales/zh.json"), GOOD["locales/zh.json"]!);
   output = outputOf();
@@ -594,7 +610,10 @@ test("plugin validate and assertPluginLocales enforce default-locale single-line
   writeProject(directory, manifest, GOOD);
   let out = outputOf();
   assert.equal(await runPluginCli(["pack", directory, path.join(directory, "out-missing.json")], out), 1);
-  assert.match(JSON.parse(out.lines[0]!).message, /notes\.perm\.read/u);
+  const refused = JSON.parse(out.lines[0]!);
+  assert.equal(refused.code, "plugin.package_invalid");
+  assert.equal(refused.text_key, "workbench.plugin-cli.error.translations");
+  assert.ok(refused.details.locale_problems.some((issue: LocaleIssue) => issue.code === "ui.locale_directory_word" && issue.key === "notes.perm.read"));
 
   // A word used only through a Manifest declaration must also be translated.
   writeProject(directory, manifest, { ...GOOD, "locales/en.json": packText("en", fullEn) });

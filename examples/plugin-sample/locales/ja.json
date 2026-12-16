@@ -27,6 +27,8 @@
     },
     "notes.main.source": "出典：{names}",
     "notes.error.result-missing": "このサンプル結果は見つかりません。もう一度保存してからお試しください。",
+    "notes.error.note-missing": "このメモはもうありません。",
+    "notes.error.greeting-invalid": "あいさつは {limit} 文字以内で入力してください。",
     "notes.main.title": "ローカルプラグインサンプル",
     "notes.permission.artifact-read.reason": "保存済みのサンプル結果バージョンを読み取ります。",
     "notes.permission.artifact-write.reason": "サンプルの結果を成果ライブラリに保存します。",

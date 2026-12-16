@@ -202,6 +202,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const noteContext = await call<{ subject: { kind: string; id: string }; open?: { surface: string; id: string } }>("notes.read", { subject_id: made.note.id });
   assert.deepEqual(noteContext.subject, note);
   assert.deepEqual(noteContext.open, { surface: PLUGIN, id: made.note.id });
+  await assert.rejects(call("notes.read", { subject_id: "missing" }), { code: "notes.not_found", text_key: "notes.error.note-missing" });
   const bound = await call("attach.bind", { subject: doc, target: note, read: { title: "A document" } });
   assert.deepEqual(bound, { targets: [note] });
   assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [note] });

@@ -22,6 +22,8 @@
     "notes.main.saved-count": { "plural_arg": "count", "forms": { "one": "{count} result saved", "other": "{count} results saved" } },
     "notes.main.source": "Sources: {names}",
     "notes.error.result-missing": "This sample result is no longer available. Save a new one and try again.",
+    "notes.error.note-missing": "This note no longer exists.",
+    "notes.error.greeting-invalid": "Enter a greeting of up to {limit} characters.",
     "notes.main.title": "Local Plugin Sample",
     "notes.permission.artifact-read.reason": "Read previously saved versions of sample results",
     "notes.permission.artifact-write.reason": "Save sample results into the artifact library",

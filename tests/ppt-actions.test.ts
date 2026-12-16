@@ -21,6 +21,9 @@ import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+
+/** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
+const FAILURE_VIEW = { show(target: { textContent: string | null }, error: unknown, fallback?: string) { target.textContent = (error as Error)?.message || fallback || ""; } };
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: {
     completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
@@ -772,7 +775,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
     setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), crypto: globalThis.crypto,
     console,
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
@@ -1072,7 +1075,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
     setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest, console,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {

@@ -14,7 +14,6 @@ export function sampleManifestWords() {
     { permission: "storage:private", reason: "Save private counter data for this sample plugin", reason_text: { key: "notes.permission.storage-private.reason" } },
     { permission: "artifact:write", reason: "Save sample results into the artifact library", reason_text: { key: "notes.permission.artifact-write.reason" } },
     { permission: "artifact:read", reason: "Read previously saved versions of sample results", reason_text: { key: "notes.permission.artifact-read.reason" } },
-    { permission: "ui:register", reason: "Show the sample plugin page in the workbench", reason_text: { key: "notes.permission.ui-register.reason" } },
   ];
   return { name: { key: "notes.main.title" }, helper: { key: "notes.agent-prompt.helper.title" }, permissions };
 }
@@ -52,14 +51,24 @@ export function sampleStateMachine(pluginId: string): StateMachineDeclaration<"e
   return { machine_id: pluginId + ".result", version: 1, states: { empty: "idle", saved: "done" }, initial: "empty", terminal: [] };
 }
 
+/** The package ships this module to the page frame. Only the frame sees host.root. */
+export const samplePageSource = `import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import manifest from "./manifest.json" with { type: "json" };
+
+export default function mount(host) {
+  const { count } = host.view.initial.data;
+  const names = listArg(["Tom's R&D notes", "Team digest"]);
+  host.root.innerHTML = "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count })
+    + "</p><p>" + t("notes.main.saved-count", { count }) + "</p><p>" + t("notes.main.source", { names })
+    + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
+}
+`;
+
 /** Uses only the packed public SDK, never repository implementation paths. */
 export const samplePluginSource = `import { definePlugin, defineAction, defineErrorCodes, pollingSource, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
-/** Where the sample says its results come from. */
-const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
 /** The sample's own error codes. A refusal a person may see names its words (\`key\`); the message is English, for developers to debug. */
 const sampleErrors = defineErrorCodes("sample", { result_missing: "not_found" });
 const resultType = manifest.artifacts.produces[0];
@@ -104,20 +113,6 @@ export default definePlugin({
       storage.set("saved-result", JSON.stringify({ count: version, version_uuid: artifact.version_uuid }));
       return resultAt(artifact.version_uuid);
     }
-    services.ui.register({
-      descriptor: {
-        contribution_id: manifest.ui.contributions[0],
-        kind: "primary-page", label: "Local Plugin Sample", slots: [],
-        surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
-      },
-      render() {
-        // The words live in locales/<language>.json (en/zh/ja by default); \`t\` reads the active language from the page with no language branches. Values like ' and & are escaped for HTML by \`t\`, and a list is joined the way the page's language joins one.
-        const count = savedResult()?.count ?? 0;
-        return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) })
-          + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
-      },
-    });
     const provider = {
       type: "local-sample",
       async health() { return { ok: true, status: "connected", message: "Local sample is ready" }; },
@@ -142,6 +137,10 @@ export default definePlugin({
     return {
       ...(source ? { sources: { [source.integration_id]: pollingSource({ manifest, createProvider: () => provider }) } } : {}),
       state_machines: [resultMachine.describe()],
+      views: [{ descriptor: {
+        contribution_id: manifest.ui.contributions[0], kind: "primary-page", label: manifest.name, slots: [],
+        surfaces: [{ surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" }],
+      } }],
       async onDue(delivery, dueContext) {
         dueContext.beforeEffect();
         const current = readStatus();

@@ -47,6 +47,7 @@ export function createOpenings(
     | "clones"
     | "strip"
     | "openInSide"
+    | "setDirectory"
     | "setMobileView"
     | "searchRowOf"
     | "openItemInSide"
@@ -67,7 +68,10 @@ export function createOpenings(
   };
   const directoryOf = (plugin: string) => {
     if (plugin === "home" || plugin === "market") return "root";
-    const directory = plugin;
+    const pane = workspace.ops.focused(workspace.state);
+    const base = paneSurface(pane, plugin) as HTMLElement | null;
+    const preview = base?.dataset.previewTab === workspace.panes.paneFrameKey(pane) && base?.dataset.previewDirectory;
+    const directory = preview || plugin;
     return document.querySelector<HTMLElement>('[data-directory-panel="' + directory + '"]') ? directory : "root";
   };
   const findTopLevelSurface = (plugin: string) => {
@@ -130,6 +134,7 @@ export function createOpenings(
     }
     if (preview) {
       preview.hidden = true;
+      delete surface.dataset.previewDirectory;
       delete surface.dataset.previewTab;
       delete surface.dataset.previewView;
       const frame = surface.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
@@ -509,6 +514,12 @@ export function createOpenings(
       delete (base as HTMLElement).dataset.previewTab;
       delete (base as HTMLElement).dataset.previewView;
       if (frame) frame.hidden = false;
+    }
+    if (pane && selection.intent !== "select") {
+      // Only an explicit navigation changes the directory. The same stage can later serve a different tab.
+      if (target === base) delete (base as HTMLElement).dataset.previewDirectory;
+      else (base as HTMLElement).dataset.previewDirectory = (target as HTMLElement).dataset.workSurface;
+      if (pane === workspace.ops.focused(workspace.state)) workspace.setDirectory(directoryOf(plugin), false, false);
     }
     target.dispatchEvent(
       new CustomEvent("molis-work:select-item", {

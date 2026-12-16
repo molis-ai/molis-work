@@ -121,7 +121,8 @@ export function createNavigation(
   const syncPluginDirectory = (directory: string) => {
     const empty = directory === "root";
     page.workspace.classList.toggle("is-plugin-directory-empty", empty);
-    const currentSection = canonicalSurface(directory);
+    const panel = page.desktopDirectoryPanels.find((item) => item.dataset.directoryPanel === directory);
+    const currentSection = panel?.closest<HTMLElement>("[data-plugin-section]")?.dataset.pluginSection;
     document.querySelectorAll<HTMLElement>("[data-plugin-section]").forEach((section) => {
       const show = !empty && section.dataset.pluginSection === currentSection;
       section.hidden = !show;

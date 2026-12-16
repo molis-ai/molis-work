@@ -64,12 +64,23 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
           preview.dataset.notePreview = "";
           preview.textContent = "Preview";
           preview.onclick = () => host.openView({ surface: "source-workbench", id: note.id, intent: "select" });
-          host.root.append(nav, preview);
+          const open = document.createElement("button");
+          open.dataset.noteSource = "";
+          open.textContent = "Open source";
+          open.onclick = () => host.openView({ surface: "source-workbench", id: note.id, intent: "open" });
+          host.root.append(nav, preview, open);
           return;
         }
         if (host.mount.surface === "source-workbench") {
           host.root.textContent = note.text;
           host.root.dataset.sourceNote = note.id;
+          host.root.tabIndex = -1;
+          host.root.addEventListener("molis-work:select-item", event => {
+            if (event.detail.intent !== "open") return;
+            event.preventDefault();
+            host.root.dataset.sourceVisibleAtOpen = String(!document.body.hidden);
+            host.root.focus();
+          });
           return;
         }
         host.root.dataset.firstNote = note.id;
@@ -155,15 +166,31 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     assert.equal(await page.evaluate("document.querySelector('main.immersive-workspace').classList.contains('is-plugin-directory-empty')"), false);
     const mounted = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-plugin-owner="${PACKAGE_PLUGIN_ID}"][data-plugin-surface]')].map(root => root.dataset.pluginSurface).sort()`);
     assert.deepEqual(mounted, ["index", "source-directory", "source-workbench", "workbench"]);
-    const preview = await pluginFrameBrowser(t, driver, PACKAGE_PLUGIN_ID + ":source-workbench");
+    const source = PACKAGE_PLUGIN_ID + ":source-workbench";
+    const preview = await pluginFrameBrowser(t, driver, source, undefined, `[data-work-surface="${source}"] iframe[data-plugin-frame]`);
+    const sourcePanel = await pluginFrameBrowser(t, driver, source, undefined, `[data-directory-panel="${source}"] iframe[data-plugin-frame]`);
     await panel.click("[data-note-preview]");
     await preview.waitFor("!document.body.hidden && document.querySelector('[data-source-note=shore]')?.checkVisibility()");
     assert.equal(await preview.evaluate("document.querySelector('[data-source-note]').textContent"), "Coast </script><em>Bay</em>");
     assert.ok(await panel.evaluate("document.hasFocus() && document.activeElement.hasAttribute('data-note-preview')"));
+    assert.equal(await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), PACKAGE_PLUGIN_ID);
     await panel.click("[data-note-index]");
     await child.waitFor("!!document.querySelector('[data-opened=shore]')");
     assert.equal(await child.evaluate("document.querySelector('[data-opened=shore]').dataset.noteVisibleAtOpen"), "true");
     await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore'");
+
+    // Reopening the already mounted preview switches the directory as well as the visible main frame.
+    await panel.click("[data-note-source]");
+    await preview.waitFor("document.querySelector('[data-source-visible-at-open]') && !document.body.hidden");
+    assert.deepEqual([
+      await preview.evaluate("document.querySelector('[data-source-note]').dataset.sourceVisibleAtOpen"),
+      await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"),
+    ], ["true", source]);
+    await preview.waitFor("document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await sourcePanel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+    await sourcePanel.click("[data-note-index]");
+    await page.wait(`document.querySelector('#shell-directory-pane').dataset.desktopDirectory === "${PACKAGE_PLUGIN_ID}"`);
+    await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore' && !document.body.hidden");
     await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
     await child.waitFor("innerWidth <= 390 && document.querySelector('[data-note-key]') && !document.body.hidden");

@@ -33,6 +33,7 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     },
     observeState(state: () => void) {
       const changes = scope.observe(new MutationObserver(state), frame, { attributes: true, attributeFilter: ["hidden"] });
+      changes.observe(root, { attributes: true, attributeFilter: ["hidden"] });
       changes.observe(document.documentElement, { attributes: true,
         attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme"] });
       const workspace = document.querySelector("[data-tab-workspace]");

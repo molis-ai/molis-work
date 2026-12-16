@@ -226,6 +226,10 @@ for (const outcome of ["completed", "failed"]) test(`CUI-11/19: short work holds
     const r = box.getBoundingClientRect();
     return box.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2));
   })()`), true, "the visible thread still owns its reading area");
+  assert.equal(await evaluate(`(() => {
+    const jump = document.querySelector('[data-assistant-jump]');
+    return box.getBoundingClientRect().bottom <= jump.getBoundingClientRect().top;
+  })()`), true, "new messages must not cover controls at the end of the reading area");
   await click("[data-assistant-jump]");
   await waitFor("box.dataset.follow==='following'");
   assert.equal(await evaluate(`${field}.value`), draft);

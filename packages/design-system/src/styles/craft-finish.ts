@@ -470,7 +470,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-field-code .assistant-code { margin: 0; }
   ${ASSIST} .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
   /* What a message carried: chips with their kind; an object opens where it lives. */
-  ${ASSIST} .assistant-attachments { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
+  ${ASSIST} .assistant-attachments { justify-self: end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
   ${ASSIST} [data-copy-words] :is(.mw-citation, .assistant-code-head, .assistant-code-more) { display: none; }
   ${ASSIST} .assistant-sources { max-width: 100%; color: var(--muted); font-size: 12px; }
   ${ASSIST} .assistant-sources summary { width: fit-content; padding-block: 3px; cursor: pointer; }
@@ -502,9 +502,8 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} [data-flash] { outline: 2px solid transparent; outline-offset: 3px; animation: assistant-flash var(--dur-moment) var(--ease-quint); }
   @keyframes assistant-flash { 0%, 45% { outline-color: var(--accent); } 100% { outline-color: transparent; } }
   @keyframes assistant-bump { 0% { transform: scale(.82); } 60% { transform: scale(1.08); } 100% { transform: none; } }
-  /* The pill at the foot of the conversation: what waits below, or news that arrived while reading above. */
-  ${ASSIST} .assistant-main { position: relative; }
-  ${ASSIST} .assistant-jump { position: absolute; z-index: 2; left: 50%; bottom: 12px; translate: -50% 0; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
+  /* Keep the way back below the scrollport. A receipt at the bottom must remain clickable. */
+  ${ASSIST} .assistant-jump { flex: none; align-self: center; margin-bottom: 12px; height: 28px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--ink); color: var(--paper); box-shadow: var(--lift-2);
     font: inherit; font-size: 12px; cursor: pointer; animation: craft-rise-from-bar var(--dur-move) var(--ease-quint); transition: transform var(--dur-press) var(--ease-quint); }
   ${ASSIST} .assistant-jump[hidden] { display: none; }
   ${ASSIST} .assistant-jump:active { transform: scale(.95); }
@@ -530,10 +529,10 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   }
   ${ASSIST} .assistant-empty-hint { margin: 12px 0 0; color: var(--faint); font-size: 12px; }
   /* Copy an answer: it appears with the pointer over the round (always on touch) and says when it is done. */
-  ${ASSIST} .assistant-copy { align-self: flex-start; position: relative; margin: -6px 0 0 -6px; height: 22px; padding: 0 6px; border: 1px solid var(--line-strong); border-radius: 6px; background: transparent; color: var(--muted); font: inherit; font-size: 11px; cursor: pointer;
+  ${ASSIST} .assistant-copy { color: var(--muted);
     opacity: 0; transition: opacity var(--dur-stagger) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint), transform var(--dur-press) var(--ease-quint); }
   /* BL-127: the small copy keys keep their size; what can be pressed is 28px tall. */
-  ${ASSIST} :is(.assistant-copy, .assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
+  ${ASSIST} :is(.assistant-code-copy, .assistant-code-more)::after { content: ""; position: absolute; inset: -3px 0; }
   ${ASSIST} .assistant-round:hover .assistant-copy { opacity: 1; transition-duration: var(--dur-hover), var(--dur-hover), var(--dur-press); transition-delay: 100ms, 0ms, 0ms; }
   ${ASSIST} .assistant-round :is(.assistant-copy:focus-visible, .assistant-copy[data-copy]) { opacity: 1; transition-delay: 0ms; }
   ${ASSIST} .assistant-copy:hover { background: var(--nav-hover); color: var(--ink); }
@@ -548,15 +547,20 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-thread::before { content: ""; flex: none; margin-top: var(--reading-lead, auto); margin-bottom: -10px; }
   ${ASSIST} .assistant-empty { max-width: 94%; margin: 0; color: var(--ink); }
   ${ASSIST} .assistant-empty[hidden] { display: none; }
-  ${ASSIST} .assistant-round { display: flex; flex-direction: column; gap: 8px; }
+  /* Keep each copy control beside its reply or source list. It retains a
+     full touch target without a separate row between short explanations. */
+  ${ASSIST} .assistant-round { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+  ${ASSIST} .assistant-round > * { grid-column: 1 / -1; min-width: 0; }
+  ${ASSIST} .assistant-round > .assistant-copy { grid-column: 2; align-self: end; }
+  ${ASSIST} .assistant-round > :has(+ .assistant-copy) { grid-column: 1; align-self: center; max-width: 100%; }
   ${ASSIST} .assistant-thread[data-posting] :is([data-assistant-empty], .assistant-starters) { display:none }
   ${ASSIST} .assistant-round[data-pending] > .assistant-activity { display:flex; align-items:center; gap:6px; color:var(--muted) }
   ${ASSIST} .assistant-round > .assistant-msg--user[data-fresh] { animation:none }
   ${ASSIST} .assistant-msg { max-width: 100%; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-msg--user { align-self: flex-end; max-width: 76%; padding: 7px 12px; border-radius: 12px; background: var(--control-fill, var(--nav-active)); color: var(--ink); white-space: pre-wrap; }
+  ${ASSIST} .assistant-msg--user { justify-self: end; max-width: 76%; padding: 7px 12px; border-radius: 12px; background: var(--control-fill, var(--nav-active)); color: var(--ink); white-space: pre-wrap; }
   ${ASSIST} .assistant-msg--assistant { max-width: 94%; color: var(--ink); }
   ${ASSIST} .assistant-msg--note { font-size: 12px; color: var(--muted); }
-  ${ASSIST} .assistant-msg--host { align-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
+  ${ASSIST} .assistant-msg--host { justify-self: center; max-width: 85%; padding: 4px 12px; border: 1px dashed var(--line); border-radius: 999px; color: var(--muted); font-size: 12px; text-align: center; white-space: pre-wrap; }
   ${ASSIST} .assistant-rich > :last-child { margin-bottom: 0; }
   ${ASSIST} .assistant-rich p { margin: 0 0 8px; }
   ${ASSIST} .assistant-rich :is(ul, ol) { margin: 0 0 8px; padding-left: 24px; list-style: revert; }
@@ -564,7 +568,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-rich pre { margin: 0 0 8px; padding: 8px 12px; border-radius: 8px; background: var(--wash); overflow: auto; font-size: 12px; }
   ${ASSIST} .assistant-rich code { padding: 0 4px; border-radius: 4px; background: var(--wash); font-size: 12px; }
   ${ASSIST} .assistant-rich pre code { padding: 0; background: none; }
-  ${ASSIST} :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } ${ASSIST} .assistant-round > .mw-receipt { align-self: flex-end; max-width: 88%; margin-top: -8px; }
+  ${ASSIST} :is(.assistant-activity, .assistant-round-status, .assistant-muted) { margin: 0; font-size: 12px; color: var(--muted); } ${ASSIST} .assistant-round > .mw-receipt { justify-self: end; max-width: 88%; margin-top: -8px; }
   ${ASSIST} :is(.assistant-activity, .assistant-recovery > li)[data-state="failed"] { color: var(--danger); }
   ${ASSIST} .assistant-round-status[hidden] { display: none; } ${ASSIST} .assistant-round-status [data-retry-until] { font-variant-numeric: tabular-nums; }
   ${ASSIST} .assistant-round-status[data-phase="failed"] { color: var(--danger); }
@@ -586,10 +590,10 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-popover[hidden] { display: none; }
   /* News alone is a quiet bell; a number means something waits for the person. */
   /* The work's own menu: where it belongs, who carries it, handing over, usage. */
-  /* A long message of the person's folds after six lines. */
+  /* Only history folds, at the measured CUI-03 height. */
   ${ASSIST} .assistant-msg--user[data-folded][data-overflow-fade][data-more] { --mw-fd: to bottom; max-height: 300px; overflow: hidden; }
   ${ASSIST} [data-fold-tail][hidden="until-found"] { display: block; }
-  ${ASSIST} .assistant-msg-more { align-self: flex-end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
+  ${ASSIST} .assistant-msg-more { justify-self: end; margin-top: -8px; padding: 0 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
   ${ASSIST} .assistant-msg-more:hover { color: var(--ink); }
   ${ASSIST} .assistant-msg-more:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   /* A plugin's own floating bars and menus stay inside its stage, under the bottom bar and its menus. */

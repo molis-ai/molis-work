@@ -41,6 +41,17 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
       head.querySelector(".assistant-step-unknown").innerText,head.innerText.includes("本周小结"),
       Array.from(fold.parentElement.querySelectorAll('.assistant-msg--assistant'),node=>node.textContent)];
   })()`), [1,false,true,20,20,"running","28 步","1 项未读到","1 项待核对",true,["本周只统计了新用户。","两周的口径不同，不能计算整体增长。"]]);
+  await browser.setViewport(320, 850, true);
+  await browser.command("Emulation.setTouchEmulationEnabled", { enabled: true }, browser.sessionId);
+  await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
+  const glance = await evaluate(`(() => {
+    const head = fold.querySelector("summary");
+    return [head.offsetHeight >= 44, ...["slot > span", "failed", "unknown", "count"].map(name => {
+      const node = head.querySelector(".assistant-step-" + name);
+      return node.offsetWidth > 0 && node.clientWidth >= node.scrollWidth && node.getBoundingClientRect().right <= innerWidth;
+    })];
+  })()`);
+  assert.deepEqual(glance, [true,true,true,true,true], "the active step, both exceptions and the count are visible before expanding");
   await click(header);
   await waitFor("fold.querySelector('[data-check-step]')?.checkVisibility({ contentVisibilityAuto: true })");
   assert.equal(await evaluate(`[...fold.querySelectorAll("[data-mw-step]")].every(row=>row.getClientRects().length>0)`), true);
@@ -80,6 +91,18 @@ test("CUI-04/10/16: 15 sources, three Skills, 28 calls and two explanations stay
   await evaluate("fold.lastElementChild.dispatchEvent(new Event('beforematch',{bubbles:true}))");
   await waitFor("fold.matches('[open][data-user-toggled]') && !fold.lastElementChild.hasAttribute('hidden')");
   assert.equal(await evaluate("window.connections"),1);
+  await click(header);
+  await waitFor("innerWidth === 320 && matchMedia('(hover:none)').matches && !fold.open");
+  const tools = await evaluate(`Array.from(fold.parentElement.querySelectorAll('.assistant-copy'), button => {
+    const action = button.getBoundingClientRect(), words = button.previousElementSibling.getBoundingClientRect();
+    return [button.checkVisibility({ opacityProperty: true }) && button.querySelector('svg')?.getBBox().width > 0 && !!button.ariaLabel,
+      action.width >= 44 && action.height >= 44, action.left >= words.right && action.right <= innerWidth,
+      action.top < words.bottom && action.bottom > words.top];
+  })`);
+  assert.deepEqual(tools, [[true, true, true, true], [true, true, true, true]], "both copy actions fit beside their own text without covering it");
+  await evaluate(`Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async text => { window.copied = text; } })`);
+  await click(".assistant-round .assistant-copy");
+  await waitFor("window.copied === '本周只统计了新用户。' && document.querySelector('.assistant-copy').dataset.copy === 'done'");
 });
 
 test("CUI-01: a completed change invalidates its surfaces once per distinct attempt, including reused ids", { timeout: 90_000 }, async t => {

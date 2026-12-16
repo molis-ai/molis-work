@@ -366,7 +366,11 @@ export function createConversation({
             if (list) put(list);
           }
           const copy = keyed(node, "data-entry", "copy:" + turn.turn_id, () => {
-            const btnEl = el("button", "assistant-copy", globalThis.t.text("common.control.copy")); btnEl.type = "button";
+            const btnEl = el("button", "assistant-copy mw-btn mw-btn--ghost mw-btn--sm mw-btn--icon-only");
+            btnEl.type = "button";
+            btnEl.title = globalThis.t.text("common.control.copy");
+            btnEl.setAttribute("aria-label", btnEl.title);
+            btnEl.append(kit.glyph("copy"));
             btnEl.addEventListener("click", () => copyFrom(btnEl, () => sources.copy(bubble)));
             return btnEl;
           });

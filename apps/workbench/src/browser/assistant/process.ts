@@ -186,7 +186,9 @@ export const createProcess = (input: { glyph(name: string): HTMLElement; spinner
       const unknown = el("span", "assistant-step-unknown"), time = el("span", "assistant-step-time mw-num");
       headers.set(box, { ring, phrase, count, failed, unknown, time });
       slot.append(phrase);
-      top.append(ring, slot, failed, unknown, count, time);
+      const meta = el("span", "assistant-step-meta");
+      meta.append(failed, unknown, count, time);
+      top.append(ring, slot, meta);
       const body = el("div", "assistant-steps-body");
       body.setAttribute("hidden", "until-found");
       box.append(top, body);

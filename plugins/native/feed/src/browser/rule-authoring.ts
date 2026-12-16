@@ -1,5 +1,6 @@
 import type { ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { JudgmentRuleRecord } from "@molis-ai/molis-work-contracts/modules/functions";
+import type { TextArgs } from "@molis-ai/molis-work-contracts/platform/ui";
 import { FEED_CAPTURE_SCENE_ID, FEED_OPEN_OPTION_ID, INBOX_ADMIT_OPTION_ID } from "../scene-options.js";
 import type { FeedPage } from "./factory.js";
 
@@ -8,7 +9,7 @@ const uiText = globalThis.t;
 interface RuleDraft { mode?: string; fields?: Record<string, string>; function?: JudgmentRuleRecord; functionKey?: string; functionContent?: string }
 interface RuleInput { mode: string; instructions: string; contains: string; judgment: ActionReference | null; name: string; admission: string }
 interface Preview { samples: Array<{ item_id: string; title: string; input: string; matched: boolean }> }
-type Words = { text_key?: string; text_args?: Readonly<Record<string, string | number>> };
+type Words = { text_key?: string; text_args?: TextArgs };
 interface Catalog { choices: Array<{ reference: ActionReference; title: string; available: boolean; reason?: string } & Words>; usages: Array<{ binding_id: string; enabled: boolean; availability: { available: boolean; reason?: string } & Words }> }
 const fields = ["data-feed-out-rule-name", "data-feed-out-rule-contains", "data-feed-rule-instructions", "data-feed-out-rule-function-key", "data-feed-out-rule-admission"];
 

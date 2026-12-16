@@ -68,8 +68,8 @@ test("OCL-01 OCL-05 OCL-06 OCL-08: a round's main event path becomes its work re
   assert.deepEqual(tool.evidence?.map(item => item.ref.kind), ["content", "content"], "a runtime tool's input and result are kept as evidence");
   const uses = factsOf("agent.usage");
   assert.deepEqual(uses.map(fact => fact.conditions?.model), [{ provider: "openai-compatible", model_id: "m1" }, { provider: "openai-compatible", model_id: "m2" },
-    { provider: "openai-compatible", model_id: "m1" }],
-  "a model call after a switch names the model in force; compaction keeps the model the round started with");
+    { provider: "openai-compatible", model_id: "m2" }],
+  "both the round and its compaction use the model in force after a switch");
   assert.equal(uses[0]!.detail?.model_call_id, "c1"); assert.equal(uses[1]!.detail?.model_call_id, "c2"); assert.equal(uses[2]!.detail?.model_call_id, undefined);
   assert.equal(factsOf("agent.compaction")[0]!.detail?.replaced, 2);
   assert.deepEqual(factsOf("agent.memory")[0]!.subjects?.at(-1), { kind: "memory", id: "memory-1", version: 2 });

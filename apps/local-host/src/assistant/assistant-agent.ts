@@ -28,7 +28,7 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
   prompt("assistant-base", { layer: "base" }),
   prompt("assistant-work"),
   prompt("assistant-delegated"),
-  // These two answer the program (places in the conversation, words quoted from it), never the person.
+  // The working snapshot and ending review are internal to the round.
   prompt("assistant-compaction", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-compaction.purpose" } }),
   prompt("assistant-ending-review", { reply_language: "none", purpose: { key: "workbench.agent-assistant-prompt.assistant-ending-review.purpose" } }),
 ];
@@ -39,6 +39,7 @@ export const ASSISTANT_PROMPTS: readonly PromptDefinition[] = [
  */
 export const ASSISTANT_AGENT: AgentManifest = {
   work_policies: true,
+  // A long conversation carries one updated working snapshot alongside the person's protected instructions.
   // The runtime counts the whole context, this round's lookups and readings included: at 16,000 almost every first round
   // (25–33k with its capability lookups) paid for a compaction it did not need.
   // 48,000 is 40% of the runtime's default window; a model whose window is filled in is compacted at 40% of that.

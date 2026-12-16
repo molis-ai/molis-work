@@ -2,7 +2,7 @@ import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.j
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
 import { appliedSupplements, steerNotice } from "./prologue-supplements.js";
-import { MATERIALS_NOTICE, type OwnedPrompt } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { BOARD_IDS, CHECKPOINT, CONFIRMED_PLAN, PLAN_OPEN, PLAN_SNAPSHOT, SESSION_HANDOFF } from "../coordination-prompts.js";
 import { fillPrompt, instructionBudgetText, type InstructionPart } from "@molis-ai/molis-work-service-prompts";
 import { ROLE_POINTER } from "../run-prompts.js";
@@ -36,7 +36,7 @@ import { bindRoundTools, SUGGEST_HOST_TOOL } from "./prologue-action-tools.js";
 import { afterWriteResolver } from "./prologue-write-checks.js";
 import type { PrologueApprovalBridge } from "./prologue-approvals.js";
 import type { createPrologueCheckpoints } from "./prologue-checkpoints.js";
-import { createPrologueCompactor } from "./prologue-compaction.js";
+import { createPrologueCompactor, type CompactionConnection } from "./prologue-compaction.js";
 import type { PrologueCredentialBridge } from "./prologue-credentials.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { mcpConnectionId, type createPrologueMcpLibrary } from "./prologue-mcp.js";
@@ -517,7 +517,7 @@ function recallText(task: string, query?: string): { taskText?: string } {
 
 /** What the SDK is asked to start: the session, workspace, history, children, context, compaction, model and agent. */
 function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex, parts: {
-  readonly summaryNotices: Set<OwnedPrompt>;
+  readonly compactionConnection: CompactionConnection;
   readonly reader?: ReturnType<typeof roundTextReader>;
   readonly readOpening?: ReturnType<typeof sessionOpeningReader>;
   readonly submitResult?: ReturnType<typeof resultSubmissionTool>;
@@ -566,13 +566,9 @@ function sdkStart(deps: RunDeps, input: PrologueStartInput, index: SessionIndex,
       ...(input.provenance.frozen.model_context ? { windowTokens: input.provenance.frozen.model_context.window_tokens } : {}),
     } } : {}),
     ...(input.compaction ? {
-      compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt,
-        summaryNotices: parts.summaryNotices,
-        selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id),
-        ...((input.provenance.frozen.budget?.max_output_tokens ?? input.model.max_output_tokens) !== undefined
-          ? { maxOutputTokens: input.provenance.frozen.budget?.max_output_tokens ?? input.model.max_output_tokens } : {}),
-        connection: {
-          protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef, ...cache } }),
+      compactor: createPrologueCompactor({ runtime: deps.runtime, prompt: input.compaction.prompt, connection: parts.compactionConnection,
+        selectPrompt: clause => input.selectPrompt?.(clause, input.provenance.frozen.compaction!.prompt_id) }),
+      ...(deps.options.beforeCompaction ? { beforeCompaction: deps.options.beforeCompaction } : {}),
     } : {}),
     start: {
       protocol: input.model.protocol,
@@ -708,7 +704,7 @@ function roundEnded(deps: RunDeps, at: RoundLifecycle, type: TerminalRunState): 
 }
 
 interface RoundLifecycle {
-  readonly summaryNotices: Set<OwnedPrompt>;
+  readonly compactionConnection: CompactionConnection;
   readonly projectDirectory?: string;
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stepBoard: { ref: { id: string } } | undefined; readonly onAborted: () => void;
@@ -763,11 +759,9 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
     () => stopForHost("这条补充的指令或方法不可用，请重新选择并发送"),
     [input.action_gateway?.client, input.actions?.client], input.materialDispatch?.replay);
   unsubscribe = started.run.subscribe(withInteractionRepairLimit(stopForHost, (event) => {
-    // The SDK can skip a candidate that would not save space. Only an applied summary
-    // travels on the next parent request. Selection alone still records no use.
-    if (event.type === "compacted") {
-      for (const notice of at.summaryNotices) input.selectPrompt?.(notice);
-      at.summaryNotices.clear();
+    if (event.type === "model-switched" && at.compactionConnection.pending) {
+      at.compactionConnection.current = at.compactionConnection.pending;
+      at.compactionConnection.pending = undefined;
     }
     observeSupplement(event);
     if (event.type === "tool-result" && event.resourceRef) outputs.push(event.resourceRef);
@@ -797,6 +791,7 @@ export function watchRoundLifecycle(deps: RunDeps, input: PrologueStartInput, at
 
 /** The run and its controls as the adapter sees them; stopping saves the person's intent before the SDK stops the run. */
 export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
+  readonly compactionConnection: CompactionConnection;
   readonly started: Started; readonly session: Session; readonly attemptIndex: number; readonly actionController: AbortController; readonly surface: SurfaceAttachment;
   readonly stopping: { current: Promise<void> | undefined }; readonly onAborted: () => void;
   readonly actionReviews: ReturnType<typeof roundGateway>["reviews"];
@@ -855,7 +850,11 @@ export function roundHandle(deps: RunDeps, input: PrologueStartInput, at: {
       switchModel: async (target, beforeAccept) => {
         const credentialRef = await deps.credentials.modelRefFor(target.credential_ref);
         await deps.effects.beforeEffect();
-        return control.switchModel({ protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef }, { beforeAccept: () => { deps.effects.assertCurrent(); beforeAccept(); } });
+        const connection = { protocol: target.protocol, endpoint: target.endpoint, model: target.model, credentialRef };
+        return control.switchModel(connection, { beforeAccept: () => {
+          deps.effects.assertCurrent(); beforeAccept();
+          at.compactionConnection.pending = connection;
+        } });
       },
       steer: input => deps.effects.untilInputReceipt(() => control.steer(input)),
       withdrawSteer: steerId => deps.effects.untilInputReceipt(() => control.withdrawSteer(steerId)),
@@ -1126,11 +1125,12 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     const reviewCache = input.model.prompt_cache === undefined || input.model.prompt_cache === "off" ? {} : { promptCache: input.model.prompt_cache };
     guardRound(state, input, reach.actions, input.ending_review ? { instructions: input.ending_review.prompt, protocol: input.model.protocol, endpoint: input.model.endpoint,
       model: input.model.model, credentialRef, ...reviewCache, dispatch: operation => dispatchSide("ending_review", operation) } : undefined, actionController.signal);
-    const summaryNotices = new Set<OwnedPrompt>();
+    const compactionConnection: CompactionConnection = { current: {
+      protocol: input.model.protocol, endpoint: input.model.endpoint, model: input.model.model, credentialRef } };
     // A new Run owns its dispatch scope. A callback from a completed Run may have asked for this start.
     const start = () => {
       const config = sdkStart(deps, input, index, {
-        summaryNotices,
+        compactionConnection,
         attemptIndex, session, root, bare: reach.bare, credentialRef, childRoles, childMaterials, childDispatches, childRoots, isRevoked: () => revoked, ...prepared, work, reader, readOpening, submitResult, textResources: materials.textResources, binding, referenceKinds,
         ...(resolveCheck ? { resolveCheck } : {}),
       });
@@ -1169,7 +1169,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     accepted = started;
     if (revoked) throw agentErrors.review_not_permitted("原轮次授权已撤回");
     work?.accept(started.run);
-    lifecycle = watchRoundLifecycle(deps, input, { started, session, summaryNotices, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions,
+    lifecycle = watchRoundLifecycle(deps, input, { started, session, compactionConnection, projectDirectory: materials.projectDirectory, attemptIndex, actionController, surface, stepBoard: materials.stepBoard, onAborted, actionReviews, work, extensions,
       assertCallerCurrent, ...(work && callerOwn ? { stoppedByPerson: () => {
         if (revoked || !work.endedByPerson()) throw agentErrors.review_not_permitted("原轮次授权已撤回");
         callerOwn();
@@ -1227,7 +1227,7 @@ async function startBoundRound(deps: RunDeps, input: PrologueStartInput, index: 
     work?.assertCurrent();
     const desktopTargets = [...new Set([...index.attempts.flatMap(item => item.desktop_target ? [item.desktop_target] : []),
       ...(surface.desktop_target ? [surface.desktop_target] : [])])];
-    return { ...roundHandle(deps, input, { started, session, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
+    return { ...roundHandle(deps, input, { started, session, compactionConnection, attemptIndex, actionController, surface, stopping, onAborted, actionReviews, idleRun: () => idleRun, hostStop: lifecycle.hostStop }),
       ...(surface.desktop_target ? { desktop_target: surface.desktop_target } : {}),
       skill_read_pages: gateway.results.skill_read_pages,
       ...(desktopTargets.length ? { desktop_targets: desktopTargets } : {}), ...(instructions ? { instructions } : {}), ...(code_intelligence ? { code_intelligence } : {}) };

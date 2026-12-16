@@ -26,7 +26,7 @@ export function belongsToMemorySession(caller: MemoryCaller, meta: AgentMemoryMe
 export function assertManagedMemorySession(caller: MemoryCaller, meta: AgentMemoryMeta): void {
   if (meta.session_ref || meta.classification?.lifecycle === "session") {
     if (caller.person && !caller.memory_session || !belongsToMemorySession(caller, meta))
-      throw memoryErrors.forbidden("这条会话记忆只能在原业务会话中管理");
+      throw memoryErrors.forbidden("Session memory belongs to its original session", { key: "workbench.memory.error.session-only" });
   }
 }
 
@@ -36,9 +36,9 @@ export function requestedMemoryClassification(caller: MemoryCaller, expiresAt: s
   if (!target) return newMemoryClassification(caller, expiresAt);
   if (!Array.isArray(target.scenes) || !target.scenes.length || target.scenes.length > 3 || new Set(target.scenes).size !== target.scenes.length
     || target.scenes.some(scene => !isMemoryScene(scene)) || !["long-term", "short-term", "session"].includes(target.lifecycle))
-    throw memoryErrors.invalid("请选择已声明的记忆场景和保留方式");
-  if (target.lifecycle === "short-term" && expiresAt === null) throw memoryErrors.invalid("短期记忆需要明确截止时间");
-  if (target.lifecycle === "session" && (!caller.person || !caller.memory_session)) throw memoryErrors.forbidden("会话记忆需要本人原业务绑定");
+    throw memoryErrors.invalid("Invalid memory scene or retention", { key: "workbench.memory.error.classification-required" });
+  if (target.lifecycle === "short-term" && expiresAt === null) throw memoryErrors.invalid("Short-term memory requires an expiry", { key: "workbench.settings-memory.short-term-memories-need-future-expiry-time" });
+  if (target.lifecycle === "session" && (!caller.person || !caller.memory_session)) throw memoryErrors.forbidden("Session memory requires the original human binding", { key: "workbench.memory.error.session-only" });
   return { classification: { scenes: [...target.scenes], lifecycle: target.lifecycle },
     ...(target.lifecycle === "session" ? { session_ref: { kind: "session" as const, id: caller.memory_session!.session.session_id, revision: 1 } } : {}) };
 }
@@ -47,8 +47,8 @@ export function requestedMemoryClassification(caller: MemoryCaller, expiresAt: s
 export function newMemoryClassification(caller: MemoryCaller, expiresAt: string | null): Pick<AgentMemoryMeta, "classification"> {
   // Match the Host's trusted caller binding; text, kind and scope do not establish a scene.
   const scene = memorySceneOfCaller(caller);
-  if (!isMemoryScene(scene)) throw memoryErrors.invalid("当前记忆场景未定义，不能推断保存分类");
-  if (expiresAt !== null && !Number.isFinite(Date.parse(expiresAt))) throw memoryErrors.invalid("记忆有效期不合格，不能推断保存期限");
+  if (!isMemoryScene(scene)) throw memoryErrors.invalid("Unknown scene for new memory", { key: "common.error.invalid" });
+  if (expiresAt !== null && !Number.isFinite(Date.parse(expiresAt))) throw memoryErrors.invalid("Cannot infer retention from an invalid expiry", { key: "workbench.settings-memory.choose-valid-expiry-time" });
   return { classification: { scenes: [scene], lifecycle: expiresAt === null ? "long-term" : "short-term" } };
 }
 
@@ -56,21 +56,21 @@ export function newMemoryClassification(caller: MemoryCaller, expiresAt: string 
 export function correctedMemoryMeta(previous: AgentMemoryMeta, request: MemoryChangeRequest, now: Date, caller?: MemoryCaller): AgentMemoryMeta {
   const target = request.classification;
   if (!request.kind || !MEMORY_FORMAL_KINDS.includes(request.kind))
-    throw memoryErrors.invalid("请明确选择记忆类别");
+    throw memoryErrors.invalid("Missing memory kind", { key: "workbench.memory.error.kind-required" });
   if (!target || Object.keys(target).some(key => !["scenes", "lifecycle"].includes(key)) || !Array.isArray(target.scenes)
     || !target.scenes.length || target.scenes.length > 3 || new Set(target.scenes).size !== target.scenes.length
     || target.scenes.some(scene => !isMemoryScene(scene)) || !["long-term", "short-term", "session"].includes(target.lifecycle))
-    throw memoryErrors.invalid("请选择已声明的场景和长期或短期保留方式");
+    throw memoryErrors.invalid("Invalid scene or retention for reclassification", { key: "workbench.memory.error.classification-required" });
   if (previous.session_ref || previous.classification?.lifecycle === "session") {
-    if (!caller?.person || !caller.memory_session) throw memoryErrors.invalid("会话记忆需要可信会话管理入口，本次没有修改");
+    if (!caller?.person || !caller.memory_session) throw memoryErrors.invalid("Session memory edit requires the original binding", { key: "workbench.memory.error.session-only" });
     assertManagedMemorySession(caller, previous);
   }
-  if (target.lifecycle === "session" && (!caller?.person || !caller.memory_session)) throw memoryErrors.forbidden("会话记忆需要本人原业务绑定");
-  if (previous.expires_at_ms !== undefined && previous.expires_at_ms <= now.getTime()) throw memoryErrors.invalid("记忆已到期，需通过明确续期入口处理，本次没有修改");
-  if (request.expires_at !== undefined && request.expires_at !== null && typeof request.expires_at !== "string") throw memoryErrors.invalid("记忆截止时间格式不合格");
+  if (target.lifecycle === "session" && (!caller?.person || !caller.memory_session)) throw memoryErrors.forbidden("Session memory requires the original human binding", { key: "workbench.memory.error.session-only" });
+  if (previous.expires_at_ms !== undefined && previous.expires_at_ms <= now.getTime()) throw memoryErrors.invalid("Expired memory must be renewed before editing", { key: "workbench.memory.error.renew-first" });
+  if (request.expires_at !== undefined && request.expires_at !== null && typeof request.expires_at !== "string") throw memoryErrors.invalid("Invalid memory expiry", { key: "workbench.settings-memory.choose-valid-expiry-time" });
   const expires = request.expires_at === undefined ? previous.expires_at_ms : request.expires_at === null ? undefined : Date.parse(request.expires_at);
-  if (expires !== undefined && (!Number.isFinite(expires) || expires <= now.getTime())) throw memoryErrors.invalid("记忆截止时间必须是有效的未来时间");
-  if (target.lifecycle === "short-term" && expires === undefined) throw memoryErrors.invalid("短期记忆需要明确截止时间");
+  if (expires !== undefined && (!Number.isFinite(expires) || expires <= now.getTime())) throw memoryErrors.invalid("Memory expiry must be in the future", { key: "workbench.memory.error.future-expiry" });
+  if (target.lifecycle === "short-term" && expires === undefined) throw memoryErrors.invalid("Short-term memory requires an expiry", { key: "workbench.settings-memory.short-term-memories-need-future-expiry-time" });
   const { expires_at_ms: _oldExpiry, session_ref: _oldSession, ...retained } = previous;
   return { ...retained, kind: request.kind, classification: { scenes: [...target.scenes], lifecycle: target.lifecycle,
     ...(previous.classification?.extra ? { extra: structuredClone(previous.classification.extra) } : {}) },

@@ -49,7 +49,7 @@ export class MemoryForgetting {
         && one.memories.some(item => (id === undefined || item.memory_id === id) && !this.settled(one, item.memory_id))),
       assertCurrent: (): void => {
         if (!isDeepStrictEqual(facts, this.ports.ledger.forgetting.read()))
-          throw memoryErrors.conflict("同步读取期间遗忘事实已变化，没有交付旧正文");
+          throw memoryErrors.conflict("Forgetting facts changed during a synchronous read", { key: "workbench.memory.error.forgotten-during-read" });
       },
     };
   }
@@ -99,7 +99,7 @@ export class MemoryForgetting {
         // An already accepted decision is sufficient even if the only projection left is its body-free removal row.
         const accepted = this.ports.ledger.forgetting.read().decisions.flatMap(one => one.scope === where.scope && one.owner === where.owner ? one.memories : [])
           .find(one => one.memory_id === memory_id);
-        if (!accepted) throw memoryErrors.conflict("项目记忆投影缺少可核验版本，不能猜测遗忘身份或清空后报完成");
+        if (!accepted) throw memoryErrors.conflict("Project memory has no verifiable version for cleanup", { key: "common.error.conflict" });
         found.set(memory_id, accepted);
       } else found.set(memory_id, { memory_id, version: Math.max(...versions) });
     }
@@ -110,19 +110,19 @@ export class MemoryForgetting {
   failed(caller: MemoryCaller, error: unknown, knownAccepted = false): never {
     if (error instanceof ActionError && error.details?.operation_id === caller.operation_id
       && ["accepted", "unknown", "conflict", "not-accepted"].includes(String(error.details?.forgetting))) throw error;
-    if (knownAccepted) throw memoryErrors.unavailable("遗忘决定已接受，清理未完成；请使用原操作号继续", undefined, {
+    if (knownAccepted) throw memoryErrors.unavailable("Forgetting accepted but cleanup incomplete", { key: "workbench.memory.error.forget-incomplete" }, {
       operation_id: caller.operation_id, forgetting: "accepted", cleanup: "pending" });
     let accepted: MemoryForgettingDecision | undefined;
     try { accepted = this.accepted(caller); }
-    catch { throw memoryErrors.unavailable("遗忘决定的持久结果尚不能确认；内容已停止使用，请保留原操作号核对", undefined, {
+    catch { throw memoryErrors.unavailable("Forgetting outcome unknown, memory use suspended", { key: "workbench.memory.error.forget-unconfirmed" }, {
       operation_id: caller.operation_id, forgetting: "unknown", cleanup: "pending" }); }
-    if (accepted) throw memoryErrors.unavailable("遗忘决定已接受，清理未完成；请使用原操作号继续", undefined, {
+    if (accepted) throw memoryErrors.unavailable("Forgetting accepted but cleanup incomplete", { key: "workbench.memory.error.forget-incomplete" }, {
       operation_id: accepted.operation_id, forgetting: "accepted", cleanup: "pending" });
     throw error;
   }
 
   async prepare(caller: MemoryCaller, where: Place, memories: Selection): Promise<void> {
-    if (!this.ports.backend) throw memoryErrors.unavailable("普通遗忘需要当前记忆执行服务");
+    if (!this.ports.backend) throw memoryErrors.unavailable("Forgetting requires a memory backend", { key: "common.error.unavailable" });
     await this.prepareSelection(caller, where, memories, false);
   }
 
@@ -157,15 +157,15 @@ export class MemoryForgetting {
         || exact && !isDeepStrictEqual({ selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids }, selection([])) || (entireScope
         ? memories.some(one => !previous.memories.some(prior => prior.memory_id === one.memory_id && prior.version === one.version))
         : !isDeepStrictEqual(previous.memories, memories)))
-        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", undefined, { operation_id: caller.operation_id, forgetting: "conflict" });
+        throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });
       fixed = { selection_mode: previous.selection_mode, memories: previous.memories, candidates: previous.candidates, source_event_ids: previous.source_event_ids };
     } else {
       const earlier = this.ports.operations.find(caller, "forget-selection");
       retried = !!earlier;
-      if (earlier && !earlier.forgetting) throw memoryErrors.conflict("原遗忘操作缺少完整固定选择，不能重新选择");
+      if (earlier && !earlier.forgetting) throw memoryErrors.conflict("Original forgetting selection is incomplete", { key: "workbench.memory.error.check-result" });
       fixed = earlier?.forgetting ?? selection(backend ? await backend.candidates.list(where.scope, where.owner) : []);
       if (fixed.selection_mode !== (exact?.selection_mode ?? "related") || exact && !isDeepStrictEqual(fixed, selection([])))
-        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择");
+        throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
       this.ports.operations.begin(caller, "forget-selection", { kind: "forget-selection", ...where, forgetting: fixed });
     }
     const { candidates, source_event_ids } = fixed;
@@ -181,16 +181,16 @@ export class MemoryForgetting {
       const currentCandidates = backend ? await backend.candidates.list(where.scope, where.owner) : [];
       const current = backend ? await backend.list(where.scope, where.owner) : [];
       if (memories.some(one => !current.some(item => item.memory_id === one.memory_id && item.version === one.version)))
-        throw memoryErrors.conflict("遗忘决定接受前记忆已变化，没有接受这次删除");
+        throw memoryErrors.conflict("Memory changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (entireScope && current.some(one => !memories.some(item => item.memory_id === one.memory_id && item.version === one.version)))
-        throw memoryErrors.conflict("项目记忆在固定预览后已变化，没有接受新的删除选择");
+        throw memoryErrors.conflict("Project memories changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       if (exact && exact.candidates.some(one => !currentCandidates.some(item => item.candidate_id === one.candidate_id && item.version === one.version)))
-        throw memoryErrors.conflict("遗忘决定接受前所选候选已变化，没有接受这次删除");
+        throw memoryErrors.conflict("Suggestion changed before forgetting was accepted", { key: "workbench.memory.error.delete-changed" });
       if (expectedCandidates && !isDeepStrictEqual([...expectedCandidates].sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id)),
         currentCandidates.map(one => ({ candidate_id: one.candidate_id, version: one.version })).sort((a, b) => compareCodeUnits(a.candidate_id, b.candidate_id))))
-        throw memoryErrors.conflict("项目候选在固定预览后已变化，没有接受新的删除选择");
+        throw memoryErrors.conflict("Project suggestions changed after the purge preview", { key: "workbench.memory.error.delete-changed" });
       if (!isDeepStrictEqual(selection(currentCandidates), fixed))
-        throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");
+        throw memoryErrors.conflict("Related suggestions or sources changed before forgetting", { key: "workbench.memory.error.delete-changed" });
       // One table: a suggestion decided elsewhere leaves the waiting list instead of showing a newer version. A retry may not
       // fall back to the note's old version for a suggestion the App still has as waiting, unless this operation tombstoned it.
       if (retried) {
@@ -198,7 +198,7 @@ export class MemoryForgetting {
         const notes = new Map(this.ports.ledger.candidates(caller.actor_id).map(one => [one.candidate_id, one]));
         if (fixed.candidates.some(one => notes.get(one.candidate_id)?.state === "pending" && waiting.get(one.candidate_id) !== one.version
           && !this.ports.operations.find(caller, `tombstone:${one.candidate_id}`)))
-          throw memoryErrors.conflict("遗忘决定接受前关联候选或来源已变化，请用新操作确认当前选择");
+          throw memoryErrors.conflict("Related suggestions or sources changed before forgetting", { key: "workbench.memory.error.delete-changed" });
       }
     }
     caller.signal?.throwIfAborted();
@@ -210,12 +210,12 @@ export class MemoryForgetting {
       ...where, selection_mode: fixed.selection_mode, memories: fixed.memories, candidates, source_event_ids }); }
     catch (error) {
       if (error instanceof Error && "code" in error && error.code === "memory.conflict")
-        throw memoryErrors.conflict("同一个遗忘操作号不能改变原固定选择", undefined, { operation_id: caller.operation_id, forgetting: "conflict" });
+        throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" }, { operation_id: caller.operation_id, forgetting: "conflict" });
       let absent = false;
       try { absent = this.accepted(caller) === undefined; } catch { /* Unknown facts remain a closed read gate. */ }
-      if (absent) throw memoryErrors.unavailable("遗忘决定未被接受，没有开始清理；请保留原操作号重试", undefined, {
+      if (absent) throw memoryErrors.unavailable("Forgetting not accepted, cleanup not started", { key: "workbench.memory.error.forget-not-started" }, {
         operation_id: caller.operation_id, forgetting: "not-accepted", cleanup: "not-started" });
-      throw memoryErrors.unavailable("遗忘决定的持久结果尚不能确认；请保留原操作号核对，尚未继续物理清理", undefined, {
+      throw memoryErrors.unavailable("Forgetting outcome unknown, cleanup paused", { key: "workbench.memory.error.forget-unknown" }, {
         operation_id: caller.operation_id, forgetting: "unknown", cleanup: "pending" });
     }
     try {

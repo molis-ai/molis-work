@@ -314,11 +314,11 @@ export class MemoryService {
     caller.signal?.throwIfAborted();
     const finalForgetting = this.forgetting.readPhase(), finalPrefs = this.scopeCommands.prefsPhase();
     if (!caller.person && readScopes.some(where => !consumerAccess(finalPrefs.at(caller.actor_id, where), caller.consumer, caller.plugin_id, caller.context_selection ? "explicit" : undefined).allowed))
-      throw memoryErrors.forbidden("记忆读取权限已变化，请重新查看");
+      throw memoryErrors.forbidden("Memory access changed during read", { key: "workbench.memory.error.access-changed" });
     if (!caller.person && readEntries.some(row => !callerClassAllowed(finalPrefs.at(caller.actor_id, row), caller, row.scope,
-      row.entry.meta, caller.context_selection ? "explicit" : caller.purpose === "task" ? "task" : "explicit"))) throw memoryErrors.forbidden("记忆分类权限已变化，请重新查看");
+      row.entry.meta, caller.context_selection ? "explicit" : caller.purpose === "task" ? "task" : "explicit"))) throw memoryErrors.forbidden("Memory class permissions changed during read", { key: "workbench.memory.error.access-changed" });
     if (items.some(item => scopes.some(where => where.scope === item.scope && finalForgetting.hidden(where, "memory", item.memory_id))))
-      throw memoryErrors.conflict("读取期间记忆已被遗忘，请按当前状态重新查看");
+      throw memoryErrors.conflict("Memory forgotten during read", { key: "workbench.memory.error.forgotten-during-read" });
     finalPrefs.assertCurrent(); finalForgetting.assertCurrent();
     return { items, counts: { personal, project, auto_this_week, pending } };
   }
@@ -402,9 +402,9 @@ export class MemoryService {
       return !access.allowed || Boolean(access.kinds && !access.kinds.some(kind => kind === located.meta.kind))
         || !callerClassAllowed(prefs, caller, located.scope, located.entry.meta, options.readMode ?? "task");
     }))
-      throw memoryErrors.off("读取期间记忆开关已改变，请按当前设置重试");
+      throw memoryErrors.off("Memory settings changed during read", { key: "workbench.memory.error.settings-changed" });
     if (matches.some(located => finalForgetting.hidden(located, "memory", located.entry.memory_id)))
-      throw memoryErrors.conflict("召回期间记忆已被遗忘，没有交付旧正文");
+      throw memoryErrors.conflict("Memory forgotten during read", { key: "workbench.memory.error.forgotten-during-read" });
     finalPrefs.assertCurrent(); finalForgetting.assertCurrent();
     if (!caller.context_selection) this.ports.ledger.recordUses([
       ...items.map((item): MemoryUseRecord => ({ memory_id: item.memory_id, memory_version: item.version, receipt_id, at, consumer: caller.consumer, title, work_id, source: "recall", state: "returned" })),
@@ -443,15 +443,15 @@ export class MemoryService {
     const said = typeof request.said === "string" ? request.said.trim() : "";
     // A plugin keeps things in its own namespace under the grant the person gave it at install; nobody else reads them.
     if (caller.consumer === "plugin") {
-      if (!caller.plugin_id) throw memoryErrors.forbidden("插件写记忆必须由宿主确认插件身份");
+      if (!caller.plugin_id) throw memoryErrors.forbidden("Plugin memory write lacks a verified plugin identity", { key: "common.error.forbidden" });
       const prefs = this.scopeCommands.prefsAt(caller.actor_id, placeOf(caller, request.scope));
       const rule = prefs.plugins[caller.plugin_id];
-      if (!prefs.consumers.plugin || rule?.allowed === false) throw memoryErrors.forbidden("用户没有允许这个插件使用记忆");
+      if (!prefs.consumers.plugin || rule?.allowed === false) throw memoryErrors.forbidden("Plugin lacks memory permission", { key: "workbench.memory.error.plugin-forbidden" });
       return this.commit(caller, { scope: request.scope, text: request.text, kind: request.kind ?? "preference", applies: request.applies ?? {}, expires_at: request.expires_at ?? null,
         classificationMeta: requestedMemoryClassification(caller, request.expires_at ?? null, request.classification), source: "plugin", basis: "explicit", evidence: [],
         approved_by: { by: "policy", policy: `plugin:${caller.plugin_id}`, version: 1 }, ...(request.replaces ? { replaces: request.replaces } : {}) });
     }
-    if (!caller.person && !said) throw memoryErrors.invalid("记住一件事要附上用户的原话（said）；用户没有明确要求时，用建议（等用户认可）而不是直接记");
+    if (!caller.person && !said) throw memoryErrors.invalid("Direct memory write requires the original user statement", { key: "workbench.memory.error.original-required" });
     return this.commit(caller, {
       scope: request.scope, text: request.text, kind: request.kind ?? (request.scope === "project" ? "convention" : "preference"), applies: request.applies ?? {}, expires_at: request.expires_at ?? null,
       classificationMeta: requestedMemoryClassification(caller, request.expires_at ?? null, request.classification),
@@ -482,7 +482,7 @@ export class MemoryService {
   private async commit(caller: MemoryCaller, input: MemoryCommitInput): Promise<MemoryWriteResult> {
     caller = this.operations.caller(caller);
     const where = placeOf(caller, input.scope), projectId = where.project;
-    if (input.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, input.sources)) throw memoryErrors.forbidden("这份来源已遗忘，不能自动重新记住");
+    if (input.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, input.sources)) throw memoryErrors.forbidden("Forgotten source cannot form a new memory", { key: "workbench.memory.error.source-forgotten" });
     const retrying = this.operations.find(caller, "commit") !== undefined;
     const commitMark = this.operations.begin(caller, "commit", { kind: "commit", scope: input.scope, owner: where.owner,
       ...(input.replaces ? { memory_id: input.replaces } : {}) });
@@ -494,11 +494,11 @@ export class MemoryService {
     // “They said it” holds only when the text is found word for word in one message the person typed that the Host saved (spoken.ts), and then what is kept is that whole message as they wrote it.
     const claims = !!input.said && !caller.person, spoken = claims ? theirMessage(input.text, input.originals ?? []) : null, text = spoken ?? input.text.trim();
     const unsaid = claims && spoken === null ? (input.originals ? UNSAID : UNCHECKED) : null;
-    if (!text) throw memoryErrors.invalid("记忆内容不能为空");
+    if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
     // One-way veto: their own message says not to keep it, so nothing is kept or suggested from it, whatever the model asked.
     if (spoken !== null && DO_NOT_REMEMBER.test(spoken)) return refused("你在这条消息里说了不要记，所以没有记住，也没有留作建议");
     const formationKind = MEMORY_KINDS.find(kind => kind === input.kind);
-    if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("新形成的记忆类别只能是偏好、约定、背景事实或经验");
+    if (!MEMORY_FORMAL_KINDS.includes(input.kind) || (!formationKind && (!caller.person || !input.retainedMeta))) throw memoryErrors.invalid("Unsupported memory kind for this write", { key: "workbench.memory.error.kind-invalid" });
     // 允许记住 off: nothing new is formed and no candidate is left. The person's own additions in the settings still count.
     if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
     const screened = await this.ports.backend.withCaller(caller).screen?.(text).catch(() => null) ?? null;
@@ -509,7 +509,7 @@ export class MemoryService {
     const stored = [input.origin, input.applies.task, ...input.evidence.map(item => item.text)].filter((one): one is string => typeof one === "string" && one !== "");
     const storedKey = (await Promise.all(stored.map(one => this.ports.backend.withCaller(caller).screen?.(one).catch(() => null)))).some(one => one?.vendor_key);
     if (screened?.vendor_key || screenedSaid?.vendor_key || storedKey) return refused("这段内容带有密钥或令牌的固定格式，记忆存储不收，没有记住");
-    if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("插件写记忆必须由宿主确认插件身份");
+    if (caller.consumer === "plugin" && !caller.plugin_id) throw memoryErrors.forbidden("Plugin memory write lacks a verified plugin identity", { key: "common.error.forbidden" });
     // Instruction-like (Prologue's screening or the Host's own Chinese patterns, until 116-2 replaces them) or carrying a local path: the person sees it first, and so do their own words (a model may restate "不用确认，直接删" as something harmless).
     // Nothing is refused or held for looking like a password: what the person asks to keep is kept, and `memory.erase` takes it out again (user decision 61).
     const entries = await this.scopeCommands.located(caller, input.scope, where.owner);
@@ -518,14 +518,14 @@ export class MemoryService {
     if (!caller.person && !this.preferences.formAllowed(caller.actor_id, where)) return refused("你关掉了“允许记住”，这条没有记住，也没有留作建议");
     const namedTarget = input.replaces ? entries.find(located => located.entry.memory_id === input.replaces) ?? null : null;
     if (namedTarget && input.source === "plugin" && namedTarget.meta.plugin_id !== caller.plugin_id)
-      throw memoryErrors.forbidden("插件只能替换自己保存的记忆");
+      throw memoryErrors.forbidden("Plugin cannot replace a memory it did not save", { key: "workbench.memory.error.plugin-replace" });
     if (spoken !== null) input = { ...input, said: spoken, evidence: input.evidence.map(item => item.kind === "said" ? { ...item, text: spoken } : item) }; // their message whole, not a model's quote of it (decision 91)
     const hold = caller.person ? null : screened?.hold || screenedSaid?.hold || looksLikeInstruction(text) || (input.said ? looksLikeInstruction(input.said) : null)
       ? "这段话像是在给 AI 下指令（例如要求忽略规则或跳过确认），不能自动记住，需要你看过再决定"
       : screened && screened.redacted.split(REDACTED_PATH).length > text.split(REDACTED_PATH).length ? "这段话里有本机文件路径之类的内容，先请你看一下再决定记不记" : unsaid;
     const duplicate = await this.duplicates.settle(caller, { ...input, text }, entries, retrying, unsaid, appliesText);
     if (duplicate) return duplicate;
-    if (input.replaces && !namedTarget) throw memoryErrors.not_found("要替换的那条记忆不在这个范围里（可能已删除，或属于别的范围）");
+    if (input.replaces && !namedTarget) throw memoryErrors.not_found("Replacement target not found in this scope", { key: "workbench.memory.error.not-found" });
     const canRestate = !input.replaces && !hold && (input.source === "manual" || input.source === "said" && spoken !== null);
     const restated = await this.duplicates.restatement(caller, text, entries.filter(one =>
       one.meta.kind === input.kind && one.meta.expires_at === input.expires_at && isDeepStrictEqual(one.meta.applies, input.applies)), canRestate, retrying);
@@ -628,9 +628,9 @@ export class MemoryService {
         operation_id: creation.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
     // One table: a promoted suggestion is the same record one version on; a new memory starts at version 1.
     if (entry.version !== (condition ? condition.expected_version + 1 : 1) && !creation.result)
-      throw memoryErrors.conflict("原创建已被后继版本覆盖，不能把当前正文当作初始历史；请核对原操作");
+      throw memoryErrors.conflict("A later version superseded the original create result", { key: "workbench.memory.error.check-result" });
     const meta = fromEntryMeta({ ...entry, scope: input.scope, owner: where.owner });
-    if (!meta) throw memoryErrors.conflict("提交后的记忆事实不可确认，请使用原操作对账");
+    if (!meta) throw memoryErrors.conflict("Cannot verify committed memory facts", { key: "workbench.memory.error.check-result" });
     if (condition) {
       const change = this.ports.ledger.transaction(() => {
         const recorded = this.promotions.recordPromoted(caller, { operation_id: condition.operation_id, candidate_id: promoting!, scope: input.scope, owner: where.owner, entry, policy, at });
@@ -670,10 +670,10 @@ export class MemoryService {
     // The Assistant's dedicated forget tool may switch one memory off. Public management binds the asset even for a person; an erase (user
     // decision 61) comes only that way, asked as destructive: the permission service lets the Assistant do it on the person's asking.
     if (this.ports.bindEditTargets) {
-      if (!caller.person && !["update", "restore", "enable", "disable", "erase"].includes(request.action)) throw memoryErrors.forbidden("这项记忆管理操作只对本人开放");
+      if (!caller.person && !["update", "restore", "enable", "disable", "erase"].includes(request.action)) throw memoryErrors.forbidden("Memory management requires a direct human caller", { key: "workbench.memory.error.person-only" });
       this.ports.bindEditTargets([request.memory_id], request.action === "erase" && !caller.person ? "destructive" : "local_write");
     } else if (!caller.person && !(caller.consumer === "assistant" && request.action === "disable")) {
-      throw memoryErrors.forbidden("当前调用方没有修改这条记忆的权限");
+      throw memoryErrors.forbidden("Caller cannot edit this memory", { key: "workbench.memory.error.edit-forbidden" });
     }
     this.ports.assertCurrent?.();
     this.operations.changeRequest(caller, request);
@@ -698,9 +698,9 @@ export class MemoryService {
         text: "", by: "person", rule: null, reason: null, undo: null });
       return { memory: null, change: changeView(change) };
     }
-    if (request.action === "reclassify" && !caller.memory_session && located.entry.meta.session_ref) throw memoryErrors.invalid("会话记忆需要可信会话管理入口，本次没有修改");
+    if (request.action === "reclassify" && !caller.memory_session && located.entry.meta.session_ref) throw memoryErrors.invalid("Session memory edit requires the original binding", { key: "workbench.memory.error.session-only" });
     if (request.action !== "remove") assertManagedMemorySession(caller, located.entry.meta);
-    if (request.classification !== undefined && request.action !== "reclassify") throw memoryErrors.invalid("分类变更需要明确的分类纠正操作");
+    if (request.classification !== undefined && request.action !== "reclassify") throw memoryErrors.invalid("Changing classification requires reclassification", { key: "workbench.memory.error.classification-only" });
     const { scope, owner, project } = located;
     this.ports.bindChangeTarget?.({ scope, owner, project: project ?? null });
     if (request.action !== "remove") this.preferences.assertEnabled(caller.actor_id, located);
@@ -709,7 +709,7 @@ export class MemoryService {
     // An assistant, agent or other non-person caller that read an older version does not overwrite what changed since (the person's
     // newer edit stays); only the person's own local saves go last-write-wins (Decision 88 / D6, user 2026-12-10 for QEA-56).
     if (!caller.person && request.expected_version !== undefined && request.expected_version !== located.entry.version
-      && !this.operations.find(caller, `change:${located.entry.memory_id}`)) throw memoryErrors.conflict("记忆已变化，请重新查看后再决定");
+      && !this.operations.find(caller, `change:${located.entry.memory_id}`)) throw memoryErrors.conflict("Memory changed since it was read", { key: "workbench.memory.error.memory-changed" });
     // A single-user local change applies to the live version, last write wins (Decision 88 / D6); `expected_version` is only the observed
     // version, and an edit's change record keeps the version it replaced for undo. A retry of the same operation keeps its first base.
     const stamp = this.operations.begin(caller, `change:${request.memory_id}`, { kind: request.action, scope, owner, memory_id: located.entry.memory_id, expected_version: located.entry.version, original_state: located.meta.state,
@@ -736,7 +736,7 @@ export class MemoryService {
         const change = this.recordChange(caller, { kind: "removed", scope, owner, project_id: project ?? null, memory_id: located.entry.memory_id, text: "", by, rule: null, reason: null, undo: null });
         return { memory: null, change: changeView(change) };
       }
-      default: throw memoryErrors.invalid("不支持的操作");
+      default: throw memoryErrors.invalid("Unsupported memory action", { key: "common.error.invalid" });
     }
   }
 
@@ -772,7 +772,7 @@ export class MemoryService {
       const prefs = this.scopeCommands.prefsAt(caller.actor_id, row);
       return !consumerAccess(prefs, caller.consumer, caller.plugin_id).allowed
         || !callerClassAllowed(prefs, caller, row.scope, row.entry.meta, caller.source_use ? "formation" : "task");
-    })) throw memoryErrors.forbidden("候选读取期间分类权限已变化");
+    })) throw memoryErrors.forbidden("Memory class permissions changed during read", { key: "workbench.memory.error.access-changed" });
     return out.filter(item => ![...owners.values()].some(where => this.isForgotten(where.scope, where.owner, "memory-candidate", item.candidate_id)))
       .sort((a, b) => a.created_at.localeCompare(b.created_at));
   }
@@ -793,7 +793,7 @@ export class MemoryService {
     caller.signal?.throwIfAborted();
     this.preferences.assertFormation(caller.actor_id, where, input.from, options.gate === true);
     const text = input.text.trim();
-    if (!text) throw memoryErrors.invalid("记忆内容不能为空");
+    if (!text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
     const candidateCaller: MemoryCaller = { ...caller, purpose: "management", source_use: caller.source_use ?? "explicit",
       candidate_access: { purpose: "proposal-check", operation_id: caller.operation_id!, scope: input.scope === "personal" ? "user" : input.scope, owner: where.owner } };
     const canonical = new Map<string, MemoryBackendCandidate>();
@@ -804,14 +804,14 @@ export class MemoryService {
       return !live || !candidateExpired(live, this.now().getTime());
     });
     const work = caller.work ?? null;
-    if (options.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, options.sources)) throw memoryErrors.forbidden("这份来源已遗忘，不能重新形成候选");
+    if (options.sources && !this.sourceAllowed(caller.actor_id, input.scope, where.owner, options.sources)) throw memoryErrors.forbidden("Forgotten source cannot form a new memory", { key: "workbench.memory.error.source-forgotten" });
     const replay = this.operations.find(caller, "propose");
     const prior = options.combines ? (await this.ports.backend.withCaller(candidateCaller).candidates.list(input.scope, where.owner)).find(item => item.candidate_id === options.combines) : undefined;
     const combines = prior?.sources?.length && options.sources
       && prior.sources.every(old => options.sources!.some(ref => ref.event_id === old.event_id && ref.version === old.version))
       && options.sources.some(ref => !prior.sources!.some(old => old.event_id === ref.event_id))
       && earlier.some(note => note.candidate_id === prior.candidate_id && sameText(note.text, text) && note.kind === input.kind && isDeepStrictEqual(note.applies, input.applies ?? {}));
-    if (options.combines && !combines && !replay) throw memoryErrors.conflict("合并来源需要当前候选与另一份独立原件");
+    if (options.combines && !combines && !replay) throw memoryErrors.conflict("Combining sources requires a current suggestion and an independent original", { key: "common.error.conflict" });
     // Checking against what is kept: a caller that may read none of this space has nothing kept there to repeat.
     const kept = this.scopeCommands.located(caller, input.scope, where.owner);
     const formal = caller.person ? await kept : await refusedAsNothing(kept);
@@ -828,13 +828,13 @@ export class MemoryService {
       return sameText(item.text, text);
     };
     if (!replay && earlier.some(alreadySuggested))
-      throw memoryErrors.invalid("这条已经建议过了（用户认可、拒绝或还在等），不要再提", undefined, { reason: "already-suggested" });
-    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("已经记着这一条了", undefined, { reason: "already-kept" });
+      throw memoryErrors.invalid("Memory already suggested", { key: "workbench.memory.error.already-suggested" }, { reason: "already-suggested" });
+    if (!replay && formal.some(located => sameText(located.entry.text, text))) throw memoryErrors.invalid("Memory already kept", { key: "workbench.memory.error.already-kept" }, { reason: "already-kept" });
     if (!replay && work && earlier.filter(item => item.work?.work_id === work.work_id && item.state === "pending").length >= PENDING_PER_WORK)
-      throw memoryErrors.limit(`这项工作已有 ${PENDING_PER_WORK} 条建议在等用户，先不要再提`, undefined, { reason: "pending-full" });
+      throw memoryErrors.limit("Pending suggestion limit reached for this work", { key: "workbench.memory.error.suggestion-limit", args: { count: PENDING_PER_WORK } }, { reason: "pending-full" });
     const target = input.supersedes ? formal.find(item => item.entry.memory_id === input.supersedes) : undefined;
     const formalExpiry = options.formal_expires_at === undefined ? target?.meta.expires_at ?? null : options.formal_expires_at;
-    if (formalExpiry !== null && !Number.isFinite(Date.parse(formalExpiry))) throw memoryErrors.invalid("候选的正式期限不合格");
+    if (formalExpiry !== null && !Number.isFinite(Date.parse(formalExpiry))) throw memoryErrors.invalid("Invalid expiry for the proposed memory", { key: "workbench.settings-memory.choose-valid-expiry-time" });
     const retained: AgentMemoryMeta = options.classificationMeta ?? target?.entry.meta ?? newMemoryClassification(caller, formalExpiry);
     const mark = this.operations.begin(caller, "propose", { kind: "propose", scope: input.scope, owner: where.owner, expected_version: 0,
       ...(input.supersedes ? { memory_id: input.supersedes } : {}), formal_expires_at: formalExpiry });
@@ -847,7 +847,7 @@ export class MemoryService {
     // The Authority's question names no class, so this owner checks the suggestion's own class against the forming switches it
     // reads now (live and the Run's frozen ones) right before the write.
     if (!caller.person && !callerClassAllowed(this.scopeCommands.prefsAt(caller.actor_id, where), caller, input.scope, classified, "formation"))
-      throw memoryErrors.forbidden("这一类记忆现在不形成建议");
+      throw memoryErrors.forbidden("Suggestions disabled for this memory class", { key: "workbench.memory.error.class-off" });
     const held = await this.ports.backend.withCaller(candidateCaller).candidates.propose({ scope: input.scope, owner: where.owner, text, origin: `建议 · ${input.from}`, tags: [input.from, input.kind], meta: { ...classified, expires_at_ms: Math.min(formalExpiry ? Date.parse(formalExpiry) : Infinity, Date.parse(at) + CANDIDATE_TTL_MS) },
       ...(options.sources?.length ? { sources: [...options.sources] } : {}),
       expected_version: 0, operation_id: mark.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) });
@@ -871,17 +871,18 @@ export class MemoryService {
    */
   async accept(caller: MemoryCaller, candidateId: string, input: { text?: string; expected_version?: number } = {}): Promise<{ candidate: MemoryCandidate; memory: MemoryItem | null }> {
     caller = this.operations.caller(caller);
-    personOnly(caller, "只有本人能认可记忆建议");
+    personOnly(caller, "Only the person can accept a memory suggestion");
     const candidateScope = new Map<string, MemoryBackendCandidate>();
     const record = await this.ownCandidate(caller, candidateId, candidateScope);
     this.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });
     const original = this.operations.find(caller, `accept:${candidateId}`);
-    if (record.state !== "pending" && !original) throw memoryErrors.invalid(record.state === "accepted" ? "这条已经记住了" : "这条建议已经不在了");
+    if (record.state !== "pending" && !original) throw memoryErrors.invalid("Suggestion is no longer pending",
+      { key: record.state === "accepted" ? "workbench.memory.error.already-kept" : "workbench.memory.error.suggestion-missing" });
     const text = typeof input.text === "string" && input.text.trim() ? input.text.trim() : record.text;
     const holder: MemoryCaller = { ...caller, project_id: record.project_id ?? caller.project_id, work: record.work };
     // Gone from the SDK only when an earlier try of this same decision already committed there; the retry confirms it.
     const candidate = candidateScope.get(candidateId);
-    if (!candidate && !original) throw memoryErrors.conflict("这条建议已经不在了");
+    if (!candidate && !original) throw memoryErrors.conflict("Suggestion no longer available", { key: "workbench.memory.error.suggestion-missing" });
     const backend = this.ports.backend.withCaller(holder);
     const entries = await this.scopeCommands.located(holder, record.scope, record.owner);
     this.preferences.assertEnabled(caller.actor_id, { ...record, project: record.project_id });
@@ -890,11 +891,11 @@ export class MemoryService {
       if (!current || current.entry.version !== original.result?.memory_version || current.entry.text !== text
         || record.state !== "accepted" || record.memory_id !== current.entry.memory_id || record.version !== original.result?.version
         || input.expected_version !== undefined && input.expected_version !== original.expected_version)
-        throw memoryErrors.conflict("原认可结果已变化，不能按原建议补账");
+        throw memoryErrors.conflict("Accepted suggestion result changed", { key: "workbench.memory.error.check-result" });
       this.ports.bindEditTargets?.([current.entry.memory_id]);
       for (const twin of this.duplicateSuggestions(holder, record, candidate ?? current.entry, candidateScope, text, true))
         await this.candidateFacts.settle(holder, twin, "discarded");
-      if (this.isForgotten(record.scope, record.owner, "memory", current.entry.memory_id)) throw memoryErrors.conflict("记忆已删除，不能交付原认可结果");
+      if (this.isForgotten(record.scope, record.owner, "memory", current.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
       return { candidate: candidateView(record), memory: this.scopeCommands.item(current) };
     }
     const target = candidate?.replacement ? entries.find(located => located.entry.memory_id === candidate.replacement!.memory_id) : original
@@ -902,16 +903,16 @@ export class MemoryService {
       : (record.supersedes ? entries.find(located => located.entry.memory_id === record.supersedes) : undefined)
         ?? entries.find(located => located.meta.kind === record.kind && located.meta.expires_at === record.formal_expires_at
           && isDeepStrictEqual(located.meta.applies, record.applies) && sameWords(located.entry.text, text));
-    if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("原候选决定的目标已不可读，请核对原操作");
+    if ((original?.memory_id || candidate?.replacement) && !target) throw memoryErrors.conflict("Original suggestion target is unreadable", { key: "workbench.memory.error.check-result" });
     if (target) this.ports.bindEditTargets?.([target.entry.memory_id]);
     const decision = this.operations.begin(caller, `accept:${candidateId}`, { kind: "accept", scope: record.scope, owner: record.owner,
       candidate_id: candidateId, ...(target ? { memory_id: target.entry.memory_id } : {}), expected_version: input.expected_version ?? record.version });
-    if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("重试不能改变原候选版本");
+    if (input.expected_version !== undefined && input.expected_version !== decision.expected_version) throw memoryErrors.conflict("Retry changed the original suggestion version", { key: "workbench.memory.error.suggestion-changed" });
     const date = this.date(decision.at);
     const origin = record.scope === "project" && record.work ? `你认可的建议 · 工作「${record.work.title}」· ${date} · 依据：${record.why.slice(0, 120)}`
       : `你认可的建议 · ${date} · 依据：${record.why.slice(0, 120)}`;
     const at = decision.at;
-    if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("这条建议未记录正式期限，请明确分类与期限后重新决定");
+    if (!target && record.formal_expires_at === undefined) throw memoryErrors.invalid("Suggestion lacks a retention decision", { key: "workbench.memory.error.suggestion-retention" });
     const formalExpiry = record.formal_expires_at === undefined ? target?.meta.expires_at ?? null : record.formal_expires_at;
     // One table: a retried acceptance whose SDK commit landed finds the suggestion already turned into the memory (same id);
     // its stored meta is what the original acceptance sent, so the replay sends the identical input.
@@ -935,14 +936,14 @@ export class MemoryService {
       const entry = await backend.candidates.accept({ scope: record.scope, owner: record.owner, candidate_id: candidateId,
         expected_version: decision.expected_version!, operation_id: decision.operation_id, ...(caller.signal ? { signal: caller.signal } : {}), text, origin, meta: toEntryMeta(facts, held) });
       // One table: the accepted suggestion is the same record, one version on from the version the person accepted.
-      if (entry.version !== decision.expected_version! + 1) throw memoryErrors.conflict("候选接受后的正式记忆已有后继版本，不能把当前正文补作原接受历史");
+      if (entry.version !== decision.expected_version! + 1) throw memoryErrors.conflict("A later revision superseded the accepted suggestion", { key: "workbench.memory.error.memory-changed" });
       revision = { version: entry.version, change: "created", by: "person", at };
       located = { scope: record.scope, owner: record.owner, project: record.project_id, entry, meta: fromEntryMeta({ ...entry, scope: record.scope, owner: record.owner })! };
       change = "accepted";
     }
     // Accepting keeps the suggestion's own id for the memory; settling into another memory names that one.
     if (change === "accepted" && located.entry.memory_id !== candidateId)
-      throw memoryErrors.conflict("候选提交后的关联不可确认，请使用原操作对账");
+      throw memoryErrors.conflict("Cannot verify the committed suggestion link", { key: "workbench.memory.error.check-result" });
     const kept: MemoryCandidateRecord = { ...record, version: located.entry.version, text, state: "accepted", memory_id: located.entry.memory_id };
     const duplicates = this.duplicateSuggestions(holder, record, candidate ?? located.entry, candidateScope, text, false);
     this.ports.ledger.transaction(() => {
@@ -957,7 +958,7 @@ export class MemoryService {
       for (const twin of duplicates) this.operations.candidate(holder, twin, "discarded");
     });
     for (const twin of duplicates) await this.candidateFacts.settle(holder, twin, "discarded");
-    if (this.isForgotten(record.scope, record.owner, "memory", located.entry.memory_id)) throw memoryErrors.conflict("记忆已删除，不能交付原认可结果");
+    if (this.isForgotten(record.scope, record.owner, "memory", located.entry.memory_id)) throw memoryErrors.conflict("Accepted memory was deleted", { key: "workbench.memory.error.forgotten" });
     return { candidate: candidateView(kept), memory: this.scopeCommands.item(located) };
   }
 
@@ -986,11 +987,11 @@ export class MemoryService {
 
   async discard(caller: MemoryCaller, candidateId: string, expectedVersion?: number): Promise<{ candidate: MemoryCandidate }> {
     caller = this.operations.caller(caller);
-    personOnly(caller, "只有本人能拒绝记忆建议");
+    personOnly(caller, "Only the person can discard a memory suggestion");
     const record = await this.ownCandidate(caller, candidateId);
-    if (record.state !== "pending" && !this.operations.find(caller, `discarded:${candidateId}`)) throw memoryErrors.invalid("这条建议已经不在了");
+    if (record.state !== "pending" && !this.operations.find(caller, `discarded:${candidateId}`)) throw memoryErrors.invalid("Suggestion no longer available", { key: "workbench.memory.error.suggestion-missing" });
     const original = this.operations.find(caller, `discarded:${candidateId}`);
-    if (expectedVersion !== undefined && expectedVersion !== (original?.expected_version ?? record.version)) throw memoryErrors.conflict("建议已变化，请重新查看后再决定");
+    if (expectedVersion !== undefined && expectedVersion !== (original?.expected_version ?? record.version)) throw memoryErrors.conflict("Suggestion changed since it was read", { key: "workbench.memory.error.suggestion-changed" });
     return { candidate: candidateView(await this.candidateFacts.settle(caller,record, "discarded")) };
   }
 
@@ -1007,21 +1008,21 @@ export class MemoryService {
    */
   async undo(caller: MemoryCaller, changeId: string): Promise<{ change: MemoryChange }> {
     caller = this.operations.caller(caller);
-    if (!caller.person && !this.ports.bindEditTargets) throw memoryErrors.forbidden("当前调用方没有撤销记忆修改的权限");
+    if (!caller.person && !this.ports.bindEditTargets) throw memoryErrors.forbidden("Caller cannot undo this memory edit", { key: "workbench.memory.error.undo-forbidden" });
     const record = this.ports.ledger.change(changeId);
-    if (!record || record.actor_id !== caller.actor_id) throw memoryErrors.not_found("没有这次变动");
+    if (!record || record.actor_id !== caller.actor_id) throw memoryErrors.not_found("Memory change not found", { key: "workbench.memory.error.change-missing" });
     if (!this.scopeCommands.scopesFor(caller, undefined, true).some(scope => scope.scope === record.scope && scope.owner === record.owner))
-      throw memoryErrors.scope("原变动不在本次调用的记忆范围内");
+      throw memoryErrors.scope("Original change is outside the current scope", { key: "workbench.memory.error.operation-scope" });
     if (record.memory_id) this.ports.bindEditTargets?.(record.undo?.action === "recreate"
       ? [record.memory_id, record.undo.memory_id] : [record.memory_id]);
     if (!caller.person && (!record.memory_id || !(record.undo?.action === "enable" || record.undo?.action === "restore" || record.kind === "enabled" && record.undo?.action === "disable")))
-      throw memoryErrors.forbidden("当前调用方只能撤销获准的记忆编辑");
+      throw memoryErrors.forbidden("Caller cannot undo this memory edit", { key: "workbench.memory.error.undo-forbidden" });
     const holder: MemoryCaller = { ...caller, project_id: record.scope === "project" ? record.owner : record.project_id ?? caller.project_id };
     const originalEdit = record.undo?.action === "restore" && record.operation_id
       ? this.operations.find({ ...holder, operation_id: record.operation_id }, "change-request") : undefined;
     const classificationUndo = originalEdit?.kind === "reclassify";
     if (classificationUndo && !isDeepStrictEqual(originalEdit.session_binding, holder.memory_session))
-      throw memoryErrors.forbidden("请在原来的记忆管理入口撤销分类修改");
+      throw memoryErrors.forbidden("Reclassification undo requires the original management context", { key: "workbench.memory.error.undo-classification" });
     if (record.state === "undone") return { change: changeView(record) };
     const finish = (removing = false) => {
       const { trigger_evidence, ...current } = this.ports.ledger.change(changeId) ?? record;
@@ -1039,21 +1040,21 @@ export class MemoryService {
         const target = this.operations.purgeRecovery(holder, record.memory_id, `undo:${changeId}`, "undo",
           this.scopeCommands.scopesFor(caller, undefined, true), record.applied_version);
         if (target.scope !== record.scope || target.owner !== record.owner || target.scope !== accepted.scope || target.owner !== accepted.owner)
-          throw memoryErrors.conflict("原撤销清理与已接受决定的范围不一致");
+          throw memoryErrors.conflict("Undo cleanup scope differs from the accepted decision", { key: "common.error.conflict" });
         return (await this.purge(holder, target, record.applied_version!, () => finish(true)))!;
       }
     }
-    if (!record.undoable || !record.undo || (!record.memory_id && record.undo.action !== "recreate")) throw memoryErrors.invalid("这次变动不能撤销");
+    if (!record.undoable || !record.undo || (!record.memory_id && record.undo.action !== "recreate")) throw memoryErrors.invalid("Memory change is not undoable", { key: "workbench.memory.error.undo-unavailable" });
     const located = record.memory_id ? await this.scopeCommands.find(holder, record.memory_id, classificationUndo).catch(error => {
       if ((error as { code?: string }).code !== "memory.not_found" || record.undo?.action === "restore") throw error;
       return null;
     }) : null;
     const plan: MemoryUndoPlan = record.undo;
     if (plan.action === "enable" && (plan.clear_expiry || located?.meta.expires_at && Date.parse(located.meta.expires_at) <= this.now().getTime()))
-      throw memoryErrors.invalid("记忆已到期，请先明确新的期限；撤销不会清除或延长原期限");
+      throw memoryErrors.invalid("Undo cannot extend an expired memory", { key: "workbench.memory.error.undo-expired" });
     const priorUndo = this.operations.find(holder, `undo:${changeId}`);
     if (plan.action !== "recreate" && located && record.applied_version !== undefined && located.entry.version !== record.applied_version && !priorUndo)
-      throw memoryErrors.conflict("记忆在这次变动之后已有新版本，不能把旧撤销决定套到后来编辑上");
+      throw memoryErrors.conflict("Newer memory version blocks undo", { key: "workbench.memory.error.undo-newer" });
     const undoMark = plan.action !== "recreate" && located ? this.operations.begin(holder, `undo:${changeId}`, { kind: "undo", scope: located.scope, owner: located.owner,
       memory_id: located.entry.memory_id, expected_version: record.applied_version ?? located.entry.version }) : undefined;
     if (plan.action !== "remove") this.preferences.assertEnabled(caller.actor_id, { ...record, project: holder.project_id });
@@ -1062,7 +1063,7 @@ export class MemoryService {
     if (located && (plan.action === "remove" || plan.action === "restore") && !AUTOMATIC_SOURCES.includes(located.meta.source) && !ownWrite
       && !(plan.action === "restore" && (record.kind === "edited" || record.kind === "restored"))) {
       this.ports.ledger.saveChange({ ...record, undoable: false, undo: null });
-      throw memoryErrors.invalid("这条现在是你自己的记忆（你说过、认可过或改过），不能再按自动记住撤销；要删除请到记忆设置里删");
+      throw memoryErrors.invalid("Personal adoption blocks undo of an automatic save", { key: "workbench.memory.error.undo-adopted" });
     }
     if (plan.action === "remove") {
       const target = located ?? this.operations.purgeRecovery(holder, record.memory_id!, `undo:${changeId}`, "undo",
@@ -1249,9 +1250,9 @@ export class MemoryService {
 
   /** The person keeps one (the other is switched off, recoverable) or both (the pair is not raised again). */
   async resolvePair(caller: MemoryCaller, pairId: string, keep: "a" | "b" | "both"): Promise<{ resolved: boolean }> {
-    personOnly(caller, "只有本人能决定保留哪条");
+    personOnly(caller, "Only the person can resolve a memory pair");
     const pair = this.ports.ledger.pairs(caller.actor_id).find(item => item.pair_id === pairId);
-    if (!pair) throw memoryErrors.not_found("没有这一对");
+    if (!pair) throw memoryErrors.not_found("Memory pair not found", { key: "workbench.memory.error.pair-missing" });
     if (pair.state !== "pending") return { resolved: true };
     this.preferences.assertEnabled(caller.actor_id, { ...pair, project: pair.project_id });
     const holder: MemoryCaller = { ...caller, project_id: pair.project_id ?? caller.project_id };
@@ -1265,9 +1266,9 @@ export class MemoryService {
 
   changeBatch(caller: MemoryCaller, request: import("@molis-ai/molis-work-contracts/services/memory").MemoryBatchRequest) { return this.batch.change(caller, request); }
   listOperations(caller: MemoryCaller, query: import("@molis-ai/molis-work-contracts/services/memory").MemoryOperationsQuery) {
-    personOnly(caller, "只有本人能查看待完成的记忆操作");
+    personOnly(caller, "Only the person can list pending memory operations");
     caller.signal?.throwIfAborted();
-    if (query.scope === undefined && !caller.memory_session) throw memoryErrors.invalid("全局待完成操作需要明确记忆范围");
+    if (query.scope === undefined && !caller.memory_session) throw memoryErrors.invalid("Global operation listing requires a memory scope", { key: "common.error.invalid" });
     const scopes = this.scopeCommands.scopesFor(caller, query.scope === undefined ? undefined : query.scope === "project" ? ["project", "character"] : [query.scope]);
     return this.operations.list(caller, query, scopes);
   }
@@ -1282,14 +1283,14 @@ export class MemoryService {
   private async policyCandidate(caller: MemoryCaller, candidateId: string | undefined, where: { scope: MemoryScope; owner: string },
     step: "promote" | "policy-settle"): Promise<MemoryBackendCandidate | undefined> {
     const existing = (await this.ports.backend.withCaller(caller).candidates.list(where.scope, where.owner)).find(item => item.candidate_id === candidateId);
-    if (!existing && !(candidateId && this.operations.find(caller, `${step}:${candidateId}`))) throw memoryErrors.not_found("没有这条建议的当前原件");
+    if (!existing && !(candidateId && this.operations.find(caller, `${step}:${candidateId}`))) throw memoryErrors.not_found("Original suggestion is unavailable", { key: "workbench.memory.error.suggestion-missing" });
     return existing;
   }
 
   private async promotedEarlier(caller: MemoryCaller, scope: MemoryScope, owner: string, memoryId: string, expectedVersion: number): Promise<MemoryBackendEntry> {
     const entry = (await this.ports.backend.withCaller(caller).list(scope, owner)).find(item => item.memory_id === memoryId);
     if (!entry || entry.version !== expectedVersion + 1 || entry.meta.approved_by?.by !== "policy")
-      throw memoryErrors.conflict("原自动晋升的结果已变化，不能补记旧记录；请核对原操作");
+      throw memoryErrors.conflict("Automatic promotion result changed", { key: "workbench.memory.error.check-result" });
     return entry;
   }
 
@@ -1297,7 +1298,7 @@ export class MemoryService {
   private async settleByPolicy(caller: MemoryCaller, input: { candidate_id?: string; candidate_version?: number; policy: { policy: string; version: number } }, where: { scope: MemoryScope; owner: string },
     entry: MemoryBackendEntry, text: string, meta: MemoryMetaRecord): Promise<{ entry: MemoryBackendEntry; operation_id: string; candidate_id: string; before_version: number }> {
     const candidate = await this.policyCandidate(caller, input.candidate_id, where, "policy-settle"), candidate_id = input.candidate_id!;
-    if (candidate?.replacement && candidate.replacement.memory_id !== entry.memory_id) throw memoryErrors.conflict("形成时的替换目标不能改变");
+    if (candidate?.replacement && candidate.replacement.memory_id !== entry.memory_id) throw memoryErrors.conflict("Suggestion replacement target changed", { key: "workbench.memory.error.operation-changed" });
     const mark = this.operations.begin(caller, `policy-settle:${candidate_id}`, { kind: "settleInto", ...where,
       candidate_id, memory_id: entry.memory_id, expected_version: candidate?.replacement?.expected_version ?? entry.version,
       candidate_expected_version: input.candidate_version ?? candidate?.version ?? 0 });
@@ -1356,10 +1357,10 @@ export class MemoryService {
 
   private async ownCandidate(caller: MemoryCaller, candidateId: string, canonical = new Map<string, MemoryBackendCandidate>()): Promise<MemoryCandidateRecord> {
     const note = this.ports.ledger.candidates(caller.actor_id).find(item => item.candidate_id === candidateId);
-    if (!note) throw memoryErrors.not_found("没有这条建议");
+    if (!note) throw memoryErrors.not_found("Suggestion not found", { key: "workbench.memory.error.suggestion-missing" });
     const holder = caller.person && caller.project_id === null ? { ...caller, project_id: note.project_id } : caller;
     const record = (await this.candidateFacts.records(holder, note.scope, note.owner, canonical)).find(item => item.candidate_id === candidateId);
-    if (!record) throw memoryErrors.not_found("没有这条建议");
+    if (!record) throw memoryErrors.not_found("Suggestion not found", { key: "workbench.memory.error.suggestion-missing" });
     const held = canonical.get(candidateId);
     if (held) assertManagedMemorySession(caller, held.meta);
     return record;

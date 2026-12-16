@@ -24,7 +24,7 @@ export class MemoryEdits {
     const editing = request.action === "update" || request.action === "restore";
     const original = editing ? this.ports.operations.find(caller, `change:${located.entry.memory_id}`) : undefined;
     if (editing && (!original || !Number.isSafeInteger(original.expected_version) || original.expected_version! < 1))
-      throw memoryErrors.conflict("原编辑缺少确认版本，不能采用后来版本继续");
+      throw memoryErrors.conflict("Original edit lacks a confirmed version", { key: "common.error.conflict" });
     const baseVersion = original?.expected_version ?? located.entry.version;
     switch (request.action) {
       case "renew": return this.renew(caller, located, request, at);
@@ -32,8 +32,8 @@ export class MemoryEdits {
       case "update": {
         let entry = located.entry;
         const text = typeof request.text === "string" ? request.text.trim() : null;
-        if (text !== null && !text) throw memoryErrors.invalid("记忆内容不能为空");
-        if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("记忆类别只能是偏好、约定、背景事实或经验");
+        if (text !== null && !text) throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
+        if (request.kind && !MEMORY_FORMAL_KINDS.includes(request.kind)) throw memoryErrors.invalid("Unsupported memory kind for this write", { key: "workbench.memory.error.kind-invalid" });
         const meta: MemoryMetaRecord = { ...located.meta, ...(request.kind ? { kind: request.kind } : {}), ...(request.applies ? { applies: request.applies } : {}),
           ...(request.expires_at !== undefined ? { expires_at: request.expires_at } : {}), updated_at: at };
         entry = await this.ports.backend.withCaller(caller).update({ scope, owner, memory_id: entry.memory_id,
@@ -57,11 +57,11 @@ export class MemoryEdits {
           ...(caller.signal ? { signal: caller.signal } : {}),
         });
         if (request.version !== undefined && sdkHistory.pruned_through_version !== undefined && request.version <= sdkHistory.pruned_through_version) {
-          throw memoryErrors.conflict("这一版历史已超出保留窗口，不能恢复");
+          throw memoryErrors.conflict("Memory revision is outside the retention window", { key: "workbench.memory.error.revision-expired" });
         }
         const revision = sdkHistory.revisions.find(one => one.version === request.version);
-        if (!revision) throw memoryErrors.not_found("没有这个历史版本");
-        if (!completeRevisionSnapshot(revision)) throw memoryErrors.invalid("这版没有完整的可恢复快照；如需采用旧正文，请明确使用这段旧文字");
+        if (!revision) throw memoryErrors.not_found("Memory revision not found", { key: "workbench.memory.error.revision-missing" });
+        if (!completeRevisionSnapshot(revision)) throw memoryErrors.invalid("Revision lacks a complete snapshot", { key: "workbench.settings-memory.incomplete-history-only-text-can-adopted" });
         const retained = revision.meta;
         if (undoing === "classification") assertManagedMemorySession(caller, retained);
         const restored = caller.memory_session && undoing !== "classification" ? { ...retained, classification: located.entry.meta.classification,
@@ -83,15 +83,15 @@ export class MemoryEdits {
         });
         return { memory: this.ports.scopes.item({ scope, owner, project, entry, meta: fromEntryMeta({ ...entry, scope, owner })! }), change: changeView(change) };
       }
-      default: throw memoryErrors.invalid("不支持的编辑操作");
+      default: throw memoryErrors.invalid("Unsupported memory edit action", { key: "common.error.invalid" });
     }
   }
 
   private async renew(caller: MemoryCaller, located: Located, _request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> {
     if (!caller.memory_session && (located.entry.meta.session_ref || located.entry.meta.classification?.lifecycle === "session"))
-      throw memoryErrors.invalid("会话记忆需要可信会话管理入口，本次没有续期");
+      throw memoryErrors.invalid("Session renewal requires the original binding", { key: "workbench.memory.error.session-only" });
     const expiry = this.ports.operations.find(caller, "change-request")!.formal_expires_at!;
-    if (Date.parse(expiry) <= this.ports.now().getTime()) throw memoryErrors.invalid("续期截止时间必须晚于现在");
+    if (Date.parse(expiry) <= this.ports.now().getTime()) throw memoryErrors.invalid("Memory expiry must be in the future", { key: "workbench.memory.error.future-expiry" });
     const existingRenew = this.ports.operations.find(caller, `renew:${located.entry.memory_id}`);
     const baseVersion = existingRenew?.expected_version ?? located.entry.version;
     const where = { scope: located.scope, owner: located.owner, memory_id: located.entry.memory_id,
@@ -138,7 +138,7 @@ export class MemoryEdits {
   }
 
   private async reclassify(caller: MemoryCaller, located: Located, request: MemoryChangeRequest, at: string): Promise<MemoryChangeResult> {
-    if (request.to !== undefined || request.version !== undefined) throw memoryErrors.invalid("分类纠正不能同时改变范围或历史版本");
+    if (request.to !== undefined || request.version !== undefined) throw memoryErrors.invalid("Reclassification cannot change scope or revision", { key: "workbench.memory.error.classification-only" });
     const existingReclassify = this.ports.operations.find(caller, `reclassify:${located.entry.memory_id}`);
     const baseVersion = existingReclassify?.expected_version ?? located.entry.version;
     const replay = existingReclassify !== undefined && located.entry.version === baseVersion + 1;
@@ -146,7 +146,7 @@ export class MemoryEdits {
     let text = located.entry.text;
     if (request.text !== undefined) {
       if (typeof request.text !== "string" || !request.text.trim())
-        throw memoryErrors.invalid("记忆内容不能为空");
+        throw memoryErrors.invalid("Memory text is empty", { key: "workbench.memory.error.text-required" });
       text = request.text.trim();
     }
     if (request.applies !== undefined) {

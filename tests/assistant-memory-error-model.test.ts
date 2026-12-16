@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { AssistantService, AssistantStore, assistantRoundActions, assistantServiceFor, prologueMemoryBackend } from "@molis-ai/molis-work-app-local-host";
+import { DEFAULT_WEB_LOCALE, workbenchPlatformText } from "@molis-ai/molis-work-app-workbench";
 import { ActionError, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { MemoryService, memoryErrors, openMemoryLedger } from "@molis-ai/molis-work-service-memory";
 import { resetSecretStoreCache } from "@molis-ai/molis-work-storage";
@@ -28,7 +29,7 @@ test("Memory's scope keeps its owner code, a stale selection applies to the live
   const home = await openTestHome(t);
   const scope = await answer(home, "/api/memory/items", { scope: "project", text: "周报先写风险" });
   assert.deepEqual([scope.status, scope.body.code], [403, "memory.scope"]);
-  assert.match(String(scope.body.error), /没有项目/);
+  assert.equal(scope.body.text_key, "workbench.memory.error.no-project");
   const missing = await answer(home, "/api/assistant/memories", { action: "disable", memory_id: "not-kept", expected_version: 1 });
   assert.deepEqual([missing.status, missing.body.code], [404, "memory.not_found"]);
   // The panel names the version it saw (B9: Memory's own `memory.candidates.accept`); without one the request itself is wrong.
@@ -124,11 +125,12 @@ test("Send keeps uncoded and owner failures correctly, overrides a forged work, 
       return true;
     });
     const [work] = store.list(LOCAL_PERSON_ACTOR_ID); assert.ok(work); assert.equal(work.draft, input.text);
-    fault = memoryErrors.conflict("主人拒绝这次变动", undefined, { owner_fact: 17, action: "主人给出的修复提示", work: { work_id: "forged-work", draft: "forged-draft" } });
+    fault = memoryErrors.conflict("Memory changed after review", { key: "workbench.memory.error.memory-changed" },
+      { owner_fact: 17, action: "主人给出的修复提示", work: { work_id: "forged-work", draft: "forged-draft" } });
     await assert.rejects(service.send({ ...input, work_id: work.work_id }, {}), error => {
       assert.ok(error instanceof ActionError);
       assert.deepEqual([error.code, error.kind, error.message, error.details?.owner_fact, error.details?.action],
-        ["memory.conflict", "conflict", "主人拒绝这次变动", 17, "主人给出的修复提示"]);
+        ["memory.conflict", "conflict", workbenchPlatformText.pack(DEFAULT_WEB_LOCALE)!.messages["workbench.memory.error.memory-changed"], 17, "主人给出的修复提示"]);
       const kept = error.details?.work; assert.ok(kept && typeof kept === "object" && "work_id" in kept && "draft" in kept);
       assert.deepEqual([kept.work_id, kept.draft], [work.work_id, input.text], "the Store's actual work wins over the injected details");
       return true;
@@ -165,12 +167,12 @@ test("Assistant memory tools keep Memory's forbidden and pending-limit kinds wit
     await service.memory.memoryForRound(work, work.title);
     const tools = service.memory.memoryTools(work); assert.ok(tools?.propose);
     const propose = (text: string) => tools.propose!({ scope: "project", text, applies: "", why: "工作里的偏好" }, memoryToolControl());
-    await assert.rejects(propose("项目周报先列风险"), error => error instanceof ActionError && error.code === "memory.forbidden" && error.kind === "forbidden" && /没有允许/.test(error.message));
+    await assert.rejects(propose("项目周报先列风险"), error => error instanceof ActionError && error.code === "memory.forbidden" && error.kind === "forbidden" && error.details?.reason === "suggestion-off" && error.details.scope === "project");
     assert.deepEqual(await memory.candidates(person), []);
     memory.savePrefs(person, "project", { learn_from_work: true });
     for (const text of ["周报先列风险", "邮件保持正式语气", "表格金额保留两位小数"]) await propose(text);
     const before = await memory.candidates(person);
-    await assert.rejects(propose("发布总结用英文"), error => error instanceof ActionError && error.code === "memory.limit" && error.kind === "conflict" && /3 条建议/.test(error.message));
+    await assert.rejects(propose("发布总结用英文"), error => error instanceof ActionError && error.code === "memory.limit" && error.kind === "conflict" && error.text_key === "workbench.memory.error.suggestion-limit" && error.text_args?.count === 3);
     assert.deepEqual(await memory.candidates(person), before);
     assert.deepEqual((await memory.list(person)).items, [], "candidates remain proposals, never remembered facts");
     assert.deepEqual(await tools.forget!("not-kept", memoryToolControl()), { forgotten: false }, "a missing memory is still harmless to forget");

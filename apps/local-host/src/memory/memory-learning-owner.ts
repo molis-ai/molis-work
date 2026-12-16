@@ -49,13 +49,13 @@ function payloadOf(task: Pick<AgentScheduledTask, "key" | "session_id" | "payloa
     || !action || !only(action, ["capability_id", "provider_id"]) || !isLearningRunCapabilityId(action.capability_id) || !string(action.provider_id) || !string(body.session_id) || !string(body.run_id) || body.session_id !== task.session_id
     || !Array.isArray(body.sources) || !body.sources.length || body.sources.some(raw => {
       const ref = object(raw); return !ref || !only(ref, ["event_id", "version"]) || typeof ref.event_id !== "string" || !ref.event_id || ref.event_id.length > 1000 || ref.version !== "1";
-    })) throw memoryErrors.invalid("持久学习任务的原来源或安装引用无效");
+    })) throw memoryErrors.invalid("Invalid learning task source or installation reference", { key: "common.error.invalid" });
   const result: PluginLearningPayload = { source_kind: "plugin-run", owner: { actor_id: owner.actor_id as string, project_id: owner.project_id as string,
     plugin_id: owner.plugin_id as string, install_id: owner.install_id as string, installation_generation: owner.installation_generation as string },
     owner_action: { capability_id: action.capability_id, provider_id: action.provider_id }, session_id: body.session_id, run_id: body.run_id,
     sources: body.sources.map(raw => { const ref = raw as { event_id: string; version: string }; return { event_id: ref.event_id, version: ref.version }; }) };
   if (keyFor(result) !== task.key || new Set(result.sources.map(source => source.event_id)).size !== result.sources.length)
-    throw memoryErrors.invalid("持久学习任务的原操作身份不一致");
+    throw memoryErrors.invalid("Learning task operation identity mismatch", { key: "common.error.invalid" });
   return structuredClone(result);
 }
 
@@ -65,37 +65,37 @@ export function pluginMemoryLearning(input: {
   alive(): boolean; attachQueue(): void; projectReference?(projectId: string): Promise<LocalHostProjectReference>;
   projectExists?(projectId: string): Promise<boolean | null>;
 }) {
-  const assertAlive = () => { if (!input.alive()) throw memoryErrors.unavailable("原记忆学习服务已关闭"); };
+  const assertAlive = () => { if (!input.alive()) throw memoryErrors.unavailable("Memory learning service closed", { key: "common.error.unavailable" }); };
   const platformFor = async (owner: Pick<Owner, "project_id" | "plugin_id">, activatePlugins = false): Promise<{ reference: LocalHostProjectReference; platform: PluginPlatform }> => {
     assertAlive();
     const reference = await input.projectReference?.(owner.project_id);
-    if (!reference) throw memoryErrors.unavailable("项目来源主人尚未装配");
+    if (!reference) throw memoryErrors.unavailable("Project source owner is not registered", { key: "common.error.unavailable" });
     const reaches = await input.localHost.projectPluginReach(owner.project_id);
     // Built-in plugins disabled on this project answer `false`; installed/third-party plugins are not in that map (`undefined`) and are verified by runtime records below.
-    if (reaches(owner.plugin_id) === false) throw memoryErrors.forbidden("项目已关闭这个来源插件");
+    if (reaches(owner.plugin_id) === false) throw memoryErrors.forbidden("Source plugin is disabled in this project", { key: "workbench.memory.error.source-disabled" });
     // A queued run can be the first call after Host restart. Start the same project runtime directly;
     // an enqueue already comes from its running installation.
     const platform = await input.localHost.withProject(reference, runtime => runningPluginPlatform(runtime.store, owner.project_id, owner.plugin_id), { activatePlugins });
     assertAlive();
-    if (!platform) throw memoryErrors.unavailable("当前项目来源主人尚未就绪");
+    if (!platform) throw memoryErrors.unavailable("Project source owner is not ready", { key: "common.error.unavailable" });
     return { reference, platform };
   };
   const ownerFor = async (context: ActionExecutionContext): Promise<{ owner: Owner; reference: ExactActionReference }> => {
     verifiedCaller(context);
     const plugin = context.host_plugin, scope = currentPluginInvocation();
     if (context.audience !== "plugin" || !plugin || !plugin.project_id || !scope || scope.install_id !== plugin.install_id)
-      throw memoryErrors.forbidden("自动学习只能由当前来源安装发起");
+      throw memoryErrors.forbidden("Only the current source installation may start learning", { key: "common.error.forbidden" });
     const matches = (plugin.declaration.manifest.actions ?? []).filter(isMemoryLearningRunAction);
-    if (matches.length !== 1) throw memoryErrors.unavailable("来源插件没有装配学习主人");
+    if (matches.length !== 1) throw memoryErrors.unavailable("No unique learning owner for the source plugin", { key: "common.error.unavailable" });
     const definition = matches[0]!;
     const { reference, platform } = await platformFor({ project_id: plugin.project_id, plugin_id: plugin.plugin_id });
     const record = platform.runtime.list().find(record => record.install_id === plugin.install_id);
     if (!record || record.state !== "running" || record.plugin_id !== plugin.plugin_id || record.installation_generation !== scope.installation_generation)
-      throw memoryErrors.forbidden("原来源安装已经结束");
+      throw memoryErrors.forbidden("Source installation is no longer active", { key: "common.error.forbidden" });
     const view = input.localHost.inspectActionMetadata(context, reference);
     const own = view.find(view => view.capability_id === definition.capability_id
       && view.provider.plugin_install_id === plugin.install_id);
-    if (!own) throw memoryErrors.unavailable("来源插件的原动作注册不可用");
+    if (!own) throw memoryErrors.unavailable("Original learning action is no longer registered", { key: "common.error.unavailable" });
     return { owner: { actor_id: plugin.actor_id, project_id: plugin.project_id, plugin_id: plugin.plugin_id,
       install_id: plugin.install_id, installation_generation: record.installation_generation },
       reference: { capability_id: definition.capability_id, provider_id: own.provider.provider_id } };
@@ -119,12 +119,12 @@ export function pluginMemoryLearning(input: {
     context.host_plugin?.assertActive(); requireSynchronous(context.assert_authority_current?.());
     if (context.host_plugin?.install_id !== owner.install_id || context.host_plugin.plugin_id !== owner.plugin_id
       || context.actor_id !== owner.actor_id || context.project_id !== owner.project_id)
-      throw memoryErrors.forbidden("原来源调用身份已失效");
+      throw memoryErrors.forbidden("Source call identity expired", { key: "common.error.forbidden" });
   };
   const sourceCheck = (context: ActionExecutionContext) => {
     const check = context.assert_memory_sources_current;
-    if (!check) throw memoryErrors.unavailable("来源主人没有提供同步业务检查");
-    return (refs: readonly MemoryLearningOwnedSource[]) => requireSynchronous(check(refs), "来源检查必须同步完成");
+    if (!check) throw memoryErrors.unavailable("Source owner lacks a synchronous check", { key: "common.error.unavailable" });
+    return (refs: readonly MemoryLearningOwnedSource[]) => requireSynchronous(check(refs), "Memory source check must be synchronous");
   };
   const enqueue = async (context: ActionExecutionContext, request: MemoryLearningRequest) => {
     const { owner, reference } = await ownerFor(context), assertCurrent = authority(context, owner), check = sourceCheck(context);
@@ -135,17 +135,17 @@ export function pluginMemoryLearning(input: {
       sources: original.sources.map(({ event_id, version }) => ({ event_id, version })) };
     const key = keyFor(payload), refs = original.sources.map(({ event_id, version }) => ({ event_id, version, session_id: request.session_id }));
     const current = () => { assertCurrent(); check(refs);
-      if (!input.service.worthLearning(original.caller, original.said)) throw memoryErrors.off("原 Run 或当前学习策略不再允许形成"); };
+      if (!input.service.worthLearning(original.caller, original.said)) throw memoryErrors.off("Run or policy no longer allows memory formation", { key: "workbench.memory.error.learning-changed" }); };
     const beforeEffect = async () => {
       await context.beforeEffect();
       const next = await originals(payload);
       if (!next || !isDeepStrictEqual(next, original) || await input.projectExists?.(owner.project_id) !== true)
-        throw memoryErrors.forbidden("原件、Run 或项目已经变化");
+        throw memoryErrors.forbidden("Original input, run or project changed", { key: "workbench.memory.error.learning-changed" });
       current();
     };
     await beforeEffect(); input.attachQueue();
     const schedule = input.adapter().schedule;
-    if (!schedule) throw memoryErrors.unavailable("持久学习队列不可用");
+    if (!schedule) throw memoryErrors.unavailable("Memory learning queue is unavailable", { key: "common.error.unavailable" });
     const task = await schedule.enqueue({ key, session_id: request.session_id, kind: "memory.learn", payload: { ...payload }, due_at: new Date().toISOString(), max_attempts: 2 },
       { signal: context.signal, beforeCommit: async () => { await beforeEffect(); return current; } });
     return { outcome: "queued" as const, task_key: task.key };
@@ -160,34 +160,34 @@ export function pluginMemoryLearning(input: {
   const form = async (context: ActionExecutionContext, request: MemoryLearningTaskRequest) => {
     // With no Agent runtime here no learning task is running, so the caller is refused as for any task not in this run.
     const task = runningSchedule()?.find(request.task_key);
-    if (!task || task.kind !== "memory.learn" || task.state !== "running") throw memoryErrors.forbidden("这份原学习任务不在本次运行中");
+    if (!task || task.kind !== "memory.learn" || task.state !== "running") throw memoryErrors.forbidden("Learning task is not running here", { key: "common.error.forbidden" });
     const payload = payloadOf(task), { owner } = payload, scope = currentPluginAction();
     if (request.session_id !== payload.session_id || request.run_id !== payload.run_id || !scope || scope.install_id !== owner.install_id
       || scope.installation_generation !== owner.installation_generation
       || scope.definition.capability_id !== payload.owner_action.capability_id
-      || !isMemoryLearningRunAction(scope.definition)) throw memoryErrors.forbidden("形成只能嵌套在本次当前来源主人调用内");
+      || !isMemoryLearningRunAction(scope.definition)) throw memoryErrors.forbidden("Formation requires the active source owner call", { key: "common.error.forbidden" });
     const assertCurrent = authority(context, owner), check = sourceCheck(context), original = await originals(payload);
     if (!original || !isDeepStrictEqual(payload.sources, original.sources.map(({ event_id, version }) => ({ event_id, version }))))
-      throw memoryErrors.forbidden("学习任务的完整本人原件已不可核验");
+      throw memoryErrors.forbidden("Original input for the learning task cannot be verified", { key: "workbench.memory.error.source-unavailable" });
     const binding = formationSourceBinding(input.home, input.adapter(), original.caller, check);
     try {
       const current = () => {
         assertCurrent(); requireSynchronous(scope.caller.assert_authority_current?.());
         check(payload.sources.map(ref => ({ ...ref, session_id: payload.session_id }))); binding.assert_current();
-        if (!input.service.worthLearning(original.caller, original.said)) throw memoryErrors.off("原 Run 或当前学习策略不再允许形成");
+        if (!input.service.worthLearning(original.caller, original.said)) throw memoryErrors.off("Run or policy no longer allows memory formation", { key: "workbench.memory.error.learning-changed" });
       };
       const control: AgentMemoryExecutionControl = { assert_current: current, beforeEffect: async () => {
         await context.beforeEffect();
         const next = await originals(payload);
         if (!next || !isDeepStrictEqual(next, original) || await input.projectExists?.(owner.project_id) !== true)
-          throw memoryErrors.forbidden("原件、Run 或项目已经变化");
+          throw memoryErrors.forbidden("Original input, run or project changed", { key: "workbench.memory.error.learning-changed" });
         current();
       } };
       await control.beforeEffect();
       const service = controlledMemoryService({ ...input.ports, bindFormationSources: binding.bind }, control => prologueMemoryBackend(input.store, control), control);
       const result = await learnFromWork(service, { ...original, caller: { ...original.caller, operation_id: task.key, ...(context.signal ? { signal: context.signal } : {}) } });
       if (result.recording_error || result.formation && !["completed", "skipped"].includes(result.formation.outcome))
-        throw memoryErrors.conflict("记忆形成尚未全部记账，请携原操作对账", undefined, { formation: result.formation, recording_error: result.recording_error });
+        throw memoryErrors.conflict("Memory formation was not fully recorded", { key: "workbench.memory.error.learning-incomplete" }, { formation: result.formation, recording_error: result.recording_error });
       current(); return { outcome: result.formation?.outcome === "completed" ? "completed" as const : "skipped" as const };
     } finally { binding.dispose(); }
   };

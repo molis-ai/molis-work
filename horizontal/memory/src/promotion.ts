@@ -53,7 +53,7 @@ export class MemoryPromotion {
   /** Retain every source that ever contributed to this canonical memory, including replaced versions. */
   link(actor: string, memory: string, refs: readonly AgentMemorySourceRef[]): void {
     if (this.ports.ledger.forgetting.read().decisions.some(one => one.memories.some(item => item.memory_id === memory)))
-      throw memoryErrors.conflict("这条记忆已经接受遗忘，不能再补入来源或返回旧正文");
+      throw memoryErrors.conflict("Cannot attach sources to a forgotten memory", { key: "workbench.memory.error.forgotten" });
     if (!refs.length) return;
     const existing = this.linked(actor, memory);
     const sources = [...new Map([...existing, ...refs].map(ref => [JSON.stringify([ref.event_id, ref.version]), { event_id: ref.event_id, version: ref.version }])).values()];
@@ -103,12 +103,12 @@ export class MemoryPromotion {
     const change_id = `change-promotion:${input.operation_id}`, existing = this.ports.ledger.change(change_id);
     if (existing) return existing;
     const note = this.ports.ledger.candidates(caller.actor_id).find(item => item.candidate_id === input.candidate_id && item.scope === input.scope && item.owner === input.owner);
-    if (!note) throw memoryErrors.not_found("自动晋升需要当前候选的产品记录");
+    if (!note) throw memoryErrors.not_found("Automatic promotion lacks a current suggestion record", { key: "common.error.not-found" });
     const sources = note.source_refs ?? [], entry = input.entry;
     if (this.ports.ledger.marker("", `memory-forgotten:${entry.memory_id}`) || !this.sourceAllowed(caller.actor_id, input.scope, input.owner, sources))
-      throw memoryErrors.conflict("自动记忆已遗忘，不能补回旧记录");
+      throw memoryErrors.conflict("Automatically saved memory was forgotten", { key: "workbench.memory.error.forgotten" });
     const facts = fromEntryMeta({ ...entry, scope: input.scope, owner: input.owner });
-    if (!facts) throw memoryErrors.conflict("自动提交缺少可核验的记忆事实");
+    if (!facts) throw memoryErrors.conflict("Automatic commit lacks verifiable memory facts", { key: "common.error.conflict" });
     this.link(caller.actor_id, entry.memory_id, sources);
     const before = input.before_version;
     this.ports.ledger.addRevision(entry.memory_id, { version: entry.version, change: before !== undefined ? "replaced" : "created", by: "policy", at: input.at });

@@ -37,10 +37,10 @@ interface OperationMark extends OperationIdentity {
 const PREFIX = "memory-operation:";
 function renewalDeadline(request: MemoryChangeRequest): string {
   if ([request.text, request.kind, request.classification, request.applies, request.to, request.version].some(value => value !== undefined))
-    throw memoryErrors.invalid("续期只能修改截止时间，请单独提交其它修改");
+    throw memoryErrors.invalid("Renewal can only change the expiry", { key: "workbench.memory.error.renew-only" });
   const value = request.expires_at, millis = typeof value === "string" ? Date.parse(value) : NaN;
   if (!Number.isSafeInteger(millis) || millis < 0 || new Date(millis).toISOString() !== value)
-    throw memoryErrors.invalid("续期需要明确且有效的 UTC ISO 截止时间");
+    throw memoryErrors.invalid("Renewal requires a valid UTC expiry", { key: "workbench.settings-memory.choose-valid-expiry-time" });
   return new Date(millis).toISOString();
 }
 
@@ -101,12 +101,12 @@ export class MemoryOperations {
   /** Only fixed batch/clear plans and accepted decisions are discovery sources, not ordinary past writes. */
   list(caller: MemoryCaller, query: MemoryOperationsQuery, scopes: readonly { scope: MemoryScope; owner: string }[]): MemoryOperationsPage {
     const limit = query.limit ?? 40;
-    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw memoryErrors.invalid("操作列表大小超出限额");
+    if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw memoryErrors.invalid("Invalid memory operation page size", { key: "common.error.invalid" });
     const view = JSON.stringify([query.scope, scopes, caller.memory_session]);
     const cursor = pageCursor(["text", "text", "text"], caller.actor_id, ["memory.operations", caller.project_id, caller.consumer,
       caller.session_id, caller.plugin_id, caller.character?.id, caller.current_scene, caller.purpose]);
-    const saved = cursor.decode(query.cursor, () => memoryErrors.invalid("操作列表游标无效"));
-    if (saved && saved[0] !== view) throw memoryErrors.conflict("操作列表范围已改变，请重新读取");
+    const saved = cursor.decode(query.cursor, () => memoryErrors.invalid("Invalid memory operation cursor", { key: "common.error.invalid" }));
+    if (saved && saved[0] !== view) throw memoryErrors.conflict("Memory operation list scope changed", { key: "workbench.memory.error.page-changed" });
     let position = { source: saved?.[1] ?? "batch", after: saved?.[2] ?? "" };
     const decisions = this.ledger.forgetting.read().decisions;
     const allowed = (scope: MemoryScope, owner: string) => scopes.some(one => one.scope === scope && one.owner === owner);
@@ -217,7 +217,7 @@ export class MemoryOperations {
     const expiry = request.action === "renew" ? renewalDeadline(request) : undefined;
     const restore_version = request.action === "restore" ? request.version : undefined;
     if (request.action === "restore" && (!Number.isSafeInteger(restore_version) || restore_version! < 1))
-      throw memoryErrors.invalid("恢复需要明确的历史版本");
+      throw memoryErrors.invalid("Restore requires a revision", { key: "workbench.memory.error.revision-required" });
     const session_binding = request.action === "remove" || request.action === "reclassify" ? caller.memory_session : undefined;
     const existing = this.find(caller, "change-request");
     if (existing) {
@@ -226,13 +226,13 @@ export class MemoryOperations {
       // `expected_version` is only the observed version (Decision 88 / D6), so it is not part of a retry's identity.
       if (existing.kind !== request.action || existing.memory_id !== request.memory_id || existing.formal_expires_at !== expiry || existing.restore_version !== restore_version || !sameBinding && !globalRemoval
         || located && (existing.scope !== located.scope || existing.owner !== located.owner))
-        throw memoryErrors.conflict("同一记忆操作号不能改变目标或动作");
+        throw memoryErrors.conflict("Memory operation ID reused for another target or action", { key: "workbench.memory.error.operation-changed" });
       // Closed child operations still refuse writes; the original purge receipt may finish its deletion projection.
       return;
     }
     if (!located) return;
     const original = this.find(caller, `change:${request.memory_id}`);
-    if (request.action === "restore" && original) throw memoryErrors.conflict("原恢复操作缺少所选历史版本，不能用本次选择继续");
+    if (request.action === "restore" && original) throw memoryErrors.conflict("Original restore lacks a selected revision", { key: "workbench.memory.error.check-result" });
     this.begin(caller, "change-request", { kind: request.action, scope: located.scope, owner: located.owner,
       memory_id: request.memory_id, expected_version: original?.expected_version ?? located.version,
       ...(session_binding ? { session_binding: structuredClone(session_binding) } : {}), ...(expiry === undefined ? {} : { formal_expires_at: expiry }),
@@ -240,17 +240,17 @@ export class MemoryOperations {
   }
 
   begin(caller: MemoryCaller, key: string, identity: OperationIdentity): OperationMark {
-    if (!caller.operation_id) throw memoryErrors.invalid("记忆变更需要稳定操作号");
+    if (!caller.operation_id) throw memoryErrors.invalid("Missing memory operation ID", { key: "common.error.invalid" });
     const operation_id = `${caller.operation_id}:${key}`;
     return this.ledger.transaction(() => {
       const existing = this.ledger.marker(caller.actor_id, `${PREFIX}${operation_id}`)?.body as OperationMark | undefined;
       if (existing) {
-        if (existing.phase === "closed") throw memoryErrors.conflict("这次记忆操作已随删除关闭，不能重放");
+        if (existing.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
         for (const name of ["kind", "scope", "owner", "memory_id", "candidate_id", "formal_expires_at", "restore_version", "evidence_count", "input_digest"] as const) {
-          if (existing[name] !== identity[name]) throw memoryErrors.conflict("同一个记忆操作号不能改为另一个目标或动作");
+          if (existing[name] !== identity[name]) throw memoryErrors.conflict("Memory operation ID reused for another target or action", { key: "workbench.memory.error.operation-changed" });
         }
-        if (!isDeepStrictEqual(existing.session_binding, identity.session_binding)) throw memoryErrors.conflict("同一个记忆操作号不能改变原业务会话绑定");
-        if (!isDeepStrictEqual(existing.forgetting, identity.forgetting)) throw memoryErrors.conflict("同一个遗忘操作号不能改选后来来源或候选");
+        if (!isDeepStrictEqual(existing.session_binding, identity.session_binding)) throw memoryErrors.conflict("Memory operation cannot change its session binding", { key: "workbench.memory.error.session-changed" });
+        if (!isDeepStrictEqual(existing.forgetting, identity.forgetting)) throw memoryErrors.conflict("Forgetting operation cannot change its selection", { key: "workbench.memory.error.selection-changed" });
         return existing;
       }
       const mark: OperationMark = { ...identity, operation_id, at: this.now().toISOString(), phase: "pending" };
@@ -263,14 +263,14 @@ export class MemoryOperations {
   importPackage(caller: MemoryCaller, scope: MemoryScope, owner: string, input_digest: string): void {
     this.ledger.transaction(() => {
       if (!this.find(caller, "import-package") && this.find({ ...caller, operation_id: `${caller.operation_id}:import:0` }, "import"))
-        throw memoryErrors.conflict("原导入缺少整包身份，不能用本次文件继续未完成条目，请核对已提交结果");
+        throw memoryErrors.conflict("Original import lacks a package fingerprint", { key: "workbench.memory.error.import-unconfirmed" });
       this.begin(caller, "import-package", { kind: "import-package", scope, owner, input_digest });
     });
   }
 
   condition(caller: MemoryCaller, key: string, identity: OperationIdentity & { expected_version: number }) {
     const mark = this.begin(caller, key, identity);
-    if (!Number.isSafeInteger(mark.expected_version) || mark.expected_version! < 1) throw memoryErrors.invalid("记忆变更需要读取时的版本");
+    if (!Number.isSafeInteger(mark.expected_version) || mark.expected_version! < 1) throw memoryErrors.invalid("Missing observed memory version", { key: "common.error.invalid" });
     return { expected_version: mark.expected_version!, operation_id: mark.operation_id,
       ...(caller.signal ? { signal: caller.signal } : {}) };
   }
@@ -279,7 +279,7 @@ export class MemoryOperations {
     const condition = this.condition(caller, `${kind}:${located.entry.memory_id}`, { kind, scope: located.scope, owner: located.owner,
       memory_id: located.entry.memory_id, expected_version: expectedVersion ?? located.entry.version });
     if (expectedVersion !== undefined && condition.expected_version !== expectedVersion)
-      throw memoryErrors.conflict("原操作条件与确认版本不一致，不能把重试改到后来版本");
+      throw memoryErrors.conflict("Retry does not match the confirmed memory version", { key: "workbench.memory.error.retry-version" });
     return condition;
   }
 
@@ -296,9 +296,9 @@ export class MemoryOperations {
       || !Number.isSafeInteger(decision.expected_version) || decision.expected_version! < 1
       || purge.expected_version !== decision.expected_version
       || expectedVersion !== undefined && expectedVersion !== decision.expected_version)
-      throw memoryErrors.conflict("没有一致的原删除决定，不能按当前缺失推断清理完成");
+      throw memoryErrors.conflict("No matching deletion decision for cleanup", { key: "workbench.memory.error.forget-unknown" });
     if (!scopes.some(scope => scope.scope === purge.scope && scope.owner === purge.owner))
-      throw memoryErrors.scope("原删除目标不在本次调用的记忆范围内");
+      throw memoryErrors.scope("Original deletion target is outside the current scope", { key: "workbench.memory.error.operation-scope" });
     return { scope: purge.scope, owner: purge.owner, entry: { memory_id: memoryId, version: purge.expected_version! },
       condition: { expected_version: purge.expected_version!, operation_id: purge.operation_id, ...(caller.signal ? { signal: caller.signal } : {}) } };
   }
@@ -328,13 +328,13 @@ export class MemoryOperations {
     const commit = this.find(caller, "commit");
     if (!record || !commit || record.candidate_id !== input.candidate_id || record.scope !== commit.scope || record.owner !== commit.owner
       || record.state !== "pending" || input.candidate_version !== undefined && record.version !== input.candidate_version)
-      throw memoryErrors.conflict("原等待候选已变化或不在当前范围，不能继续原决定");
+      throw memoryErrors.conflict("Pending suggestion changed or is out of scope", { key: "workbench.memory.error.suggestion-changed" });
     const mark = this.begin(caller, "candidate-hold", { kind: `candidate-hold:${input.source}`, scope: record.scope, owner: record.owner,
       candidate_id: record.candidate_id, expected_version: record.version });
-    if (mark.expected_version !== record.version) throw memoryErrors.conflict("原等待候选已有后继版本，不能追随更新");
+    if (mark.expected_version !== record.version) throw memoryErrors.conflict("Pending suggestion has a newer version", { key: "workbench.memory.error.suggestion-changed" });
     if (mark.phase === "committed") {
       if (mark.result?.outcome !== "candidate" || mark.result.candidate_id !== record.candidate_id || mark.result.version !== record.version)
-        throw memoryErrors.conflict("原等待候选回执不可确认");
+        throw memoryErrors.conflict("Cannot verify the pending suggestion receipt", { key: "workbench.memory.error.check-result" });
       return record;
     }
     const held = { ...record, hold_reason: reason, ...(input.why ? { why: input.why.slice(0, 300) } : {}) };
@@ -373,7 +373,7 @@ export class MemoryOperations {
   committed(caller: MemoryCaller, mark: OperationMark, result: OperationMark["result"]): void {
     // Called in the same ledger transaction as the corresponding history/change projections.
     const current = this.ledger.marker(caller.actor_id, `${PREFIX}${mark.operation_id}`)?.body as OperationMark | undefined;
-    if (current?.phase === "closed") throw memoryErrors.conflict("这次记忆操作已随删除关闭，不能补回旧正文");
+    if (current?.phase === "closed") throw memoryErrors.conflict("Memory operation closed by deletion", { key: "workbench.memory.error.operation-closed" });
     this.ledger.setMarker(caller.actor_id, `${PREFIX}${mark.operation_id}`, { ...mark, phase: "committed", result }, mark.at);
   }
 }

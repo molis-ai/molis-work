@@ -351,7 +351,7 @@ test("QEA-53 · a work suggests only where allowed; public actions accept a rewo
     assert.equal(kept.state, "accepted");
     assert.deepEqual((await service.memory.memories("project-a")).map(item => [item.text, item.scope]), [["项目甲的周报：先写风险，再写进展", "project"]]);
     assert.match((await service.memory.memories("project-a"))[0]!.origin, /你认可的建议/);
-    await assert.rejects(actions.invoke(person, memoryActions.accept, { candidate_id: kept.candidate_id, expected_version: kept.version }), /已经记住了/);
+    await assert.rejects(actions.invoke(person, memoryActions.accept, { candidate_id: kept.candidate_id, expected_version: kept.version }), { code: "memory.invalid", text_key: "workbench.memory.error.already-kept" });
     assert.equal((await service.read(first.work.work_id)).memory_candidates, undefined);
 
     // Declined: it goes, and the same one is refused if suggested again.
@@ -1191,7 +1191,7 @@ test("words the page writes itself (a canned note, a request a plugin sends for 
     // Copied whole later on, none of them is the person's either: each waits as the Assistant's suggestion and nothing is kept.
     const tools = (await toolsFor(service, store.get(LOCAL_PERSON_ACTOR_ID, workId)))!;
     for (const text of [handback, delegated]) await suggestedCard(tools.remember!({ text, scope: "personal", said: text }, memoryToolControl()), text);
-    await assert.rejects(tools.remember!({ text: redo, scope: "personal", said: redo }, memoryToolControl()), /已经建议过/, "the redo text already waits as a suggestion, and is not the person's now either");
+    await assert.rejects(tools.remember!({ text: redo, scope: "personal", said: redo }, memoryToolControl()), { code: "memory.invalid", text_key: "workbench.memory.error.already-suggested" }, "the redo text already waits as a suggestion, and is not the person's now either");
     assert.deepEqual(await service.memory.memories(null), [], "nothing the page wrote was kept as the person's words");
     assert.deepEqual((await memory.candidates(person, { work_id: workId })).map(item => [item.text, item.basis]).sort(), [redo, handback, delegated].map(text => [text, "inferred"]).sort());
 

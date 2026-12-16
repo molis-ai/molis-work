@@ -4,7 +4,7 @@ import type { PromptCall, PromptDefinition } from "@molis-ai/molis-work-contract
 import type { PluginDefinition, PluginModelClient, PluginModelSelection, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { AgentSkillRegistration } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { createPluginModelClient, pluginModelErrors, type PluginModelDispatch, type PluginModelPort } from "@molis-ai/molis-work-plugin-runtime";
-import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, PrologueInferenceError, reportedTokenTotal, type PrologueExecutionReceipt } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { declaredMethods } from "./agent-definitions/agent-definitions.js";
@@ -25,7 +25,7 @@ import { readTeamAiAccess, teamPluginModelHome } from "./team-ai.js";
  * `services.model` for a plugin this Host runs: declared `model:read` or `model:invoke`, on a platform that reaches a Home. A
  * code package in the ExtensionHost gets the same client (PG-017 P1, S-66). `model:read` reaches only the list and availability; the Runtime decides whether a call may be made (inside one of the plugin's concurrent `model:invoke` actions, with the call's
  * `beforeEffect` agreeing before and after); the port below only makes it, through `hostTextGeneration`, which is agent-host's
- * Prologue inference and the one path every other caller of the Host's text model takes. No call id is passed on (user decision 2026-10-10).
+ * Prologue inference and the one path every other caller of the Host's text model takes. The action's id stays with the Host. The receipt carries the model request handles (104-1).
  */
 export function pluginModelFor(home: PluginPlatformHome | null | undefined, definition: PluginDefinition, context: PluginStartContext,
   assertActive: () => void): PluginModelClient | undefined {
@@ -105,11 +105,16 @@ export function createPluginModelPort(
         // until the existing final access check succeeds, without making a network check for every token.
         const teamDeltas: string[] | undefined = team && dispatch.onText ? [] : undefined;
         // Every Run of the call keeps its receipt (one per request it sent, 104-1): a retry after a context overflow is a second Run.
-        const teamReceipts: HostTextReceipt[] = [];
+        const receipts: HostTextReceipt[] = [];
+        const recordTeamUsage = () => {
+          signal.throwIfAborted();
+          team?.authority.assertCurrent();
+          for (const receipt of receipts) observe?.(receipt);
+        };
         const request: HostTextRequestOptions = { ...(images ? { images } : {}), signal, beforeDispatch,
           ...(dispatch.text_materials ? { text_materials: dispatch.text_materials } : {}),
           ...(structured ? { structured } : {}), timeoutMs: dispatch.timeout_ms ?? "until-cancelled", maxOutputTokens: dispatch.max_output_tokens ?? "model-window",
-          onReceipt: team ? receipt => { teamReceipts.push(receipt); } : observe,
+          onReceipt: receipt => { receipts.push(receipt); if (!team) observe?.(receipt); },
           ...(dispatch.onText ? { onProgress: event => {
             if (event.type !== "text-delta") return;
             if (teamDeltas) teamDeltas.push(event.text);
@@ -131,6 +136,14 @@ export function createPluginModelPort(
         let result;
         try { result = await generate(text, options); }
         catch (error) {
+          // The normal final membership check runs only for a returned answer. A failed
+          // provider call still incurred usage. Release only its receipts to a current member.
+          if (team && receipts.length && (error instanceof PrologueInferenceError ||
+              (error instanceof ActionError && isModelCallFailureCode(error.code)))) {
+            signal.throwIfAborted();
+            await beforeDispatch();
+            recordTeamUsage();
+          }
           const source = error instanceof Error ? error as HostTextGenerationFailure : undefined;
           // A blank response can be rejected before the plugin sees any text. Keep the platform reason, never provider prose.
           const empty = error instanceof PrologueInferenceError && error.code === "agent.inference.empty";
@@ -138,15 +151,13 @@ export function createPluginModelPort(
           const provider = error instanceof ActionError && error.code.startsWith("model_provider.") ? error : undefined;
           const failure = error instanceof ActionError && !isModelCallFailureCode(error.code) ? error : pluginModelErrors.model_failed(source?.message ?? "模型请求失败，请重试",
             empty ? { reason: error.code } : provider ? { reason: provider.code } : undefined);
-          if (source?.execution) Object.defineProperty(failure, "execution", { value: structuredClone(source.execution), configurable: true });
+          if (source?.execution) Object.defineProperty(failure, "execution", { value: pluginExecution(receipts, source.execution), configurable: true });
           if (source?.validateResult) Object.defineProperty(failure, "validateResult", { value: source.validateResult, configurable: true });
           throw failure;
         }
         if (team) {
-          signal.throwIfAborted();
-          team.authority.assertCurrent();
+          recordTeamUsage();
           accept?.();
-          for (const receipt of teamReceipts) observe?.(receipt);
           if (teamDeltas) for (const delta of teamDeltas) {
             // A callback can itself close the page or leave the account.
             signal.throwIfAborted();
@@ -155,7 +166,8 @@ export function createPluginModelPort(
           }
           signal.throwIfAborted();
         }
-        const input = reportedTokenTotal(result.usage, "input"), output = reportedTokenTotal(result.usage, "output");
+        const execution = pluginExecution(receipts, result);
+        const input = reportedTokenTotal(execution.usage, "input"), output = reportedTokenTotal(execution.usage, "output");
         const stopMeta = result.kept === "truncated"
           ? { stop_reason: "max_tokens" as const, truncated: true as const }
           : result.kept === "cancelled"
@@ -165,8 +177,7 @@ export function createPluginModelPort(
         const recipient = team?.authority;
         return {
           text: result.value, ...stopMeta, ...pluginModelValue(structured, result.structured),
-          execution: structuredClone({ run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel,
-            reportedModels: result.reportedModels, usage: result.usage }),
+          execution,
           validateResult: () => { recipient?.assertCurrent(); validateResult(); },
           ...(recipient ? { recheckRecipient: async (signal: AbortSignal) => {
             recipient.assertCurrent();
@@ -177,6 +188,18 @@ export function createPluginModelPort(
       }));
     },
   };
+}
+
+// The final Run usually arrived by callback too. Keep each earlier Run exactly once and
+// project only execution facts, never the answer, the Host binding or a provider address.
+function pluginExecution(receipts: readonly HostTextReceipt[], last: PrologueExecutionReceipt) {
+  const runs = [...receipts.filter(receipt => receipt.run_ref.id !== last.run_ref.id), last];
+  return structuredClone({
+    run_ref: last.run_ref, state: last.state, configuredModel: last.configuredModel,
+    reportedModels: [...new Set(runs.flatMap(run => run.reportedModels))],
+    usage: runs.flatMap(run => run.usage),
+    attempts: runs.flatMap(run => run.attempts),
+  });
 }
 
 /** What the call sends: the plugin's own prompt as the person left it with the reply language, after the instructions named by `system`; and its data. */

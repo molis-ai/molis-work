@@ -64,6 +64,7 @@ export interface SentError {
   readonly details?: unknown;
   readonly text_key?: string;
   readonly text_args?: unknown;
+  readonly execution?: unknown;
 }
 
 const isRef = (value: unknown): value is FunctionRef => {
@@ -352,7 +353,7 @@ const isSentError = (value: unknown): value is SentError => typeof value === "ob
 /** An error as data: its name, message and the structured fields an `ActionError` carries. No stack: it names files of the other side. */
 export function sendError(error: unknown): SentError {
   const source = error instanceof Error ? error : new Error(String(error));
-  const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown };
+  const fields = source as Error & { code?: unknown; kind?: unknown; details?: unknown; text_key?: unknown; text_args?: unknown; execution?: unknown };
   return {
     [ERROR]: true, name: source.name, message: source.message,
     ...(typeof fields.code === "string" ? { code: fields.code } : {}),
@@ -360,6 +361,7 @@ export function sendError(error: unknown): SentError {
     ...(fields.details !== undefined ? { details: safeData(fields.details) } : {}),
     ...(typeof fields.text_key === "string" ? { text_key: fields.text_key } : {}),
     ...(fields.text_args !== undefined ? { text_args: safeData(fields.text_args) } : {}),
+    ...(fields.code === "plugin.model_failed" && fields.execution !== undefined ? { execution: safeData(fields.execution) } : {}),
   };
 }
 
@@ -370,6 +372,8 @@ let coded: (sent: SentError) => Error = sent => {
   const error = Object.assign(new Error(sent.message), { name: sent.name, code: sent.code, ...(sent.kind ? { kind: sent.kind } : {}),
     ...(sent.details !== undefined ? { details: sent.details } : {}), ...(sent.text_key ? { text_key: sent.text_key } : {}), ...(sent.text_args !== undefined ? { text_args: sent.text_args } : {}) });
   if (sent.name === "ActionError") Object.defineProperty(error, ACTION_ERROR_BRAND, { value: true });
+  // Worker side only. The Host rebuilds incoming errors separately and never accepts a plugin's execution as its own.
+  if (sent.code === "plugin.model_failed" && sent.execution !== undefined) Object.defineProperty(error, "execution", { value: sent.execution });
   return error;
 };
 export function receiveErrorsAs(build: (sent: SentError) => Error): void { coded = build; }

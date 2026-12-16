@@ -34,6 +34,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       const descriptor = { contribution_id: manifest.plugin_uuid + ".notes", kind: "primary-page", label: manifest.name, slots: [], surfaces: [
         { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
         { surface_id: "index", target_slot_id: "workbench.directory", format: "declarative-html" },
+        { surface_id: "source-workbench", target_slot_id: "workbench.main", format: "declarative-html" },
+        { surface_id: "source-directory", target_slot_id: "workbench.directory", stage_surface: "source-workbench", format: "declarative-html" },
+        { surface_id: "persisted-detail", target_slot_id: "workbench.main", format: "declarative-html" },
       ] };
       files[PLUGIN_PACKAGE_FILES.entry] = files[PLUGIN_PACKAGE_FILES.entry]!
         .replace("views: []", `views: [{ descriptor: ${JSON.stringify(descriptor)} }]`)
@@ -46,7 +49,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
           input_schema: { type: "object", properties: { object_id: { type: "string" } }, required: ["object_id"], additionalProperties: false } } }];
       manifest.ui.page_routes = [{ route_id: "note", path: "/field-notebook/:object_id", query: ["tab"] }];
       manifest.ui.contributions = [descriptor.contribution_id];
-      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias], stage_data: { action: PACKAGE_ACTIONS.list, input: ["object_id", "tab"], object_action: "fixture.notes.detail" } }];
+      manifest.ui.views = [{ slot: "stage", view_id: "notes", title: manifest.name, deep_link_aliases: [alias], stage_surfaces: ["workbench", "source-workbench"], stage_data: { action: PACKAGE_ACTIONS.list, input: ["object_id", "tab"], object_action: "fixture.notes.detail" } }];
       manifest.ui.search_row = { selector: "[data-note-key]", id_dataset: "noteKey" };
       manifest.ui.record_row = { selector: "[data-log-key]", id_dataset: "logKey" };
       manifest.ui.style_features = ["companion-panels"];
@@ -57,7 +60,27 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
           nav.dataset.noteIndex = note.id;
           nav.textContent = note.text;
           nav.onclick = () => host.openView({ surface: "workbench", id: note.id, intent: "open" });
-          host.root.append(nav);
+          const preview = document.createElement("button");
+          preview.dataset.notePreview = "";
+          preview.textContent = "Preview";
+          preview.onclick = () => host.openView({ surface: "source-workbench", id: note.id, intent: "select" });
+          const open = document.createElement("button");
+          open.dataset.noteSource = "";
+          open.textContent = "Open source";
+          open.onclick = () => host.openView({ surface: "source-workbench", id: note.id, intent: "open" });
+          host.root.append(nav, preview, open);
+          return;
+        }
+        if (host.mount.surface === "source-workbench") {
+          host.root.textContent = note.text;
+          host.root.dataset.sourceNote = note.id;
+          host.root.tabIndex = -1;
+          host.root.addEventListener("molis-work:select-item", event => {
+            if (event.detail.intent !== "open") return;
+            event.preventDefault();
+            host.root.dataset.sourceVisibleAtOpen = String(!document.body.hidden);
+            host.root.focus();
+          });
           return;
         }
         host.root.dataset.firstNote = note.id;
@@ -65,6 +88,7 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
           if (event.detail.view !== note.id || event.detail.intent !== "open") return;
           event.preventDefault();
           const row = host.root.querySelector("[data-note-key]");
+          host.root.dataset.noteVisibleAtOpen = String(!document.body.hidden);
           row.click();
           row.focus();
         });
@@ -136,8 +160,49 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
 
     await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
     await panel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+    // FULL15 and RAC-2508. A cold URL selects the real directory and exactly its automatic surfaces.
+    assert.equal(await page.evaluate("document.querySelector('[data-desktop-surface]').dataset.desktopSurface"), PACKAGE_PLUGIN_ID);
+    assert.equal(await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), PACKAGE_PLUGIN_ID);
+    assert.equal(await page.evaluate("document.querySelector('main.immersive-workspace').classList.contains('is-plugin-directory-empty')"), false);
+    const mounted = await page.evaluate<string[]>(`[...document.querySelectorAll('[data-plugin-owner="${PACKAGE_PLUGIN_ID}"][data-plugin-surface]')].map(root => root.dataset.pluginSurface).sort()`);
+    assert.deepEqual(mounted, ["index", "source-directory", "source-workbench", "workbench"]);
+    const source = PACKAGE_PLUGIN_ID + ":source-workbench";
+    const preview = await pluginFrameBrowser(t, driver, source, undefined, `[data-work-surface="${source}"] iframe[data-plugin-frame]`);
+    const sourcePanel = await pluginFrameBrowser(t, driver, source, undefined, `[data-directory-panel="${source}"] iframe[data-plugin-frame]`);
+    await panel.click("[data-note-preview]");
+    await preview.waitFor("!document.body.hidden && document.querySelector('[data-source-note=shore]')?.checkVisibility()");
+    assert.equal(await preview.evaluate("document.querySelector('[data-source-note]').textContent"), "Coast </script><em>Bay</em>");
+    assert.ok(await panel.evaluate("document.hasFocus() && document.activeElement.hasAttribute('data-note-preview')"));
+    assert.equal(await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), PACKAGE_PLUGIN_ID);
     await panel.click("[data-note-index]");
+    await child.waitFor("!!document.querySelector('[data-opened=shore]')");
+    assert.equal(await child.evaluate("document.querySelector('[data-opened=shore]').dataset.noteVisibleAtOpen"), "true");
     await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore'");
+
+    // Reopening the already mounted preview switches the directory as well as the visible main frame.
+    await panel.click("[data-note-source]");
+    await preview.waitFor("document.querySelector('[data-source-visible-at-open]') && !document.body.hidden");
+    assert.deepEqual([
+      await preview.evaluate("document.querySelector('[data-source-note]').dataset.sourceVisibleAtOpen"),
+      await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"),
+    ], ["true", source]);
+    await preview.waitFor("document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await sourcePanel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+    await sourcePanel.click("[data-note-index]");
+    await page.wait(`document.querySelector('#shell-directory-pane').dataset.desktopDirectory === "${PACKAGE_PLUGIN_ID}"`);
+    await child.waitFor("document.hasFocus() && document.activeElement?.dataset.noteKey === 'shore' && !document.body.hidden");
+
+    // Closing this group disposes its live preview. The next tab can open the declared surface in a new frame.
+    const group = `[data-tab-kind="plugin"][data-plugin="${PACKAGE_PLUGIN_ID}"]`;
+    await page.click(group + " [data-tab-close]");
+    await page.wait(`!document.querySelector('${group}') && !document.querySelector('[data-work-surface="${source}"] iframe')`);
+    await page.evaluate(`document.querySelector('${tile} [data-work-surface-open]').click()`);
+    await child.waitFor("!document.body.hidden && document.querySelector('[data-note-key]')?.checkVisibility()");
+    await panel.waitFor("!document.body.hidden && document.querySelector('[data-note-source]')?.checkVisibility()");
+    await panel.click("[data-note-source]");
+    await preview.waitFor("!document.body.hidden && document.hasFocus() && document.activeElement?.dataset.sourceNote === 'shore'");
+    await sourcePanel.waitFor("!document.body.hidden && document.querySelector('[data-note-index]')?.checkVisibility()");
+    assert.equal(await page.evaluate("document.querySelector('#shell-directory-pane').dataset.desktopDirectory"), source);
     await page.command("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 1, mobile: true });
     await page.command("Page.navigate", { url: project + "?openPlugin=" + alias });
     await child.waitFor("innerWidth <= 390 && document.querySelector('[data-note-key]') && !document.body.hidden");

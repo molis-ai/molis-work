@@ -644,7 +644,7 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
     environment.publishState(shown);
     refresh.setVisible(shown);
   };
-  environment.observeState(state);
+  const stateChanges = environment.observeState(state);
   scope.whenVisible(() => { state(); navigation.focus(); return state; });
   const fail = (error: Error) => {
     settleSlow();
@@ -986,6 +986,8 @@ export async function mountFrame(root: HTMLElement, host: FrameHost, pack: Frame
       frame.focus({ preventScroll: true });
       try { frame.contentWindow?.focus(); } catch { /* Ignore cross-origin focus handoff refusal. */ }
     }
+    // A selection can unhide this frame and ask it to focus a row in the same turn.
+    if (stateChanges.takeRecords().length) state();
     port.postMessage({ type: "select", detail, itemTab: ownItemTab(root, pack), placeKey: placeKey() } satisfies FrameDown);
   });
   scope.observe(new MutationObserver(() => {

@@ -47,6 +47,7 @@ export function createOpenings(
     | "clones"
     | "strip"
     | "openInSide"
+    | "setDirectory"
     | "setMobileView"
     | "searchRowOf"
     | "openItemInSide"
@@ -67,7 +68,10 @@ export function createOpenings(
   };
   const directoryOf = (plugin: string) => {
     if (plugin === "home" || plugin === "market") return "root";
-    const directory = plugin;
+    const pane = workspace.ops.focused(workspace.state);
+    const base = paneSurface(pane, plugin) as HTMLElement | null;
+    const preview = base?.dataset.previewTab === workspace.panes.paneFrameKey(pane) && base?.dataset.previewDirectory;
+    const directory = preview || plugin;
     return document.querySelector<HTMLElement>('[data-directory-panel="' + directory + '"]') ? directory : "root";
   };
   const findTopLevelSurface = (plugin: string) => {
@@ -130,6 +134,7 @@ export function createOpenings(
     }
     if (preview) {
       preview.hidden = true;
+      delete surface.dataset.previewDirectory;
       delete surface.dataset.previewTab;
       delete surface.dataset.previewView;
       const frame = surface.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
@@ -467,48 +472,49 @@ export function createOpenings(
     if (tab?.plugin !== plugin || tab.kind !== "item") return;
     workspace.panes.writeView(pane!.id, view, tab.id);
   };
-  // The mount names its owner and surface. Layout remains the only owner of pane/tab selection.
-  const ownSurfaces = (origin: HTMLElement) =>
-    origin.dataset.pluginOwner && origin.dataset.pluginContribution
-      ? [...document.querySelectorAll<HTMLElement>("[data-plugin-owner][data-plugin-contribution]")].filter(
-          (node) =>
-            node.dataset.pluginOwner === origin.dataset.pluginOwner &&
-            node.dataset.pluginContribution === origin.dataset.pluginContribution,
-        )
-      : [];
-  const projectOwnSurface = (pane: Pane | null, plugin: string, selection: Selection, tab: Pick<Tab, "kind" | "id" | "itemId">) => {
-    const base = pane ? paneSurface(pane, plugin) || topLevelSurface(plugin) : sideRoot(tab.id);
-    if (!base) return false;
-    const candidates = ownSurfaces(base as HTMLElement).filter(
-      (node) =>
-        node.dataset.pluginSurface === (selection.surface || (base as HTMLElement).dataset.pluginSurface) &&
-        node.dataset.pluginSlot === "workbench.main" &&
-        (base.contains(node) || !node.closest<HTMLElement>("[data-surface-host], [data-tab-pane]")),
+  // Look up declarations, never another tab's live frame. Closing a tab tears down its previews with it.
+  const ownMain = (origin: HTMLElement, surface: string | undefined) => {
+    const { pluginOwner, pluginContribution, pluginProducer } = origin.dataset;
+    if (!pluginOwner || !pluginContribution || !surface) return;
+    return [...workspace.clones.surfaceTemplates.values()].find(({ dataset }) =>
+      dataset.pluginSlot === "workbench.main" &&
+      dataset.pluginOwner === pluginOwner && dataset.pluginContribution === pluginContribution &&
+      dataset.pluginProducer === pluginProducer && dataset.pluginSurface === surface,
     );
-    const target =
-      candidates.length === 1
-        ? candidates[0]
-        : selection.surface === (base as HTMLElement).dataset.pluginSurface || !selection.surface
-          ? base
-          : null;
-    if (!target) return false;
-    base.querySelectorAll<HTMLElement>(":scope > [data-own-surface-preview]").forEach((node) => {
-      node.hidden = node !== target;
-    });
+  };
+  const projectOwnSurface = (pane: Pane | null, plugin: string, selection: Selection, tab: Pick<Tab, "kind" | "id" | "itemId">) => {
+    const base = (pane ? paneSurface(pane, plugin) || topLevelSurface(plugin) : sideRoot(tab.id)) as HTMLElement | null;
+    if (!base) return false;
+    const previews = [...base.querySelectorAll<HTMLElement>(":scope > [data-own-surface-preview]")];
+    let target = base;
+    if (selection.surface && selection.surface !== base.dataset.pluginSurface) {
+      const template = ownMain(base, selection.surface);
+      if (!template) return false;
+      const current = previews.find(node => node.dataset.workSurface === template.dataset.workSurface);
+      target = current ?? (template.cloneNode(true) as HTMLElement);
+    }
+    for (const node of previews) node.hidden = node !== target;
     const frame = base.querySelector<HTMLIFrameElement>(":scope > iframe[data-plugin-frame]");
     if (target !== base) {
-      if (target.parentElement !== base) base.append(target);
-      (target as HTMLElement).dataset.ownSurfacePreview = "true";
-      (target as HTMLElement).style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:1";
-      (target as HTMLElement).hidden = false;
-      (base as HTMLElement).dataset.previewTab = tab.id;
-      (base as HTMLElement).dataset.previewView = selection.id || "";
+      target.dataset.ownSurfacePreview = "true";
+      target.dataset.paneClone = "true";
+      target.style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:1";
+      target.hidden = false;
+      base.dataset.previewTab = tab.id;
+      base.dataset.previewView = selection.id || "";
       if (frame) frame.hidden = true;
-      workspace.host.prepareSurface?.(target as HTMLElement, selection.intent === "restore" ? "restore" : "open");
+      if (target.parentElement !== base) base.append(target);
+      workspace.host.prepareSurface?.(target, selection.intent === "restore" ? "restore" : "open");
     } else {
-      delete (base as HTMLElement).dataset.previewTab;
-      delete (base as HTMLElement).dataset.previewView;
+      delete base.dataset.previewTab;
+      delete base.dataset.previewView;
       if (frame) frame.hidden = false;
+    }
+    if (pane && selection.intent !== "select") {
+      // Only an explicit navigation changes the directory. The same stage can later serve a different tab.
+      if (target === base) delete base.dataset.previewDirectory;
+      else base.dataset.previewDirectory = target.dataset.workSurface;
+      if (pane === workspace.ops.focused(workspace.state)) workspace.setDirectory(directoryOf(plugin), false, false);
     }
     target.dispatchEvent(
       new CustomEvent("molis-work:select-item", {
@@ -675,11 +681,7 @@ export function createOpenings(
     const mounted = nativeHomeMount(mount, result);
     if (!mounted) return false;
     const subview = selection.surface !== mounted.dataset.pluginSurface;
-    if (
-      subview &&
-      !ownSurfaces(mounted).some((node) => node.dataset.pluginSurface === selection.surface && node.dataset.pluginSlot === "workbench.main")
-    )
-      return false;
+    if (subview && !ownMain(mounted, selection.surface)) return false;
     if (result.item_id && !subview) {
       openItem(plugin, result.item_id, result.title);
       return true;
@@ -712,10 +714,7 @@ export function createOpenings(
   };
   const openView = (origin: HTMLElement, selection: Selection) => {
     if (!origin?.isConnected || origin.closest<HTMLElement>("[hidden]")) return false;
-    const targets = ownSurfaces(origin).filter(
-      (node) => node.dataset.pluginSurface === selection.surface && node.dataset.pluginSlot === "workbench.main",
-    );
-    if (!targets.length) return false;
+    if (!ownMain(origin, selection.surface)) return false;
     const plugin = origin.dataset.pluginClient!;
     const body = origin.closest<HTMLElement>("[data-side-pane-tab]");
     if (body) {

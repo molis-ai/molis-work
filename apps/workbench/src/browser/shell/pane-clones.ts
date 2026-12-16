@@ -16,16 +16,18 @@ export function createClones(
   const surfaceTemplates = new Map<string, HTMLElement>();
   const mountedObjects = new WeakMap<HTMLElement, Opening>();
   const targetedOpenings = new WeakSet<Opening>();
-  // Startup may finish on either side of frame ready. Its empty restore belongs only to
-  // this opening, and cannot clear a selection or record already requested for it.
+  // Startup may finish on either side of frame ready. Its restore (the place's saved view, no record) belongs only to this
+  // opening: it does not make the opening targeted, so the page can still reopen its last record, and it cannot clear a
+  // selection or record already requested for it.
   document.addEventListener(
     "molis-work:select-item",
     (event) => {
       const opening = mountedObjects.get(event.target as HTMLElement);
       if (!opening) return;
       const detail = (event as CustomEvent).detail;
-      if (detail?.itemId || detail?.view || detail?.panel) targetedOpenings.add(opening);
-      else if (detail?.intent === "restore" && targetedOpenings.has(opening)) event.stopImmediatePropagation();
+      if (detail?.intent === "restore") {
+        if (targetedOpenings.has(opening)) event.stopImmediatePropagation();
+      } else if (detail?.itemId || detail?.view || detail?.panel) targetedOpenings.add(opening);
     },
     true,
   );

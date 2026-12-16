@@ -90,6 +90,7 @@ Team project creation and renaming use the current Billing entitlement from the 
 - `~/.ssh`、真私钥（非 `.pub`）、`id_ecdsa`/`id_dsa`、真实 `.env`（非 `.env.example`）、`.netrc`、`.git-credentials` 为 AI、插件与 MCP 的禁读地板（关联项目工作区读、窗口读、列目录、出处核验与项目内引用均以解析后的真实路径作为 `resourcePath` 经 UPS 核验，详见 [S-workspace-credential-read](security-invariants/S-workspace-credential-read.md)）；本人直接操作允许读取（仍严格守路径穿越与符号链接边界）。
 - 用户交互终端原样继承本人登录环境（含 6 个 `NPM_CONFIG_*`/`PNPM_CONFIG_NPM_PATH` 与 `GIT_CONFIG_GLOBAL`/`SYSTEM` 的继承值），严禁 AI 或插件覆写这些变量。
 - MCP 与插件子进程配置环境变量按族禁设动态加载、脚本注入与主目录/配置目录重定向类变量（`LD_*`/`DYLD_*`/`NODE_OPTIONS`/`RUBYOPT`/`PERL5OPT` 及 `HOME`/`XDG_*` 等，详见 [S-36](security-invariants/S-36.md) 与 [S-53](security-invariants/S-53.md)）。
+- **沙箱命令读写范围与非 `PATH` 包缓存边界（C-06，[决定 99 ⑧](../../specs/post-anticorruption-roadmap/reference/decisions.md#decision-99)）**：受沙箱约束的命令全盘可读可执行（含主目录），但硬拦凭据禁区（含云 CLI `~/.aws`/gcloud/azure、GPG、Vault、Terraform 及 Git / Cargo 凭据；macOS 全盘按规则拒读，Linux 按路径遮蔽固定凭据位置并在工作区、临时目录与可写缓存内遮蔽按文件名识别的敏感文件）；写入严格限定于工作区、每条命令独立且用完即删的 `TMPDIR` 与已存在的声明包缓存（`horizontal/agent-host/src/adapters/command-caches.ts` 的 `commandCaches`），拒绝主目录及其上级、宿主 `storageRoot`、`hitsHardSensitive` 受保护路径、`.git` / `node_modules`，且**凡与 `PATH` 重叠、包含或位于其下的目录一律禁止可写**（防止沙箱命令植入本人在沙箱外执行的可执行文件；回归用例 `tests/sandbox-command-caches.test.ts`）。
 
 ## 2. 怎么跑
 

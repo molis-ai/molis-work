@@ -52,6 +52,7 @@ export interface DecisionOwner {
   permission?: ReviewPermission;
 }
 interface DecisionBoundary {
+  readonly submissionId?: string;
   beforeEffect?(): Promise<void>;
   /** A source can check that it still offers the pending decision when it is about to be saved. */
   beforeSave?(): Promise<void>;
@@ -649,6 +650,15 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
     if (!submission_id || !items.length || new Set(items.map(item => item.review_id)).size !== items.length) {
       throw agentErrors.answer_invalid("A submission needs a key and distinct review ids");
     }
+    // A batch is one round, even when its answers are a subset or one version has changed.
+    if (items.length > 1) {
+      const first = this.#rows.get(items[0]!.review_id)?.request;
+      if (!first?.run || items.some(item => {
+        const request = this.#rows.get(item.review_id)?.request;
+        return !request?.run || request.project_id !== first.project_id ||
+          request.run.session_id !== first.run!.session_id || request.run.run_id !== first.run!.run_id;
+      })) throw agentErrors.answer_invalid("All submitted reviews must belong to the same round");
+    }
     const inputs = items.map(({ review_id, version, decision, note, lifespan, remember }) =>
       ({ review_id, version, decision, actor_id, ...(note ? { note } : {}), ...(lifespan ? { lifespan } : {}), ...(remember ? { remember } : {}) }));
     const results = await this.#respondBatch(inputs, { kind: "person", actor_id }, boundary, submission_id);
@@ -669,7 +679,7 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
   isDeciding(reviewId: string): boolean { return this.#claims.get(reviewId)?.responding === true; }
 
   async #respond(input: AgentReviewDecisionInput, source: ReviewDecisionSource, boundary?: DecisionBoundary): Promise<AgentReviewReceipt> {
-    const [result] = await this.#respondBatch([input], source, boundary);
+    const [result] = await this.#respondBatch([input], source, boundary, boundary?.submissionId);
     if (result.status === "rejected") throw result.reason;
     if ("error" in result.value) throw result.value.error;
     return result.value.receipt;
@@ -934,6 +944,25 @@ export class AgentReviewQueue implements AgentReviewQueueApi {
 
   async decisions(reviewId: string): Promise<AgentReviewDecisions> {
     return (await this.#decisionProjection(reviewId))();
+  }
+
+  /** Consult the original decision, never a handler. Another submission or actor cannot certify a lost reply. */
+  async submitted(request: AgentReviewRequest, submissionId: string, actorId: string): Promise<AgentReviewReceipt | "not_saved" | undefined> {
+    if (!this.#decisionStore) return undefined;
+    const id = request.review_id, row = this.#rows.get(id);
+    if (row?.receipt.status === "pending") {
+      // A claim covers both an in-flight save and one whose outcome is still unknown. Absence
+      // is conclusive only for the same open proposal with no claim and no decision of any kind.
+      if (this.#claims.has(id) || row.receipt.decision_save_error || !isDeepStrictEqual(row.request.reference, request.reference)) return undefined;
+      const decision = await this.#decisionStore.read(request.reference);
+      return !decision && this.#rows.get(id) === row && row.receipt.status === "pending"
+        && !this.#claims.has(id) && !row.receipt.decision_save_error ? "not_saved" : undefined;
+    }
+    const saved = await this.#decisionStore.read(request.reference, submissionId);
+    if (saved?.record.source.kind !== "person" || saved.record.source.actor_id !== actorId) return undefined;
+    const current = this.#rows.get(request.review_id);
+    if (!current || !isDeepStrictEqual(current.request.reference, saved.record.reference) || current.receipt.status === "pending") return undefined;
+    return this.receipt(request.review_id) ?? undefined;
   }
 
   /** Reuse owner reads, then project all rows together against current queue, handler and installation facts. */

@@ -5,6 +5,7 @@ import { ObservationLayer, observationKeys, type ObservationEnvironment } from "
 import { createLazyFileSecretStore } from "@molis-ai/molis-work-storage";
 import { hostLog } from "./host-log.js";
 import { liveObservation } from "./observation-live.js";
+import { invalidateExecutorOffers } from "./assistant/assistant-executor.js";
 import { PRODUCT_VERSION } from "./product-version.js";
 
 /**
@@ -33,6 +34,7 @@ export interface GrantChange {
  */
 export function recordGrantChanges(home: string, by: GrantChangedBy, changes: readonly GrantChange[]): void {
   if (!changes.length) return;
+  invalidateExecutorOffers(home);
   // A command-line uninstall has no running Host layer: it still keeps the grant change, in the same store and with the same
   // record shape, so the person sees who took what back even when the Host was not running.
   const live = liveObservation(home);

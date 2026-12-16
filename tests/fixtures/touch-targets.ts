@@ -54,7 +54,7 @@ const KINDS: Record<string, string> = {
   "[data-assistant-composer] [data-composer-stop]": "stop",
   "[data-bar-you]": "account",
   "[data-work-state]": "work state",
-  "[data-dialog-open]": "open conversation",
+  "button[data-dialog-open]": "open conversation",
 };
 /** The parts of the Assistant's composer that exist only in some states; the base screens do not show them. */
 const LINE_KINDS = ["work chip clear", "strip chip", "composer more", "composer control", "delivery toggle", "stop"];
@@ -149,7 +149,7 @@ const POPOVER_CONTENTS: Array<[string, string, string, string[]]> = [
 /** Search exposes the tile's membership and open-beside actions on both pointer types. */
 const findOwnedPlugin = `(() => {
   const panel = document.querySelector("[data-plugin-panel]");
-  const tile = panel.querySelector("[data-plugin-tile]:not([hidden]):has([data-plugin-toggle]:enabled)");
+  const tile = panel.querySelector("[data-plugin-tile]:not([hidden]):has([data-plugin-toggle][data-state=added]:enabled)");
   const input = panel.querySelector("[data-plugin-find]");
   input.value = tile.querySelector(".plugin-rail-item > span").textContent.trim();
   input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -257,10 +257,10 @@ const STRIP_MENUS = `(async () => {
   };
   const out = {};
   document.querySelector(".tab-add-button").click(); await wait(300);
-  // 07-S2: ＋ has a menu of its own that only opens plugins; the project home is the Dock's, not one of its rows.
+  // 07-S2: ＋ has a menu of its own that only opens plugins; the project home has its own fixed tab.
   out["the open-plugin menu"] = read(plus, ["[data-tab-menu-action^=open-]", "input"]); await close();
   document.querySelector("[data-layout-open]").click(); await wait(300);
-  out["the layout menu"] = read(layout, ["[data-layout-split=right]", "[data-layout-action=equal]"]); await close();
+  out["the layout menu"] = read(layout, ["[data-layout-split=right]", "[data-layout-split=bottom]"]); await close();
   document.querySelector("[data-tab-id] .tab-item-trigger").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true })); await wait(300);
   out["a tab's menu"] = read(tabMenu, ["[data-tab-menu-action=pin]", "[data-tab-menu-action=new-group]", "[data-tab-menu-action=close]"]);
   tabMenu.querySelector("[data-tab-menu-action=new-group]")?.click(); await wait(300); await close();
@@ -273,7 +273,7 @@ const STRIP_MENUS = `(async () => {
 type PanelHeader = { shown: boolean; height: number; title: number; whole: boolean; controls: Array<{ label: string; w: number; h: number; inside: boolean }> };
 const PANEL_HEADER = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  document.querySelector("[data-dialog-open]")?.click(); await wait(800);
+  document.querySelector("button[data-dialog-open]")?.click(); await wait(800);
   const panel = document.querySelector("[data-assistant-panel]"), bar = panel.querySelector("[data-assistant-head]"), box = panel.getBoundingClientRect();
   const controls = [...bar.querySelectorAll(".assistant-head-actions > button")].filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })).map(el => {
     const at = el.getBoundingClientRect(), b = at;
@@ -329,7 +329,7 @@ const PANEL_HOST_CONTROLS = assistantTextHtml('[link](https://example.test) 「�
   options: [{ value: 'one', label: '继续整理' }], allows_free_text: true }, text => text);
 const PANEL_BODY = `(async () => {
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  document.querySelector("[data-dialog-open]")?.click(); await wait(800);
+  document.querySelector("button[data-dialog-open]")?.click(); await wait(800);
   const panel = document.querySelector("[data-assistant-panel]");
   const sizes = (root) => [...root.querySelectorAll("button, summary, a[href], input, select, textarea, [role=tab]")]
     .filter(el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && !el.closest("[data-test-made]"))
@@ -427,7 +427,7 @@ async function assertHomeToolsReachable(browser: Browser, width: number): Promis
     const overflow = tools.some(tool => tool.hasAttribute('data-tucked'));
     if (overflow) { more.click(); await frame(); }
     const strip = document.querySelector('.side-tools-menu:popover-open');
-    const rows = [...(strip?.querySelectorAll('[role=menuitemcheckbox]') || [])];
+    const rows = [...(strip?.querySelectorAll('button') || [])];
     const nodes = tools.map(tool => tool.hasAttribute('data-tucked')
       ? rows.find(row => row.textContent.trim() === tool.ariaLabel) : tool);
     const stayed = () => tools.every((tool,i) => tool.getAttribute("aria-pressed") === before[i]);
@@ -623,7 +623,7 @@ function windowsOf(browser: Browser, scheme: "light" | "dark", touch: boolean) {
     await evaluate(`(async () => { document.querySelector("[data-bar-menu=plugins]").click(); await new Promise(resolve => setTimeout(resolve, 400)); })()`);
     await evaluate(findOwnedPlugin);
     const out: Record<string, SwitcherOps | null> = {};
-    for (const [kind, selector] of [["a plugin the project has", "[data-plugin-tile]:not([hidden]):has([data-plugin-toggle]:enabled)"]] as const) {
+    for (const [kind, selector] of [["a plugin the project has", "[data-plugin-tile]:not([hidden]):has([data-plugin-toggle][data-state=added]:enabled)"]] as const) {
       const point = await evaluate<{ x: number; y: number } | null>(`(() => {
         const tile = document.querySelector(${JSON.stringify("[data-plugin-panel] " + selector)}); if (!tile) return null;
         tile.scrollIntoView({ block: "center", behavior: "instant" });

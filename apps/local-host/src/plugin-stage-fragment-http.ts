@@ -94,6 +94,7 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "此项目不再显示该插件");
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
     if (!owner.view.render) {
+      response.setHeader("x-content-type-options", "nosniff");
       response.setHeader("content-language", htmlLang());
       sendLocalWebJson(response, 200, { producer: owner.producer, page: { data, request: input, object: target.object, context } });
       return true;

@@ -114,11 +114,12 @@ export function bindEvents(
     if (directoryOpen && page.desktopDirectoryPanels.length) {
       if (directoryOpen.tagName === "A" && (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button === 1)) return;
       event.preventDefault();
-      // Settings opened from the bar show their sections on a phone, as a plugin with a list does when switched to.
-      if (directoryOpen.closest<HTMLElement>("[data-bar-panel], .mw-account-popover") && matchMedia("(max-width: 760px)").matches) page.editing.setMobileView("tree");
       const nextDirectory = directoryOpen.dataset.directoryOpen || "root";
       page.navigation.setDesktopDirectory(nextDirectory, true, true, directoryOpen);
       if (nextDirectory === "settings" || nextDirectory === "project-settings") page.tabWorkspace?.setExclusive(nextDirectory);
+      // Settings already stand in the margin when there is room. Otherwise open their list over the page.
+      if (page.workspace.dataset.directory === "closed" && directoryOpen.closest("[data-bar-panel], .mw-account-popover"))
+        page.immersiveNavigation?.showDirectory();
       return;
     }
     if ((target as HTMLElement).closest<HTMLElement>("[data-directory-back]") && page.desktopDirectoryPanels.length) {

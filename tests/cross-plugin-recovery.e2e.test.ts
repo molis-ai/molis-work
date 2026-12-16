@@ -28,10 +28,14 @@ test('Characters still lists the person\'s drafts in a Home that keeps the remov
   t.after(() => installs.db.close());
   const repository = new SqlitePluginRuntimeRepository(installs.db);
   repository.save(left);
+  // Above the phone breakpoint, but too narrow for settings and the section list side by side.
+  await b.setViewport(780, 493);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${b.projectId}/` }, b.sessionId));
   // Characters' page is Settings › 角色 (specs/archive/page-interaction-flow), now a section of the Host's own settings.
   await b.click('#mw-account-menu [data-directory-open="settings"]');
+  assert.equal(await b.evaluate("document.querySelector('[data-workspace]').dataset.directory"), 'over');
   await b.click('[data-directory-panel=settings] [data-settings-section="characters"]');
+  assert.equal(await b.evaluate("document.querySelector('[data-plugin-stage]').inert"), false);
   // The first read of the person's roles opens the personal space (role actions are project actions): allow for its cold start.
   await b.waitFor(`document.querySelector('[data-characters] [data-character-id="${draft.character_id}"]')?.textContent.includes('升级前的角色草稿')`, 60_000);
   assert.deepEqual(repository.get(left.install_id), left, 'the left-behind record is neither started nor rewritten');

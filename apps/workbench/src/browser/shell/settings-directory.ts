@@ -384,7 +384,7 @@ export const createSettingsDirectory = (host: DirectoryHost) => {
       if (!button) return;
       event.preventDefault();
       void loadSection(button.dataset.settingsSection || options.preset);
-      if (matchMedia("(max-width: 600px)").matches) hideDirectory?.();
+      hideDirectory?.();
     });
     const replaceRoot = (before: HTMLElement, after: HTMLElement) => {
       const section = before.dataset.settingsPanel;

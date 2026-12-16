@@ -53,12 +53,15 @@ export const createImmersiveNavigation = (host: ImmersiveHost) => {
     );
   /** The page in front, or what its directory is, changed: the entries that lead there say so. */
   const sync = () => {
-    const shown = inSettings() ? treePane.dataset.desktopDirectory : host.canonicalSurface(host.getSurface());
+    const settings = inSettings();
+    const shown = settings ? treePane.dataset.desktopDirectory : host.canonicalSurface(host.getSurface());
     for (const entry of entries()) {
       if ((entry.dataset.workSurfaceOpen || entry.dataset.directoryOpen) === shown) entry.setAttribute("aria-current", "page");
       else entry.removeAttribute("aria-current");
     }
-    list.hidden = inSettings();
+    // Closing the settings cover also puts away its floating list.
+    if (list.hidden && !settings) setMobileView("document");
+    list.hidden = settings;
     place();
   };
   const hideDirectory = () => {

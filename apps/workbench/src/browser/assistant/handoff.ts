@@ -1,0 +1,101 @@
+import { requiredHandoffFact, type AssistantHandoffFact, type AssistantHandoffPreview } from "@molis-ai/molis-work-contracts/services/assistant";
+import { el } from "./stage.js";
+import type { Api, Put, ReadText, View } from "./types.js";
+
+// Prologue DEFAULT_WORKING_WINDOW.triggerRatio, the point where compaction may start.
+const HANDOFF_WINDOW = 0.75;
+
+export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
+  switchTo: (id: string | null) => Promise<void>, error: (cause: unknown) => void) {
+  const names = {
+    request: say("workbench.handoff.request"), goal: say("workbench.handoff.goal"), decision: say("workbench.handoff.decision"),
+    file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
+    approval: say("workbench.handoff.approval"), unknown: say("workbench.handoff.unknown"),
+  };
+  const line = (fact: AssistantHandoffFact) => {
+    const text = el("span", "assistant-handoff-text");
+    text.append(el("small", "", names[fact.kind]), document.createTextNode(fact.text));
+    return text;
+  };
+  const carried = el("details", "assistant-handoff-carried"), end = el("div", "assistant-handoff-end");
+  const open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("workbench.handoff.open"));
+  const reason = el("span", "", say("workbench.handoff.full"));
+  const box = el("section", "assistant-handoff");
+  box.setAttribute("aria-label", say("workbench.handoff.pick"));
+  let id: string | undefined, active = false, project: string | undefined, stamp = "";
+  const place = () => {
+    const split = active && panel.dataset.layout === "split";
+    side.toggleAttribute("data-handoff", split);
+    open.hidden = reason.hidden = active;
+    if (!active) { box.remove(); reason.hidden = !end.hasAttribute("data-full"); return; }
+    const target = split ? side : end;
+    if (box.parentElement !== target) target.append(box);
+  };
+  new MutationObserver(place).observe(panel, { attributes: true, attributeFilter: ["data-layout"] });
+  const close = () => { active = false; place(); open.focus({ preventScroll: true }); };
+  open.onclick = async () => {
+    const source = id;
+    if (!source || !project || open.disabled) return;
+    const route = "/projects/" + encodeURIComponent(project) + "/api/assistant/works/" + encodeURIComponent(source) + "/handoff";
+    open.disabled = true;
+    try {
+      const preview = await api<AssistantHandoffPreview>("", "GET", undefined, route);
+      if (source !== id) return;
+      const fixed = el("div", "assistant-handoff-fixed"), rows = el("div", "assistant-handoff-rows");
+      const omit = new Set<number>();
+      preview.facts.forEach((fact, index) => {
+        if (requiredHandoffFact(fact)) { fixed.append(line(fact)); return; }
+        const label = el("label", "mw-check-row"), check = el("input", "mw-check");
+        check.type = "checkbox"; check.checked = true;
+        check.onchange = () => { if (check.checked) omit.delete(index); else omit.add(index); };
+        label.append(check, line(fact)); rows.append(label);
+      });
+      const stay = el("button", "mw-btn mw-btn--ghost", say("workbench.handoff.stay"));
+      const start = el("button", "mw-btn mw-btn--primary", say("workbench.handoff.start"));
+      stay.onclick = close; start.disabled = preview.busy;
+      start.onclick = async () => {
+        stay.disabled = start.disabled = true;
+        try {
+          const next = await api<{ work_id: string }>("", "POST", { revision: preview.revision, omit: [...omit].sort((a,b) => a-b) }, route);
+          if (source === id) { active = false; place(); await switchTo(next.work_id); }
+        } catch (cause) { if (source === id) { close(); error(cause); } }
+        finally { stay.disabled = start.disabled = false; }
+      };
+      const actions = el("div", "assistant-folder-actions");
+      actions.append(stay, start);
+      box.replaceChildren(el("strong", "", say("workbench.handoff.pick")));
+      if (fixed.childElementCount) { fixed.prepend(el("small", "", say("workbench.handoff.kept"))); box.append(fixed); }
+      box.append(rows);
+      if (preview.busy) box.append(el("p", "", say("workbench.handoff.busy")));
+      box.append(actions);
+      active = true; place();
+      (box.querySelector("input") ?? stay).focus({ preventScroll: true });
+      if (box.parentElement === end) box.scrollIntoView({ block: "nearest" });
+    } catch (cause) { if (source === id) error(cause); }
+    finally { open.disabled = false; }
+  };
+  end.append(reason, open);
+  return {
+    before(view: View | null, put: Put) {
+      if (view?.work.work_id !== id) {
+        active = false; id = view?.work.work_id; project = view?.work.scope.project_id; stamp = ""; place();
+      }
+      if (!view?.handoff?.length) { carried.remove(); return; }
+      if (stamp !== id) {
+        carried.open = !view.rounds.length;
+        carried.replaceChildren(el("summary", "", say("workbench.handoff.brought")), ...view.handoff.map(line));
+        stamp = view.work.work_id;
+      }
+      put(carried);
+    },
+    after(view: View | null, put: Put) {
+      const work = view?.work, last = view?.rounds.at(-1);
+      if (!work?.session_id || work.archived || work.executor.kind !== "assistant" || work.reply_target || work.delegated_by || !last) {
+        active = false; place(); end.remove(); return;
+      }
+      const used = last.usage?.context, size = last.model?.window_tokens;
+      end.toggleAttribute("data-full", !!size && !!used && used.coverage !== "unknown" && used.tokens >= size * HANDOFF_WINDOW);
+      place(); put(end);
+    },
+  };
+}

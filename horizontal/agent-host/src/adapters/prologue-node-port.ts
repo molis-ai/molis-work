@@ -296,6 +296,16 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   return {
     lifecycle: {
+      async handoff(ref, key, title) {
+        const { index } = await open(ref);
+        // The SDK owns the chain and the quiescence check. No previous task board is a clean handoff fact.
+        const { sessionSuccessor: next } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key, boards: [] });
+        const saved = await deps.index.read(next.id);
+        if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed");
+        if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [] });
+        deps.state.sessions.set(next.id, next);
+        return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id };
+      },
       async readOwner(ref) {
         if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)
           throw agentErrors.session_unknown("原会话引用不属于当前运行时");

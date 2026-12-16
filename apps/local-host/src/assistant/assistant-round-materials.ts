@@ -156,6 +156,10 @@ export class AssistantRoundMaterials {
       previous_images: pictured, knowledge: knowledgeFact(this.ports, project, offered) };
     const situationMaterial = planTextMaterial({ material_id: "situation", title: "Current round", text: JSON.stringify(situation) }, budgets.untrustedChars);
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
+    if (work.handoff && !this.store.rounds(work.work_id).length) {
+      dynamic.push(planTextMaterial({ material_id: "handoff", title: "Selected conversation facts",
+        text: JSON.stringify(work.handoff.facts) }, budgets.untrustedChars));
+    }
     const setup = this.ports.setupMaterial?.(work, offered, previousWaitWithdrawn);
     if (setup) dynamic.push(setup);
     if (work.work_item_id && this.ports.scopeActions) {

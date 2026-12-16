@@ -46,6 +46,7 @@ interface Options {
   paintAim: (sync?: boolean) => void;
   paintList: () => void;
   info: ReturnType<typeof createInfo>;
+  handoff: ReturnType<typeof import("./handoff.js").createHandoff>;
   conversation: ReturnType<typeof createConversation>;
   thread: HTMLElement;
   session: Session;
@@ -55,7 +56,7 @@ interface Options {
 export function createRender({
   panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
   showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
-  info, conversation, thread, session, heading,
+  info, conversation, thread, session, heading, handoff,
 }: Options) {
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
@@ -109,6 +110,7 @@ export function createRender({
     const put = placer(thread);
     heading.eventSurface();
     if (empty) put(empty);
+    handoff.before(work && session.view, put);
     let earlier = thread.querySelector<HTMLButtonElement>("[data-earlier-rounds]");
     if (work && session.view!.earlier_rounds) {
       if (!earlier) {
@@ -168,6 +170,7 @@ export function createRender({
       conversation.renderReview(card, work!, review);
       put(card);
     });
+    handoff.after(work && session.view, put);
     thread.querySelector<HTMLElement>(":scope > .assistant-problem")?.remove();
     const shown = session.problem || (work && session.view!.problem) || null;
     if (shown) {

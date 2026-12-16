@@ -13,7 +13,7 @@ import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding
 /** Assistant owns the business decision; only its own SDK Session follows that decision. */
 export async function changeAssistantSessionLifecycle(store: AssistantStore, ports: AssistantServicePorts, actorId: string,
   reads: AssistantWorkReads, followUps: AssistantFollowUps<StoredWork>, starting: ReadonlyMap<string, string>, work: StoredWork,
-  group: readonly StoredWork[], archived: boolean, caller?: AgentActionReviewControl): Promise<StoredWork> {
+  group: readonly StoredWork[], archived: boolean, caller?: AgentActionReviewControl, transfer?: import("./assistant-handoff.js").SessionTransfer): Promise<StoredWork> {
   let expected = work;
   const workId = work.work_id;
   const host = group.some(member => member.session_id || member.executor.kind === "plugin" && member.executor.session_id)
@@ -33,6 +33,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   if (states.some(assistantStateUnknown)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再归档");
   // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
   if (states.some(assistantUnderWay)) throw assistantErrors.state("这项工作还有一轮暂停着或在等处理，先处理它再归档");
+  if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", undefined, { key: "workbench.handoff.closed" });
   let sessionArchived = false;
   if (adapter) {
     if (!lifecycle || !adapter.withEffect) throw assistantErrors.unsupported("运行时未接通会话归档与恢复，业务状态未改变");
@@ -46,6 +47,7 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("原工作仍在归档，请稍后重试");
   try {
+    if (transfer && archived && adapter) await transfer(adapter, control);
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,

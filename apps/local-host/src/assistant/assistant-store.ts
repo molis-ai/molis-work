@@ -38,6 +38,7 @@ export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
+  handoff?: { source: string; session_id: string; key: string; facts: import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffFact[] };
   actor_id: string;
   thread_round?: AssistantThreadRound;
   /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
@@ -279,7 +280,12 @@ export class AssistantStore {
     attentionChanged(null);
   }
 
-  create(input: { actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+  successor(actorId: string, source: string): StoredWork | undefined {
+    const row = this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND json_extract(body,'$.handoff.source')=?").get(actorId, source);
+    return row && readStoredWork(row.body);
+  }
+
+  create(input: { handoff?: StoredWork["handoff"]; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("工作分区与项目引用不一致");
@@ -287,7 +293,7 @@ export class AssistantStore {
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       ...(input.report ? { report: structuredClone(input.report) } : {}),
       executor: input.executor ?? { kind: "assistant" },
-      session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
+      session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}) };
     this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,body) VALUES (?,?,?,?,0,?)")

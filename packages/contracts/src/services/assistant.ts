@@ -451,7 +451,15 @@ export interface AssistantRelatedWork {
   updated_at: string;
 }
 
+export type AssistantHandoffFact = { kind: "request" | "goal" | "decision" | "file" | "todo" | "correction" | "approval" | "unknown"; text: string };
+export function requiredHandoffFact({ kind }: AssistantHandoffFact) {
+  return kind === "correction" || kind === "approval" || kind === "unknown";
+}
+export interface AssistantHandoffPreview { revision: string; facts: AssistantHandoffFact[]; busy: boolean }
+export interface AssistantHandoffChoice { revision: string; omit: number[] }
+
 export interface AssistantWorkView {
+  handoff?: AssistantHandoffFact[];
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };
   work: AssistantWork;

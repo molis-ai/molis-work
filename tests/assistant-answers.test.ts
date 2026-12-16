@@ -1,3 +1,5 @@
+import { handoffFacts, selectHandoff } from "../apps/local-host/dist/assistant/assistant-handoff.js";
+import type { AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { holdRoundFolder } from "../apps/local-host/dist/assistant/assistant-round-start.js";
 import { ASSISTANT_INSTALL_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
@@ -498,7 +500,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   }
 });
 
-test("a person brings a project folder by Send or by answering ask-user, for that round alone", { timeout: 60_000 }, async t => {
+async function assistantJourney(t: import("node:test").TestContext, script: Array<() => Response>) {
   const home = await realpath(await mkdtemp(join(tmpdir(), "molis-folder-")));
   const root = join(home, "Venue");
   await mkdir(root);
@@ -506,10 +508,6 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
   const project = { project_id: "board", storage_key: "memory:project" };
   const requests: any[] = [];
-  const read = () => reply({ name: "read", input: { path: "seats.txt" } });
-  const done = () => reply(undefined, "已核对。");
-  const script = [read, done, done, () => reply({ name: "ask-user", input: { why: "需要核对座位", questions: [
-    { id: "project-folder", type: "text", required: false, prompt: "从哪个文件夹读取？" }] } }), done, read, done];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
     requests.push(body);
@@ -521,6 +519,21 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
   host.register(adapter);
   const store = new AssistantStore(new DatabaseSync(":memory:"));
   const service = new AssistantService(store, { personalSpace, pages: async () => ["home"], host: async () => host, authority: async work => assistantRoundActions(local, work, () => new Set()), projectTitle: async () => "项目" }, "web-user");
+  const completed = (id: string) => until(async () => {
+    const view = await service.read(id);
+    if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
+    return view.work.state === "completed" ? view : undefined;
+  }, "completion");
+  t.after(async () => { service.close(); service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); });
+  return { service, root, project, requests, completed };
+}
+
+test("a person brings a project folder by Send or by answering ask-user, for that round alone", { timeout: 60_000 }, async t => {
+  const read = () => reply({ name: "read", input: { path: "seats.txt" } });
+  const done = () => reply(undefined, "已核对。");
+  const script = [read, done, done, () => reply({ name: "ask-user", input: { why: "需要核对座位", questions: [
+    { id: "project-folder", type: "text", required: false, prompt: "从哪个文件夹读取？" }] } }), done, read, done];
+  const { service, root, project, requests, completed } = await assistantJourney(t, script);
   const caller = { project_ref: project, holdFolder: (partition: string, id: string) => holdRoundFolder(p => p === project.project_id ?
     [{ workspace_id: "venue", name: "Venue", access: "read", canonical_path: root }] : [], partition, id) };
   const text = "核对  场次 🟢";
@@ -528,36 +541,74 @@ test("a person brings a project folder by Send or by answering ask-user, for tha
     return service.send({ text, request_id, workspace_id }, { ...caller, original_input: {
       input_id: request_id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID } });
   }
-  const completed = (id: string) => until(async () => {
-    const view = await service.read(id);
-    if (view.work.state === "failed") throw new Error(JSON.stringify(view.problem ?? view.rounds.at(-1)?.stop_reason));
-    return view.work.state === "completed" ? view : undefined;
-  }, "completion");
-  try {
-    await assert.rejects(send("req-folder-1", "other-project"), { code: "assistant.scope" });
-    await assert.rejects(service.send({ text, workspace_id: "venue", request_id: "req-folder-page", written_by: "page" }, caller), { code: "assistant.scope" });
-    assert.equal(requests.length, 0);
-    const sent = await send("req-folder-2", "venue"), id = sent.work.work_id;
-    const first = await completed(id);
-    assert.equal(first.rounds[0]?.folder?.access, "read");
-    assert.ok(JSON.stringify(requests[1].messages).includes("available-seat-83"));
-    await service.send({ work_id: id, text: "下一轮", request_id: "req-folder-3" }, caller);
-    const next = await completed(id);
-    assert.equal(next.rounds.at(-1)?.folder, undefined);
-    assert.equal(requests[2].tools.some((tool: { name: string }) => tool.name === "read"), false);
-    const ask = await service.send({ text, request_id: "req-folder-4" }, caller);
-    const round = await until(async () => {
-      const view = await service.read(ask.work.work_id);
-      if (view.work.state === "completed" || view.work.state === "failed") throw new Error("Folder question was not accepted by the runtime");
-      return view.work.state === "waiting-input" ? view.rounds[0] : undefined;
-    }, "folder question");
-    const [question] = round.awaiting_input;
-    const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
-    await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
-    await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
-    const result = await completed(ask.work.work_id);
-    assert.equal(result.rounds.at(-1)?.folder?.name, "Venue");
-    assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
-    await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
-  } finally { service.continuations.close(); await adapter.close(); await local.close(); await rm(home, { recursive: true, force: true }); }
+  await assert.rejects(send("req-folder-1", "other-project"), { code: "assistant.scope" });
+  await assert.rejects(service.send({ text, workspace_id: "venue", request_id: "req-folder-page", written_by: "page" }, caller), { code: "assistant.scope" });
+  assert.equal(requests.length, 0);
+  const sent = await send("req-folder-2", "venue"), id = sent.work.work_id;
+  const first = await completed(id);
+  assert.equal(first.rounds[0]?.folder?.access, "read");
+  assert.ok(JSON.stringify(requests[1].messages).includes("available-seat-83"));
+  await service.send({ work_id: id, text: "下一轮", request_id: "req-folder-3" }, caller);
+  const next = await completed(id);
+  assert.equal(next.rounds.at(-1)?.folder, undefined);
+  assert.equal(requests[2].tools.some((tool: { name: string }) => tool.name === "read"), false);
+  const ask = await service.send({ text, request_id: "req-folder-4" }, caller);
+  const round = await until(async () => {
+    const view = await service.read(ask.work.work_id);
+    if (view.work.state === "completed" || view.work.state === "failed") throw new Error("Folder question was not accepted by the runtime");
+    return view.work.state === "waiting-input" ? view.rounds[0] : undefined;
+  }, "folder question");
+  const [question] = round.awaiting_input;
+  const answer = { run_id: round.run_id, pending_id: question!.pending_id, pending_revision: question!.pending_revision };
+  await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "unlinked" }, caller), { code: "assistant.scope" });
+  await service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller);
+  const result = await completed(ask.work.work_id);
+  assert.equal(result.rounds.at(-1)?.folder?.name, "Venue");
+  assert.ok(JSON.stringify(requests[6].messages).includes("available-seat-83"));
+  await assert.rejects(service.outcomes.answer(ask.work.work_id, { ...answer, workspace_id: "venue" }, caller), { code: "assistant.stale" });
+});
+
+test("the SDK successor starts with just the selected facts, and replay opens that same conversation", { timeout: 60_000 }, async t => {
+  const { service, project, requests, completed } = await assistantJourney(t, [() => reply(undefined, "obsolete-plan-31")]);
+  const caller = { project_ref: project };
+  const original = "核对  场次 🟢";
+  const source = (await service.send({ text: original, request_id: "handoff-source" }, caller)).work.work_id;
+  await completed(source);
+  const prior = await service.handoff.preview(source, project.project_id);
+  await service.send({ work_id: source, text: "skip-me-52", request_id: "handoff-next" }, caller);
+  const old = await completed(source);
+  const control = { beforeEffect() {}, assertCurrent() {} };
+  await assert.rejects(service.handoff.start(source, project.project_id, { revision: prior.revision, omit: [] }, control), { code: "assistant.stale" });
+  const preview = await service.handoff.preview(source, project.project_id);
+  const choice = { revision: preview.revision, omit: [preview.facts.findIndex(f => f.text === "skip-me-52")] };
+  const next = await service.handoff.start(source, project.project_id, choice, control);
+  assert.deepEqual(await service.handoff.start(source, project.project_id, choice, control), next);
+  const fresh = await service.read(next.work_id);
+  assert.notEqual(fresh.work.session_id, old.work.session_id);
+  assert.deepEqual(fresh.handoff, [{ kind: "request", text: original }]);
+  assert.equal((await service.read(source)).work.archived, true);
+  await service.send({ work_id: next.work_id, text: "继续。", request_id: "handoff-continue" }, caller);
+  await completed(next.work_id);
+  const request = JSON.stringify(requests.at(-1));
+  assert.ok(request.includes(original));
+  assert.ok(!request.includes("skip-me-52"));
+  assert.ok(!request.includes("obsolete-plan-31"));
+});
+
+test("handoff facts keep corrections and unresolved actions even if the caller tries to drop them", () => {
+  const view = {
+    rounds: [{ run_id: "one", text: "Check the programme", turns: [
+      { text: "Use Sunday", steer: { about: "a", source: "person", state: "read" } },
+      { text: "Only check, no edits", steer: { about: "b", source: "person", state: "applied" } },
+    ], activity: [{ verb: "file-change", state: "completed", target: "entry.md" }], steps: [{ text: "Edit the guide", state: "pending" }] },
+    { run_id: "two", turns: [], activity: [{ verb: "ask", state: "completed", answer: "East gate" }],
+      steps: [{ text: "Replace the guide", state: "abandoned" }, { text: "Check English", state: "pending" }] }],
+    reviews: [{ summary: "Send reminder" }], unsettled: [{ state: "pending", title: "Venue mail" }], cards: [],
+  } as unknown as AssistantWorkView;
+  const facts = handoffFacts(view, new Set(["one"]));
+  const preview = { revision: "test", busy: true, facts };
+  assert.deepEqual(facts.map(row => row.text), ["Only check, no edits", "Check the programme", "entry.md", "East gate", "Send reminder", "Venue mail", "Check English"]);
+  for (const index of [0, 4, 5]) assert.throws(() => selectHandoff(preview, { revision: "test", omit: [index] }), { code: "assistant.invalid" });
+  assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [1, 2, 3, 6] }).map(f => f.kind), ["correction", "approval", "unknown"]);
+  assert.deepEqual(selectHandoff(preview, { revision: "test", omit: [] }), facts);
 });

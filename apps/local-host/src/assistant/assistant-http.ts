@@ -432,6 +432,11 @@ export const assistantPanelActions = {
   askEachStep: panel("works.ask_each_step", "local_write", "设定每步先问我", ofWork,
     async (entry, input) => { await of(entry).service.continuations.stepGate.set(input.work_id, input.body.on); return of(entry).service.read(input.work_id); }),
   results: panel("works.results", "local_write", "交回页面里的结果", ofWork, (entry, input) => of(entry).service.outcomes.receiveResult(input.work_id, input.body)),
+  handoff: panel("works.handoff", "local_write", "在新对话继续", ofWork, async (entry, input, caller) => {
+    if (entry.page) throw assistantErrors.scope("Only the workbench can start a handoff");
+    return of(entry).service.handoff.start(input.work_id, (await pagePartition(entry)).project_id,
+      pageBody<import("@molis-ai/molis-work-contracts/services/assistant").AssistantHandoffChoice>(input.body), assistantPermissionCaller(caller));
+  }),
   handover: panel("works.handover", "local_write", "转交给执行方", ofWork, (entry, input, caller) => of(entry).service.dispatcher.handover(input.work_id,
     { to: pageBody<Pick<AssistantHandover, "to">>(input.body).to, ...(typeof input.body.mode === "string" ? { mode: input.body.mode } : {}) }, assistantPermissionCaller(caller, entry.page))),
   recovery: panel("works.recovery", "local_write", "关闭中断的一轮", ofWork, async (entry, input): Promise<object> => typeof input.body.run_id === "string"
@@ -495,7 +500,7 @@ async function panelWrite(parts: readonly string[], body: Readonly<Record<string
   const work_id = parts[1];
   if (parts.length === 3) {
     const own = named<Panel<typeof ofWork>>({ control: a.control, draft: a.draft, rename: a.rename, mode: a.mode, "take-back": a.takeBack, "ask-each-step": a.askEachStep,
-      results: a.results, handover: a.handover, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
+      results: a.results, handoff: a.handoff, handover: a.handover, recovery: a.recovery, archive: a.archive, answer: a.answer, "resume-answer": a.resumeAnswer, "question-draft": a.questionDraft }, parts[2]);
     return own && run(own.definition, { work_id, body });
   }
   if (parts.length === 7 && parts[2] === "sdk-subtasks" && parts[5] === "reviews") return run(a.subtaskReview.definition, { work_id, parent_run_id: parts[3]!, child_id: parts[4]!, item: parts[6]!, body });
@@ -670,6 +675,10 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
       if (parts[0] !== "works" || !parts[1]) return null;
       const workId = parts[1];
       if (method === "GET" && parts.length === 2) return { status: 200, body: await service.read(workId) };
+      if (method === "GET" && parts.length === 3 && parts[2] === "handoff") {
+        if (pluginPageRequest(request)) throw assistantErrors.scope("Only the workbench can preview a handoff");
+        return { status: 200, body: await service.handoff.preview(workId, (await service.partitionOf(ports.projectRef)).project_id) };
+      }
       if (method === "GET" && parts.length === 3 && parts[2] === "objects") {
         const size = url.searchParams.get("page_size");
         return { status: 200, body: await service.objects(workId, { cursor: url.searchParams.get("cursor"), ...(size === null ? {} : { page_size: Number(size) }) }) };

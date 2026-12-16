@@ -904,13 +904,31 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   ${ASSIST} .assistant-field-code .assistant-code { margin: 0; }
   ${ASSIST} .assistant-problem .assistant-card-kicker { margin-bottom: -2px; }
   /* What a message carried: chips with their kind; an object opens where it lives. */
+  ${ASSIST} .assistant-side[data-handoff] > :not(.assistant-handoff) { display: none; }
+  ${ASSIST} .assistant-handoff-end { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; color: var(--muted); font-size: 12px; }
+  ${ASSIST} :is(.assistant-handoff, .assistant-handoff-carried) { width: 100%; min-width: 0; padding: 14px; border-radius: 12px; background: var(--wash); font-size: 13px; color: var(--ink); line-height: 1.55; }
+  ${ASSIST} .assistant-side > .assistant-handoff { overflow-y: auto; overscroll-behavior: contain; background: transparent; }
+  ${ASSIST} .assistant-handoff-fixed { display: grid; gap: 6px; margin: 12px 0; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+  ${ASSIST} .assistant-handoff-rows { margin: 12px 0; }
+  ${ASSIST} .assistant-handoff-rows label { display: flex; align-items: baseline; gap: 8px; min-height: 36px; padding-block: 6px; cursor: pointer; }
+  ${ASSIST} .assistant-handoff-rows label:has(:not(:checked).mw-check) { color: var(--muted); }
+  ${ASSIST} .assistant-handoff-text { display: block; white-space: pre-wrap; overflow-wrap: anywhere; }
+  ${ASSIST} .assistant-handoff-text small { color: var(--muted); margin-inline-end: 8px; font-size: 12px; }
+  ${ASSIST} .assistant-handoff-carried summary { cursor: pointer; font-weight: 600; }
+  ${ASSIST} .assistant-handoff-carried .assistant-handoff-text { margin-top: 6px; }
+  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-handoff-rows label { min-height: 44px; }
   ${ASSIST} .assistant-folder-form, ${ASSIST} .assistant-folder-list { display: grid; gap: 8px; min-width: 0; }
-  ${ASSIST} .assistant-folder-list label { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
+  /* Show a few rows without pushing the question or its actions out of a phone-sized conversation. */
+  ${ASSIST} .assistant-folder-list { max-height: min(180px, 24dvh); overflow-y: auto; overscroll-behavior: contain; gap: 2px; }
+  ${ASSIST} .assistant-folder-list input { flex: none; }
+  ${ASSIST} .assistant-folder-form { align-self: stretch; }
+  ${ASSIST} .assistant-panel[data-layout="drawer"] .assistant-handoff-end:has(.assistant-handoff) { padding-bottom: 24px; }
+  ${ASSIST} .assistant-folder-list label { display: flex; min-height: 40px; gap: 8px; align-items: center; padding: 6px 8px; border-radius: 8px; cursor: pointer; }
   ${ASSIST} .assistant-folder-list label:has(:checked) { background: var(--nav-active); }
   ${ASSIST} .assistant-folder-list label:has(:disabled) { color: var(--muted); cursor: default; }
   ${ASSIST} .assistant-folder-list span { flex: 1; overflow-wrap: anywhere; }
   ${ASSIST} .assistant-folder-list small, ${ASSIST} .assistant-folder-receipt { color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
-  ${ASSIST} .assistant-folder-actions { display: flex; gap: 8px; justify-content: flex-end; }
+  ${ASSIST} .assistant-folder-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
   ${ASSIST} .assistant-attachments { align-self: flex-end; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 85%; margin-top: -4px; }
   ${ASSIST} .assistant-attachment { display: inline-flex; align-items: center; gap: 5px; max-width: 220px; height: 24px; padding: 0 8px; border: 0; border-radius: 7px; background: var(--wash); color: var(--ink-soft); font: inherit; font-size: 11px; }
   ${ASSIST} button.assistant-attachment { cursor: pointer; transition: background-color var(--dur-hover) var(--ease-quint); }

@@ -1,0 +1,123 @@
+import { createHash } from "node:crypto";
+import { assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
+  type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { readWorkbenchText } from "../ui-error-words.js";
+import { assistantErrors } from "./assistant-errors.js";
+import type { AssistantService } from "./assistant-service.js";
+import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import { sessionRef, workPartition } from "./assistant-service-shared.js";
+
+const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
+const changed = () => assistantErrors.stale("Review the latest handoff facts", undefined, { key: "workbench.handoff.changed" });
+const busy = () => assistantErrors.busy("The source session has not settled", undefined, { key: "workbench.handoff.busy" });
+
+/** Use only attributed inputs, answered questions, effects and the current structured task list. No generated history digest. */
+export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<string>): AssistantHandoffFact[] {
+  const facts = (view.handoff ?? []).filter(item => item.kind !== "todo" && item.kind !== "correction");
+  let correction = view.handoff?.find(item => item.kind === "correction");
+  const put = (kind: AssistantHandoffFact["kind"], text: string) => {
+    if (text && !facts.some(item => item.kind === kind && item.text === text)) facts.push({ kind, text });
+  };
+  for (const round of view.rounds) {
+    if (originals.has(round.run_id)) put(facts.some(item => item.kind === "request") ? "goal" : "request", round.text);
+    for (const turn of round.turns) {
+      const input = turn.steer;
+      if (!input || input.state === "withdrawn" || !(input.source === "person" || input.original?.source === "person")) continue;
+      const text = input.original?.text ?? turn.text;
+      if (input.about) correction = { kind: "correction", text };
+      else put("goal", text);
+    }
+    for (const action of round.activity) {
+      if (action.state === "unknown") put("unknown", action.target);
+      if (action.state !== "completed") continue;
+      if (action.verb === "file-change") put("file", action.target);
+      if (action.verb === "ask" && action.answer) put("decision", action.answer);
+    }
+  }
+  for (const review of view.reviews) put("approval", review.summary);
+  for (const item of view.unsettled ?? []) if (item.state === "pending") put("unknown", item.title);
+  for (const card of view.cards) if (card.status === "unknown") put("unknown", card.title);
+  // A correction invalidates the old plan. Only a later round's current, still open steps can be carried.
+  const latest = view.rounds.at(-1);
+  if (latest && !latest.turns.some(turn => turn.steer?.about)) {
+    for (const step of latest.steps ?? []) if (step.state === "pending" || step.state === "in-progress") put("todo", step.text);
+  }
+  if (correction) facts.unshift(correction);
+  return facts;
+}
+
+export function selectHandoff(preview: AssistantHandoffPreview, choice: AssistantHandoffChoice) {
+  if (choice.revision !== preview.revision) throw changed();
+  if (!Array.isArray(choice.omit) || choice.omit.some(i => !Number.isSafeInteger(i) || !preview.facts[i] || requiredHandoffFact(preview.facts[i]!)))
+    throw assistantErrors.invalid("Invalid selection of optional facts");
+  const omit = new Set(choice.omit);
+  return preview.facts.filter((_, index) => !omit.has(index));
+}
+
+export type SessionTransfer = (adapter: AgentRuntimeAdapter, control: AgentActionReviewControl) => Promise<void>;
+
+export class AssistantHandoff {
+  constructor(private readonly store: AssistantStore, private readonly actor: string,
+    private readonly source: Pick<AssistantService, "read" | "rounds">,
+    private readonly archive: (id: string, control: AgentActionReviewControl, transfer?: SessionTransfer) => Promise<unknown>) {}
+
+  private work(id: string, project: string) {
+    const work = this.store.get(this.actor, id);
+    if (!work.session_id || workPartition(work) !== project || work.executor.kind !== "assistant" || work.reply_target || work.delegated_by)
+      throw assistantErrors.scope("Choose an Assistant conversation in this project");
+    return work;
+  }
+
+  async preview(id: string, project: string): Promise<AssistantHandoffPreview> {
+    const work = this.work(id, project);
+    const view = await this.source.read(id);
+    let before = view.earlier_rounds;
+    while (before) {
+      const page = await this.source.rounds(id, before);
+      view.rounds.unshift(...page.rounds);
+      before = page.earlier_rounds;
+    }
+    const originals = new Set(this.store.rounds(id).filter(row => !row.written_by && !row.opening && !row.handover).map(row => row.run_id));
+    const facts = handoffFacts(view, originals);
+    const state = view.work.state;
+    return { facts, revision: digest([work.session_id, view.rounds.at(-1)?.run_id, facts]),
+      busy: work.archived || assistantUnderWay(state) || assistantStateUnknown(state) || state === "needs-check" ||
+        !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state))
+        || view.rounds.some(row => row.phase === "unknown") };
+  }
+
+  async start(id: string, project: string, choice: AssistantHandoffChoice, caller: AgentActionReviewControl) {
+    const work = this.work(id, project);
+    const key = digest([id, choice.revision, choice.omit]);
+    let next = this.store.successor(this.actor, id);
+    if (next) {
+      if (next.handoff?.key !== key || workPartition(next) !== project) throw changed();
+      if (!work.archived) await this.archive(id, caller);
+      return { work_id: next.work_id };
+    }
+    const preview = await this.preview(id, project);
+    const facts = selectHandoff(preview, choice);
+    if (preview.busy) throw busy();
+    const title = readWorkbenchText("workbench.handoff.new");
+    await this.archive(id, caller, async (adapter, control) => {
+      const lifecycle = adapter.sessionLifecycle;
+      if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
+      const current = this.work(id, project);
+      if (current.session_id !== work.session_id || current.revision !== work.revision) throw changed();
+      const fresh = await this.preview(id, project);
+      if (fresh.busy || fresh.revision !== preview.revision) throw changed();
+      const session = await adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: control.assertCurrent },
+        () => lifecycle.handoff!(sessionRef(work), key, title)).catch(error => {
+          if (error?.code === "SESSION_HANDOFF_BUSY") throw busy();
+          throw error;
+        });
+      // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
+      next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
+        project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,
+        handoff: { source: id, key, session_id: session.session_id, facts } });
+    });
+    if (!next) throw changed();
+    return { work_id: (next as StoredWork).work_id };
+  }
+}

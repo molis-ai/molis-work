@@ -1,3 +1,4 @@
+import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
 import { readWorkbenchText } from "../ui-error-words.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -85,6 +86,7 @@ async function holdExistingWorkLifetime(ports: Pick<AssistantServicePorts, "host
 
 export class AssistantService {
   /** The maps a round being started keeps until it is recorded, shared by the collaborators that prepare it. */
+  readonly handoff: AssistantHandoff;
   private readonly starting = new Map<string, string>();
   private readonly titles = new Map<string, CapabilityTitles>();
   private readonly recalled = new Map<string, string>();
@@ -173,6 +175,7 @@ export class AssistantService {
       } });
     this.materialAccess = new AssistantMaterialAccess(store, actorId, ports.attachments);
     this.reads = new AssistantWorkReads(store, ports, actorId, now, { capabilityTitles: (...a) => this.outcomes.capabilityTitles(...a), executorOf: (...a) => this.dispatcher.executorOf(...a), holdsImage: (...a) => this.materialAccess.holdsImage(...a), continuations: this.continuations, delegations: this.delegations });
+    this.handoff = new AssistantHandoff(store, actorId, this, (id, control, transfer) => this.archive(id, true, control, transfer));
     this.dispatcher = new AssistantDispatch(store, ports, actorId, now, this.starting, this.titles, this.recalled, this.chosenMemory, { assistantPart: (...a) => this.reads.assistantPart(...a), workObjects: (...a) => this.reads.workObjects(...a), stateSafely: (...a) => this.reads.stateSafely(...a), executorGone: (...a) => this.reads.executorGone(...a), publicWork: (...a) => this.reads.publicWork(...a), roundMaterials: (...a) => this.materials.roundMaterials(...a), memoryForRound: (...a) => this.memory.memoryForRound(...a), notice: (...a) => this.notices.notice(...a), read: (...a) => this.read(...a), continuations: this.continuations, delegations: this.delegations });
     this.outcomes = new AssistantOutcomes(store, ports, actorId, now, this.titles, { executorOf: (...a) => this.dispatcher.executorOf(...a), dispatch: (...a) => this.dispatcher.dispatch(...a), latestRun: (...a) => this.reads.latestRun(...a), read: (...a) => this.read(...a), jobs: this.jobs, stepGate: this.continuations.stepGate });
     this.workSubtasks = new AssistantWorkSubtasks(store, ports, actorId, { outcomes: this.outcomes, dispatch: (...args) => this.dispatcher.dispatch(...args), executorOf: (...args) => this.dispatcher.executorOf(...args), parentOf: work => this.delegations.parentOf(work), read: workId => this.read(workId),
@@ -431,12 +434,12 @@ export class AssistantService {
   }
 
   /** Put away (or back). Putting away is quiet: it waits for no round in progress here or in what it handed out, and takes its timed rounds with it. */
-  async archive(workId: string, archived: boolean, caller?: AgentActionReviewControl): Promise<AssistantWork> {
+  async archive(workId: string, archived: boolean, caller?: AgentActionReviewControl, transfer?: SessionTransfer): Promise<AssistantWork> {
     const original = this.store.get(this.actorId, workId);
     const children = this.store.delegatedBy(this.actorId, original, "any");
     const release = this.store.permissionTransitions.holdWorkPermissions([workId, ...children.map(item => item.work_id)], true, archived ? "archive" : "restore");
     let work: StoredWork;
-    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller); }
+    try { work = await changeAssistantSessionLifecycle(this.store, this.ports, this.actorId, this.reads, this.followUps, this.starting, original, [original, ...children], archived, caller, transfer); }
     finally { release(); }
     const hasSession = work.session_id || work.executor.kind === "plugin" && work.executor.session_id;
     return this.reads.publicWork(work, hasSession ? await this.reads.stateSafely(work) : "idle");

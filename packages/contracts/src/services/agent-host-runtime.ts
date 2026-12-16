@@ -166,6 +166,8 @@ export interface AgentSessionWriteObservation {
 }
 
 export interface AgentSessionLifecycleCapability {
+  /** Host-only, same owner. The SDK archives the predecessor and replays the same key to the same successor. */
+  handoff?(session: AgentSessionRef, key: string, title: string): Promise<AgentSessionRef>;
   observeWrites?(sessions: readonly AgentSessionRef[]): AgentSessionWriteObservation;
   /** Original App owner only, including after SDK root removal. Missing is explicit; malformed index is an error.
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */

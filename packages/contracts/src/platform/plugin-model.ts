@@ -47,8 +47,9 @@ export interface PluginModelRequest {
    * The Host resolves each in force before the main instruction. Only the main instruction controls reply language. */
   readonly system?: string | readonly string[];
   /**
-   * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object) by the most reliable path its protocol
-   * declares: native structured output, else one tool it must call whose arguments are the answer, else its text checked against the schema.
+   * `{ schema }`: the model is asked for an answer in that structure (a standard JSON Schema object). Where its protocol can require a tool,
+   * it is given one, `submit_answer`, that it must call and whose arguments are the answer; otherwise the structure goes into the instructions
+   * and its text is checked against the schema afterwards (decision 99). A protocol's own structured-output field is not asked for.
    * The Host hands the answer that fits over as `value`; one that does not is still handed over, as `text` with `json_invalid`. An answer
    * is never dug out of prose around it. The default is "text".
    */

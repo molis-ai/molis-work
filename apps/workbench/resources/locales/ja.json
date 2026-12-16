@@ -2,6 +2,7 @@
   "owner": "workbench",
   "locale": "ja",
   "messages": {
+    "workbench.assistant-source.attachment": "添付資料 {n}",
     "workbench.assistant-source.loading": "原文を読み込み中…",
     "workbench.assistant-source.open": "原文を開く",
     "workbench.assistant-source.close": "プレビューを閉じる",

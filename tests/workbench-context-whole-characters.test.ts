@@ -544,7 +544,8 @@ function composerUpload(host: (path: string, body: Record<string, unknown>) => u
   const { createAttachments } = assistantModule("attachments", { FileReader, crypto: { randomUUID: () => `u${++ids}` }, t: { text: pageText("zh") } });
   const readText = (key: string, params?: Record<string, { number?: number }>) => key + (params?.count ? `:${params.count.number}` : "");
   const api = async (path: string, _method: string, body: Record<string, unknown>) => { asked.push({ path, body }); return host(path, body); };
-  return { asked, upload: createAttachments({ readText, api }) as { upload(file: File, beside?: unknown[]): Promise<{ state: string; reason?: string; ref?: string; title?: string }>; material(ref: string): { title: string; text: string } | null } };
+  const client = createAttachments({ readText, api });
+  return { asked, upload: { upload: (file: File) => client.upload(file, new AbortController().signal), material: client.material } };
 }
 
 test("the composer validates file types and image byte capacity", async () => {
@@ -553,10 +554,11 @@ test("the composer validates file types and image byte capacity", async () => {
   // Seven pictures and more go with one Send: how many a round takes is the model runtime's to say.
   const pictures: string[] = [];
   for (let index = 0; index < 8; index += 1) {
-    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }), pictures.map(ref => ({ ref })));
+    const added = await upload.upload(new File([new Uint8Array(4)], `${index}.png`, { type: "image/png" }));
     assert.equal(added.state, "attached", `picture ${index + 1} goes`);
     pictures.push(added.ref!);
   }
+  assert.equal(new Set(pictures).size, 8, "every attachment keeps its own reference");
   // BLIND-20: OOXML spreadsheets (.xlsx) and presentations (.pptx) go through the Host attachment reader; legacy binary sheets/slides and RTF still guide the user to export.
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "plan.xlsx", { type: "" }))).state, "attached");
   assert.equal((await upload.upload(new File([new Uint8Array(4)], "deck.pptx", { type: "" }))).state, "attached");

@@ -37,13 +37,21 @@ function failedStatus(c: Composer): Status {
 /** The one status line: what is under way first, then what stops a send, then notes, then the turn running. */
 function status(c: Composer): Status {
   const { labels } = c;
-  if (c.phase === "sending") return { caption: labels.sending, text: labels.sendingText };
+  if (c.phase === "sending" && c.check) return { caption: labels.unknown, text: "", action: c.options.newDraftOnSend?.checking ?? labels.check, actionId: "check" };
+  if (c.phase === "sending") return c.options.newDraftOnSend ? undefined : { caption: labels.sending, text: labels.sendingText };
+  const recovery = c.heldDrafts.at(-1);
+  if (recovery && c.options.newDraftOnSend && c.phase !== "unknown") {
+    return { caption: labels.notice, text: recovery.failure || "",
+      action: recovery.failure ? c.options.newDraftOnSend.restore : c.options.newDraftOnSend.returnToDraft, actionId: "restore" };
+  }
   if (c.phase === "failed") return failedStatus(c);
   if (c.phase === "unknown") return { caption: labels.unknown, text: labels.unknownText, action: labels.check, actionId: "check" };
   if (c.items.some((item) => item.state === "failed")) return { caption: labels.notice, text: labels.blocked, tone: "blocked" };
   if (c.note) return c.note;
   if (c.unsaved) return { caption: labels.notice, text: labels.unsaved, tone: "attention" };
-  if (c.ai && c.running) return { caption: c.ai.labels.running, text: c.ai.labels.runningText };
+  if (c.ai && c.running && !c.options.newDraftOnSend && c.ai.labels.running !== undefined) {
+    return { caption: c.ai.labels.running, text: c.ai.labels.runningText ?? "" };
+  }
   return undefined;
 }
 
@@ -126,6 +134,35 @@ function settle(c: Composer, change: () => void) {
   });
 }
 
+// Keep the target under the pointer during a state transition. Adding or removing
+// a sibling must not turn a press on Send into Stop, or discard keyboard focus.
+function updateActions(current: HTMLElement, next: HTMLElement, field: HTMLElement) {
+  const marker = (node: Element) => ["data-composer-send", "data-composer-stop", "data-composer-pause", "data-composer-voice"]
+    .find(name => node.hasAttribute(name)) ?? (node.matches(".mw-btn-group") ? "group" : "");
+  const old = new Map([...current.children].map(node => [marker(node), node as HTMLElement]));
+  const focused = current.contains(document.activeElement) ? document.activeElement : null;
+  const nodes = [...next.children].map(node => {
+    const key = marker(node), prior = old.get(key);
+    if (!prior || !key) return node;
+    old.delete(key);
+    if (key === "group") {
+      prior.setAttribute("aria-label", node.getAttribute("aria-label")!);
+      for (const selector of ["[data-composer-send]", "[data-compose-menu-toggle]"]) {
+        same(prior.querySelector<HTMLElement>(selector)!, node.querySelector<HTMLElement>(selector)!);
+      }
+    } else same(prior, node as HTMLElement);
+    return prior;
+  });
+  for (const gone of old.values()) gone.remove();
+  nodes.forEach((node, index) => {
+    if (current.children[index] !== node) current.insertBefore(node, current.children[index] ?? null);
+  });
+  if (focused && !focused.isConnected) {
+    const name = marker(focused);
+    (name && current.querySelector<HTMLElement>(`[${name}]`) || field).focus({ preventScroll: true });
+  }
+}
+
 function draw(c: Composer, controls: boolean, rest: boolean) {
   const { shell } = c;
   const state = shownState(c);
@@ -144,7 +181,14 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   if (state) shell.dataset.state = state; else delete shell.dataset.state;
   shell.toggleAttribute("data-rest", rest);
   const was = shell.querySelector(".mw-composer__status"), line = next.querySelector(".mw-composer__status");
-  if (line) was ? was.replaceWith(line) : shell.querySelector(".mw-composer__text")!.after(line); else was?.remove();
+  if (line) {
+    if (c.check && c.phase === "sending") {
+      line.setAttribute("aria-busy", "true");
+      line.querySelector("button")?.setAttribute("disabled", "");
+    }
+    if (!was) shell.querySelector(".mw-composer__text")!.after(line);
+    else if (was.outerHTML !== line.outerHTML) was.replaceWith(line);
+  } else was?.remove();
   // The receiver tag is part of the start of the bar: kept when it reads the same, so a part easing between one row and rows keeps its motion.
   const to = next.querySelector(".mw-composer__to")?.outerHTML ?? "", had = shell.querySelector(".mw-composer__to")?.outerHTML ?? "";
   if (to !== had) controls = true;
@@ -153,8 +197,10 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   for (const button of end.querySelectorAll<HTMLButtonElement>("[data-composer-send]")) button.disabled = !sendable(c);
   end.querySelector<HTMLButtonElement>("[data-composer-stop]")?.toggleAttribute("disabled", c.stopping);
   if (end.outerHTML !== c.painted) {
-    if (c.open && shell.querySelector(".mw-composer__end")?.contains(c.open)) c.close();
-    c.painted = end.outerHTML; shell.querySelector(".mw-composer__end")!.replaceWith(end);
+    const current = shell.querySelector<HTMLElement>(".mw-composer__end")!;
+    if (c.open && current.contains(c.open)) c.close(true);
+    c.painted = end.outerHTML;
+    updateActions(current, end, c.field);
   }
   if (controls) { c.close(); shell.querySelector(".mw-composer__start")!.replaceWith(next.querySelector(".mw-composer__start")!); }
   notice(c);
@@ -213,6 +259,8 @@ function strip(c: Composer) {
   const pictures = c.options.attachments?.pictures;
   const items = pictures ? c.items.map((item) => item.thumb ? { ...item, open: c.fill(pictures.open, { name: item.title }) } : item) : c.items;
   const html = renderComposerStrip(c.labels, items, c.fill, pictures ? { pictures: true, label: pictures.label } : {}), list = c.box.querySelector<HTMLElement>(".mw-composer__files");
+  if (c.paintedStrip === html) return;
+  c.paintedStrip = html;
   if (!html) return list?.remove();
   const fresh = document.createElement("template");
   fresh.innerHTML = html;

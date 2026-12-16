@@ -1,12 +1,12 @@
+import type { ComposerHandle } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { AgentSteerMode } from "@molis-ai/molis-work-contracts/services/agent-inputs";
-import type { ComposerHandle, ComposerOptions } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import { renderComposer } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderComposer, sourcePreviews } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { composerKey, composing } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { composerDrafts, type ComposerDrafts } from "./composer-drafts.js";
 import { retainComposer } from "./composer-retained.js";
 import { composerMenus, type ComposerMenus } from "./composer-menus.js";
 import { composerSender, type ComposerSender } from "./composer-send.js";
-import "./composer-program.js";
+import { composerComposition, composerFileEvents, replacesFile, type ComposerMount } from "./composer-program.js";
 import { molisPicture } from "./picture.js";
 import { attached, composerBasics, composerState, itemKey, letGo, type Composer, type Item } from "./composer-state.js";
 import { firstScreen, paint } from "./composer-view.js";
@@ -36,21 +36,43 @@ let count = 0;
 
 interface Parts { drafts: ComposerDrafts; menus: ComposerMenus; sender: ComposerSender }
 
-function mount(root: HTMLElement, options: ComposerOptions): ComposerHandle {
+const mount: ComposerMount = (root, options, state, composition) => {
   instances.get(root)?.();
   const life = new AbortController(), basics = composerBasics(options);
   if (!root.querySelector(".mw-composer")) root.innerHTML = renderComposer(firstScreen(basics, ""));
   const shell = root.querySelector<HTMLElement>(".mw-composer")!;
   const c = composerState(basics, root, life.signal, shell.id ||= `mw-composer-${++count}`);
+  const previews = c.labels.previewClose ? sourcePreviews(c.box, {
+    close: c.labels.previewClose, open: c.labels.previewOpen ?? "", loading: c.labels.searching,
+    failed: () => c.labels.blocked,
+  }) : undefined;
+  if (previews) life.signal.addEventListener("abort", () => previews.dispose(), { once: true });
   // What the strip carries, as last told to the page (`onMaterials`): told again only when it changed.
   let carried: readonly unknown[] = [];
   c.paint = (controls) => {
+    const previous = c.paintedStrip;
     paint(c, controls);
+    if (previews && c.items.length && previous !== c.paintedStrip) {
+      const rows = c.box.querySelectorAll<HTMLElement>("[data-composer-file] .mw-composer__name");
+      rows.forEach((trigger, index) => {
+        const item = c.items[index];
+        if (!item) return;
+        previews.bind(trigger, { title: item.title, read() {
+          const position = c.labels.previewPosition && c.fill(c.labels.previewPosition, { n: String(index + 1) });
+          const location = [position, item.meta ?? item.from].filter(Boolean).join(" · ");
+          if (item.state === "failed") return { location, problem: item.reason };
+          if (item.state === "reading") return { location, excerpt: c.fill(c.labels.reading, { name: item.title }) };
+          const excerpt = item.material?.kind === "material" ? item.material.search?.snippet : item.excerpt;
+          const open = item.thumb && c.labels.previewOpen ? () => openPicture(item, trigger, c.labels.previewClose) : undefined;
+          return { location, excerpt, open };
+        } });
+      });
+    }
     // The read rows' materials, then every row's file: a refused row going is a change too, for a page whose note named it.
     const now = [...attached(c), ...c.items.flatMap((item) => item.file ? [item.file] : [])];
     if (now.length !== carried.length || now.some((one, index) => one !== carried[index])) { carried = now; options.onMaterials?.(); }
   };
-  const retained = retainComposer(c), drafts = composerDrafts(c, retained), menus = composerMenus(c), sender = composerSender(c, drafts, retained);
+  const retained = retainComposer(c, state), drafts = composerDrafts(c, retained), menus = composerMenus(c), sender = composerSender(c, drafts, retained);
   drafts.load();
 
   const files = Object.assign(document.createElement("input"), { type: "file", multiple: true, hidden: true });
@@ -59,11 +81,13 @@ function mount(root: HTMLElement, options: ComposerOptions): ComposerHandle {
   files.addEventListener("change", () => { void sender.upload([...files.files ?? []]); files.value = ""; }, { signal: c.signal });
   if (options.attachments) {
     window.molisDropZone?.(c.box, (on) => c.box.toggleAttribute("data-dropping", on), undefined, c.labels.dropRefused);
-    c.box.addEventListener("dragover", (event) => { if (event.dataTransfer?.types.includes("Files")) event.preventDefault(); }, { signal: c.signal });
-    c.box.addEventListener("drop", (event) => { if (!event.dataTransfer?.files.length) return; event.preventDefault(); void sender.upload([...event.dataTransfer.files]); }, { signal: c.signal });
-    c.field.addEventListener("paste", (event) => { const pasted = [...event.clipboardData?.files ?? []]; if (pasted.length) { event.preventDefault(); void sender.upload(pasted); } }, { signal: c.signal });
+    composerFileEvents(c.box, c.field, c.signal, given => { void sender.upload(given); });
+    if (state.waitingFiles) {
+      const given = state.waitingFiles; delete state.waitingFiles;
+      void sender.upload(given);
+    }
   }
-  wire(c, { drafts, menus, sender }, files);
+  wire(c, { drafts, menus, sender }, files, composerComposition(c.field, c.signal, composition));
 
   /** Saves the last edit before letting go; the next conversation gets an empty, open field and none of this mount's late results. */
   function release() {
@@ -77,7 +101,7 @@ function mount(root: HTMLElement, options: ComposerOptions): ComposerHandle {
   instances.set(root, release);
   c.paint(true);
 
-  return {
+  const handle: ComposerHandle = {
     ready: () => c.signal.aborted ? Promise.reject(c.signal.reason) : Promise.resolve(),
     setRunning(next) { if (c.running !== next) { c.running = next; if (!next) c.note = undefined; c.paint(); } },
     // The bar's start is drawn again; a / menu the person is typing in is drawn again with it, from the page's commands now.
@@ -87,8 +111,7 @@ function mount(root: HTMLElement, options: ComposerOptions): ComposerHandle {
       c.field.setRangeText(text, c.field.selectionStart, c.field.selectionEnd, "end"); c.field.dispatchEvent(new InputEvent("input", { bubbles: true, data: text, inputType: "insertText" }));
     },
     attach(given, replacing = []) {
-      const same = (file: File) => replacing.some((one) => one === file || (one.name === file.name && one.size === file.size && one.type === file.type && one.lastModified === file.lastModified));
-      const gone = c.items.filter((item) => item.file && same(item.file));
+      const gone = c.items.filter(item => item.file && replacesFile(item.file, replacing));
       if (gone.length) { letGo(gone); c.items = c.items.filter((item) => !gone.includes(item)); c.paint(); }
       if (given.length) void sender.upload(given);
     },
@@ -102,18 +125,30 @@ function mount(root: HTMLElement, options: ComposerOptions): ComposerHandle {
     files: () => c.items.flatMap((item) => item.file ? [item.file] : []),
     destroy: release,
   };
-}
+  return { handle, send: sender.send };
+};
 
 /** The composer's listeners, all let go with its signal. */
-function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputElement) {
+function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputElement, tail: ReturnType<typeof composerComposition>) {
   const { shell, field, options, signal } = c;
+  // A pointer or Space press can span a run boundary. Keep the button and
+  // focus in place but only activate the action the person pressed.
+  let pressed: { running: boolean; delivery: AgentSteerMode } | undefined;
+  const press = (event: Event) => {
+    pressed = (event.target as Element).closest("[data-composer-send]") ? { running: c.running, delivery: c.delivery } : undefined;
+  };
+  shell.addEventListener("pointerdown", press, { signal });
+  shell.addEventListener("pointercancel", () => { pressed = undefined; }, { signal });
   shell.addEventListener("click", (event) => {
+    const down = pressed; pressed = undefined;
     const target = (event.target as Element).closest<HTMLElement>("button, [role^=menuitem]");
     if (!target || !shell.contains(target) || target.matches(":disabled")) return;
     const data = target.dataset;
     if (data.composerAdd !== undefined) { c.typed = ""; return menus.openAdd(true, true, target); }
     if (data.composeMenuToggle !== undefined) return menus.toggleDelivery(target);
     if (data.composerDelivery) { c.delivery = data.composerDelivery as AgentSteerMode; c.close(); field.focus(); return c.paint(); }
+    if (data.composerStatusAction === "restore") return sender.restore();
+    if (data.composerSend !== undefined && down && (down.running !== c.running || down.delivery !== c.delivery)) return;
     if (data.composerSend !== undefined || data.composerStatusAction === "retry") return void sender.send();
     if (data.composerStatusAction === "check") return void sender.confirm();
     if (data.composerStop !== undefined && c.ai?.stop) {
@@ -127,8 +162,13 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     }
     if (data.composerClear !== undefined) { field.value = ""; window.molisFit?.(field); drafts.clear(); field.focus(); return c.paint(); }
     if (data.composerRemove) {
-      letGo(c.items.filter((item) => item.key === data.composerRemove));
-      c.items = c.items.filter((item) => item.key !== data.composerRemove); c.requestId = ""; c.paint(); return field.focus();
+      const index = c.items.findIndex(item => item.key === data.composerRemove);
+      if (index < 0) return;
+      letGo(c.items.splice(index, 1));
+      c.requestId = ""; c.paint();
+      const rows = c.box.querySelectorAll<HTMLElement>("[data-composer-file]");
+      const next = rows[index] ?? rows[index - 1];
+      return (next?.querySelector<HTMLElement>("button[data-mw-source], [data-composer-open], [data-composer-remove]") ?? field).focus();
     }
     if (data.composerRetry) return void sender.retry(data.composerRetry);
     if (data.composerOpen) { const item = c.items.find((one) => one.key === data.composerOpen); return void (item?.thumb && openPicture(item, target as HTMLElement, c.options.attachments?.pictures?.close)); }
@@ -168,9 +208,12 @@ function wire(c: Composer, { drafts, menus, sender }: Parts, files: HTMLInputEle
     if (select && control?.kind === "select") control.change?.(select.value);
   }, { signal });
   shell.addEventListener("keydown", (event) => {
+    if (!event.repeat && (event.key === " " || event.key === "Enter")) press(event);
+    if (composing(event)) return;
+    if (event.target === field && tail.enter(event)) { event.preventDefault(); return; }
     if (event.key === "Escape" && c.open) { event.preventDefault(); event.stopPropagation(); return c.close(true); }
     if (event.target !== field) return;
-    const plain = !composing(event) && !event.metaKey && !event.ctrlKey && !event.altKey;
+    const plain = !event.metaKey && !event.ctrlKey && !event.altKey;
     if (plain && (event.key === "ArrowDown" || event.key === "ArrowUp") && menus.step(event.key === "ArrowDown" ? 1 : -1)) return event.preventDefault();
     if (plain && !event.shiftKey && (event.key === "Enter" || event.key === "Tab") && menus.take()) return event.preventDefault();
     // ⌫ in an empty box takes the command chip off, as × does.

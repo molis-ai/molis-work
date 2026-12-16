@@ -10,9 +10,13 @@ export const COMPOSER_PICTURES_STYLES = `
   .mw-composer__files.is-pictures .mw-composer__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink-soft); }
   .mw-composer__files.is-pictures small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
   .mw-composer__files.is-pictures .is-failed .mw-mark { box-shadow: 0 0 0 1.5px var(--red); }
+  button.mw-composer__name { all: unset; cursor: pointer; min-width: 0; max-width: 100%; justify-self: start; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; border-radius: var(--r-control); }
+  button.mw-composer__name:is(:hover, [aria-expanded=true]) { color: var(--accent-strong); }
+  button.mw-composer__name:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
   .mw-composer__open { all: unset; place-self: stretch; border-radius: inherit; cursor: zoom-in; transition: box-shadow var(--dur-hover) var(--ease-quint); }
   .mw-composer__open:hover { box-shadow: 0 0 0 1px var(--line-strong), var(--lift-1); }
   .mw-composer__open:focus-visible { outline: var(--focus-stroke); outline-offset: 2px; }
+  @media (max-width: 600px), (pointer: coarse) { button.mw-composer__name { min-height: 44px; min-width: min(44px, 100%); } }
   @media (pointer: coarse) { .mw-composer__files.is-pictures .mw-mark { width: 44px; height: 44px; } }
 `;
 
@@ -92,7 +96,19 @@ export const COMPOSER_STYLES = `${COMPOSER_PATTERN_STYLES}${COMPOSER_PICTURES_ST
   .mw-composer__controls .mw-select-picker__trigger { width: 100%; min-width: 0; }
   /* The bar is one size: its own touch rule (600px and below, or a finger) sizes all of it, so a page's wider narrow rule (760px) does not enlarge its settings alone beside a desktop ＋ and send. */
   @media (min-width: 601px) and (pointer: fine) { .mw-composer__controls .mw-select { min-height: var(--control-h, 32px); font-size: 13px; } }
-  .mw-composer__end { flex: none; }
+  .mw-composer__end { flex: none; max-width: 100%; }
+  /* Send and Add share a stable hit area, including the longer English label. */
+  .mw-composer__end .mw-btn-group > [data-composer-send] { min-width: 4.5em; }
+  @container mw-composer (max-width: 480px) {
+    .mw-composer__foot { flex-wrap: wrap; }
+    /* Add, receiver, reset and More need four touch targets plus two gaps.
+       If they do not fit, actions remain at the bottom edge, on their own line. */
+    .mw-composer__start { flex-basis: calc(4 * 44px + 8px); }
+    .mw-composer__start .mw-tag > svg { display: none; }
+    .mw-composer__end { margin-inline-start: auto; }
+    .mw-composer__end .mw-btn-group { min-width: 0; }
+    .mw-composer__end [data-composer-send] [data-slot=button-label] { white-space: normal; overflow-wrap: anywhere; }
+  }
   .mw-composer__more { display: none; }
   .mw-composer .mw-compose__anchor { position: static; }
   .mw-composer .mw-compose__menu { top: auto; right: 0; bottom: calc(100% + 6px); left: auto; width: min(340px, 100%); }

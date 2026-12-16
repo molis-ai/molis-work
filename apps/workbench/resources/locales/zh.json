@@ -2,6 +2,7 @@
   "owner": "workbench",
   "locale": "zh",
   "messages": {
+    "workbench.assistant-source.attachment": "附件 {n}",
     "workbench.assistant-source.loading": "正在读取原文…",
     "workbench.assistant-source.open": "打开原件",
     "workbench.assistant-source.close": "关闭预览",

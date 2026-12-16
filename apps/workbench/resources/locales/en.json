@@ -2,6 +2,7 @@
   "owner": "workbench",
   "locale": "en",
   "messages": {
+    "workbench.assistant-source.attachment": "Attachment {n}",
     "workbench.assistant-source.loading": "Reading the source…",
     "workbench.assistant-source.open": "Open original",
     "workbench.assistant-source.close": "Close preview",

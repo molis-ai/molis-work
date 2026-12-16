@@ -38,9 +38,11 @@ function childSnapshot(ai: Extract<ComposerOptions, { kind: "ai" }>, field: HTML
     stop: Boolean(ai.stop), controls: (ai.controls ?? []).map(control), commands: (ai.commands ?? []).map(command),
     commandMenu: ai.commandMenu ? { groups: (ai.commandMenu.groups ?? []).map(group => ({ label: group.label, ...(group.empty ? { empty: group.empty } : {}) })), ...(ai.commandMenu.note ? { note: ai.commandMenu.note } : {}) } : null,
     chip: bridgedChip(ai.chip?.() ?? null),
-    mentions: Boolean(ai.mentions), attachments: ai.attachments ? { ...(ai.attachments.accept ? { accept: ai.attachments.accept } : {}), ...(ai.attachments.pictures ? { pictures: { ...ai.attachments.pictures } } : {}) } : null,
+    ...(ai.newDraftOnSend ? { newDraftOnSend: { ...ai.newDraftOnSend } } : {}),
+    mentions: Boolean(ai.mentions), attachments: ai.attachments ? { ...(ai.attachments.release ? { release: true } : {}), ...(ai.attachments.accept ? { accept: ai.attachments.accept } : {}), ...(ai.attachments.pictures ? { pictures: { ...ai.attachments.pictures } } : {}) } : null,
     sources: ai.sources ?? true, near: ai.near?.() ?? null, ...(ai.voice ? { voice: ai.voice } : {}), required: ai.required?.() ?? null,
-    notice: bridgedNotice(ai.notice?.() ?? null), submitKeys: ai.submitKeys !== false, draft: Boolean(ai.draft), running, hold,
+    notice: bridgedNotice(ai.notice?.() ?? null), submitKeys: ai.submitKeys !== false,
+    draft: ai.draft && "adapter" in ai.draft && ai.draft.adapter.serializesWrites ? "owner" : Boolean(ai.draft), running, hold,
   };
 }
 
@@ -273,6 +275,7 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
       if (message.type === "composer-act") {
         if (message.act === "command") ai.commands?.find(item => item.slash === message.key)?.run();
         else if (message.act === "notice") { const line = ai.notice?.(); (message.key === "also" ? line?.also : line?.action)?.run(); }
+        else if (message.act === "release") ai.attachments?.release?.(message.key);
         else if (message.act === "chip") ai.chip?.()?.remove.run();
         else if (message.act === "receiver") {
           // Only one the page itself listed.

@@ -614,15 +614,46 @@ test("B10-R3: switching work before the shared composer script arrives saves onl
   try {
     const loading = browser.reloadPage(); const script = await barrier.next();
     await browser.waitFor("Boolean(window.molisComposer) && !window.molisComposerProgram");
+    const field = "document.querySelector('[data-assistant-composer] textarea')";
+    const paste = (name: string) => browser.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["original " + "${name}"], "${name}.txt", { type: "text/plain" }));
+      return ${field}.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    })()`);
+    const files = "[...document.querySelectorAll('[data-assistant-composer] .mw-upload:not(.is-reading)')]";
     await putInput(browser, "Typed before the program arrived");
+    await browser.evaluate(`${field}.setSelectionRange(2, 8, 'backward')`);
+    const acceptedA = await paste("alpha");
+    await browser.waitFor("document.querySelector('.assistant-drop')");
+    const droppedA = await browser.evaluate(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(["from the material panel"], "side.txt", { type: "text/plain" }));
+      return document.querySelector(".assistant-drop").dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer: data }));
+    })()`);
+    assert.equal(droppedA, false, "the panel accepted the file");
     await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:assistant-open', { detail: { work_id: '${b}' } }))`);
     await browser.waitFor(`${CURRENT_WORK} === '${b}'`);
     await waitWork(browser, a, view => view.work.draft === "Typed before the program arrived");
+    const acceptedB = await paste("bravo");
+    // Capture the WebKit event order without relying on a network load time.
+    await browser.evaluate(`(() => {
+      ${field}.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true }));
+      window.candidateReturn = new InputEvent("beforeinput", { inputType: "insertLineBreak", bubbles: true, cancelable: true });
+    })()`);
     await barrier.release(script); await loading;
     await browser.waitFor("Boolean(window.molisComposerProgram)");
     assert.equal(await browser.evaluate("document.querySelector('[data-assistant-composer] textarea').value"), "");
+    assert.deepEqual([acceptedA, acceptedB], [false, false], "both pastes belong to the first screen");
+    assert.equal(await browser.evaluate(`${field}.dispatchEvent(window.candidateReturn)`), false,
+      "the same field still owns the candidate-confirming return after the program arrives");
+    await browser.waitFor(`${files}.some(row => row.textContent.includes('bravo.txt'))`);
+    assert.equal(await browser.evaluate(`${files}.length`), 1);
     await openWork(browser, a);
     await browser.waitFor("document.querySelector('[data-assistant-composer] textarea').value === 'Typed before the program arrived'");
+    await browser.waitFor(`${files}.some(row => row.textContent.includes('alpha.txt')) && !document.querySelector('[data-assistant-composer] .mw-upload.is-reading')`);
+    assert.deepEqual(await browser.evaluate(`[${files}.length,${field}.selectionStart,${field}.selectionEnd,${field}.selectionDirection]`),
+      [2, 2, 8, "backward"], "the first owner's selection and both of its files return together");
+    assert.equal(await browser.evaluate(`${files}[1].textContent.includes('side.txt')`), true);
   } finally { await barrier.close(); }
 });
 

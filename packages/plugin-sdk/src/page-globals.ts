@@ -184,6 +184,13 @@ export interface ComposerCommonOptions {
    * Absent: nothing is kept (a dialog's field that starts from what the page puts in it each time it opens).
    */
   draft?: { conversation: string } | { adapter: ComposerDraftAdapter };
+  /** When the page paints a pending message immediately, let the editor start
+   * a fresh draft on submit. The composer keeps the previous selection and
+   * materials until a receipt. Recovering it swaps drafts without merging them. */
+  newDraftOnSend?: { checking: string; restore: string; returnToDraft: string };
+  /** A local editor may bind its own destination (such as the question being answered) to the same unsent draft.
+   * Runs in the mounting document only. The returned callback restores that choice without submitting or saving anything. */
+  captureTarget?(): (() => void) | undefined;
   /** A decision's reason, say, is submitted by the page's own button: the send keys then only write. */
   submitKeys?: false;
   /** Scene controls, drawn with the board's controls and folded into "more" on a narrow screen. */
@@ -210,7 +217,13 @@ export interface ComposerCommonOptions {
    * Files the person brings. With `pictures` the strip is one row of previews that scrolls sideways (Coding A3): `label` names the row,
    * `open` ("打开 {name}") names a preview's button, which opens the picture in the board's dialog, and `close` names its close.
    */
-  attachments?: { accept?: string; upload(file: File, signal: AbortSignal): Promise<ComposerAttachmentState>; pictures?: { label: string; open: string; close: string } };
+  attachments?: {
+    accept?: string;
+    upload(file: File, signal: AbortSignal): Promise<ComposerAttachmentState>;
+    /** Discard the temporary upload reference when its row is removed or delivered. Never delete a saved source. */
+    release?(ref: string): void;
+    pictures?: { label: string; open: string; close: string };
+  };
   /** Called after what the strip carries (`ComposerHandle.materials()`) or its files (`files()`) changed, for a page that names it elsewhere too. */
   onMaterials?(): void;
   /** Whether the registered sources are listed in `+`; by default when `kind` is `ai`. */
@@ -236,6 +249,9 @@ export interface ComposerCommonOptions {
 
 /** A draft its owner already keeps (the Assistant per work, Coding per session); the composer keeps no second persistent copy. Reuse the adapter object for the same draft within this document to retain its selected attachments. */
 export interface ComposerDraftAdapter {
+  /** Set only when this adapter enqueues write and sent in call order itself. The composer then calls write synchronously
+   * before submit, even during a previous save, so submit can capture that exact draft revision without waiting for storage. */
+  readonly serializesWrites?: true;
   read(signal: AbortSignal): Promise<string>;
   /** Throttled as the person writes; a rejection is told in the status line and the text stays. */
   write(text: string): Promise<void>;
@@ -295,7 +311,7 @@ export interface ComposerPause { label: string; title: string; busy?: boolean; r
  * What an upload ends as; while it runs the strip says it is being read. `failed` is a file that will not go (its row offers only
  * ×); an upload that rejects could not be read this time, and its row offers 重试 beside × (VUX-18).
  */
-export type ComposerAttachmentState = { state: "attached"; ref: string; title: string; /** Its size and state in a few words, shown under it (「240 KB · 已存一份」). */ meta?: string } | { state: "failed"; reason: string };
+export type ComposerAttachmentState = { state: "attached"; ref: string; title: string; /** Its size and state in a few words, shown under it (「240 KB · 已存一份」). */ meta?: string; /** Plain-text excerpt shown only in the upload's source card. Never submitted. */ excerpt?: string } | { state: "failed"; reason: string };
 
 export interface ComposerSubmission {
   text: string;

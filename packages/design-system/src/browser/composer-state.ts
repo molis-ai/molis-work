@@ -33,30 +33,47 @@ export type ComposerParentPicker = (request: ComposerParentPickerRequest, signal
  * added, kept for 重试 (`retry`: the page could not read it this time, so trying again may help); `thumb` is a picture's own preview.
  */
 export type Item = { key: string; title: string; state: "reading" | "attached" | "failed"; reason?: string; material?: ComposerMaterial; from?: string;
-  file?: File; retry?: boolean; thumb?: string; meta?: string };
+  file?: File; reading?: AbortController; release?: () => void; retry?: boolean; thumb?: string; meta?: string; excerpt?: string };
 let keys = 0;
 /** A new row's key, unique in the document. */
 export const itemKey = () => `f${++keys}`;
-/** Lets rows go: a picture's preview is given back. */
-export const letGo = (items: readonly Item[]) => { for (const item of items) if (item.thumb) URL.revokeObjectURL(item.thumb); };
+/** Uploads belong to a row, including while it waits for a receipt. */
+export function letGo(items: readonly Item[]) {
+  for (const item of items) {
+    if (item.thumb) { URL.revokeObjectURL(item.thumb); delete item.thumb; }
+    item.reading?.abort();
+    const release = item.release;
+    delete item.release;
+    release?.();
+  }
+}
 export type Source = ComposerMenuSource & { capability_id: string; provider_id: string };
 export type Status = MwComposerStatus | undefined;
 type AiOptions = Extract<ComposerOptions, { kind: "ai" }>;
 type Check = () => Promise<"sent" | "not-sent" | "unknown">;
 
+export interface EditorSnapshot {
+  text: string;
+  items: Item[];
+  selection: [number, number, HTMLTextAreaElement["selectionDirection"]];
+  delivery: AgentSteerMode;
+  requestId: string;
+  restoreTarget?: () => void;
+  failure?: string;
+}
 export interface Composer {
   readonly root: HTMLElement; readonly shell: HTMLElement; readonly box: HTMLElement; readonly field: HTMLTextAreaElement; readonly id: string;
   readonly options: ComposerOptions; readonly labels: MwComposerLabels; readonly ai: AiOptions | null;
   readonly signal: AbortSignal; readonly queries: ReturnType<typeof composerGenerations>; readonly fill: Fill; readonly lang: string | undefined;
   readonly offersSources: boolean;
   delivery: AgentSteerMode; running: boolean; phase: "" | "sending" | "failed" | "unknown"; failure: string; recovery?: ActionRecovery; check: Check | null; requestId: string;
-  items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
+  heldDrafts: EditorSnapshot[]; items: Item[]; note: Status; unsaved: boolean; restored: string; stopping: boolean; pausing: boolean;
   /** Why the page holds the composer now (`hold`), or "". */
   held: string;
   sources: Source[] | "unavailable" | undefined; picking: { source: Source; query: string; found?: ComposerPickItem[] | string } | null;
   /** `@` typed at `at` in the text: what the system search, or the page's own `mentions`, found for the words after it. */
   mention: { at: number; query: string; found?: readonly (SearchHit | ComposerMention)[] | string } | null;
-  typed: string; open: HTMLElement | null; painted: string;
+  typed: string; open: HTMLElement | null; painted: string; paintedStrip?: string;
   /** Draws the parts again (composer-view.ts). */
   paint(controls?: boolean): void;
   /** Closes the open menu (composer-menus.ts). */
@@ -84,7 +101,7 @@ export function composerState(basics: ComposerBasics, root: HTMLElement, signal:
   return {
     ...basics, root, shell, box: shell.querySelector<HTMLElement>(".mw-composer__box")!, field: shell.querySelector<HTMLTextAreaElement>(".mw-composer__input")!, id,
     signal, queries: composerGenerations(),
-    delivery: "next-boundary", running: false, phase: "", failure: "", check: null, requestId: "", items: [], note: undefined, unsaved: false, restored: "", stopping: false, pausing: false, held: "",
+    delivery: "next-boundary", running: false, phase: "", failure: "", check: null, requestId: "", heldDrafts: [], items: [], note: undefined, unsaved: false, restored: "", stopping: false, pausing: false, held: "",
     sources: undefined, picking: null, mention: null, typed: "", open: null, painted: "",
     paint: () => undefined, close: () => undefined,
   };

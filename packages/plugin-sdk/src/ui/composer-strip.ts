@@ -32,9 +32,12 @@ export function renderComposerStrip(labels: MwComposerLabels, items: readonly Co
     // The preview opens from inside its frame: a picture, not a peer of the row's remove and 重试.
     const mark = `<span class="mw-mark">${item.thumb && item.open
       ? `<button type="button" class="mw-composer__open" aria-label="${escapeHtml(item.open)}" data-composer-open="${escapeHtml(item.key)}">${picture}</button>` : picture}</span>`;
+    const name = labels.previewClose
+      ? `<button type="button" class="mw-composer__name" data-mw-source="" aria-haspopup="dialog">${escapeHtml(item.title)}</button>`
+      : `<span class="mw-composer__name" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>`;
     const retry = item.state === "failed" && item.retry
       ? renderButton({ label: labels.retry, variant: "ghost", size: "sm", attrs: { "aria-label": again, title: again, "data-composer-retry": item.key } }) : "";
-    return `<li class="mw-upload${item.state === "attached" ? "" : ` is-${item.state}`}" data-composer-file="${escapeHtml(item.key)}"${item.state === "reading" ? ' aria-busy="true"' : ""}>${mark}<span><span class="mw-composer__name" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>${note}</span>${retry}${
+    return `<li class="mw-upload${item.state === "attached" ? "" : ` is-${item.state}`}" data-composer-file="${escapeHtml(item.key)}"${item.state === "reading" ? ' aria-busy="true"' : ""}>${mark}<span>${name}${note}</span>${retry}${
       renderButton({ label: remove, variant: "ghost", size: "icon", icon: "x", iconOnly: true, attrs: { title: remove, "data-composer-remove": item.key } })}</li>`;
   }).join("")}</ul>`;
 }

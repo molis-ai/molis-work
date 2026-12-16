@@ -12,7 +12,7 @@ async function discussion(t: TestContext) {
   t.after(() => browser.close());
   const page = await browser.page();
   await page.command("Page.navigate", { url: f.origin + "/projects/" + project_id + "/" });
-  await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tab=discussion]')");
+  await page.wait("globalThis.molisWorkDiscussion && document.querySelector('[data-side-tool=discussion]')");
   await page.evaluate("molisWorkDiscussion.dockRight()");
   await page.wait("document.querySelector('[data-discussion-dock-name-form]')?.checkVisibility()");
   await page.fill("[data-discussion-dock-name-form] input", "Lee");

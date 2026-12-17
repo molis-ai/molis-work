@@ -145,7 +145,8 @@ export function reveal(page: GitPage, source: HTMLElement | null): void {
   page.result.hidden = false;
   page.result.classList.add("is-arriving");
   page.result.setAttribute("aria-busy", "false");
-  page.q("[data-git-close]").focus({ preventScroll: true });
+  // A selection from the workbench directory leaves focus with its controls.
+  if (document.hasFocus()) page.q("[data-git-close]").focus({ preventScroll: true });
 }
 
 /**

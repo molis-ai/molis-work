@@ -1,25 +1,15 @@
-import type { UiClientTranslate as Translate, UiPageMessages, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientTranslate as Translate, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { PagesBody, PagesFolder, PagesRecord } from "../contract.js";
 import type * as EditorModule from "../editor-browser.js";
 
 export type { Translate, PagesBody, PagesFolder, PagesRecord };
 
-/** The editor's public surface: inlined into Pages' own client bundle (`/assets/molis-work-plugins/<plugin_uuid>.js`), which puts it on `window`. */
 export type PagesEditorApi = typeof EditorModule;
 export type PagesEditor = EditorModule.PagesEditorHandle;
 
-declare global {
-  interface Window {
-    MolisWorkPagesEditor: PagesEditorApi;
-  }
-}
-
 /** What the workbench hands the Pages client: the shared host fields it uses, and the page frame's own messages and lifetime. */
-export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "drafts" | "realtime" | "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
+export interface PagesHost extends Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "side" | "messages" | "drafts" | "realtime" | "onRefresh" | "route" | "pluginRoute" | "pluginId" | "projectId" | "readRefusal" | "confirmBox" | "invokeAction" | "download" | "printDocument"> {
   readonly surfaceFor?: UiPluginClientHost<HTMLElement, HTMLDialogElement>["surfaceFor"];
-  /** The contextual side view of the comments, not the document page. */
-  readonly side?: boolean;
-  readonly messages: UiPageMessages;
   readonly mountPluginClient?: (root: HTMLElement) => PagesLifetime | null;
 }
 

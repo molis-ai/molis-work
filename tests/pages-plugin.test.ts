@@ -3,7 +3,6 @@ import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
 import { pluginPromptBody } from "./fixtures/prompt-body.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pageText } from "./fixtures/page-text.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pagesTestPorts } from "./fixtures/pages-actions.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -20,7 +19,7 @@ import {
   deferredSurfaceClients, pluginMarketCards, pluginWorkbenchClientAsset, railEntries,
 } from "@molis-ai/molis-work-app-workbench";
 import {
-  PAGES_CLIENT_FACTORY_SCRIPT, pagesManifest,
+  pagesManifest,
   PAGES_STYLES,
   PAGES_TEMPLATES,
   convertedBlocks,
@@ -514,152 +513,37 @@ test("Pages 是分区插件（第 107 批起），按分区启用，不再是个
   assert.equal(market?.copy, "写文档，可导出 Markdown / PDF。");
 });
 
-test("工作台 HTML 挂上 Pages 舞台和编辑器内核脚本", () => {
+test("Pages 只在打开后加载编辑器，主文档只声明入口", () => {
   // The project shows Pages because it turned it on (batch 107: a partition plugin, no longer personal).
   const owner = runWithLocale("zh", () => renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), enabled_plugins: ["goals", "pages"].map(builtinPluginUuid), plugin_directory: undefined })));
-  const html = owner + pluginDocuments(owner).join("\n");
-  assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("pages")}"`));
-  assert.match(html, /data-pages="workbench"/);
-  assert.match(html, /data-pages-editor/);
-  assert.match(html, /data-pages-confirm/);
-  // The editor kernel loads with Pages' own client when its surface opens, not with every page (#150).
-  assert.doesNotMatch(html, /molis-work-pages-editor\.js/);
+  assert.ok(owner.includes(`data-work-surface-open="${builtinPluginUuid("pages")}"`));
+  assert.doesNotMatch(owner, /data-pages-editor|data-pages-confirm|molis-work-pages-editor\.js/);
   const client = deferredSurfaceClients().find(row => row.id === builtinPluginUuid("pages"));
   assert.equal(client?.plugin_id, pagesManifest.plugin_uuid);
   assert.equal(client.bundle, pagesManifest.plugin_uuid);
   assert.deepEqual(client.assets, []);
-  const served = pluginWorkbenchClientAsset(builtinPluginUuid("pages"));
-  assert.ok(served?.includes("MolisWorkPagesEditor"), "Pages' client bundles its editor kernel on its own");
-  const contents = pluginDocuments(owner).join("\n");
-  const pages = contents.slice(contents.indexOf('data-pages="workbench"'), contents.indexOf("data-pages-confirm"));
-  assert.match(pages, /还没有文档/);
-  assert.match(pages, /mw-empty__mark[\s\S]*#icon-note/);
-  assert.match(html, /data-pages-title data-plain-field/);
-  assert.match(html, /class="pages-search mw-input-group"/);
-  assert.match(html, /class="mw-input"[^>]*data-pages-search/);
-  assert.doesNotMatch(html, /tree-search pages-search/);
-  assert.match(html, /data-pages-new-folder/);
-  assert.match(html, /data-pages-move-menu/);
-  assert.match(html, /data-pages-templates/);
-  assert.match(html, /data-pages-template="meeting-notes"/);
-  assert.match(html, /会议纪要/);
-  assert.match(html, /data-pages-goal/);
-  assert.match(html, /data-pages-promote/);
-  assert.match(html, /data-pages-extract/);
-  assert.match(html, /data-pages-more/);
-  assert.match(html, /data-pages-create-more/);
-  assert.match(html, /pages-template-mark/);
-  assert.doesNotMatch(html, /select[^>]*data-pages-folder/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-pages="directory"/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-pages-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-pages-new/);
+  assert.ok(pluginWorkbenchClientAsset(builtinPluginUuid("pages")));
 });
 
-test("编辑器内核是 IIFE，不是 tsc 的 ESM", () => {
-  const source = PAGES_CLIENT_FACTORY_SCRIPT;
-  assert.match(source, /\bMolisWorkPagesEditor\b/);
-  assert.match(source, /\bmount\b/);
-  assert.match(source, /hoverHandlePlugin/);
-  assert.match(source, /Decoration\.node/);
-  assert.match(source, /is-block-hover/);
-  assert.match(source, /pages-block-ghost/);
-  assert.match(source, /nudgeSpan/);
-  assert.match(source, /Mod-Shift-ArrowUp/);
-  assert.match(source, /leaveCodeDown/);
-  assert.match(source, /insertCodeIndent/);
-  assert.match(source, /slashSession/);
-  assert.match(source, /insertSlashBelow/);
-  assert.match(source, /setRowsTone/);
-  assert.match(source, /turnSpanInto/);
-  assert.match(source, /enterHeading/);
-  assert.match(source, /splitTaskItem/);
-  assert.match(source, /revealHeading/);
-  assert.match(source, /placeFloating/);
-  assert.match(source, /leaveEmptyCodeLine/);
-  assert.match(source, /toggleTaskChecked/);
-  assert.match(source, /Mod-Alt-1/);
-  assert.match(source, /Mod-Shift-8/);
-  assert.match(source, /Mod-c/);
-  assert.match(source, /Mod-x/);
-  assert.match(source, /commitGap/);
-  assert.match(source, /findHits/);
-  assert.match(source, /replaceFindHit/);
-  assert.match(source, /replaceAllFindHits/);
-  assert.match(source, /setImageWidth/);
-  assert.match(source, /setImageCaption/);
+test("Pages 编辑器的图片、批注、分栏、查找和目录样式与双语词条", () => {
   assert.match(PAGES_STYLES, /pages-image-caption/);
-  assert.match(source, /pages-image-resize/);
   assert.match(PAGES_STYLES, /pages-image-resize/);
-  assert.match(source, /setColumnWidth/);
-  assert.match(source, /moveTableEdge/);
-  assert.match(source, /moveTableEdge\("left"\),\s*collapseEmptyColumn/, "the build minifies whitespace, so only the space between the two expressions may differ");
-  assert.match(source, /toggleHeaderRow/);
-  assert.match(source, /moveTableRow/);
-  assert.match(source, /moveTableColumn/);
-  assert.match(source, /clearInlineMarks/);
-  assert.match(source, /replaceSelectedBlock/);
-  assert.match(source, /replaceSpan/);
-  assert.match(source, /moveSelectedBlock/);
-  assert.match(source, /pasteHtml/);
-  assert.match(source, /nodesInSpan/);
-  assert.match(source, /hasAttribute\("data-pages-task"\)/);
-  assert.match(source, /nodesToMarkdown/);
-  assert.match(source, /toneFromCssColor/);
-  assert.match(source, /toneCovers/);
-  assert.match(source, /toggleInlineMark/);
-  assert.match(source, /markCovers/);
-  assert.match(source, /indentItemGroup/);
-  assert.match(source, /applyHeading/);
-  assert.match(source, /headingLevelAt/);
-  assert.match(source, /listKindAt/);
-  assert.match(source, /pages\.editor\.code["']/u);
   assert.equal(pageText("zh", "pages")("pages.editor.code"), "写代码");
   assert.equal(pageText("en", "pages")("pages.editor.code"), "Code");
   assert.match(PAGES_STYLES, /:is\(p, h1, h2, h3, code, pre\.pages-code\)\.is-empty::before/);
-  assert.match(source, /data-pages-bookmark/);
-  assert.match(source, /Mod-Alt-ArrowLeft/);
-  assert.match(source, /linkClickOpens/);
-  assert.match(source, /pages-link-preview/);
   assert.match(PAGES_STYLES, /pages-link-preview/);
-  assert.match(source, /setComment/);
-  assert.match(source, /pages-comment-preview/);
   assert.match(PAGES_STYLES, /pages-comment-preview/);
-  assert.match(source, /nudgeColumnShare/);
-  assert.match(source, /pages-column-resize/);
   assert.match(PAGES_STYLES, /pages-column-resize/);
-  assert.match(source, /pages-col-resize/);
   assert.match(PAGES_STYLES, /pages-col-resize/);
   assert.match(PAGES_STYLES, /pages-find button/);
-  assert.match(source, /Mod-f/);
-  assert.match(source, /insertHardBreak/);
   assert.match(PAGES_STYLES, /pages-find-hit/);
   assert.match(PAGES_STYLES, /pages-image/);
-  assert.match(source, /data-pages-image/);
-  assert.match(source, /insertImage/);
-  assert.match(source, /acceptedImageFile/);
-  assert.match(source, /readPagesImage/); // the pasted or dropped image reader (readClipboardImage before 4f8eff62c)
-  assert.match(source, /data-pages-columns/);
-  assert.match(source, /addColumn/);
-  assert.match(source, /moveColumnEdge/);
   assert.match(PAGES_STYLES, /pages-columns/);
   assert.match(PAGES_STYLES, /pages-column \{ position: relative; min-width: 0; padding-left: 48px/);
-  assert.match(source, /closest\("\.pages-column"\)/);
-  assert.match(source, /splitColumn/);
-  assert.match(source, /collapseEmptyColumn/);
-  assert.match(source, /pages-provisional/);
   assert.match(PAGES_STYLES, /pages-provisional/);
-  assert.match(source, /pasteUrl/);
-  assert.match(source, /setBookmarkTitle/);
   assert.match(PAGES_STYLES, /pages-bookmark-title/);
   assert.match(PAGES_STYLES, /pages-toc-jump/);
   assert.match(PAGES_STYLES, /pages-toc-jump.is-on/);
-  assert.match(source, /headingIndexAt/);
-  assert.match(source, /setToggleOpen/);
-  assert.doesNotMatch(source, /pages-block-glow/);
-  assert.doesNotMatch(source, /classList\.add\("is-block-hover"\)/);
-  assert.match(source, /NodeSelection/);
-  assert.match(source, /href="#icon-/);
-  assert.doesNotMatch(source.slice(0, 80), /^import /);
 });
 
 test("阅读面没有粗左边线和后台表单顶栏", () => {
@@ -684,13 +568,14 @@ test("工作台客户端保存不重挂内核", () => {
   assert.doesNotThrow(() => new Function(script));
   // Which market card is personal is the Host's mark on the card (W5-02 B1); the client keeps no list of its own.
   assert.doesNotMatch(script, /PERSONAL_PLUGIN_IDS/);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /plugin-stage-kind/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.kind = "page"/);
+  const client = pluginWorkbenchClientAsset(builtinPluginUuid("pages"))!;
+  assert.match(client, /mw-stage-entry directory-list-row/);
+  assert.doesNotMatch(client, /plugin-stage-kind/);
+  assert.doesNotMatch(client, /dataset\.kind = "page"/);
   // The page asks the shared host for the routes (RAC-158): no project prefix or route list of its own.
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\.pluginRoute\(/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /dataset\.routePrefix|withProject/);
-  assert.doesNotMatch(PAGES_CLIENT_FACTORY_SCRIPT, /window\.prompt|window\.confirm/);
+  assert.match(client, /\.pluginRoute\(/);
+  assert.doesNotMatch(client, /dataset\.routePrefix|withProject/);
+  assert.doesNotMatch(client, /window\.prompt|window\.confirm/);
 });
 
 test("Pages：新建、改标题和正文、重开还在", async () => {

@@ -261,7 +261,7 @@ test(`bound single remove resumes ${failure} after reopening without forgotten r
   const { MemoryService } = await import("@molis-ai/molis-work-service-memory");
   const { LOCAL_PERSON_ACTOR_ID } = await import("@molis-ai/molis-work-contracts/platform/actions");
   const f = await memoryServiceHome(t, { projects: ["project-a"] }), base = await f.open();
-  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", workspace: "none", role_id: "coding", title: failure });
+  const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "coding", role_id: "coding", title: failure });
   const who: import("@molis-ai/molis-work-service-memory").MemoryCaller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", consumer: "ui", person: true, current_scene: "coding", purpose: "management", session_id: session.session_id,
     operation_id: "original-bound-remove", memory_session: { session, current_scene: "coding", target: { kind: "coding", id: "business", project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", provider_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" } } };
   const saved = (await base.write({ ...who, operation_id: "seed" }, { scope: "project", text: `Only original fixed ${failure}`, kind: "preference", classification: { scenes: ["coding"], lifecycle: "session" } })).memory!;

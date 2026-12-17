@@ -212,7 +212,7 @@ test("a queued Skill receipt rechecks the tool, round and original authority und
     const session = await runtime.sessions.create();
     const run = "read-" + change;
     await store.save({ schema: 1, ref: session.ref, title: "t", owner: { project_id: "p", plugin_id: "test", install_id: "i", actor_id: "u" },
-      workspace: "none", attempts: [{ run_id: run, task: "t", frozen: { workspace: "none" } }] } as never);
+      attempts: [{ run_id: run, task: "t", frozen: {} }] } as never);
     const state = createRoundState();
     let allowed = true;
     state.activeRuns.set(run, { assertAuthority() { if (!allowed) throw new Error("Withdrawn"); } } as never);

@@ -43,8 +43,6 @@ export function validDelegationScope(value: unknown): value is AgentDelegationSc
   if (!canonicalInput(value.input_json)) return false;
   if (value.kind === "action-exact") return keys(value, ["kind", "action", "input_json"])
     && exactAction(value.action);
-  if (value.kind === "mcp-exact") return keys(value, ["kind", "source_id", "connection_identity", "tool", "tool_digest", "input_json"])
-    && [value.source_id, value.connection_identity, value.tool].every(text) && typeof value.tool_digest === "string";
   return value.kind === "command-exact" && keys(value, ["kind", "workspace_id", "workspace_path", "input_json"])
     && text(value.workspace_id) && text(value.workspace_path);
 }
@@ -54,15 +52,11 @@ function sameAction(left: Pick<AgentActionDelegationScope, "action">, right: Pic
   return isDeepStrictEqual(left.action, right.action);
 }
 
-/** Exact-parameter scopes match on stable provider/tool/workspace identity and canonical JSON, never digest or install generation fingerprints. */
+/** Exact-parameter scopes match on stable provider/workspace identity and canonical JSON, never digest or install generation fingerprints. */
 export function exactDelegationScopeMatches(stored: AgentDelegationScope, candidate: AgentExactDelegationScope): boolean {
   if (stored.kind !== candidate.kind) return false;
   if (stored.kind === "action-exact" && candidate.kind === "action-exact") {
     return sameAction(stored, candidate) && stored.input_json === candidate.input_json;
-  }
-  if (stored.kind === "mcp-exact" && candidate.kind === "mcp-exact") {
-    return stored.source_id === candidate.source_id && stored.connection_identity === candidate.connection_identity
-      && stored.tool === candidate.tool && stored.input_json === candidate.input_json;
   }
   if (stored.kind === "command-exact" && candidate.kind === "command-exact") {
     return stored.workspace_id === candidate.workspace_id && stored.workspace_path === candidate.workspace_path

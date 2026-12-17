@@ -19,7 +19,7 @@ import { testPermissionService } from "./fixtures/test-permissions.js";
 // project, an answer its own checks refuse, or a round closed instead: refused, and nothing new is written anywhere.
 
 const owner = { project_id: "parked", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
+const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["ask-user"] };
 const ASKED = { why: "约复盘会", questions: [{ id: "minutes", type: "number", prompt: "时长", min: 15, max: 120, integer: true, unit: "分钟" },
   { id: "goal", type: "reference", prompt: "关联的 Goal", refKinds: ["goal"], required: false }] };
 
@@ -58,8 +58,8 @@ async function parked(t: TestContext) {
     resolveCredential: () => "test-only" });
   let adapter = await make();
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Parked" });
-  const start = () => adapter.start({ ...owner, session, workspace: "business", role_id: "helper", role, task: "约一个复盘会" });
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Parked" });
+  const start = () => adapter.start({ ...owner, session, role_id: "helper", role, task: "约一个复盘会" });
   const asked = await start();
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "the round did not reach its question");
   await adapter.close(); adapter = await make();

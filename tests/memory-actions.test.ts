@@ -38,7 +38,7 @@ async function agentFor(host: MolisWorkLocalHost, home: string): Promise<ActionC
   const plugin_id = "memory-action-fixture", system = ensureSystemAgentService(host, home); await system.ready;
   const adapter = system.agentHost.adapter("prologue");
   const session = await adapter.createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "assistant-personal", plugin_id, install_id: plugin_id,
-    workspace: "none", role_id: "memory-action-fixture", title: "Memory action fixture" });
+    role_id: "memory-action-fixture", title: "Memory action fixture" });
   const recipe = await memoryHostFor(host)!.service.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, consumer: "agent", plugin_id }, { query: "总结一下" });
   assert.ok(recipe);
   return { ...agent, runtime_session_id: session.session_id, runtime_memory: { plugin_id, current_scene: recipe.current_scene, class_restrictions: recipe.class_restrictions } };
@@ -70,15 +70,15 @@ test("the production learning Host queues original identities only, and respects
   const db = openHomeSqliteDatabase(home, ASSISTANT_STORE_NAME), store = new AssistantStore(db);
   t.after(async () => { memory.close(); await adapter.close(); db.close(); await localHost.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-q4", plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID };
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "assistant", title: "周报" });
+  const session = await adapter.createSession({ ...owner, role_id: "assistant", title: "周报" });
   const work = store.create({ actor_id: owner.actor_id, title: "周报", scope: owner.project_id, origin: null,
     project_ref: { project_id: owner.project_id, storage_key: "memory:project-q4" } });
   store.update(owner.actor_id, work.work_id, null, { session_id: session.session_id });
   const text = "以后周报都把风险放最前面";
   // This is the trusted Host fixture; the SDK attempt, not the display round, owns the original.
   const original_input = { input_id: crypto.randomUUID(), text, written_by: "person" as const, occurred_at: new Date().toISOString() };
-  const run = await adapter.start({ ...owner, session, task: text, workspace: "none", role_id: "assistant", original_input,
-    role: { role_id: "assistant", workspace: "none", execution: "read-only", prompts: [], host_tools: [],
+  const run = await adapter.start({ ...owner, session, task: text, role_id: "assistant", original_input,
+    role: { role_id: "assistant", execution: "read-only", prompts: [], host_tools: [],
       memory: (await memory.service.forRun({ actor_id: owner.actor_id, project_id: owner.project_id, consumer: "assistant" }, { query: text })) ?? undefined } });
   store.addRound(work.work_id, { run_id: run.ref.run_id, text, materials: [], context: null, started_at: new Date().toISOString() });
   const until = async (read: () => boolean | Promise<boolean>) => { for (let i = 0; i < 400; i++) { if (await read()) return; await new Promise(resolve => setTimeout(resolve, 20)); } assert.fail("production learning did not settle"); };

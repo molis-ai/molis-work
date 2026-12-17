@@ -76,9 +76,9 @@ The Host keeps this display-time metadata in the existing encrypted SessionIndex
 
 ### Context compaction
 
-A plugin's `agent.compaction` names its own prompt and threshold. The Host reads that registered prompt, keeps the executing role's default prompt out of it, and overrides anything a caller forges; the configuration is frozen only on adapters that support compaction. Prologue Node assembles one tool-less SDK model selector per round with the round's model, endpoint and credentials, cancelled together with the round. Only source fragment ranges are accepted (escaped newlines inside JSON wrappers included); the original bytes are copied back to the SDK, which owns sources, current instructions, complete tool batches, shortening checks and atomic replacement. Failures commit nothing partial and retry no side effect; the original ledger is unchanged.
+A plugin's `agent.compaction` names its own prompt and threshold. The Host reads that registered prompt, keeps the executing role's default prompt out of it, and overrides anything a caller forges; the configuration is frozen only on adapters that support compaction. Prologue Node composes the shared [working snapshot guidance](../platform/PROLOGUE-AI.md) with that Manifest's emphasis. The SDK uses the round's current model, reusing its prefix when possible. It protects instructions and complete recent tool turns and atomically replaces the previous snapshot as untrusted data. The original ledger is unchanged.
 
-Compaction activity comes from SDK events and can be replayed; the Host stores no compacted text. The frozen information shows the prompt and the estimated trigger threshold, not a model window limit. The main run's usage does not include the separate compaction request, and the product labels it so.
+The Host replays activity from SDK events. The frozen threshold estimates when to compact. The SDK checkpoints accepted snapshots in persistent sessions and reports compaction usage to the parent run. The optional `beforeCompaction` selector leaves memory access under the SDK's existing permission checks.
 
 ### Correcting undeclared tool calls
 

@@ -32,7 +32,7 @@ import { SKILL_CATALOG_ENTRY_SCHEMA, SKILL_SCENE_CHOICE_SCHEMA, type SkillCatalo
 export const KIT_KINDS = ["skill", "prompt", "role", "tool", "mcp"] as const;
 export type KitKind = (typeof KIT_KINDS)[number];
 /** Where an Agent tool comes from (the Agent Host's tool set uses this type; contracts never import the Agent Host). */
-export const KIT_TOOL_ORIGINS = ["runtime", "gateway", "business", "subagent", "plan-step", "builder", "role-result"] as const;
+export const KIT_TOOL_ORIGINS = ["runtime", "gateway", "conversation", "subagent", "plan-step", "builder", "role-result"] as const;
 export type KitToolOrigin = (typeof KIT_TOOL_ORIGINS)[number];
 
 /** `plugin:<install_id>`, `system:builtin` or `system:characters` (§4.1). Never stored. */
@@ -176,7 +176,7 @@ const id = { type: "string", minLength: 1 } as const;
 const text = { type: "string" } as const;
 const count = { type: "integer", minimum: 0 } as const;
 const words = { type: "array", items: id } as const;
-const executions = { "read-only": true, "text-edit": true, "workspace-write": true, operate: true } satisfies Record<AgentRoleExecution, true>;
+const executions = { "read-only": true, "text-edit": true, operate: true } satisfies Record<AgentRoleExecution, true>;
 
 /** A pack id (§4.1): the only three forms there are. */
 export const KIT_PACK_ID_SCHEMA: ActionSchema = { type: "string", pattern: "^(?:plugin:[^\\s]+|system:builtin|system:characters)$" };

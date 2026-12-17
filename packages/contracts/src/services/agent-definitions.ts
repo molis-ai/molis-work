@@ -24,7 +24,6 @@ export interface AgentRoleRegistration {
   name: string;
   purpose: string;
   execution: AgentRoleExecution;
-  workspace: "required" | "none" | "business";
   /** The prompts it is composed from, in order. */
   prompt_ids: string[];
   /** A child role another role dispatches. */
@@ -81,7 +80,6 @@ export interface AgentRoleView {
   name: string;
   purpose: string;
   execution: AgentRoleExecution;
-  workspace: "required" | "none" | "business";
   subagent: boolean;
   prompt_keys: string[];
   /** Any of its prompts runs in the person's version. */

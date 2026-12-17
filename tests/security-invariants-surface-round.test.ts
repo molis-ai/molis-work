@@ -235,9 +235,9 @@ test("APR-11: actual Adapter credential failure after attach releases that Surfa
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
-  const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Read this page." };
+  const original = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  const request = { ...owner, session: original, role_id: role.role_id, role, task: "Read this page." };
   await assert.rejects(adapter.start(request), /credential temporarily unreadable/);
   assert.equal(modelCalls, 0); assert.equal(page.releases.length, 1); assert.throws(() => page.releases[0]!.assertCurrent(), { code: "agent.review_not_permitted" });
   fail = false;
@@ -280,14 +280,39 @@ async function sdkFixture(t: TestContext, surface: HostSurfaceDriver, script: (b
   });
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   const owner = { project_id: "project", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "test", actor_id: "person" };
-  const original = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Original Surface" });
-  const role = { role_id: "helper", workspace: "business" as const, execution: "operate" as const, prompts: [], host_tools: [] };
-  const request = { ...owner, session: original, workspace: "business" as const, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
+  const original = await adapter.createSession({ ...owner, role_id: "helper", title: "Original Surface" });
+  // The round's trusted Host caller gave it the project's side panel (`side_panel`), as the Assistant's own conversation is.
+  const role = { role_id: "helper", execution: "operate" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+  const request = { ...owner, session: original, role_id: role.role_id, role, task: "Use the attached interface.", budget: { max_turns: 8 } };
   const finished = (ref: Parameters<typeof adapter.read>[0]) => until(async () => {
     const view = await adapter.read(ref); return ["completed", "failed", "cancelled", "stopped"].includes(view.phase) ? view : undefined;
   }, "real Surface Run did not settle");
   return { adapter, queue, owner, request, finished, root, calls: () => calls };
 }
+
+test("only a round its Host caller gave the side panel attaches it; a round that may not operate only looks; a round given nothing gets nothing", { timeout: 30_000 }, async t => {
+  const page = driver(), offered: string[][] = [];
+  const f = await sdkFixture(t, page.surface, body => {
+    offered.push(Array.isArray(body.tools) ? body.tools.map(tool => tool.name) : []);
+    return cogniaScriptedResponse();
+  });
+  const directory = await mkdtemp(join(tmpdir(), "molis-surface-folder-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const folder = { ...f.request, role: { ...f.request.role, host_tools: ["read-file"] }, directory: { canonical_path: directory, realpath_verified: true } };
+  const { side_panel: _given, ...withoutPanel } = folder.role;
+  // A folder round given the panel; the same round not given it (a plugin's own start can never ask for it); a text-edit round
+  // given it; and a round given nothing at all.
+  for (const request of [folder, { ...folder, role: withoutPanel }, { ...folder, role: { ...folder.role, execution: "text-edit" as const } },
+    { ...f.request, role: { ...withoutPanel, host_tools: [] } }]) {
+    const handle = await f.adapter.start(request);
+    assert.equal((await f.finished(handle.ref)).phase, "completed");
+  }
+  assert.deepEqual(offered.map(names => names.includes("read")), [true, true, true, false]);
+  for (const tool of ["surface-list", "surface-observe"]) assert.deepEqual(offered.map(names => names.includes(tool)), [true, false, true, false], tool);
+  assert.deepEqual(offered.map(names => names.includes("surface-act")), [true, false, false, false], "only a round that may operate acts on the panel");
+  assert.deepEqual(offered[3], []);
+  assert.equal(page.releases.length, 2);
+});
 
 test("APR-11: the adopted SDK removes the old target and refuses its observation in the next real Run", { timeout: 30_000 }, async t => {
   const page = driver(); let originalTarget = "", originalObservation = "", secondResult = "";
@@ -704,7 +729,7 @@ test("APR-11: a dependent Git owner failing after Surface cleanup leaves its act
   assert.equal(page.releases.length, 1, "the SDK drain must not run while Git still needs it");
   assert.ok("diagnostics" in f.adapter && typeof f.adapter.diagnostics === "function");
   assert.equal(f.adapter.diagnostics().state, "ready");
-  const next = await f.adapter.createSession({ ...f.owner, workspace: "business", role_id: "helper", title: "Original runtime remains usable" });
+  const next = await f.adapter.createSession({ ...f.owner, role_id: "helper", title: "Original runtime remains usable" });
   assert.ok(next.session_id);
   await f.adapter.close(); assert.equal(attempts, 2); assert.equal(page.releases.length, 2); assert.deepEqual(page.inputs, []);
 });

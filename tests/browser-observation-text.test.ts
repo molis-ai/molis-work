@@ -154,9 +154,10 @@ test("a read-only Agent round can follow a browser observation reference through
   });
   try {
     const owner = { project_id: "project", plugin_id: "fixture", install_id: "test", actor_id: "reader" };
-    const role = { role_id: "reader", workspace: "business" as const, execution: "read-only" as const, prompts: [], host_tools: [] };
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: role.role_id, title });
-    const run = await adapter.start({ ...owner, session, workspace: "business", role_id: role.role_id, role, task: "Read the attached page.", budget: { max_turns: 8 } });
+    // The side panel is a grant its caller gives the round; a read-only round may only look at it.
+    const role = { role_id: "reader", execution: "read-only" as const, prompts: [], host_tools: ["context-remaining"], side_panel: true as const };
+    const session = await adapter.createSession({ ...owner, role_id: role.role_id, title });
+    const run = await adapter.start({ ...owner, session, role_id: role.role_id, role, task: "Read the attached page.", budget: { max_turns: 8 } });
     const view = await new Promise<Awaited<ReturnType<typeof adapter.read>>>(resolve => {
       const off = adapter.observe(run.ref, value => {
         if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(off); resolve(value); }

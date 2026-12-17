@@ -52,7 +52,7 @@ test("D25 a round's suggestion is in its Run view with the exact frozen referenc
 test("D25 a round whose role does not grant suggest-action is given no suggest tool and its view has no offers", { timeout: 40_000 }, async t => {
   const round = await suggestRound(t);
   try {
-    const handle = await round.start("Just save it", "workspace-write", []);
+    const handle = await round.start("Just save it", "operate", []);
     const run = await round.finished(handle.ref);
     assert.equal(run.phase, "completed", run.stop_reason);
     const { suggest, write } = suggestTools(round.requests.at(-1)!);

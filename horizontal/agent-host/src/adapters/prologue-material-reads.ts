@@ -11,9 +11,9 @@ function record(value: unknown): Record<string, unknown> | undefined {
 }
 
 /** Project only a completed content read of an exact frozen material. Never put general tool arguments in activity. */
-export function roundMaterialReads(frozen: AgentFrozenStart, scope?: string) {
+export function roundMaterialReads(frozen: AgentFrozenStart) {
   const materials = frozen.text_materials.flatMap(item => [item, ...(item.overflow_materials ?? [])]);
-  const tools = scope ? actionToolRefs(frozen.action_tools ?? [], scope) : undefined;
+  const tools = frozen.action_tools?.length ? actionToolRefs(frozen.action_tools) : undefined;
   type Receipt = Record<string, unknown>;
   type Match = (receipt: Receipt) => string | undefined;
   const pending = new Map<string, string | Match>();

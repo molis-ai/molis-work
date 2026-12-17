@@ -154,12 +154,12 @@ test("SystemAgentService drains late SDK memory usage on its original ledger aft
   assert.ok(saved.memory && forgotten.memory);
   const adapter = system.agentHost.adapter("prologue");
   assert.ok(adapter instanceof PrologueAgentAdapter); tracked = adapter;
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Usage drain" });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Usage drain" });
   const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false, plugin_id: ASSISTANT_PLUGIN_ID,
     work: { work_id: "drain-work", title: "Release checklist" } }, { query: "Release checklist" });
   assert.ok(recipe);
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-    role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
+    role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } });
   const terminal = await new Promise<AgentRunView>(resolve => {
     adapter.observe(handle.ref, view => { if (["completed", "failed", "cancelled", "stopped"].includes(view.phase)) resolve(view); });
   });
@@ -262,18 +262,18 @@ test("a damaged pending record does not stop closing, and a memory request cut o
       assert.ok(Date.now() < deadline, message);
     }
   };
-  const asking = await adapter.createSession({ ...owner, workspace: "business", role_id: "helper", title: "Waiting for the person" });
-  const asked = await adapter.start({ ...owner, session: asking, workspace: "business", role_id: "helper", task: "确认发布安排",
-    role: { role_id: "helper", workspace: "business", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
+  const asking = await adapter.createSession({ ...owner, role_id: "helper", title: "Waiting for the person" });
+  const asked = await adapter.start({ ...owner, session: asking, role_id: "helper", task: "确认发布安排",
+    role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["ask-user"] } });
   const question = await until(async () => (await adapter.read(asked.ref)).awaiting_input.find(item => item.answerable && item.kind === "questionnaire"), "A did not reach its real pending question");
   const caller = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, consumer: "ui", current_scene: "assistant", person: true } as const;
   const text = "Release checklist: keep the change summary concise";
   const saved = await memory.service.write(caller, { scope: "project", text, kind: "convention" }); assert.ok(saved.memory);
   const recipe = await memory.service.forRun({ ...caller, consumer: "assistant", person: false, plugin_id: ASSISTANT_PLUGIN_ID,
     work: { work_id: "pending-close-work", title: "Release checklist" } }, { query: "Release checklist" }); assert.ok(recipe);
-  const session = await adapter.createSession({ ...owner, workspace: "none", role_id: "reader", title: "Late memory response" });
-  const handle = await adapter.start({ ...owner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-    role: { role_id: "reader", workspace: "none", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Late memory response" });
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Release checklist",
+    role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: recipe } });
   await waiting; assert.match(memoryRequest, /Release checklist: keep the change summary concise/);
   assert.ok((await adapter.recovery!.inspect(session)).runs.some(run => run.run_id === handle.ref.run_id && run.live));
   pendingId = question.pending_id;

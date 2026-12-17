@@ -29,8 +29,10 @@ export const PLACEMENT_SLOT_STYLES = `
     &:focus-visible { outline: var(--focus-stroke); outline-offset: -1px; }
     &[aria-pressed="true"] { color: var(--accent); }
     /* Where a header is short of room the glyph stays; its name is still read out. */
-    @media (max-width: 760px) { order: -1; padding: 0 9px; > span { display: none; } }
-    @container stage-about (max-width: 420px) { > span { display: none; } }
+    &:not(.placement-related-row > *) {
+      @media (max-width: 760px) { order: -1; padding: 0 9px; > span { display: none; } }
+      @container stage-about (max-width: 420px) { > span { display: none; } }
+    }
   }
   /* On a phone the place's name gives way before what can be done with the object does. */
   @media (max-width: 760px) { [data-placement-slot]:has(> .placement-mark) { min-width: 36px; } [data-placement-slot]:has(> [data-placement-part="sent"]) { min-width: 72px; } }

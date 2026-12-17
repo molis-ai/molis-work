@@ -33,7 +33,7 @@ test("the per-turn change UI typechecks as its own module and draws a row", () =
   const block = element();
   const changes = { turn: 2, sequence: 4, files: [{ path: "src/app.ts", byte_length: 20, digest: "abc", checkpoint_id: "cp-1" }] };
   const run = { ref: { run_id: "run-1" }, phase: "completed", activity: [] };
-  const node = withPageText("zh", ["coding"], () => createCodingTurnChanges(pageText("zh", "coding")).place(block, changes, run, true));
+  const node = withPageText("zh", ["coding"], () => createCodingTurnChanges(pageText("zh", "coding")).place(block, changes, run));
   assert.match(node.innerHTML, /src\/app\.ts/);
   assert.match(node.innerHTML, /按实际写入记录统计的文件改动/);
   assert.equal(node.dataset.codingTurnChanges, "run-1:2");

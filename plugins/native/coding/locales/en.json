@@ -149,7 +149,6 @@
     "coding.call.board-read": "Read the task graph",
     "coding.call.board-read.doing": "Reading the task graph",
     "coding.call.board-report": "Report a step",
-    "coding.call.board-report.count": "Step reports: {count}",
     "coding.call.board-report.doing": "Reporting a step",
     "coding.call.command-output": "Read background output",
     "coding.call.command-output.count": "Background output reads: {count}",
@@ -371,7 +370,7 @@
     "coding.context.hide": "Hide the project folder and Goal above the input",
     "coding.context.label": "Session context",
     "coding.context.open-beside": "Open a session side by side",
-    "coding.context.open-beside-title": "Open another session side by side on the right (or hold ⌘ or Ctrl and click a session)",
+    "coding.context.open-beside-title": "Open another Coding on the right to see a second session side by side",
     "coding.context.rename": "Rename",
     "coding.context.rename-title": "Rename session",
     "coding.context.show": "Show the project folder, Goal, and worktrees above the input",
@@ -869,8 +868,6 @@
     "coding.intent.parallel": "Parallel writing",
     "coding.intent.plan": "Plan",
     "coding.intent.review": "Review",
-    "coding.live.awaiting-input": "Waiting for your answer to the question above",
-    "coding.live.awaiting-review": "Waiting for your decision on the step above",
     "coding.live.paused": "Paused; resume whenever you like",
     "coding.live.pausing": "Pausing: it stops once this step is done",
     "coding.live.quiet": {
@@ -881,6 +878,9 @@
       }
     },
     "coding.live.running": "Working",
+    "coding.live.retry-limited": "The model is rate limited; trying again at {time}",
+    "coding.live.retry-unavailable": "The model isn't responding; trying again at {time}",
+    "coding.live.retry-not-sent": "The request wasn't sent; trying again at {time}",
     "coding.material.earlier-words": "Original requests and supplements from earlier turns",
     "coding.material.knowledge-catalog": "Project materials catalog",
     "coding.material.chosen": {
@@ -946,7 +946,7 @@
     "coding.meter.budget-label": "Budget for this session, in units of 10,000 tokens",
     "coding.meter.budget-saved": "Budget saved. Reaching it only shows a note; nothing stops.",
     "coding.meter.budget-unit": "× 10,000 tokens",
-    "coding.meter.budget-used": "Used {spent} / {budget} tokens ({percent}%). Reaching it only shows a note; nothing stops.",
+    "coding.meter.budget-used": "Used {spent} / {budget} tokens{qualifier} ({percent}%). Reaching it only shows a note; nothing stops.",
     "coding.meter.compact": "Tidy the context next turn",
     "coding.meter.compact-cancel": "Cancel the next turn’s tidy-up",
     "coding.meter.compact-cancelled": "Canceled: the next turn brings in the earlier conversation as usual.",
@@ -965,7 +965,7 @@
     "coding.meter.label": "Context",
     "coding.meter.near-status": "This session has used 80% of its budget ({spent} / {budget} tokens).",
     "coding.meter.next-digest": "The next turn brings the earlier conversation in as a summary ({reason}); raw tool output is no longer included.",
-    "coding.meter.next-full": "The next turn brings in the whole earlier conversation; it is tidied automatically once the context is over 60% used.",
+    "coding.meter.next-full": "The next turn brings in the whole earlier conversation; it is tidied automatically once the context is over {percent}% used.",
     "coding.meter.no-budget": "None",
     "coding.meter.no-count": "No model calls have been counted this turn yet.",
     "coding.meter.no-window": "{source} The window size wasn’t recorded when this turn began; the share shows from the next turn.",
@@ -991,6 +991,7 @@
       }
     },
     "coding.meter.usage": "This session’s usage",
+    "coding.meter.budget-unknown": "The budget is {budget} tokens. How much is used was not recorded in full, so they can't be compared.",
     "coding.method.assistant-only": "{summary} (only the Assistant can name this skill)",
     "coding.method.no-match": "No skills match",
     "coding.method.none": "No skills available right now",
@@ -1385,7 +1386,6 @@
     "coding.resume.line": "Turn {number} · {state}",
     "coding.resume.cancelled": "This turn was cancelled",
     "coding.resume.interrupted": "The service was interrupted",
-    "coding.round.changed-files": "Files this turn changed",
     "coding.round.changes": "View changes",
     "coding.round.check-continue": "Check and continue",
     "coding.round.command": "command",
@@ -1754,9 +1754,7 @@
     "coding.sub.verdict.needs-work": "You asked for rework: {notes}",
     "coding.sub.verdict.no-notes": "no notes",
     "coding.sub.workspace": "Workspace: {path}",
-    "coding.timeline.approve-action": "Waiting for your approval: {action}",
     "coding.timeline.approve": "Waiting for your approval",
-    "coding.timeline.check.none": "Not checked",
     "coding.timeline.check.ran": "{checker} · {result}",
     "coding.timeline.check.unnamed": "After-write check",
     "coding.timeline.check.unreadable": "Check result can’t be read right now",
@@ -1768,7 +1766,6 @@
     "coding.timeline.end.timed-out": "Timed out",
     "coding.timeline.end.unknown": "Result unknown",
     "coding.timeline.failed": "Failed",
-    "coding.timeline.held-action": "Waiting: {action}",
     "coding.timeline.held": "Waiting",
     "coding.timeline.hours": "{hours}h {minutes}m",
     "coding.timeline.minutes": "{minutes}m {seconds}s",
@@ -1779,6 +1776,13 @@
     "coding.timeline.seconds": "{seconds}s",
     "coding.timeline.truncated": "(output cut short)",
     "coding.timeline.until": "Until {time}",
+    "coding.timeline.earlier-lines": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "… {count} earlier line",
+        "other": "… {count} earlier lines"
+      }
+    },
     "coding.tool-hint.denied": "This command did not run: how it is written, or the extra access it asks for, is against the rules.",
     "coding.tool-hint.secret": "Part of the new content looks like a secret key, so nothing was written and no change was proposed for review. Keep keys out of project files: put them in the key store or an environment variable and have it use a reference.",
     "coding.tool-hint.stale": "The file changed after it was read, so this edit was not written over it; it needs to read the file again before editing.",
@@ -1797,10 +1801,9 @@
     },
     "coding.turn-changes.digest": "SHA-256 of the content on disk after the write: {digest}",
     "coding.turn-changes.note": "Files recorded from actual write operations, not model claims. Files modified by shell commands aren’t listed here.",
-    "coding.turn-changes.open": "See this turn’s changes",
     "coding.turn-changes.rewind": "Preview rewind",
     "coding.turn-changes.rewind-label": "Preview rewinding to before {path} was written",
-    "coding.turn-changes.summary": "Files written this turn: {count}",
+    "coding.turn-changes.summary": "Can go back to before this write",
     "coding.turn.ask-again": "Ask again",
     "coding.turn.attached": "Attached {what} (as they were when sent)",
     "coding.turn.attached-files": {
@@ -2031,8 +2034,6 @@
       }
     },
     "coding.round.card.interrupted-left": "Stopped early; remaining work continues next",
-    "coding.round.card.no-verify": "No check commands ran in this turn",
-    "coding.round.card.nothing-left": "No open blockers recorded in this turn",
     "coding.round.card.reconcile-left": "Operations with unknown outcomes need checking first",
     "coding.round.card.remaining": "Remaining",
     "coding.round.card.verified": "How it was verified",
@@ -2053,8 +2054,6 @@
     },
     "coding.round.done-unknown-cmd": "Turn ended ({count} command outcomes unknown)",
     "coding.round.pre-existing-fail": "Already failing before edits",
-    "coding.round.stale-check": "Ran before later edits; not re-run after",
-    "coding.round.unknown-cmd-note": "{count} command outcomes unknown; check first",
     "coding.server.plan-parent": "The parent of step {step} must come before it.",
     "coding.server.plan-story-points": "Story points must be a positive Fibonacci number (1, 2, 3, 5, 8, 13, 21, 34…)",
     "coding.skills.used": "Used",
@@ -2153,8 +2152,6 @@
     "coding.material.status.on-demand": "On demand",
     "coding.material.status.truncated": "First 12,000 chars",
     "coding.material.status.unreadable": "Unreadable",
-    "coding.round.card.cleanup": "Cleaned up at round end",
-    "coding.round.card.cleanup-commands": "{count} check commands from this turn have exited",
     "coding.round.card.code-version-title": "Code revision verified by this check",
     "coding.round.card.rerun-check": "Re-run checks",
     "coding.round.card.result-stale": "Result outdated",
@@ -2268,6 +2265,39 @@
     "coding.session.short.paused": "Paused",
     "coding.session.short.reconcile": "Needs check",
     "coding.round.more": "Details",
+    "coding.round.no-check": "No checks run",
+    "coding.round.write-checks-failed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The after-write check didn’t pass for {count} file",
+        "other": "The after-write checks didn’t pass for {count} files"
+      }
+    },
+    "coding.round.edited-named": "Edited {files}",
+    "coding.round.command-ended": "{command} → {end}",
+    "coding.round.more-failed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} other command failed",
+        "other": "{count} other commands failed"
+      }
+    },
+    "coding.round.unchecked-files": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} file wasn’t checked",
+        "other": "{count} files weren’t checked"
+      }
+    },
+    "coding.round.write-checks-passed": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "The after-write check passed for {count} file",
+        "other": "The after-write checks passed for {count} files"
+      }
+    },
+    "coding.round.before-change": "{command} → {end} before the last change; not run again",
+    "coding.round.rerun-ended": "{command} → {end} before the last change; run again → {rerun}",
     "coding.prep.title": "Prepared · {details}",
     "coding.prep.env-ready": "Environment ready",
     "coding.prep.folder": "folder",
@@ -2277,6 +2307,21 @@
       "forms": {
         "one": "{count} material",
         "other": "{count} materials"
+      }
+    },
+    "coding.prep.skills": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "{count} skill",
+        "other": "{count} skills"
+      }
+    },
+    "coding.prep.limited": "{languages} isn’t ready, so its definitions and errors can’t be checked this turn",
+    "coding.prep.clipped": {
+      "plural_arg": "count",
+      "forms": {
+        "one": "only the beginning of {count} material was read",
+        "other": "only the beginning of {count} materials was read"
       }
     },
     "coding.results.changed": "What changed",
@@ -2397,6 +2442,7 @@
     "coding.action.events.description": "Read this project’s Coding session activity within a time window for the mainline",
     "coding.intake.session.title": "Coding session",
     "coding.call.find-symbol.count": "Symbol lookups: {count}",
+    "coding.call.board-open": "Take up a task",
     "coding.field.session": "Session",
     "coding.change.net-range": "before first write → after last write",
     "coding.change.net-single": "This file was only written once this turn",
@@ -2453,12 +2499,32 @@
     "coding.worktrees.removed": "Worktree removed",
     "coding.agent-prompt.coding-session-title.title": "Conversation title",
     "coding.agent-prompt.coding-session-title.purpose": "Name a coding conversation from its first request; you can change the name, and your words stay as they are",
+    "coding.call.board-open.doing": "Taking up a task",
+    "coding.call.board-plan": "Plan tasks",
+    "coding.call.board-plan.doing": "Planning tasks",
+    "coding.call.board-wait": "Wait for tasks",
+    "coding.call.board-wait.doing": "Waiting for tasks",
+    "coding.call.context": "Check remaining context",
+    "coding.call.context.doing": "Checking remaining context",
+    "coding.call.find-tools": "Find available tools",
+    "coding.call.find-tools.doing": "Finding available tools",
+    "coding.call.submit": "Submit the result",
+    "coding.call.submit.doing": "Submitting the result",
+    "coding.call.suggest": "Suggest an action",
+    "coding.call.suggest.doing": "Suggesting an action",
+    "coding.call.mcp-list": "List outside materials",
+    "coding.call.mcp-list.doing": "Listing outside materials",
+    "coding.call.mcp-read": "Read outside materials",
+    "coding.call.mcp-read.doing": "Reading outside materials",
+    "coding.call.mcp-read.count": "Outside materials read: {count}",
+    "coding.process.steps": "{count} steps",
+    "coding.process.unknown": "{count} with unknown results",
+    "coding.process.recovered": "{count} succeeded on retry",
     "coding.records.label": "Open in this conversation",
     "coding.records.close": "Close {title}",
     "coding.records.path": "Where this is",
     "coding.records.talk": "Conversation",
     "coding.records.plan": "Follows the plan: ",
-    "coding.records.handed": "Handed to sub-tasks: ",
     "coding.records.plan-unreadable": "This turn’s plan can’t be read right now.",
     "coding.records.unavailable": "The record of this task isn’t in this conversation.",
     "coding.records.plan-original-unreadable": "The fixed plan this turn used can’t be read right now; the current draft doesn’t stand in for it.",
@@ -2489,6 +2555,8 @@
     "coding.tasks.no-conversation": "Open a coding session to see its tasks.",
     "coding.tasks.unreadable": "Couldn’t read the tasks. The work goes on.",
     "coding.tasks.read-again": "Read again",
-    "coding.tasks.offline": "Offline. This is how it stood at {time}"
+    "coding.tasks.offline": "Offline. This is how it stood at {time}",
+    "coding.thinking.took": "Thought for {duration}",
+    "coding.thinking.done": "Thinking"
   }
 }

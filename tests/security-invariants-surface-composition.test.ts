@@ -202,7 +202,10 @@ test("S-surface-composition what a surface can be composed from is listed for th
   const h = await openTestHome(t), project = await h.createProject("Candidates"), client = h.host.actionClient(project.reference);
   const person = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [SKILLS_READ_PERMISSION] } as const;
   const list = (caller: ActionCallContext) => client.invoke(caller, surfaceCompositionActions.candidates, {});
-  await list(person);
+  const { candidates } = await list(person);
+  const named = new Set(["kind", "title", "description", "provider", "ref", "provider_id", "consequence", "effect", "subject_kinds", "needs_input", "skill", "when_to_use", "applies_to"]);
+  assert.ok(candidates.length);
+  assert.deepEqual(candidates.flatMap(row => Object.keys(row)).filter(key => !named.has(key)), [], "no input schema, Skill body or connection travels with a row");
   for (const audience of ["agent", "plugin", "workflow", "mcp"] as const) await assert.rejects(list({ ...person, audience }), { name: "ActionError" }, audience);
   // Without the Skill catalog the answer would be short without saying so.
   await assert.rejects(list({ ...person, permissions: [] }), { code: "actions.forbidden" });

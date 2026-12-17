@@ -30,7 +30,7 @@ export function installOutline(page: PptPage): void {
   // The same outline asked for again (the same deck version, source and words) is the same request: one key until slides come back.
   let asked: { readonly fingerprint: string; readonly key: string } | null = null;
   /** A failure as the platform shows one: its words, its diagnostic ID, and checking when whether slides were added is not known. */
-  const showOutlineFailure = (error: unknown, reply?: string, truncated = false) => {
+  const showOutlineFailure = (error: unknown, reply?: string) => {
     if (isAbort(error)) return;
     const errorBox = q<HTMLElement>("[data-ppt-outline-error]");
     if (!errorBox) return;
@@ -41,7 +41,6 @@ export function installOutline(page: PptPage): void {
       void page.refresh({ trigger: "manual", signal: page.host.scope.signal })
         .then(() => { asked = null; box?.close(); }, (next: unknown) => showOutlineFailure(next));
     } });
-    if (truncated) errorBox.prepend(uiText.text("common.model.answer-truncated"), " ");
     if (reply !== undefined) {
       const original = document.createElement("span");
       original.className = "ppt-outline-reply";
@@ -216,7 +215,8 @@ export function installOutline(page: PptPage): void {
         const details = failure?.code === "ppt.invalid" ? failure.body?.details : undefined;
         const truncated = details?.truncated === true;
         const reply = (truncated || details?.json_invalid === true) && typeof details?.text === "string" ? details.text : undefined;
-        showOutlineFailure(error, reply, truncated);
+        // The failure says itself which it was (the output limit before a format error); the reply it kept is shown under it.
+        showOutlineFailure(error, reply);
       }
     } finally {
       if (s.outline === attempt) endOutline();

@@ -35,21 +35,18 @@
   },
   "GET /no-such-page (page)": {
     "status": 404,
-    "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "type": "text/html",
+    "title": "页面不存在"
   },
   "GET /plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8 (page)": {
     "status": 404,
-    "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "type": "text/html",
+    "title": "页面不存在"
   },
   "GET /plugins/no-such-plugin (page)": {
     "status": 404,
-    "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "type": "text/html",
+    "title": "页面不存在"
   },
   "GET /api/plugins/e09bb1cc-e709-492a-a1f8-b27ed89514c8/no-such-operation": {
     "status": 400,
@@ -65,9 +62,8 @@
   },
   "GET /functions (page)": {
     "status": 404,
-    "type": "application/json",
-    "code": "actions.missing",
-    "text_key": "workbench.request.that-molis-work-project-was-not-found"
+    "type": "text/html",
+    "title": "页面不存在"
   },
   "GET /settings (page)": {
     "status": 302,

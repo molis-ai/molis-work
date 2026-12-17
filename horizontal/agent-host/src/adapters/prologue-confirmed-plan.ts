@@ -322,7 +322,7 @@ export function shape(
   unknownStepIds?: ReadonlySet<string>,
 ): AgentStepBoard {
   const missing = place.plan.steps.find(step => !board.nodes.some(node => node.id === fullId(place, step.id)));
-  if (missing) throw new Error("原步骤图与确认计划不一致");
+  if (missing) throw new Error("Stored step graph does not match the confirmed plan");
   const shapedNodes = executionOrder(board, place).map(activeNode => {
     const id = canonicalLocalId(place, activeNode.id) ?? activeNode.id;
     const chain = stepChain(board, place, id);
@@ -408,7 +408,7 @@ async function reconcileAmendedStep(options: {
   const nowMs = Math.max(Date.now(), (facts.at(-1)?.at_ms ?? 0) + 1);
   if (action === "confirm-done") {
     if (target.state === "cancelled" || target.state === "not-started") {
-      throw agentErrors.plan_step_refused("这一步还未执行或已跳过，不能核对为已完成");
+      throw agentErrors.plan_step_refused("Cannot confirm an unstarted or skipped step", { key: "workbench.agent-host.error.step-not-executed" });
     }
     if (target.state === "failed") {
       setBoard(await runtime.boards.retry({ ref, expectedVersion: runtime.boards.get(ref).version, nodeId: target.id, note: "用户开始核对", atMs: nowMs, human: person }));
@@ -420,7 +420,7 @@ async function reconcileAmendedStep(options: {
     if (reported) await report(target.id, `用户核对完成：${note}`, "succeeded", nowMs);
     return { kind: "confirm-done", at_ms: nowMs, note, reported };
   }
-  if (target.state === "cancelled") throw agentErrors.plan_step_refused("已跳过的步骤不能直接重新执行");
+  if (target.state === "cancelled") throw agentErrors.plan_step_refused("Cannot directly rerun a skipped step", { key: "workbench.agent-host.error.step-skipped" });
   if (target.state === "succeeded") {
     const seq = stepChain(runtime.boards.get(ref), place, stepKey).length;
     const rerunId = fullId(place, `rerun--${stepKey}--${seq}`);
@@ -468,7 +468,9 @@ async function removeStepFromScope(options: {
 }): Promise<void> {
   const { runtime, ref, target, reason, person, dependents, node, replaced, report, rewire, setBoard } = options;
   if (["running", "succeeded", "cancelled"].includes(target.state)) {
-    throw agentErrors.plan_step_refused(target.state === "running" ? "这一步正在执行，先暂停或等它回报后再移出范围" : "这一步已经结束，不需要移出范围");
+    throw target.state === "running"
+      ? agentErrors.plan_step_refused("Cannot remove a running step", { key: "workbench.agent-host.error.step-running" })
+      : agentErrors.plan_step_refused("Cannot remove a finished step", { key: "workbench.agent-host.error.step-ended" });
   }
   const after = dependents(target.id);
   if (target.state === "failed") {
@@ -499,20 +501,20 @@ async function amendPlan(
   const ref = place.ref;
   let board = runtime.boards.get(ref);
   if (amendment.kind !== "reconcile" && finished(board, place, stepFacts, unknownStepIds)) {
-    throw agentErrors.plan_step_refused("任务图已经结束，不能再调整；请调整计划后开始新一轮");
+    throw agentErrors.plan_step_refused("Cannot edit a finished plan", { key: "workbench.agent-host.error.plan-ended" });
   }
-  const text = (value: string | undefined, label: string) => {
+  const text = (value: string | undefined, key: string) => {
     const trimmed = value?.trim();
-    if (!trimmed) throw agentErrors.plan_input_invalid(`${label}不能为空`);
+    if (!trimmed) throw agentErrors.plan_input_invalid("Required step field is empty", { key });
     return trimmed;
   };
-  const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw agentErrors.plan_step_unknown("找不到这个步骤"); return found; };
+  const exactNode = (id: string) => { const found = board.nodes.find(entry => entry.id === id); if (!found || !planStep(found, place)) throw agentErrors.plan_step_unknown("Plan step not found", { key: "workbench.agent-host.error.step-missing" }); return found; };
   const node = (id: string) => {
     const exact = board.nodes.find(entry => entry.id === id);
     if (exact && planStep(exact, place)) return stepChain(board, place, canonicalLocalId(place, exact.id)!).at(-1)!;
     const canonical = isBasePlanLocal(id, place) ? id : canonicalLocalId(place, id);
     const active = canonical ? stepChain(board, place, canonical).at(-1) : undefined;
-    if (!active) throw agentErrors.plan_step_unknown("找不到这个步骤");
+    if (!active) throw agentErrors.plan_step_unknown("Plan step not found", { key: "workbench.agent-host.error.step-missing" });
     return active;
   };
   const person = { kind: "human" as const, id: actor };
@@ -532,10 +534,12 @@ async function amendPlan(
   switch (amendment.kind) {
     case "skip": {
       const reason = amendment.reason?.trim() ? `：${amendment.reason.trim()}` : "";
-      if (["running", "succeeded", "cancelled"].includes(target!.state)) throw agentErrors.plan_step_refused(target!.state === "running" ? "这一步正在执行，先暂停或等它回报后再跳过" : "这一步已经结束，不需要跳过");
+      if (["running", "succeeded", "cancelled"].includes(target!.state)) throw target!.state === "running"
+        ? agentErrors.plan_step_refused("Cannot skip a running step", { key: "workbench.agent-host.error.step-running" })
+        : agentErrors.plan_step_refused("Cannot skip a finished step", { key: "workbench.agent-host.error.step-ended" });
       const after = dependents(target!.id);
       if (target!.state === "failed") {
-        if (!after[0]) throw agentErrors.plan_step_refused("后面没有步骤，不需要越过");
+        if (!after[0]) throw agentErrors.plan_step_refused("No dependent step follows the failed step", { key: "workbench.agent-host.error.step-no-next" });
         const at = Date.now();
         await report(after[0], `用户决定越过失败的「${title(target!, place)}」${reason}`, undefined, at);
         await record(target!.id, { kind: "skip", at_ms: at });
@@ -549,17 +553,17 @@ async function amendPlan(
     }
     case "insert": {
       const anchor = node(amendment.after);
-      const heading = text(amendment.title, "步骤"), acceptance = text(amendment.acceptance, "完成条件");
+      const heading = text(amendment.title, "workbench.agent-host.error.step-title"), acceptance = text(amendment.acceptance, "workbench.agent-host.error.step-acceptance");
       if (amendment.story_points !== undefined && !isValidStoryPoints(amendment.story_points)) {
-        throw agentErrors.plan_input_invalid("故事点要是正数");
+        throw agentErrors.plan_input_invalid("Story points must be positive", { key: "workbench.agent-host.error.step-points" });
       }
       const parentNode = amendment.parent_id ? node(amendment.parent_id).id : anchor.parent;
       const id = fullId(place, `user-${activePlanNodes(board, place).filter(entry => canonicalLocalId(place, entry.id)!.startsWith("user-")).length + 1}`), after = dependents(anchor.id);
       const holder = amendment.mine ? person : roundSession;
-      if (amendment.origin !== undefined && !roundSession) throw agentErrors.plan_input_invalid("这一轮没有会话记录，新步骤不能指向补充");
+      if (amendment.origin !== undefined && !roundSession) throw agentErrors.plan_input_invalid("Cannot link step origin without a round session", { key: "workbench.agent-host.error.step-origin" });
       const origins = amendment.origin === undefined ? {} : { origins: [{ session: roundSession!.id, input: amendment.origin }] };
       if (amendment.origin !== undefined) checkOrigin(amendment.origin, ledger());
-      const reason = amendment.estimate_reason?.trim() ? text(amendment.estimate_reason, "估算依据") : undefined;
+      const reason = amendment.estimate_reason?.trim() || undefined;
       board = await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes: [{ id, title: heading, ...(parentNode ? { parent: parentNode } : {}), dependsOn: [anchor.id], onFailure: "block-for-human", ...(holder ? { assignee: holder } : {}), ...origins }] });
       const at = Date.now();
       await record(id, { kind: "insert", at_ms: at, insertion: { acceptance, author: { kind: "person", actor_id: person.id } } });
@@ -572,9 +576,9 @@ async function amendPlan(
     }
     case "estimate": {
       if (amendment.story_points !== null && !isValidStoryPoints(amendment.story_points)) {
-        throw agentErrors.plan_input_invalid("故事点要是正数，或清空未估点");
+        throw agentErrors.plan_input_invalid("Story point estimate must be positive or null", { key: "workbench.agent-host.error.step-estimate" });
       }
-      const reason = amendment.reason?.trim() ? `（理由：${text(amendment.reason, "调整理由")}）` : "";
+      const reason = amendment.reason?.trim() ? `（理由：${amendment.reason.trim()}）` : "";
       const at = Date.now();
       await report(target!.id, amendment.story_points === null ? `用户清除点数估算${reason}` : `用户重估点数：${amendment.story_points} 点${reason}`, undefined, at);
       await record(target!.id, { kind: "estimate", at_ms: at, story_points: amendment.story_points, ...(reason ? { reason: amendment.reason!.trim() } : {}) });
@@ -582,10 +586,10 @@ async function amendPlan(
     }
     case "progress": {
       if (typeof amendment.progress !== "number" || !Number.isFinite(amendment.progress) || amendment.progress < 0 || amendment.progress > 1) {
-        throw agentErrors.plan_input_invalid("步骤进度必须在 0 到 1 之间");
+        throw agentErrors.plan_input_invalid("Step progress must be between zero and one", { key: "workbench.agent-host.error.step-progress" });
       }
-      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("这一步已经结束，不能再更新中间进度");
-      const basis = text(amendment.basis, "进度依据");
+      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("Cannot update progress on a finished step", { key: "workbench.agent-host.error.step-ended" });
+      const basis = text(amendment.basis, "workbench.agent-host.error.step-basis");
       const pct = Math.min(99, Math.max(0, Math.round(amendment.progress * 100)));
       const at = Date.now();
       await report(target!.id, `进度更新（${pct}%）：${basis}`, undefined, at);
@@ -599,22 +603,24 @@ async function amendPlan(
     }
     case "reconcile": {
       const facts = stepFacts?.[canonicalLocalId(place, target!.id) ?? target!.id] ?? [];
-      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "核对说明"), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; } }));
+      await record(target!.id, await reconcileAmendedStep({ runtime, place, target: target!, action: amendment.action, note: text(amendment.note, "workbench.agent-host.error.step-confirmation"), facts, person, roundSession, dependents, exactNode, replaced, report, rewire, setBoard: next => { board = next; } }));
       break;
     }
     case "unblock": {
-      if (target!.state !== "blocked") throw agentErrors.plan_step_refused("这一步没有受阻");
-      const note = text(amendment.note, "决定"), at = Date.now();
+      if (target!.state !== "blocked") throw agentErrors.plan_step_refused("Step is not blocked", { key: "workbench.agent-host.error.step-not-blocked" });
+      const note = text(amendment.note, "workbench.agent-host.error.step-decision"), at = Date.now();
       await report(target!.id, `用户决定：${note}`, "ready", at);
       await record(target!.id, { kind: "unblock", at_ms: at, note, reported: true });
       break;
     }
     case "move": {
       const at = order.indexOf(target!.id), upper = amendment.direction === "up" ? order[at - 1] : target!.id, lower = amendment.direction === "up" ? target!.id : order[at + 1];
-      if (!upper || !lower) throw agentErrors.plan_step_refused(amendment.direction === "up" ? "已经是第一步" : "已经是最后一步");
+      if (!upper || !lower) throw amendment.direction === "up"
+        ? agentErrors.plan_step_refused("Cannot move the first step up", { key: "workbench.agent-host.error.step-first" })
+        : agentErrors.plan_step_refused("Cannot move the last step down", { key: "workbench.agent-host.error.step-last" });
       const first = node(upper), second = node(lower);
-      if (![first, second].every(entry => entry.state === "not-started" || entry.state === "ready")) throw agentErrors.plan_step_refused("只能调换还没开始的步骤");
-      if (!second.dependsOn.includes(first.id)) throw agentErrors.plan_step_refused("这两步之间还有其他依赖，不能直接对调");
+      if (![first, second].every(entry => entry.state === "not-started" || entry.state === "ready")) throw agentErrors.plan_step_refused("Cannot swap steps that have started", { key: "workbench.agent-host.error.step-started" });
+      if (!second.dependsOn.includes(first.id)) throw agentErrors.plan_step_refused("Dependencies prevent swapping these steps", { key: "workbench.agent-host.error.step-dependencies" });
       const tail = dependents(second.id), base = [...first.dependsOn];
       await rewire(second.id, replaced(second.dependsOn, first.id, base));
       await rewire(first.id, [second.id]);
@@ -623,18 +629,20 @@ async function amendPlan(
       break;
     }
     case "assign": {
-      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("这一步已经结束，不能改派");
+      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("Cannot reassign a finished step", { key: "workbench.agent-host.error.step-ended" });
       const to = amendment.to === "me" ? person : roundSession;
-      if (!to) throw agentErrors.plan_step_refused("找不到这一轮的会话，不能交回");
-      if (same(target!.assignee, to)) throw agentErrors.plan_step_refused(amendment.to === "me" ? "这一步已经由你处理" : "这一步已经在本会话名下");
+      if (!to) throw agentErrors.plan_step_refused("Cannot hand a step back without its session", { key: "workbench.agent-host.error.step-no-session" });
+      if (same(target!.assignee, to)) throw amendment.to === "me"
+        ? agentErrors.plan_step_refused("Step already assigned to the person", { key: "workbench.agent-host.error.step-mine" })
+        : agentErrors.plan_step_refused("Step already assigned to this session", { key: "workbench.agent-host.error.step-owned" });
       board = await runtime.boards.handOver({ ref, nodeId: target!.id, from: target!.assignee, to, note: amendment.to === "me" ? "用户改派给自己处理" : "用户交回本会话", atMs: Date.now(), human: person });
       break;
     }
     case "resolve": {
-      const note = text(amendment.note, "结果说明");
-      if (!same(target!.assignee, person)) throw agentErrors.plan_step_refused("只有你认领的步骤才能由你标记结果");
-      if (target!.state === "not-started") throw agentErrors.plan_step_refused("这一步的前置步骤还没完成");
-      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("这一步已经结束");
+      const note = text(amendment.note, "workbench.agent-host.error.step-result");
+      if (!same(target!.assignee, person)) throw agentErrors.plan_step_refused("Only the step assignee can report its result", { key: "workbench.agent-host.error.step-claim" });
+      if (target!.state === "not-started") throw agentErrors.plan_step_refused("Step prerequisites are incomplete", { key: "workbench.agent-host.error.step-waiting" });
+      if (ENDED.includes(target!.state)) throw agentErrors.plan_step_refused("Cannot report a result on a finished step", { key: "workbench.agent-host.error.step-ended" });
       if (target!.state === "blocked") await report(target!.id, "用户开始处理", "ready");
       if (node(target!.id).state === "ready") await report(target!.id, "用户开始处理", "running");
       await report(target!.id, `用户${amendment.state === "succeeded" ? "完成" : "标记失败"}：${note}`, amendment.state);
@@ -699,9 +707,9 @@ export function createConfirmedPlanBoards(
           dependsOn: dependencies.map(id => fullId(place, id)), onFailure: "block-for-human" as const, assignee: owner };
       });
       try { await runtime.boards.add({ ref, expectedVersion: runtime.boards.get(ref).version, nodes }); }
-      catch (error) {
+      catch {
         if (runtime.boards.get(ref).nodes.some(node => node.id === nodes[0]!.id)) return place;
-        throw agentErrors.plan_not_admitted(`计划没能放上任务板：${(error instanceof Error ? error.message : String(error))}`);
+        throw agentErrors.plan_not_admitted("Could not add the plan to the task board", { key: "workbench.agent-host.error.plan-not-added" });
       }
       return place;
     },
@@ -755,9 +763,9 @@ export function createConfirmedPlanBoards(
     },
     async resume(run: AgentRunRef): Promise<PlanPlace> {
       const attempt = await original(run), place = await placeFor(run, attempt);
-      if (!place) throw agentErrors.plan_step_refused("那一轮没有可继续的计划图");
+      if (!place) throw agentErrors.plan_step_refused("No plan to resume for this round", { key: "workbench.agent-host.error.plan-missing" });
       const unknown = await unknownStepsOf?.(place, run.session_id);
-      if (finished(runtime.boards.get(place.ref), place, attempt?.step_facts, unknown)) throw agentErrors.plan_step_refused("那一轮的计划图已经结束");
+      if (finished(runtime.boards.get(place.ref), place, attempt?.step_facts, unknown)) throw agentErrors.plan_step_refused("Cannot resume a finished plan", { key: "workbench.agent-host.error.plan-ended" });
       return place;
     },
     /** English plan-fact framing paired with `TASKBOARD_PROMPT`; dynamic state arrives in the opening snapshot. */
@@ -768,13 +776,13 @@ export function createConfirmedPlanBoards(
       const attempt = await original(run);
       if (!attempt?.frozen.execution_plan) return undefined;
       const place = await placeFor(run, attempt);
-      if (!place) throw new Error("原计划没有可读取的任务图");
+      if (!place) throw agentErrors.plan_step_refused("No readable board for the confirmed plan", { key: "workbench.agent-host.error.plan-missing" });
       const unknown = await unknownStepsOf?.(place, run.session_id);
       return shape(runtime, runtime.boards.get(place.ref), place, run.session_id, alive, attempt.step_facts, unknown);
     },
     async amend(run: AgentRunRef, amendment: AgentStepAmendment, actor: string, ledger: RoundLedger): Promise<AgentStepBoard> {
       const attempt = await original(run), place = await placeFor(run, attempt);
-      if (!place) throw agentErrors.plan_step_refused("这一轮没有确认计划的任务图");
+      if (!place) throw agentErrors.plan_step_refused("Cannot amend a round without a confirmed plan", { key: "workbench.agent-host.error.plan-missing" });
       const unknown = await unknownStepsOf?.(place, run.session_id);
       const board = await amendPlan(
         runtime,

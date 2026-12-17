@@ -20,7 +20,7 @@ export function projectCopyIdentities(input: ProjectCopyIdentityInput) {
   if (!operationId || operationId.length > 200 || !sourceSpaceId || !targetSpaceId || sourceSpaceId === targetSpaceId ||
     !projects.size || projects.size !== input.projects.length || [...projects].some(([id, title]) =>
       !id || id === PERSONAL_SPACE_PROJECT_ID || id.length > 80 || !title.trim())) {
-    throw errors.copy_scope("复制请求、空间或项目身份无效");
+    throw errors.copy_scope("Invalid copy operation, space or project identity", { key: "common.error.invalid" });
   }
 
   function uuid(parts: readonly string[]): string {
@@ -29,7 +29,7 @@ export function projectCopyIdentities(input: ProjectCopyIdentityInput) {
   }
   function project(id: string): string {
     if (id === PERSONAL_SPACE_PROJECT_ID) return id;
-    if (!projects.has(id)) throw errors.copy_scope("项目未包含在确认的复制选择中");
+    if (!projects.has(id)) throw errors.copy_scope("Project is outside the confirmed copy selection", { key: "common.error.invalid" });
     return "project-" + uuid(["project", id]);
   }
   function forProject(id: string): ProjectCopyIdentity {
@@ -40,7 +40,7 @@ export function projectCopyIdentities(input: ProjectCopyIdentityInput) {
       id(kind: string, sourceId: string, sourceProjectId = id) {
         if (typeof kind !== "string" || !kind || kind.length > 300 || typeof sourceId !== "string" || !sourceId || sourceId.length > 240 ||
           (sourceProjectId !== PERSONAL_SPACE_PROJECT_ID && !projects.has(sourceProjectId))) {
-          throw errors.copy_scope("复制对象未包含在确认的映射中");
+          throw errors.copy_scope("Object is outside the confirmed copy mapping", { key: "common.error.invalid" });
         }
         return "copy_" + uuid(["asset", kind, sourceProjectId, sourceId]);
       },

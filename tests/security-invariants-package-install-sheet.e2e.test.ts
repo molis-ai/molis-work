@@ -348,16 +348,22 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
     const loaded = new Promise(resolve => new MutationObserver((_, observer) => {
       if (home.querySelector('details')) { observer.disconnect(); resolve(); }
     }).observe(home, { childList: true }));
-    let dispatched;
-    const request = new Promise(resolve => { dispatched = resolve; });
-    globalThis.molisWorkRequest = async (path, options) => {
-      if (path.endsWith('/bundled/list')) return { plugins: [], refused: [] };
-      if (path.endsWith('/overview')) return { plugins: [row] };
-      if (path.endsWith('/list')) return { plugins: recoveryErrors.map((recovery_error, index) => ({
+    const original = globalThis.molisWorkRequest;
+    const trust = ${JSON.stringify(prefix)} + '/api/plugin-trust';
+    const requests = [];
+    globalThis.molisWorkRequest = Object.assign(async (path, options) => {
+      if (path === trust + '/bundled/list') return { plugins: [], refused: [] };
+      if (path === trust + '/overview') return { plugins: [row] };
+      if (path === '/api/settings/plugin-permissions/list') return { plugins: recoveryErrors.map((recovery_error, index) => ({
         ...row, plugin_id: crypto.randomUUID(), install_id: 'recover-' + index, state: 'installed', recovery_error,
       })) };
-      dispatched({ path, body: options.body }); return {};
-    };
+      // The assistant can independently request a recommendation while the settings page is open.
+      if (!path.includes('/api/plugin-trust/') && !path.includes('/api/plugins/') &&
+          !path.startsWith('/api/settings/plugin-') && !(path.startsWith('/api/settings/projects/') && path.endsWith('/plugins')))
+        return original(path, options);
+      requests.push({ path, body: options?.body });
+      return {};
+    }, original);
     globalThis.molisWorkBindPluginTrustSettings(root);
     await loaded;
     const projectButtons = project.querySelectorAll('.plugin-trust-actions button');
@@ -368,9 +374,14 @@ test("RAC-2606 S-94 only the project row can dispatch a lifecycle request", sand
       recoveryMessages: recovery.length === expected.length && recovery.every((text, index) => text === expected[index]),
       homeName: home.querySelector('strong').textContent, markup: home.querySelectorAll('em').length,
       permissionSwitches: project.querySelectorAll('.plugin-trust-group input,.plugin-trust-group button').length };
+    const refreshed = new Promise(resolve => new MutationObserver((_, observer) => {
+      if (!project.contains(projectButtons[0])) { observer.disconnect(); resolve(); }
+    }).observe(project, { childList: true }));
     projectButtons[0].click();
-    return { ...view, request: await request };
+    await refreshed;
+    globalThis.molisWorkRequest = original;
+    return { ...view, requests };
   })()`);
   assert.deepEqual(result, { homeControls: 0, recoveryMessages: true, homeName: "R&D <em>sample</em>", markup: 0, permissionSwitches: 0,
-    request: { path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } } });
+    requests: [{ path: prefix + "/api/plugin-trust/installed/disable", body: { plugin_id: PACKAGE_PLUGIN_ID } }] });
 });

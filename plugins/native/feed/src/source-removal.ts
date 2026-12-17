@@ -17,12 +17,12 @@ export async function removeFeedSource(service: FeedSourceService, sourceId: str
   const { acquireSync, releaseHistory, commit } = service.ports;
   if (!releaseHistory || !commit) return service.delete(sourceId, historyDecision);
   if (historyDecision !== "delete_local_history") {
-    if (sourceDeletedAt(service.feed.sources.get(service.projectId, sourceId))) throw feedErrors.source_not_found("找不到这个来源");
+    if (sourceDeletedAt(service.feed.sources.get(service.projectId, sourceId))) throw feedErrors.source_not_found("Source was deleted", { key: "feed.error.source-not-found" });
     return await commit(() => retire(null, () => service.delete(sourceId, historyDecision)));
   }
   const releaseLease = acquireSync?.(service.projectId, sourceId);
   try {
-    if (sourceDeletedAt(service.feed.sources.get(service.projectId, sourceId))) throw feedErrors.source_not_found("找不到这个来源");
+    if (sourceDeletedAt(service.feed.sources.get(service.projectId, sourceId))) throw feedErrors.source_not_found("Source was deleted", { key: "feed.error.source-not-found" });
     const holding = collectSourceHistoryHolding(service.feed, sourceId);
     const deleted = await commit(() => retire(null, () => service.delete(sourceId, historyDecision)));
     let outcome: FeedSourceHistoryRelease;

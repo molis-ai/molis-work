@@ -13,4 +13,4 @@ export const lingguangErrors = defineErrorCodes("lingguang", {
   request_conflict: "conflict",
   /** The model answered with nothing; the input is kept and the person can try again. */
   empty_reply: "invalid",
-});
+}, { empty_reply: "retry" });

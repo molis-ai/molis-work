@@ -1,10 +1,11 @@
-import type { UiContribution, UiLocalePack, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiPageContribution, UiLocalePack, UiRenderRequest } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { WebProjectNavigation } from "./settings-navigation.js";
 import type { UnavailablePluginStage } from "./unavailable-plugin-stage.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 /** A prepared contribution and its original producer, valid only while the Host composes this page. */
-export interface PreparedStageView extends UiContribution {
+export interface PreparedStageView extends UiPageContribution {
   readonly producer?: string;
+  readonly projection?: string;
   readonly textPacks?: () => readonly UiLocalePack[];
   readonly drawText?: <T>(draw: () => T) => T;
 }
@@ -25,11 +26,6 @@ export interface MolisWorkWebView {
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
   team_composer_drafts?: true;
-  /**
-   * Directory panels supplied by Plugins the Host is running, keyed by project
-   * plugin id. Absent means the shell renders what it always rendered.
-   */
-  plugin_panels?: Readonly<Record<string, string>>;
   plugin_stages?: readonly string[];
   /** Host-owned failures render as static text, without activating a plugin page. */
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];

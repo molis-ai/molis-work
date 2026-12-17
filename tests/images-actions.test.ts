@@ -246,7 +246,7 @@ for(const audience of ['plugin','agent','mcp','workflow'] as const){
     // The services are the person's settings (S-person-settings-private): anyone but the person, or Images' own background, is refused
     // at the first read, before Images' own address rule (user decision 108) would be asked.
     await assert.rejects(client.invoke(actions.saveConnection,{id:f.saved.id,name:f.saved.name,api_format:'openai-images',base_url:'https://elsewhere.example.net/v1',model:'m1'}),
-      {code:'actions.forbidden',message:/本人的设置只给本人/},'only the person changes the address, on the settings page');
+      {code:'actions.forbidden',text_key:'common.error.forbidden'},'only the person changes the address, on the settings page');
     assert.deepEqual(await f.stored(),before,'the stored service is untouched');
   });
 }

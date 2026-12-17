@@ -4,6 +4,7 @@ import {
   EXTERNAL_SESSION_HISTORY_MAX, EXTERNAL_SESSION_LIST_MAX, sessionsActions,
   type ExternalSessionEntry, type ExternalSessionHistoryOutput, type ExternalSessionListOutput, type ExternalSessionRow, type ExternalSessionRowSummary,
 } from "@molis-ai/molis-work-contracts/services/sessions";
+import { contextFailure, type ContextFailure } from "./context-onboarding-errors.js";
 import type { ImportFile } from "./context-onboarding-store.js";
 
 /**
@@ -67,11 +68,11 @@ function sessionMarkdown(row: ExternalSessionRow | ExternalSessionRowSummary, en
 }
 
 /** Why the round cannot read the sessions, said to the person; undefined for a failure that is not a refusal. */
-export function sessionReadRefusal(error: unknown): string | undefined {
+export function sessionReadRefusal(error: unknown): ContextFailure | undefined {
   if (!(error instanceof ActionError)) return undefined;
-  if (error.code === "sessions.project_ai_read_off") return "这个项目的 AI 还不能读外部会话：许可没打开。只有你能打开它；没打开，这一步不整理会话。";
-  if (error.code === "sessions.scope_changed" || error.code === "sessions.not_found") return "外部会话的读取范围或许可已变化。已读材料仍在，你可以核对读取范围，或继续整理其他来源。";
-  if (error.code === "actions.dependency_missing" || error.code === "actions.forbidden") return "这里读不了外部会话，请先在「外部会话」里允许读取这些工具。";
+  if (error.code === "sessions.project_ai_read_off") return { code: error.code, text_key: "workbench.context-onboarding.error.session-permit" };
+  if (error.code === "sessions.scope_changed" || error.code === "sessions.not_found") return { code: error.code, text_key: "workbench.context-onboarding.error.session-changed" };
+  if (error.code === "actions.dependency_missing" || error.code === "actions.forbidden") return { code: error.code, text_key: "workbench.context-onboarding.error.session-access" };
   return undefined;
 }
 
@@ -80,7 +81,7 @@ export function sessionReadRefusal(error: unknown): string | undefined {
  * (the permit is off, nothing is filed to the project) the answer is why, for the round to say; the round's other sources still go on.
  */
 export async function readOnboardingSessions(client: BoundActionClient, signal?: AbortSignal,
-  stage?: (bytes: Buffer) => Promise<string>): Promise<{ name: string; locator: string; files: ImportFile[]; titles: Record<string, string>; notice?: string } | { refused: string }> {
+  stage?: (bytes: Buffer) => Promise<string>): Promise<{ name: string; locator: string; files: ImportFile[]; titles: Record<string, string>; notice?: ContextFailure } | { refused: ContextFailure }> {
   const rows: (ExternalSessionRow | ExternalSessionRowSummary)[] = [];
   const listed = new Set<string>(), cursors = new Set<string>();
   let cursor: string | null = null;
@@ -95,7 +96,7 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
         rows.push(row);
       }
       cursor = page.next_cursor;
-      if (cursor && cursors.has(cursor)) throw new Error("会话清单未能继续翻页");
+      if (cursor && cursors.has(cursor)) throw new ActionError("actions.output_invalid", "Repeated session list cursor", { text_key: "common.error.internal" });
       if (cursor) cursors.add(cursor);
     } while (cursor);
   } catch (error) {
@@ -104,9 +105,9 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
     if (refused) return { refused };
     throw error;
   }
-  if (!rows.length) return { refused: "这个项目还没有 AI 能读的外部会话：先在「外部会话」里把会话归到这个项目。" };
+  if (!rows.length) return { refused: { code: "actions.missing", text_key: "workbench.context-onboarding.sessions-none" } };
   const files: ImportFile[] = [], titles: Record<string, string> = {};
-  let notice: string | undefined;
+  let notice: ContextFailure | undefined;
   for (const row of rows) {
     signal?.throwIfAborted();
     const path = sessionFilePath(row.session_key);
@@ -131,7 +132,7 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
       notice = sessionReadRefusal(error);
       partial = true;
       if (!pages.length) {
-        files.push({ path, reason: notice ?? (error instanceof Error ? `读不了：${error.message}` : "读不了这个会话") });
+        files.push({ path, failure: notice ?? contextFailure(error) });
         if (notice) break;
         continue;
       }
@@ -140,7 +141,9 @@ export async function readOnboardingSessions(client: BoundActionClient, signal?:
       // A journey stages each transcript as it arrives so the whole project's history need not fit in RAM.
       const bytes = Buffer.from(sessionMarkdown(row, joinParts(pages.reverse().flat()), partial, Boolean(before)));
       files.push(stage ? { path, staged: await stage(bytes) } : { path, bytes });
-    } else files.push({ path, reason: partial ? "读取中断，没有读到这个会话的内容" : "这个会话没有读到内容" });
+    } else files.push({ path, failure: partial
+      ? { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.error.session-interrupted" }
+      : { code: "actions.missing", text_key: "workbench.context-onboarding.error.session-empty" } });
     if (notice) break;
   }
   return { name: "外部会话", locator: "sessions", files, titles, notice };

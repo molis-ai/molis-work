@@ -64,7 +64,7 @@ export function createSurfaceBinding(surfaces: SurfaceRuntime["surfaces"], drive
   const context: HostSurfaceContext = {
     session_id: sessionId,
     assertCurrent() {
-      if (!live) throw agentErrors.review_not_permitted("原轮次的界面已释放");
+      if (!live) throw agentErrors.review_not_permitted("Round surface released", { key: "workbench.prologue.error.surface-released" });
       requireSynchronous(control.assertCurrent());
     },
     async beforeEffect() {
@@ -157,5 +157,5 @@ export async function detachSurfaceBindings(bindings: readonly SurfaceBinding[],
   for (const binding of bindings) binding.invalidate();
   const outcomes = await Promise.allSettled(bindings.map(binding => binding.detach(ended)));
   const failures = outcomes.flatMap(outcome => outcome.status === "rejected" ? [outcome.reason] : []);
-  if (failures.length) throw new AggregateError(failures, "原轮次界面尚未完成释放");
+  if (failures.length) throw new AggregateError(failures, "Round surface release incomplete");
 }

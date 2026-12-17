@@ -1,4 +1,4 @@
-import { chevron, el, messageOf, pageRequest, tag, type Part } from "./common.js";
+import { chevron, el, pageRequest, tag, type Part } from "./common.js";
 import type { AgentDisplayModel } from "../../settings-view.js";
 
 const uiText = globalThis.t;
@@ -43,7 +43,7 @@ function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayMod
   const meta = el("span", undefined, "characters-row-meta");
   meta.append(tag(EXECUTION[role.execution] ? uiText.text(EXECUTION[role.execution]!) : role.execution));
   if (role.subagent) meta.append(tag(uiText.text("workbench.characters.builtin-subagent"), "quiet"));
-  if (role.edited) meta.append(tag(uiText.text("workbench.characters.builtin-edited"), "attention"));
+  if (role.edited) meta.append(tag(uiText.text("workbench.characters.builtin-edited"), "quiet"));
   link.append(copy, meta, chevron());
   item.append(link);
   return item;
@@ -76,8 +76,8 @@ export async function renderBuiltinRoles(q: Part): Promise<void> {
       for (const role of members) box.append(roleRow(section, role, model));
     }
   } catch (error) {
-    const reason = messageOf(error);
-    const original = el("span", reason || uiText.text("workbench.characters.try-later")); original.translate = !reason;
+    const original = el("span"); original.translate = false;
+    molisWorkRequest.show(original, error, uiText.text("workbench.characters.try-later"));
     box.replaceChildren(el("span", uiText.text("workbench.characters.builtin-failed")), original);
     const retry = el("button", uiText.text("common.control.retry"), "mw-btn mw-btn--secondary mw-btn--sm");
     retry.type = "button";

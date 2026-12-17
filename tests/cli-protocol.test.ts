@@ -4,7 +4,8 @@ import { createStandaloneProject } from "./fixtures/standalone-project.js";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
-import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts } from "@molis-ai/molis-work-app-cli";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { cliFlagValue, dispatchCli, printCliLine, readCliJsonPayload, withCliText, type CliCommandPorts, type CliTextFn } from "@molis-ai/molis-work-app-cli";
 import { createMolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runV1Cli } from "@molis-ai/molis-work-app-local-host";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
@@ -36,7 +37,15 @@ test("RAC-112: plugin dispatch keeps successful arguments and catches synchronou
   assert.deepEqual(errors, []);
 
   // The error line is the caller's catalog sentence (Local Host passes the Workbench's), filled with the failure.
-  const say = (key: string, values?: Readonly<Record<string, string | number>>) => `${key}: ${values?.message ?? ""}`;
+  const say: CliTextFn = (key, values) => `${key}: ${values?.message ?? ""}`;
+  const command = "unknown-" + "🐎".repeat(250);
+  const seen: unknown[] = [];
+  assert.equal(await withCliText((key, values) => {
+    seen.push([key, values?.command ?? values?.message]); return key;
+  }, () => dispatchCli([command], ports)), 1);
+  assert.deepEqual(seen, [["workbench.cli.unknown-command", command], ["workbench.cli.error-prefix", "workbench.cli.unknown-command"]]);
+  assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix"]);
+
   ports.plugin = () => { throw new Error("sync failure"); };
   assert.equal(await withCliText(say, () => dispatchCli(["plugin", "list"], ports)), 1);
   assert.deepEqual(errors.splice(0), ["workbench.cli.error-prefix: sync failure"]);
@@ -89,7 +98,7 @@ test("CLI help and failed input retain storage side effects, error order and inj
     assert.match(jaHelp.join("\n"), /--db PATH[^\n]*既定パスはありません/);
     process.env.MOLIS_WORK_LOCALE = "zh";
     await assert.rejects(runV1Cli(["review-request", "--db", databasePath, "--json", "{"], { localHost: host }), {
-      message: `Molis Work 数据库不存在: ${databasePath}`,
+      code: "actions.missing", text_key: "workbench.cli.protocol-db-missing", text_args: { path: databasePath },
     });
     assert.equal(existsSync(dirname(databasePath)), false, "a command does not make the library it was pointed at");
 
@@ -100,7 +109,7 @@ test("CLI help and failed input retain storage side effects, error order and inj
     // PEQ-15: the Goals commands are gone; each is an unknown operation now.
     for (const operation of ["unknown", "init", "snapshot", "active-goal", "goal-tree-propose", "goal-tree-read", "goal-tree-check"]) {
       await assert.rejects(runV1Cli([operation, "--db", databasePath, "--project-id", projectId], { localHost: host }), {
-        message: `未知 V1 operation: ${operation}`,
+        code: "actions.input_invalid", text_key: "workbench.cli.protocol-unknown-op", text_args: { operation },
       }, operation);
     }
     assert.equal(host.status().state, "running", "the injected Host outlives the commands");
@@ -127,9 +136,19 @@ test("BLIND-15 v1 --project names a project of the Home by id or name, and a nam
     const run = (...flags: string[]) => runV1Cli(["review-request", ...flags, "--json", "{"], { localHost: host, homeDirectory: home });
     // The project is found and its library opened: what stops the command is the broken payload, read only after that.
     for (const wanted of [single!.project_id, "只此一个", twinA!.project_id]) await assert.rejects(run("--project", wanted), SyntaxError, wanted);
-    await assert.rejects(run("--project", "同名"), (error: Error & { code?: string }) => error.code === "actions.subject_ambiguous"
-      && error.message.includes(twinA!.project_id) && error.message.includes(twinB!.project_id));
-    await assert.rejects(run("--project", "没有这个"), (error: Error & { code?: string }) => error.code === "actions.missing" && /没有叫「没有这个」的项目/u.test(error.message));
+    await assert.rejects(run("--project", "同名"), (error: unknown) => {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, "actions.subject_ambiguous");
+      assert.equal(error.text_key, "workbench.cli.protocol-project-ambiguous");
+      assert.equal(error.text_args?.project, "同名");
+      const candidates = error.text_args?.candidates as { kind?: string; items?: readonly string[] } | undefined;
+      assert.equal(candidates?.kind, "list");
+      assert.deepEqual([...candidates?.items ?? []].sort(), [twinA!.project_id, twinB!.project_id].sort(), "each project of that name is named by its id");
+      return true;
+    });
+    await assert.rejects(run("--project", "没有这个"), {
+      code: "actions.missing", text_key: "workbench.cli.protocol-project-unknown", text_args: { project: "没有这个" },
+    });
     await assert.rejects(run("--project", single!.project_id, "--db", twinA!.database_path),
       (error: Error & { code?: string }) => error.code === "actions.scope_mismatch", "a --db that is another project's library is refused");
     await assert.rejects(run("--project", single!.project_id, "--db", single!.database_path), SyntaxError, "the same library both ways is fine");
@@ -155,7 +174,7 @@ test("CLI has no default database: a command without --db fails before it create
     const flagAfter = ["--json", JSON.stringify({ project_id: "p" })];
     for (const args of [["review-request"], ["review-request", "--db"], ["review-request", "--db", ""], ["review-decide", "--db", "  "], ["review-decide"],
       ["review-request", "--db", ...flagAfter], ["review-decide", "--db", "--file", "payload.json"]]) {
-      await assert.rejects(runV1Cli(args, { localHost: host }), { message: /需要 --project[^\n]*--db PATH/ }, args.join(" "));
+      await assert.rejects(runV1Cli(args, { localHost: host }), { code: "actions.input_invalid", text_key: "workbench.cli.protocol-db-required" }, args.join(" "));
     }
     assert.deepEqual(readdirSync(directory), [], "nothing is created relative to the working directory");
     assert.equal(opens, 0);

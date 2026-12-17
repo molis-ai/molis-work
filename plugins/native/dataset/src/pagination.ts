@@ -13,7 +13,7 @@ export function cursorParts(cursor: string, count: number): string[] {
     const value: unknown = JSON.parse(cursor);
     if (Array.isArray(value) && value.length === count && value.every(part => typeof part === "string")) return value;
   } catch { /* invalid cursor */ }
-  throw datasetErrors.invalid("分页游标无效");
+  throw datasetErrors.invalid("Invalid dataset page cursor", { key: "common.error.invalid" });
 }
 
 export function pageOf<T>(rows: T[], size: number, key: (item: T) => string[]): Page<T> {

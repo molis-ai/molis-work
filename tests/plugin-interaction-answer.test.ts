@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { InteractionRequestResult } from "@molis-ai/molis-work-contracts/services/agent-interaction";
+import { renderInteractionQuestion } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { withPluginInteraction } from "@molis-ai/molis-work-app-local-host";
 import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
 
@@ -12,15 +13,16 @@ const asked: InteractionRequestResult = { status: "needs_input", interaction: { 
 
 test("AC-26 any plugin that asks first gets the shared question card, with its own footer line and its words escaped", () => inAssistantPage("zh", () => {
   const answer = withPluginInteraction(asked) as InteractionRequestResult;
-  const html = answer.interaction.html!;
+  assert.ok(!("html" in answer.interaction));
+  const html = renderInteractionQuestion(answer.interaction.view!);
   assert.match(html, /data-ix-question="q-notes-1"/);
   assert.match(html, /data-ix-field="q0"/);
   assert.match(html, /data-ix-option="1"/);
   assert.match(html, /回答后接着整理。/, "the plugin's own footer line, not one the Host writes for it");
   assert.match(html, /&lt;b&gt;记给谁&lt;\/b&gt;/);
   assert.doesNotMatch(html, /<b>记给谁/);
-  assert.deepEqual({ ...answer.interaction, html: undefined }, { ...asked.interaction, html: undefined }, "the rest of the answer is left as the plugin gave it");
-  assert.match((withPluginInteraction({ ...asked, interaction: { ...asked.interaction, note: undefined } }) as InteractionRequestResult).interaction.html!, /回答后接着做。/);
+  assert.deepEqual({ ...answer.interaction, view: undefined }, { ...asked.interaction, view: undefined }, "the rest of the answer is left as the plugin gave it");
+  assert.match(renderInteractionQuestion((withPluginInteraction({ ...asked, interaction: { ...asked.interaction, note: undefined } }) as InteractionRequestResult).interaction.view!), /回答后接着做。/);
 }));
 
 test("AC-26 a refusal whose details name question problems gets each field's line, whatever its code", () => inAssistantPage("zh", () => {

@@ -248,7 +248,6 @@ test("visual foundation ships primitive classes after the Coss control layer", (
   // Soft Workbench (DESIGN.md → Directory rows): selection is the neutral fill, with no leading bar.
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row\.is-selected,\s*\.mw-dir-row\[aria-current="page"\] \{\s*color: var\(--ink\);\s*background: var\(--nav-active\);/);
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-dir-row\.is-selected::before/);
-  assert.match(PRIMITIVE_STYLES, /body\.immersive-workbench \.tree-pane \.mw-dir-row:has\(\.mw-dir-row__icon\)/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row__headline \{/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row-wrap > :not\(\.mw-dir-row\) \{[\s\S]*?position: static/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row--meta \{[\s\S]*height: 36px;/);
@@ -259,7 +258,6 @@ test("visual foundation ships primitive classes after the Coss control layer", (
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row \.mw-dir-row__status \{[^}]*font-weight: 400/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row--compact \.mw-dir-row__headline \{ display: contents/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir > \[data-slot="directory-add"\]:first-child,[\s\S]*\.mw-dir__tools \+ \[data-slot="directory-add"\]/);
-  assert.match(PRIMITIVE_STYLES, /\.mw-dir-row-wrap:has\(\.is-selected\) \.mw-dir-row,[\s\S]*tree-pane \.mw-dir-row-wrap \.mw-dir-row:is\(:hover, :active, \.is-selected, \[aria-current="page"\]\) \{ background: transparent; \}/);
   // Hover tone uses the 130ms step and the quint curve (spec → 第三轮 · 动效: four durations, two curves).
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row \{[\s\S]*background-color 130ms var\(--ease-quint/);
   assert.match(PRIMITIVE_STYLES, /\.mw-dir-row__copy strong \{[\s\S]*text-overflow: ellipsis/);
@@ -373,9 +371,6 @@ test("catalog ships the Soft Workbench palette and complete icon library", () =>
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /\.mw-empty__mark/);
   assert.match(html, /class="mw-empty__mark"/);
   assert.match(INTERACTION_TEXTURE_STYLES, /\.mw-stage-entry:is\(\.is-selected, \.is-open, \[aria-selected="true"\]\)/);
-  assert.match(INTERACTION_TEXTURE_STYLES, /\.plugin-rail \.immersive-plugin-link svg \{ color: var\(--plugin-tint, var\(--faint\)\)/);
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /\.plugin-rail \.immersive-plugin-link svg \{ color: var\(--faint\)/);
-  assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /\.plugin-rail \.immersive-plugin-link:hover svg \{ color: var\(--ink-soft\)/);
   assert.deepEqual([...listedIconNames()].sort(), [...registeredIconNames()].sort());
   assert.match(html, /<span>inbox<\/span>/);
   assert.match(html, /Indigo/);
@@ -411,11 +406,7 @@ test("empty states and calendars keep copy grouped and readable", () => {
   assert.doesNotMatch(PRIMITIVE_STYLES, /\.mw-calendar__outside \{[^}]*opacity:/);
 });
 
-test("plugin rail reuses the segmented thumb and stages share the one arrival", () => {
-  assert.match(MICRO_INTERACTION_STYLES, /\.plugin-rail-items/);
-  assert.match(MICRO_INTERACTION_STYLES, /--seg-tint/);
-  assert.doesNotMatch(MICRO_INTERACTION_STYLES, /assistant-island-card/, "RAC-1823: the island card left the rail, and its thumb rules with it");
-  assert.match(MICRO_INTERACTION_STYLES, /aria-expanded="true"/);
+test("stages share the one arrival and respect reduced motion", () => {
   assert.match(MICRO_INTERACTION_STYLES, /\.is-arriving \{ animation: craft-rise var\(--dur-arrive, 420ms\)/);
   // K3 (UIV-12): the Assistant's composer sits in the bar, no longer a popover; menus and the select picker still arrive as popovers.
   assert.match(MICRO_INTERACTION_STYLES, /:is\(\.mw-menu, \.mw-select-picker__menu\):popover-open/);
@@ -457,7 +448,6 @@ test("an attribute name that could end the attribute or the tag is refused; ordi
 test("RAC-1823 the rail's thumb and texture rules name no assistant island, and the thumb reads the current option the one way", () => {
   assert.doesNotMatch(INTERACTION_TEXTURE_STYLES, /assistant-island/, "the texture layer has no rule for the island class");
   assert.doesNotMatch(MICRO_INTERACTION_CLIENT_SCRIPT, /assistant-island/, "the thumb's script does not look for the island card");
-  assert.match(MICRO_INTERACTION_STYLES, /\.plugin-rail-items/, "the rail's own items are still a segmented track");
   assert.match(MICRO_INTERACTION_CLIENT_SCRIPT, /const current = track\.querySelector\(":scope > " \+ SEGMENT_CURRENT\);/, "and its current option is the one marked current");
 });
 

@@ -87,7 +87,7 @@ test("回执里只有 reconcile / conflict / succeeded 说明文件可能动了"
   assert.equal(mayHaveChangedFiles("cancelled"), false);
   assert.throws(
     () => parseGitResult({ workspace_id: "ws", operation_id: "op", outcome: "maybe", summary: "x" }),
-    /outcome 无效/,
+    { code: "git.invalid", kind: "invalid", text_key: "common.error.invalid" },
   );
 });
 
@@ -96,7 +96,7 @@ test("空 paths 表示“动得太多列不过来”，仍然是合法事件", (
   assert.deepEqual(event.paths, []);
   assert.throws(
     () => parseGitFileChanged({ workspace_id: "ws-1", operation_id: "op-1", paths: [[".."]] }),
-    /无效/,
+    { code: "work.workspace.invalid_path", kind: "invalid" },
   );
 });
 
@@ -263,7 +263,7 @@ test("F-plugins-rest-w2-12: conflict parser preserves 8+ equals lines inside our
   for (const content of [tabbed, wide]) {
     await assert.rejects(
       prepareGitOperation(context, workspace.workspace_id, read.revision, { action: "resolve", path: "note.txt", content }),
-      /git\.error\.resolution-has-markers|还有冲突标记/u,
+      { code: "git.invalid", text_key: "git.error.resolution-has-markers" },
     );
   }
 });
@@ -324,7 +324,7 @@ test("QEA-34: read-only conflict directory refuses resolve without writing, and 
       revision: initial.revision,
       operation: { action: "resolve", path: "one.txt", content: resolution },
     }),
-    (error: { status?: number }) => (error.status ?? 0) >= 400,
+    { status: 409, code: "git.changed" },
     "old conflict revision must be refused after disk content changed",
   );
   assert.equal(await readFile(join(root, "one.txt"), "utf8"), changed);

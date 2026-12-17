@@ -237,7 +237,7 @@ export class MolisWorkLocalHost {
   readonly projectMcp: ProjectMcpManagementPort = {
     library: async () => this.agents?.service.mcpLibrary(),
     refresh: async owner => {
-      if (!this.agents) throw new Error("项目 MCP 运行服务未装配");
+      if (!this.agents) throw new Error("Project MCP runtime is not configured");
       await this.agents.service.refreshExternalMcp(owner);
     },
   };
@@ -324,7 +324,7 @@ export class MolisWorkLocalHost {
       runtimeFactory: {
         open: async (reference) => {
           if (options.homeDirectory) assertPassiveProjectAvailable(options.homeDirectory, reference.project_id);
-          if (this.webCatalog) await this.webCatalog.access.withCatalog({homeDirectory:options.homeDirectory}, catalog => { if (catalog.recycle.isRecycled(reference.project_id)) throw hostErrors.project_closing("项目已回收，不能启动运行环境"); });
+          if (this.webCatalog) await this.webCatalog.access.withCatalog({homeDirectory:options.homeDirectory}, catalog => { if (catalog.recycle.isRecycled(reference.project_id)) throw hostErrors.project_closing("Cannot open a recycled project", { key: "workbench.project.error.recycled" }); });
           options.onRuntimeOpen?.(reference); await this.observation?.projectOpened(reference.project_id);
           const store = new LocalProjectDatabase(reference.storage_key, { homeStorage });
           const clock = options.clock ?? (() => new Date());
@@ -393,7 +393,7 @@ export class MolisWorkLocalHost {
     else this.homelessPermissions = createHostPermissions(undefined, this.enabledPlugins(), { workspaceRoots: this.workspaceRootsFor(undefined) });
     if (options.homeDirectory) this.systemFunctions = new SystemFunctionsActions(this.host.actionRegistry(), options.homeDirectory, options.functions ?? {}, caller => {
       const project = caller.project_id ? this.host.projects().find(row => row.project_id === caller.project_id) : undefined;
-      if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "判断目录缺少当前项目运行环境");
+      if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "Judgment directory requires a project runtime", { text_key: "common.error.forbidden" });
       return { actions: project ? this.actionClient(project) : this.homeActionClient(), scenes: this.sceneClient(project), projectId: project?.project_id };
     }, this.permissions?.service);
     if (home) this.stopJoinedRuleRefresh = onPluginChanged(changedHome => {
@@ -470,7 +470,7 @@ export class MolisWorkLocalHost {
       declarePartitionPlugins(home);
       partitionPluginHostFor(home, startPartitionPluginInstance).startServices(async (partitionId, work) => {
         const record = this.catalogRunner ? await this.catalogRunner({ homeDirectory: home }, catalog => catalog.listPartitions().find(project => project.project_id === partitionId)) : undefined;
-        if (!record) throw new ActionError("actions.plugin_unavailable", "这个分区已经不在了");
+        if (!record) throw new ActionError("actions.plugin_unavailable", "Plugin partition no longer exists", { text_key: "workbench.index.project-not-found" });
         const key = partitionId.trim();
         const alreadyOpen = this.host.projects().some(row => row.project_id === key && row.state !== "closing");
         if (!alreadyOpen) this.dueWokenPartitions.add(key);
@@ -529,10 +529,10 @@ export class MolisWorkLocalHost {
 
   /** A service can bind its owned Home after construction. Its actions share the Host's grant index and revocations. */
   ensureHomePermissions(homeDirectory: string, owner: StorageOwner): HostPermissions {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
     const home = resolveConfiguredHome(homeDirectory);
     if (this.permissionHome) {
-      if (this.permissionHome.home !== home) throw new ActionError("actions.home_mismatch", "权限服务与 Host 必须属于同一个 Home");
+      if (this.permissionHome.home !== home) throw new ActionError("actions.home_mismatch", "Permission service belongs to another home", { text_key: "common.error.forbidden" });
       return this.permissionHome.permissions;
     }
     assertStorageOwner(agentRuntimeDirectory(home), owner);
@@ -547,7 +547,7 @@ export class MolisWorkLocalHost {
 
   /** A borrowed Web transport keeps the shared connection alive until its external Host closes. */
   ensureWebCatalog(home: string, open: Parameters<typeof createWebCatalogAccess>[1]) {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
     const {canonicalHome,storageOwner} = hostCatalogOwner(this, home);
     if (!this.webCatalog) prepareMemoryHome(canonicalHome, storageOwner);
     return (this.webCatalog ??= { home: canonicalHome, access: createWebCatalogAccess(canonicalHome, options => open({ ...options, storageOwner })) }).access;
@@ -555,9 +555,9 @@ export class MolisWorkLocalHost {
 
   /** Platform startup injects the existing Catalog owner before accepting requests. */
   configurePersonalPlanning(home: string, withCatalog: LocalWebCatalogRunner): LocalWebCatalogRunner {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
     const canonicalHome = resolveConfiguredHome(home);
-    if (this.personalPlanningHome && this.personalPlanningHome !== canonicalHome) throw new ActionError("actions.scope_mismatch", "不能把个人规划服务绑定到其他 Home");
+    if (this.personalPlanningHome && this.personalPlanningHome !== canonicalHome) throw new ActionError("actions.scope_mismatch", "Personal planning cannot bind to another home", { text_key: "common.error.forbidden" });
     const {storageOwner} = hostCatalogOwner(this, canonicalHome);
     this.personalPlanningHome = canonicalHome;
     this.catalogRunner = (options, operation) => this.catalogCalls.run(() => withCatalog({ ...options, storageOwner }, operation));
@@ -570,7 +570,7 @@ export class MolisWorkLocalHost {
   /** A transport borrows this service; only the Host owns its lifetime. */
   ensureAgentService(homeDirectory: string, create: (owner: import("@molis-ai/molis-work-storage").StorageOwner) => AgentHostComposition,
     beforeAcquire?: (home: string) => void): AgentHostComposition {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
     const home = resolveConfiguredHome(homeDirectory);
     const owner = ensureHomeStorageOwner(this, home, beforeAcquire);
     return (this.agents ??= { home, service: create(owner) }).service;
@@ -638,7 +638,7 @@ export class MolisWorkLocalHost {
 
   async automationRecommendationEntry(reference: LocalHostProjectReference, scan: boolean, assistant?: AutomationOfferHooks): Promise<RecommendationEntry> {
     const catalog = this.webCatalog, service = this.recommendations;
-    if (!catalog || !service) throw new ActionError("actions.service_unavailable", "项目目录服务尚未就绪");
+    if (!catalog || !service) throw new ActionError("actions.service_unavailable", "Project catalog service is not ready", { text_key: "common.error.unavailable" });
     const snapshot = (current: MolisWorkProjectCatalog) =>
       automationProjectSnapshot(catalog.home, current, reference, scan);
     const { seen, allows } = await catalog.access.withCatalog({ homeDirectory: catalog.home }, current => ({
@@ -662,7 +662,7 @@ export class MolisWorkLocalHost {
     const project = (current: MolisWorkProjectCatalog) => {
       const record = current.getProject(reference.project_id);
       if (path.resolve(record.database_path) !== reference.storage_key || current.recycle.isRecycled(reference.project_id)) {
-        throw new ActionError("actions.conflict", "原项目已变化，请重新查看权限");
+        throw new ActionError("actions.conflict", "Project changed during permission review", { text_key: "workbench.project.error.permissions-changed" });
       }
       return record.created_at;
     };
@@ -671,14 +671,14 @@ export class MolisWorkLocalHost {
     return () => {
       this.host.assertProjectOpenForCatalog(reference);
       closing?.throwIfAborted();
-      if (catalog && catalog.access.read(project) !== created) throw new ActionError("actions.conflict", "原项目已变化，请重新查看权限");
+      if (catalog && catalog.access.read(project) !== created) throw new ActionError("actions.conflict", "Project changed during permission review", { text_key: "workbench.project.error.permissions-changed" });
     };
   }
 
   /** The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. */
   assistantFolders(projectId: string, selected?: string) {
     const catalog = this.webCatalog;
-    if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable");
+    if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable", { text_key: "common.error.forbidden" });
     return catalog.access.read(current => {
       assertPassiveProjectAvailable(catalog.home, projectId);
       const { directories: folders, revision } = current.projectDirectories(projectId);
@@ -713,7 +713,7 @@ export class MolisWorkLocalHost {
     return catalog?.access.read(current => {
       assertPassiveProjectAvailable(catalog.home, projectId);
       const project = current.getProject(projectId);
-      if (current.recycle.isRecycled(projectId)) throw new ActionError("actions.conflict", "原项目已回收");
+      if (current.recycle.isRecycled(projectId)) throw new ActionError("actions.conflict", "Project was recycled", { text_key: "workbench.project.error.recycled" });
       const reference = molisWorkHostProjectReference({ projectId, databasePath: project.database_path });
       this.host.assertProjectOpenForCatalog(reference);
       const folder = current.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId && item.access === "read_write");
@@ -774,7 +774,7 @@ export class MolisWorkLocalHost {
 
   private async prepareProjectPlugins(reference: LocalHostProjectReference, caller: ActionCallContext): Promise<void> {
     caller.signal?.throwIfAborted();
-    if (caller.project_id !== reference.project_id.trim()) throw new ActionError("actions.scope_mismatch", "调用上下文与项目不一致");
+    if (caller.project_id !== reference.project_id.trim()) throw new ActionError("actions.scope_mismatch", "Call context does not match the project", { text_key: "common.error.forbidden" });
     this.dueWokenPartitions.delete(reference.project_id.trim());
     return prepareProjectActionDirectory(this.plugins, reference, caller.signal);
   }
@@ -817,12 +817,12 @@ export class MolisWorkLocalHost {
   }
 
   private async prepareHomeActions(): Promise<void> {
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
     if (inLanguagePreview()) return;
     // An action of another owner still runs when Shelf failed to start; the failure is written once (and again after a
     // start that worked), so a call refused as 「能力未注册」 has its cause in the Host log, not only on Shelf's page.
     await this.shelf?.ready().then(() => this.shelfStart.worked("shelf"), error => this.shelfStart.failed("shelf", error));
-    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local Host 已关闭");
+    if (this.closing.started || this.host.lifecycle() !== "running") throw hostErrors.closed("Local host is closed", { key: "common.error.invalid" });
     this.systemFunctions?.refresh();
   }
 
@@ -1011,7 +1011,7 @@ export class MolisWorkLocalHost {
   /** Does this project reach the plugin behind a provider? The one judgement actions use (`projectPluginJudge`), by the injected catalog. */
   async projectPluginReach(projectId: string): Promise<(pluginId: string) => boolean | undefined> {
     const home = this.personalPlanningHome;
-    if (!this.catalogRunner || !home) throw hostErrors.catalog_unavailable("项目目录尚未就绪，请稍后重试");
+    if (!this.catalogRunner || !home) throw hostErrors.catalog_unavailable("Project catalog is not ready", { key: "workbench.project.error.catalog-pending" });
     return this.catalogRunner({ homeDirectory: home }, catalog => projectPluginJudge(catalog, projectId));
   }
 
@@ -1053,7 +1053,7 @@ function registerHostPlatformProviders(host: LocalHost<MolisWorkProjectRuntime>,
   }, recordConsent);
   for (const [registry, registrations] of [[systemRegistry, providers], [catalogRegistry, [...catalogProviders, membership]]] as const) {
     for (const registration of registrations) {
-    if (registration.provider.kind !== "system" || registration.provider.plugin_id) throw new Error("Host 平台动作只登记 system 提供方：" + registration.provider.provider_id);
+    if (registration.provider.kind !== "system" || registration.provider.plugin_id) throw new Error("Platform actions require a system provider: " + registration.provider.provider_id);
       registry.registerProvider(registration);
     }
   }
@@ -1091,7 +1091,7 @@ async function closeProjectRuntime(runtime: MolisWorkProjectRuntime, closed: () 
   await attempt(() => runtime.store.close());
   await attempt(closed);
   if (failures.length === 1) throw failures[0];
-  if (failures.length) throw new AggregateError(failures, "项目关闭时有多处没有完成");
+  if (failures.length) throw new AggregateError(failures, "Multiple project shutdown steps failed");
 }
 
 /** This synchronous preflight closes its own ledger before throwing; no Host business resource exists yet. */
@@ -1113,7 +1113,7 @@ export function createMolisWorkLocalHost(options: MolisWorkLocalHostOptions = {}
 /** A query that calls others as its caller (where actions are used, the AI kit): the caller's own client, in the caller's own scope. */
 function callerOwnClient(host: MolisWorkLocalHost, caller: ActionCallContext): HostActionClient {
   const project = caller.project_id ? host.projects().find(row => row.project_id === caller.project_id) : undefined;
-  if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "缺少当前项目运行环境");
+  if (caller.project_id && !project) throw new ActionError("actions.scope_mismatch", "Missing project runtime", { text_key: "common.error.forbidden" });
   return project ? host.actionClient(project) : host.homeActionClient();
 }
 
@@ -1121,7 +1121,7 @@ function callerOwnClient(host: MolisWorkLocalHost, caller: ActionCallContext): H
 function adoptionProvider(local: MolisWorkLocalHost, home: string, clientFor: (caller: ActionCallContext) => ActionClient): ActionProviderRegistration {
   return automationAdoptionProvider({ home, clientFor, incarnation: async caller => {
     const reference = local.projects().find(row => row.project_id === caller.project_id);
-    if (!reference) throw new ActionError("actions.scope_mismatch", "缺少当前项目运行环境");
+    if (!reference) throw new ActionError("actions.scope_mismatch", "Missing project runtime", { text_key: "common.error.forbidden" });
     return (await local.automationRecommendationEntry(reference, false)).incarnation;
   } });
 }

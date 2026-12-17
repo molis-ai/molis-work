@@ -65,7 +65,7 @@ export function feedPresentationRecords(sql: FeedSql) {
     },
     contentItem: (projectId: string, itemId: string): FeedItemRecord => {
       const row = sql.get("SELECT * FROM feed_items WHERE item_id = ?", itemId) as Row | undefined;
-      if (!row) throw feedErrors.item_not_found("找不到这个 Feed Item");
+      if (!row) throw feedErrors.item_not_found("Feed item not found", { key: "feed.error.item-not-found" });
       const materials: FeedMaterialRecord[] = [];
       for (let offset = 0;; offset += 200) {
         const batch = (sql.all("SELECT * FROM feed_materials WHERE item_id = ? ORDER BY updated_at DESC, material_id LIMIT ? OFFSET ?", itemId, 200, offset) as Row[])

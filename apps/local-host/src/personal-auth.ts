@@ -152,7 +152,7 @@ export class PersonalAuth {
       try{
         const lease=this.accountLease();
         // Said in the login window: this computer's space stays with its own person; changing who is signed in is 切换账号.
-        if(this.spaceOfUser(view.user)!==this.spaceOf(lease))throw accountErrors.forbidden('Browser verification belongs to another account',undefined,{key:'workbench.personal-account.another-account-signed-in'});
+        if(this.spaceOfUser(view.user)!==this.spaceOf(lease))throw accountErrors.forbidden('Browser verification belongs to another account',{key:'workbench.personal-account.another-account-signed-in'});
         lease.assertCurrent();
       }
       finally{await candidate.manager.logout('CURRENT_LOGIN',randomBytes(24).toString('hex'),{assertCurrent:check});}

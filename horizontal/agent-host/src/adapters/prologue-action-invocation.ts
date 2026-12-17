@@ -8,7 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { randomUUID } from "node:crypto";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { ROUND_TEXT_READER, readTextRange } from "@molis-ai/molis-work-contracts/text-range";
-import { ActionError, actionReasonForModel, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, actionErrorFromAvailability, platformErrorKind, exactBoundActionView, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createExecutionLifetime } from "@molis-ai/molis-work-plugin-sdk/execution";
 import { createPrologueError, isPrologueError, type ToolRunner } from "@prologue/sdk";
@@ -23,9 +23,28 @@ export interface ActionToolExecution {
   invoke(client: AgentActionClient, view: ActionView, input: unknown, review?: HeldReview): Promise<{ value: unknown; assertReadCurrent?: () => void }>;
 }
 
+// Only feedback written for the model can accompany a keyed refusal into a tool result.
+// A provider cannot turn a private diagnostic into instructions by choosing a particular message or code.
+const TOOL_FEEDBACK = Symbol("tool feedback");
+export function toolFeedback(error: ActionError): ActionError {
+  return Object.assign(error, { [TOOL_FEEDBACK]: true });
+}
+
+function codeForModel(error: ActionError): ActionError {
+  return new ActionError(error.code, error.code, {
+    kind: error.kind, text_key: error.text_key ?? ACTION_ERROR_TEXT_KEYS[error.kind ?? platformErrorKind(error.code) ?? "invalid"],
+    text_args: error.text_args, recovery: error.recovery,
+  });
+}
+
+export function unavailableAction(view: Pick<ActionView, "provider">, blocked: Extract<ActionView["availability"], { available: false }>): ActionError {
+  const error = actionErrorFromAvailability(blocked);
+  return view.provider.kind === "system" || blocked.code === "actions.owner_mismatch" ? codeForModel(error) : error;
+}
+
 /** Recognised before a provider is called. Only the gateway can explain the local handle. */
 export class UnknownSkillHandle extends ActionError {
-  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body); }
+  constructor() { super("actions.input_invalid", GATEWAY_FEEDBACK.skillHandle.body, { text_key: "common.error.invalid" }); }
 }
 
 /** A system handler's diagnostic is for the local service, just like a blocked directory entry.
@@ -33,25 +52,25 @@ export class UnknownSkillHandle extends ActionError {
  * Never turn an unclassified failure after sending a change into permission to retry it. */
 export function actionClientFailure(view: ActionView, error: unknown, dispatched = false): unknown {
   if (view.provider.kind !== "system" || error instanceof UnknownSkillHandle || isPrologueError(error)) return error;
-  if (error instanceof ActionError) return new ActionError(error.code, error.code, { kind: error.kind });
+  if (error instanceof ActionError) return codeForModel(error);
   const code = dispatched && !actionReads(view) ? "actions.outcome_unknown" : "actions.execution_failed";
-  return new ActionError(code, code);
+  return new ActionError(code, code, { text_key: code === "actions.outcome_unknown" ? "common.error.outcome-unknown" : "common.error.internal" });
 }
 
 /** Review failures are local diagnostics even when they have no display key. */
 function codeOnly(error: Pick<ActionError, "code" | "text_key">): boolean {
-  return !!error.text_key || error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open";
+  return error.code.startsWith("agent.review_") || error.code === "agent.pending_not_open" || (!!error.text_key && !(TOOL_FEEDBACK in error));
 }
 
 export function modelActionFailure(error: Pick<ActionError, "code" | "message" | "text_key">): string {
-  return codeOnly(error) || error.code === error.message ? error.code : `${error.code}: ${error.message}`;
+  return codeOnly(error) ? error.code : `${error.code}: ${error.message}`;
 }
 
 /** Stop waiting even during discovery or a provider that ignores abort. Only a dispatched write needs its original receipt. */
 export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: AbortSignal | undefined,
   run: (execution: ActionToolExecution) => Promise<string>, feedback: GatewayFeedback, reviews?: PrologueActionReviews): Promise<string> {
   const controller = new AbortController();
-  const stop = () => controller.abort(new ActionError("actions.cancelled", "actions.cancelled"));
+  const stop = () => controller.abort(new ActionError("actions.cancelled", "Tool call cancelled", { text_key: "common.error.cancelled" }));
   const unsubscribe = call.abort?.subscribe(stop);
   if (call.abort?.requested()) stop();
   const signal = AbortSignal.any([controller.signal, ...call.signal ? [call.signal] : [], ...runSignal ? [runSignal] : []]);
@@ -70,7 +89,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     const ms = view.action.execution?.timeout_ms;
     // Fixed tools already register the owner's deadline with the SDK. A gateway selects its owner only at invocation.
     const deadline = ms !== undefined && ms < (call.registration?.timeoutMs ?? Infinity)
-      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "actions.timeout") } })
+      ? createExecutionLifetime({ timeout: { milliseconds: ms, reason: new ActionError("actions.timeout", "Action deadline elapsed", { text_key: "common.error.timeout" }) } })
       : undefined;
     const expire = () => controller.abort(deadline!.signal.reason);
     deadline?.signal.addEventListener("abort", expire, { once: true });
@@ -113,7 +132,7 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
     }
     if (error instanceof ActionError && code === "actions.timeout") throw createPrologueError("TOOL_TIMEOUT", error.text_key ? error.code : feedback("timeout"));
     if (signal.aborted) throw createPrologueError("CANCELLED", feedback("cancelled"));
-    if (error instanceof ActionError && codeOnly(error)) throw new ActionError(error.code, error.code, { kind: error.kind });
+    if (error instanceof ActionError && codeOnly(error)) throw codeForModel(error);
     throw error;
   } finally {
     lifetime.dispose();
@@ -124,9 +143,9 @@ export async function runActionTool(call: Parameters<ToolRunner>[0], runSignal: 
 /** The current view of a frozen action, or why it may not be used now: gone, not for agents, switched off, or changed since the round froze it. */
 export async function currentAction(client: AgentActionClient, view: ActionView, feedback: GatewayFeedback): Promise<ActionView> {
   const current = await exactBoundActionView(client, { capability_id: view.capability_id, provider_id: view.provider.provider_id });
-  if (!current || !current.action.audiences.includes("agent")) throw new ActionError("actions.missing", feedback("gone"));
-  if (!current.availability.available) throw new ActionError(current.availability.code, actionReasonForModel(current.provider, current.availability));
-  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw new ActionError("actions.definition_changed", feedback("changed"));
+  if (!current || !current.action.audiences.includes("agent")) throw toolFeedback(new ActionError("actions.missing", feedback("gone"), { text_key: "common.error.not-found" }));
+  if (!current.availability.available) throw unavailableAction(current, current.availability);
+  if (current.provider.plugin_install_id !== view.provider.plugin_install_id || !isDeepStrictEqual(current.action, view.action) || current.operation !== view.operation) throw toolFeedback(new ActionError("actions.definition_changed", feedback("changed"), { text_key: "common.error.conflict" }));
   return current;
 }
 
@@ -139,7 +158,7 @@ export function roundReadResults(signal: AbortSignal, maxBytes = DEFAULT_ASSISTA
   const entries = new Map<string, { text: string; check(): Promise<void>; assertReadCurrent?: () => void; prompt?: ReturnType<typeof promptReadDelivery> }>();
   const checkPrompt = (prompt: ReturnType<typeof promptReadDelivery>) => {
     try { prompt?.assertCurrent(); }
-    catch { throw new ActionError("actions.forbidden", feedback("roleUnavailable")); }
+    catch { throw toolFeedback(new ActionError("actions.forbidden", feedback("roleUnavailable"), { text_key: "common.error.forbidden" })); }
   };
   signal.addEventListener("abort", () => entries.clear(), { once: true });
   function address(text: string) {

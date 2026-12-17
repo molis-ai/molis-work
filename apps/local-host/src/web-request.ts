@@ -1,5 +1,4 @@
 import { serveShellEvents } from "./attention-http.js";
-import { renderPackageDirectoryPanels } from "./web-project-pages.js";
 import { webSurfaceSession } from "./web-sessions.js";
 import { pluginPagesFor } from "./plugin-page-authority.js";
 import { actionPermission } from "./permission-host.js";
@@ -25,9 +24,9 @@ import type { RuntimeIntegrationService } from "./installer/runtime-integration.
 import type { MolisWorkWebServiceManager } from "./installer/web-service.js";
 import type { WebServerOptions, ResolvedWebRequest } from "./web-types.js";
 import type { LocalWebComposition } from "./web-composition.js";
-import { redirectProjectShellEvents, sendLocalWebJson as sendJson } from "./web-http.js";
-import { t as uiText, t, textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { readErrorWord, readWorkbenchText } from "./ui-error-words.js";
+import { redirectProjectShellEvents, sendLocalWebRefusal } from "./web-http.js";
+import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { readWorkbenchText } from "./ui-error-words.js";
 import fs from "node:fs";
 import type { MolisWorkPtyHost } from "@molis-ai/molis-work-service-runtime-host";
 import { cachedMolisWorkWebView, type MolisWorkWebView, type MolisWorkWebViewCache } from "./web-view.js";
@@ -101,7 +100,7 @@ export async function handleMolisWorkWebRequest(
     if (serverOptions.homeDirectory && url.pathname.startsWith("/api/agent-definitions/")
       && await handleAgentDefinitionsHttp(request, response, url, agentDefinitionsFor(serverOptions.homeDirectory, builtinRegistrations), localHost.permissions?.service, modelRoundLocale(serverOptions.homeDirectory), {
         assertAccountCurrent: serverOptions.assertAccountCurrent,
-        assertHostRunning: () => { if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "运行环境已关闭"); },
+        assertHostRunning: () => { if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action host closed", { text_key: "common.error.unavailable" }); },
       })) return;
     if (url.pathname.startsWith("/api/skills/") && await handleSkillSettingsHttp(request, response, url, localHost)) return;
     if (url.pathname.startsWith("/api/kit/") && await handleKitSettingsHttp(request, response, url, localHost)) return;
@@ -144,8 +143,9 @@ async function refuseUnreadablePluginLedger({ request, url, serverOptions }: Web
 
 function sendProjectNotFound(response: ServerResponse, gone: boolean): void {
   // An open tab stops only when the catalog confirms its project is gone (BL-attention-404-by-code).
-  const missing = catalogErrors.project_not_found(uiText.text("workbench.request.that-molis-work-project-was-not-found"));
-  sendJson(response, 404, gone ? { error: missing.message, code: missing.code } : { error: missing.message });
+  sendLocalWebRefusal(response, gone
+    ? catalogErrors.project_not_found("Project no longer in catalog", { key: "workbench.request.that-molis-work-project-was-not-found" })
+    : new ActionError("actions.missing", "Project route not found", { text_key: "workbench.request.that-molis-work-project-was-not-found" }));
 }
 
 async function respondIfProjectDeleted({ request, response, options, composition }: ProjectRequestContext): Promise<boolean> {
@@ -193,7 +193,7 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
     if (fs.existsSync(options.databasePath)) return false;
     if (await respondIfProjectDeleted(context)) return true;
     if (url.pathname.startsWith("/api/")) {
-      sendJson(response, 404, { error: readErrorWord("common.error.not-found"), code: "actions.missing" });
+      sendLocalWebRefusal(response, new ActionError("actions.missing", "Project database missing", { text_key: "common.error.not-found" }));
     } else {
       response.writeHead(404, { "content-type": "text/plain; charset=utf-8" });
       response.end(`${readWorkbenchText("workbench.request.project-database-missing", null, textArgs({ path: options.databasePath }))}\n`);
@@ -211,7 +211,7 @@ const PROJECT_ROUTES: readonly WebRoute<ProjectRequestContext>[] = [
   { id: "project-runtime", handle: async context => {
     const preview = context.request.headers[UI_LANGUAGE_PREVIEW_HEADER] !== undefined;
     if (preview && !context.localHost.projects().some(project => project.storage_key === context.hostReference.storage_key && project.state === "ready")) {
-      sendJson(context.response, 409, { error: t.text("workbench.language.project-closed") }); return true;
+      sendLocalWebRefusal(context.response, new ActionError("actions.conflict", "Project closed during language preview", { text_key: "workbench.language.project-closed" })); return true;
     }
     try {
       await context.localHost.withProject(context.hostReference, runtime =>
@@ -263,9 +263,7 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
     const plugins = await ensureProjectPlugins(pluginPorts, projectOpen ? "open" : "refresh");
     const stagePlugins = scope === "page" ? shown.filter(id => id === pageMatch?.plugin_id) : shown;
     const prepared = await readRuntimeStageData(plugins, stagePlugins,
-      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner,
-      scope === "shell" ? (captured, surfaces, data) => renderPackageDirectoryPanels(captured, surfaces,
-        composition.workbenchRenderer.declaredStageModel(captured.entry.manifest.plugin_uuid, view), data) : undefined);
+      (action, owner) => bindLocalWebAction(localHost, hostReference, action, { stage_read: ownerRead(owner) }), stage_request, owner, view.route_prefix);
     const pinned_plugins = serverOptions.homeDirectory
       ? readNavigationPins(serverOptions.homeDirectory, () => defaultNavigationPinSeed(effectivePageDirectory(undefined, serverOptions.homeDirectory)))
       : undefined;
@@ -273,9 +271,9 @@ function projectWebView({ options, webViewCache, localHost, hostReference, shown
       ...(pinned_plugins !== undefined ? { pinned_plugins } : {}) };
     // A fragment consumes its matched owner's data, not the other stages or the Home shell.
     if (scope === "page") return setStageErrors(view, prepared.errors);
-    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner,
+    const partitionStages = renderPartitionPluginStages(prepared.entries.filter(entry => !entry.workbench), { views: prepared.views, page_owner: view.page_owner, directory: view.plugin_directory,
       model: id => composition.workbenchRenderer.declaredStageModel(id, view) });
-    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_panels: { ...partitionStages.panels, ...prepared.panels }, plugin_overlays: partitionStages.overlays,
+    return setStageErrors({ ...view, plugin_stages: partitionStages.html, plugin_overlays: partitionStages.overlays,
       plugin_stage_surfaces: partitionStages.surfaces, ...(partitionStages.page ? { page_stage: partitionStages.page } : {}), unavailable_plugin_stages: partitionStages.unavailable }, prepared.errors);
   };
 }
@@ -295,12 +293,12 @@ const projectSettingsRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
 
 /** The stages the project page redraws in place, and the home dock's judgment; both drop the page's cached view when they change it. */
 const pageOwnerRoutes: readonly WebRoute<ProjectRuntimeContext>[] = [
-  { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, composition, shownPlugins, localHost, hostReference, pluginPorts }) =>
-    handlePluginStageFragmentHttp(request, response, url, { shown: () => shownPlugins(options.projectId),
+  { id: "plugin-stage", handle: ({ request, response, url, webViewCache, options, composition, shownPlugins, localHost, hostReference, pluginPorts, readArtifactDisplay }) =>
+    handlePluginStageFragmentHttp(request, response, url, { readArtifactDisplay, homeDirectory: pluginPorts.homeDirectory, shown: () => shownPlugins(options.projectId),
       invalidateWebView: () => webViewCache.delete(options.databasePath), renderer: composition.workbenchRenderer,
       context: { route_prefix: options.routePrefix ?? "", project: options.project ?? null, demo: Boolean(options.demo),
         get plugin_directory() { return effectivePageDirectory(options.projectId, pluginPorts.homeDirectory); } },
-      bind: (action, owner, signal) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: ownerRead(owner) }),
+      bind: (action, owner, signal, onRead) => bindLocalWebAction(localHost, hostReference, action, { signal, stage_read: { ...ownerRead(owner), onRead } }),
       allowPluginStageRead: (callingPluginUuid, callingProjectId, owner, action) => {
         if (callingProjectId !== options.projectId) return false;
         const permits = actionPermission(() => localHost.permissions?.service);

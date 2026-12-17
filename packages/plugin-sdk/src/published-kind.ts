@@ -49,7 +49,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
       return [
         bindActionHandler(pin, async ({ subject_id }, caller) => {
           const json = await owner.snapshot(subject_id, caller);
-          if (!json) throw new ActionError("actions.missing", "原件不存在");
+          if (!json) throw new ActionError("actions.missing", "Published original not found", { text_key: "workbench.publishing.error.original-missing" });
           const kept = await fixed.fix({ ...schema, object_kind: kind, object_id: subject_id,
             ...(owner.sourceRevision ? { source_revision: owner.sourceRevision(json) } : {}), title: json.title || title, content: { json } });
           return { artifact: { version_uuid: kept.ref.asset_uuid }, recovered: !kept.created };
@@ -57,7 +57,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
         bindArtifactPreview(preview, type, (_, value) => owner.preview(value as T), readJson),
         bindActionHandler(compare, async ({ artifact }, caller): Promise<ArtifactCompareResult> => {
           if (artifact?.artifact_type_id !== type || artifact.origin?.kind !== "pinned" || !isFixedArtifact(artifact)) {
-            throw new ActionError("actions.input_invalid", "Expected a fixed version of this type");
+            throw new ActionError("actions.input_invalid", "Expected a fixed version of this type", { text_key: "workbench.plugin-runtime.error.output-type" });
           }
           let current;
           try { current = await owner.snapshot(artifact.origin.subject.id, caller); }
@@ -69,7 +69,7 @@ export function definePublishedKind<T extends { title: string }>(spec: {
           return { state: fixed.matchesJson(artifact.version_uuid, type, current) ? "same" : "changed" };
         }),
         bindArtifactContinue(resume, [type], (artifact, caller, value, requestId) => {
-          if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version");
+          if (!isFixedArtifact(artifact)) throw new ActionError("actions.input_invalid", "Expected a fixed version", { text_key: "common.error.invalid" });
           return owner.save(value as T, caller, publishedCopyId(caller.project_id, artifact.version_uuid, requestId));
         }, readJson),
       ];

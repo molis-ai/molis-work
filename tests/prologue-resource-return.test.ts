@@ -169,7 +169,7 @@ test("a purge refused before the SDK took it leaves the sessions as they were, a
     const kept = (await store.read(parent.ref.id))!;
     const before = handed.length;
     await assert.rejects(purgeConversations({ runtime: { sessions: { ...sessions, open: async (ref: { id: string }) => ref.id === readOnly.ref.id ? undefined : runtime.sessions.open(ref as never) } }, index: store } as never, [kept]),
-      /属于别的会话/);
+      { code: "agent.history_invalid", text_key: "common.error.invalid" });
     assert.equal(handed.length, before, "the SDK was not handed anything");
     assert.equal((await runtime.sessions.open(other.ref))?.state, "active", "the session the stray decision names stays");
     assert.ok(await store.read(parent.ref.id), "the index stays for the next try");
@@ -187,12 +187,12 @@ test("a session record that cannot be read holds a project's deletion unless it 
     assert.deepEqual(await createSessionIndexStore(host, app.appId).ownedBy("gone"), []);
 
     await createSessionIndexStore(host, app.appId).save(unreadable("mine", { owner: owner("gone") }));
-    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("gone"), /读不出来/);
+    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("gone"), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
     assert.deepEqual(await createSessionIndexStore(host, app.appId).ownedBy("kept"), []);
 
     // One that names no project at all might be any project's.
     await createSessionIndexStore(host, app.appId).save(unreadable("nameless", {}));
-    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), /读不出来/);
+    await assert.rejects(createSessionIndexStore(host, app.appId).ownedBy("kept"), { code: "agent.history_invalid", text_key: "workbench.prologue.error.purge-unreadable" });
   } finally { await rm(storageRoot, { recursive: true, force: true }); }
 });
 

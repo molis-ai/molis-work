@@ -57,13 +57,13 @@ export function assertConnectorText(manifest: PluginManifest, source?: Connector
   const reader = source?.reader, declared = manifest.ui.locales;
   if (declared && (!reader || reader.owner !== manifest.plugin_uuid || reader.default !== declared.default
     || reader.available.length !== declared.available.length || declared.available.some(locale => !reader.pack(locale)))) {
-    throw pluginErrors.declaration_invalid(`集成 ${manifest.plugin_uuid} 的语言文件与声明不符`);
+    throw pluginErrors.declaration_invalid(`Locale packs do not match plugin ${manifest.plugin_uuid}`, { key: "common.error.invalid" });
   }
   const common = WORKBENCH_LANGUAGES.languages.flatMap(({ tag }) => workbenchPlatformText.pack(tag) ?? []);
   const shared = common.flatMap(pack => directoryPackProblems(manifest, pack, "locales/" + pack.locale + ".json", workbenchPlatformText.default));
   const own = (declared?.available ?? []).flatMap(locale => directoryPackProblems(manifest, reader!.pack(locale)!, "locales/" + locale + ".json"));
   const problems = [...own, ...shared];
-  if (problems.length) throw pluginErrors.declaration_invalid(problems.map(item => item.reason).join("；"));
+  if (problems.length) throw pluginErrors.declaration_invalid(`Plugin ${manifest.plugin_uuid} has ${problems.length} invalid directory text references`, { key: "common.error.invalid" });
 }
 
 /** Who holds a service or an integration when the platform itself declared it. */
@@ -154,7 +154,7 @@ export class IntegrationDeclarations {
 
   constructor(platform: readonly PluginConnectionServiceDeclaration[] = [], private readonly home?: HomeServices) {
     for (const declaration of platform) {
-      if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`平台声明了重复的连接服务 ${declaration.service_id}`);
+      if (this.services.has(declaration.service_id)) throw pluginErrors.integration_declaration_conflict(`Duplicate platform connection service ${declaration.service_id}`, { key: "common.error.invalid" });
       this.services.set(declaration.service_id, { declaration, sendRequests: [], owner: PLATFORM_OWNER, word: platformConnectorWords, textOwner: WORKBENCH_TEXT_OWNER });
     }
   }
@@ -164,13 +164,13 @@ export class IntegrationDeclarations {
     const displaced = new Map<string, string>();
     for (const id of manifest.source_presentations ?? []) {
       const holder = this.presentations.get(id);
-      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("来源展示", id, holder.plugin_id);
+      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("Source presentation", id, holder.plugin_id);
     }
     for (const service of manifest.connection_services ?? []) {
       const holder = this.connectionService(service.service_id);
       if (!holder || holder.owner === manifest.plugin_uuid) continue;
       if (!this.home || this.services.has(service.service_id) || build?.().connectionService(service.service_id)?.owner !== manifest.plugin_uuid)
-        throw conflict("连接服务", service.service_id, holder.owner);
+        throw conflict("Connection service", service.service_id, holder.owner);
       displaced.set(service.service_id, holder.owner);
     }
     // T-302 二审登记 (T-330): a document import is known by its document_source, which the Home's `documentImports` reads as a table.
@@ -183,33 +183,33 @@ export class IntegrationDeclarations {
       .flatMap(entry => entry.declaration.hosts.map(host => ({ host, owner: entry.plugin_id })));
     for (const integration of manifest.integrations ?? []) {
       const holder = this.integrations.get(integration.integration_id);
-      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("集成", integration.integration_id, holder.plugin_id);
+      if (holder && holder.plugin_id !== manifest.plugin_uuid) throw conflict("Integration", integration.integration_id, holder.plugin_id);
       if (integration.kind === "site_reader") {
         for (const host of integration.hosts) {
           const held = sites.find(site => matchesSite(site.host, host) || matchesSite(host, site.host));
-          if (held) throw conflict("网站读取", host, held.owner);
+          if (held) throw conflict("Site reader", host, held.owner);
           sites.push({ host, owner: manifest.plugin_uuid });
         }
       }
       if (integration.kind === "recent_mail") {
-        if (mailServices.has(integration.service_id)) throw conflict("最近邮件", integration.service_id, manifest.plugin_uuid);
+        if (mailServices.has(integration.service_id)) throw conflict("Recent mail", integration.service_id, manifest.plugin_uuid);
         mailServices.add(integration.service_id);
       }
       // The saved web search source is an account of one service, so it must have one search driver.
       if (integration.kind === "web_search") {
-        if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`服务 ${integration.service_id} 在同一个 Manifest 里声明了两个网页搜索集成`);
+        if (searchServices.has(integration.service_id)) throw pluginErrors.integration_declaration_conflict(`Duplicate web search integration for ${integration.service_id}`, { key: "common.error.invalid" });
         const owner = this.listIntegrations("web_search").find(entry => entry.declaration.service_id === integration.service_id && entry.plugin_id !== manifest.plugin_uuid);
-        if (owner) throw conflict("网页搜索", integration.service_id, owner.plugin_id);
+        if (owner) throw conflict("Web search", integration.service_id, owner.plugin_id);
         searchServices.add(integration.service_id);
       }
       if (integration.kind !== "document_import" || integration.document_source === undefined) continue;
       const declared = documentSources.get(integration.document_source);
       if (declared) throw pluginErrors.integration_declaration_conflict(
-        `文档来源 ${integration.document_source} 在同一个 Manifest 里声明了两次（${declared} 与 ${integration.integration_id}）`);
+        `Duplicate document source ${integration.document_source} in ${declared} and ${integration.integration_id}`, { key: "common.error.invalid" });
       documentSources.set(integration.document_source, integration.integration_id);
       const owner = [...this.integrations.values()].find(entry => entry.declaration.kind === "document_import"
         && entry.declaration.document_source === integration.document_source && entry.plugin_id !== manifest.plugin_uuid);
-      if (owner) throw conflict("文档来源", integration.document_source, owner.plugin_id);
+      if (owner) throw conflict("Document source", integration.document_source, owner.plugin_id);
     }
     return displaced;
   }
@@ -303,5 +303,5 @@ export type IntegrationDeclarationsView = Pick<
 >;
 
 function conflict(what: string, id: string, holder: string): Error {
-  return pluginErrors.integration_declaration_conflict(`${what} ${id} 已由 ${holder} 登记；后来的插件不能取代它，请换一个 id`);
+  return pluginErrors.integration_declaration_conflict(`${what} ${id} is already registered by ${holder}`, { key: "workbench.integration.error.already-registered" });
 }

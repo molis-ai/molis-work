@@ -13,8 +13,6 @@
 const T = ".tab-glyph-row>.tab-item[data-glyph-only]";
 
 export const GLYPH_TAB_STYLES = `
-/* The row keeps its width: its tabs are fixed, so it is the strip before it that gives way, never the row over its neighbours. */
-.tab-glyph-row{display:flex;flex:none;align-items:center;justify-content:flex-end;gap:4px}
 ${T}{--glyph-tab:32px;box-sizing:border-box;position:relative;display:flex;align-items:center;flex:0 0 auto;width:var(--glyph-tab);min-width:var(--glyph-tab);max-width:var(--glyph-tab);height:26px;padding:0;border:0;border-radius:6px;background:color-mix(in srgb,var(--nav-hover) 55%,var(--nav-bg));color:var(--ink-soft);font-size:12px;font-weight:400;box-shadow:none;transition:background-color var(--dur-move) var(--ease-quint),box-shadow var(--dur-move) var(--ease-quint),color var(--dur-hover) var(--ease-quint)}
 ${T}:not([aria-current]):is(:hover,.is-grown){background:var(--nav-hover);color:var(--ink)}
 ${T}:active:not([aria-current]){background:var(--nav-press,var(--nav-active))}

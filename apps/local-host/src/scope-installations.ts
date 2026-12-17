@@ -36,7 +36,7 @@ function currentInstallation(record: PluginInstanceRecord, current: () => Plugin
   const expected = identity(record);
   return () => {
     const now = current();
-    if (!now || !isDeepStrictEqual(identity(now), expected)) throw skillErrors.read_refused("技能所在的安装已变化，请重新选择", { reason: "not_current" });
+    if (!now || !isDeepStrictEqual(identity(now), expected)) throw skillErrors.read_refused("Skill installation changed", { key: "workbench.unavailable-plugin-stage.installation-changed" }, { reason: "not_current" });
   };
 }
 
@@ -66,7 +66,7 @@ export async function scopeInstallations(source: ProjectPluginHost, caller: Acti
 /** Scope installations for either a project (`projectId` non-null) or the personal Home (`projectId` null/undefined). */
 export async function scopeInstallationsFor(source: ProjectPluginHost, projectId?: string | null): Promise<ScopeSnapshot> {
   const reference = projectId ? source.host.projects().find(project => project.project_id === projectId) : undefined;
-  if (projectId && !reference) throw new ActionError("actions.scope_mismatch", "需要当前项目");
+  if (projectId && !reference) throw new ActionError("actions.scope_mismatch", "Missing current project", { text_key: "common.error.forbidden" });
   const home = source.options.homeDirectory;
   const homeRows = reference ? installedHomePlugins(home) : personalSpacePluginRows(home);
   const projectRows = reference ? await installedPluginsInProject(source, reference.project_id) : [];

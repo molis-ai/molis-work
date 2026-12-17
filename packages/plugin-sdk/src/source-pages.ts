@@ -11,7 +11,7 @@ function sourcePage<T extends SearchEntry | FileEntry>(entries: readonly T[], in
   const key = (entry: T) => `${entry.subject.kind}\u0000${entry.subject.id}`;
   const sorted = [...entries].sort((a, b) => compareCodeUnits(key(a), key(b)));
   for (let n = 1; n < sorted.length; n++) {
-    if (key(sorted[n - 1]!) === key(sorted[n]!)) throw new ActionError(source === "search" ? "search.entry_duplicate" : "files.entry_duplicate", "条目身份重复");
+    if (key(sorted[n - 1]!) === key(sorted[n]!)) throw new ActionError(source === "search" ? "search.entry_duplicate" : "files.entry_duplicate", "Duplicate source entry identity", { text_key: "common.error.invalid" });
   }
   const revision = searchRevisionOf(sorted.map(entry => `${key(entry)}\u0000${entry.revision}`));
   const start = after === undefined ? 0 : sorted.findIndex(entry => key(entry) > after);

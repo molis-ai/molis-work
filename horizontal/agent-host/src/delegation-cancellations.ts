@@ -17,7 +17,7 @@ export class DelegationCancellations {
       while (pending?.size) {
         const batch = [...pending], results = await Promise.allSettled(batch.map(async receipt => receipt.settle()));
         results.forEach((result, index) => { if (result.status === "fulfilled") pending.delete(batch[index]!); });
-        if (results.some(result => result.status === "rejected")) throw agentErrors.delegation_cancellation_pending("授权已失效，原轮停止回执待核对；请重试收口");
+        if (results.some(result => result.status === "rejected")) throw agentErrors.delegation_cancellation_pending("Delegation revoked but run cancellation is unconfirmed", { key: "workbench.agent-host.error.stop-unconfirmed" });
       }
       this.#pending.delete(key);
     };

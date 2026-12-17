@@ -1,58 +1,42 @@
 /**
- * The landing slot while a tab, or a plugin's whole group, is dragged along the strip (specs/plugin-tab-groups): a new slot
- * opens where the drop would land while the old one, and the dragged tab's own place, close by width. Layout follows the
- * widths, so the tabs and the group tints around them slide instead of jumping.
+ * The landing slot while a tab, or a plugin's whole group, is dragged along the strip (specs/plugin-tab-groups; 91B-1 标签拖拽):
+ * the slot stands where the drop would land at its full width at once, the dragged tab's own place is gone, and the tabs and
+ * groups around them slide from where they were seen to where they now are (First, Last, Invert, Play), by transform only, so
+ * nothing is laid out again for the motion. A move made while the last is still sliding starts from where things are seen.
  */
+const MOVING = ".tab-item, .tab-group, [data-tab-reorder-slot], .tab-add-button";
+const ID = "tab-slot";
+
 export const createDragSlot = ({ ms, ease }: { ms: number; ease: string }) => {
-  const reduce = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const gapOf = (node: HTMLElement) => Number.parseFloat(getComputedStyle(node.parentElement!).columnGap) || 0;
-  const resize = (node: HTMLElement, from: number, to: number, done?: () => void) => {
-    if (reduce()) {
-      done?.();
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-craft-still");
+  /** Run `change` on the strips (where the drop lands, and where the dragged tab left); what stayed slides, a new slot fades in. */
+  const move = (strips: readonly HTMLElement[], change: () => void) => {
+    const all = () => strips.flatMap((strip) => [...strip.querySelectorAll<HTMLElement>(MOVING)]);
+    if (still()) {
+      change();
       return;
     }
-    const gap = -gapOf(node) + "px";
-    const anim = node.animate(
-      [
-        { width: from + "px", marginInlineEnd: from ? "0px" : gap },
-        { width: to + "px", marginInlineEnd: to ? "0px" : gap },
-      ],
-      { duration: ms, easing: ease },
-    );
-    if (done) {
-      anim.onfinish = done;
-      anim.oncancel = done;
+    const seen = new Map(all().map((node) => [node, node.getBoundingClientRect().left]));
+    change();
+    const now = all();
+    for (const node of now) for (const motion of node.getAnimations()) if (motion.id === ID) motion.cancel();
+    // Every read, then every write: one layout for the lot. A tab inside a group moves with it, so only its own part is its.
+    const shift = new Map(now.flatMap((node) => (seen.has(node) ? [[node, seen.get(node)! - node.getBoundingClientRect().left] as const] : [])));
+    for (const node of now) {
+      const from = shift.get(node);
+      if (from === undefined) {
+        if (node.matches("[data-tab-reorder-slot]")) node.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, easing: ease, id: ID });
+        continue;
+      }
+      const group = node.parentElement?.closest<HTMLElement>(".tab-group");
+      const own = from - ((group && shift.get(group)) || 0);
+      if (Math.abs(own) >= 0.5) node.animate([{ transform: `translateX(${own}px)` }, { transform: "none" }], { duration: ms, easing: ease, id: ID });
     }
   };
-  /** A slot, or the space a dragged tab left, closes from the width it has now and is then gone. */
-  const close = (node: HTMLElement) => {
-    if (!node?.isConnected) return;
-    const box = node.getBoundingClientRect();
-    node.dataset.tabSlotLeaving = "";
-    node.getAnimations().forEach((anim) => anim.cancel());
-    node.style.height = box.height + "px";
-    node.style.width = "0px";
-    node.style.marginInlineEnd = -gapOf(node) + "px";
-    resize(node, box.width, 0, () => node.remove());
-  };
   return {
-    /** The dragged tab or group leaves its place; the space it took closes as the slot opens. */
-    vacate(source: HTMLElement) {
-      const box = source.getBoundingClientRect(),
-        space = document.createElement("span");
-      space.setAttribute("aria-hidden", "true");
-      space.style.cssText = "flex:none;width:" + box.width + "px;height:" + box.height + "px;pointer-events:none;";
-      source.before(space);
-      close(space);
-    },
-    /** The slot a new one replaces starts closing; mark it before widths are shared, since it is on its way to nothing. */
-    close,
-    /** The new slot is in place: it opens to its width while the previous one closes. */
-    open(slot: HTMLElement) {
-      resize(slot, 0, slot.getBoundingClientRect().width);
-    },
+    move,
     clear() {
-      document.querySelectorAll<HTMLElement>("[data-tab-reorder-slot], [data-tab-slot-leaving]").forEach((node) => node.remove());
+      document.querySelectorAll<HTMLElement>("[data-tab-reorder-slot]").forEach((node) => node.remove());
     },
   };
 };

@@ -117,7 +117,7 @@ test("a slow first token and a heartbeat-only stream can outlive both the old de
   disconnected.response.destroy();
   const failure = await disconnected.ended;
   assert.equal(failure.phase, "failed");
-  assert.equal(failure.stop_category, "network");
+  assert.deepEqual([failure.stop_category, failure.model_failure], ["model-failed", "unreachable"]);
 });
 
 test("the next round takes the changed idle interval, and a person's stop cancels immediately", { timeout: 60_000 }, async t => {

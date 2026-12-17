@@ -8,15 +8,13 @@ import { createPage } from "./page.js";
 import { installPresent } from "./present.js";
 import { installSlides } from "./slides.js";
 import { installStatus } from "./status.js";
+import { mountPptWorkbench } from "./workbench.js";
 import type { PptHost } from "./types.js";
 
-/** The workbench calls this bundle as `(host) => …`: the build wraps the entry in that function. */
-declare const host: PptHost;
-
 /** PPT's page: slides, theme colors, preview, presenting, PowerPoint/PDF export. The decks themselves belong to the local host. */
-function mountPpt(): void {
-  const bench = document.querySelector<HTMLElement>("[data-ppt=workbench]");
-  if (!bench) return;
+export default function mountPpt(host: PptHost): void {
+  const { root: bench } = host;
+  mountPptWorkbench(bench);
   const page = createPage(host, bench);
   installStatus(page);
   installSlides(page);
@@ -28,5 +26,3 @@ function mountPpt(): void {
   installEvents(page);
   void page.loadList().catch((error: unknown) => { page.showNote(messageOf(error), true); page.listFailed(error); });
 }
-
-mountPpt();

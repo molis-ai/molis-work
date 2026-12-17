@@ -8,7 +8,7 @@ export const bindPluginNotifications = (host: { projectId: string }) => {
   const { projectId } = host;
   if (!projectId) return;
   document.addEventListener("molis-work:plugin-events-open", () => {
-    // The market opens through its one entry in the Dock menu, as ⌘K does; the list then scrolls to the notifications.
+    // The market opens through its one entry in the plugins' panel, as ⌘K does; the list then scrolls to the notifications.
     // Already in the market, that entry would take the person back out of it, so only the list is brought into view.
     if (document.body.dataset.desktopSurface !== "market")
       document.querySelector<HTMLElement>('[data-global-menu] [data-plugin-id="market"]')?.click();

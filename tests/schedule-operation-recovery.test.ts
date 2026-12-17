@@ -45,7 +45,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const held = rows(); assert.ok(held[0]); assert.equal(view.occurrences.length, 1);
   for (const state of ['disabled', 'uninstalled'] as const) {
     repository.save({ ...installed, state });
-    await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /安装并启用/);
+    await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), { code: 'schedule.job_invalid', text_key: 'schedule.error.plugin-install-first' });
     assert.deepEqual(rows(), held);
   }
   repository.save(installed);
@@ -62,7 +62,7 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   const response = await routes.handle({ method: 'POST', pathname: `/api/plugins/4bf2ba62-9fbf-4992-afb8-a439d8224336/operations/${id}/recover`, query: new URLSearchParams(), body: input });
   assert.equal(response?.status, 200);
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
-  await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), /已经完成/);
+  await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), { code: 'schedule.job_invalid', text_key: 'schedule.error.operation-completed' });
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
 });
 

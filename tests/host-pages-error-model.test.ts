@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { projectPluginRevisionAt } from "./fixtures/project-plugin-settings.js";
@@ -47,7 +48,7 @@ hostModule.installHostUiText();
 const REPOSITORY = join(dirname(fileURLToPath(import.meta.url)), "..");
 const CHINESE_REFUSAL = "本地控制请求校验失败";
 
-interface Raisers { readonly [reason: string]: (message: string, details?: Readonly<Record<string, unknown>>) => ActionError }
+interface Raisers { readonly [reason: string]: (message: string, text?: { key: string }, details?: Readonly<Record<string, unknown>>) => ActionError }
 const declared = (module: object, name: string): Raisers => {
   const value = (module as Record<string, unknown>)[name];
   assert.ok(value && typeof value === "object", `${name} is exported`);
@@ -90,6 +91,12 @@ const FUNCTIONS_STATUS: Readonly<Record<string, number>> = {
   provider_timeout: 504,
 };
 
+/** The shared dictionary key the Host reads for each status a Functions code answers. */
+const FUNCTIONS_STATUS_WORDS: Readonly<Record<number, string>> = {
+  400: "common.error.invalid", 403: "common.error.forbidden", 404: "common.error.not-found", 409: "common.error.conflict",
+  502: "common.error.upstream", 504: "common.error.timeout",
+};
+
 async function failingFunctionsEdge(t: TestContext) {
   const failure: { current: unknown } = { current: undefined };
   const actions: BoundActionClient = { discoverOne: async () => undefined, discover: async () => [], invoke: async () => { throw failure.current; } };
@@ -111,7 +118,8 @@ test("Functions declares its codes, and every one answers the status the deleted
     const error = functionsErrors[reason]!(`functions ${reason}`);
     assert.ok(error instanceof ActionError && error.code === `functions.${reason}`, `functionsErrors.${reason} raises functions.${reason}`);
     const answer = await edge.fail(error);
-    assert.deepEqual([answer.status, answer.body], [status, { error: `functions ${reason}`, code: `functions.${reason}` }], `functions.${reason}`);
+    // A Functions code has no sentence of its own: the body says the dictionary words of its status's kind, never the raise site's message.
+    assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(FUNCTIONS_STATUS_WORDS[status]!), code: `functions.${reason}` }], `functions.${reason}`);
   }
 });
 
@@ -138,7 +146,8 @@ test("the Functions edge reads its body inside the answer: too large is 413, not
   const notJson = await edge.post("/api/functions", "{");
   assert.deepEqual([notJson.status, notJson.body.code], [400, "actions.input_invalid"]);
   const unchosen = await edge.post("/api/functions/settings", JSON.stringify({}));
-  assert.deepEqual([unchosen.status, unchosen.body], [400, { error: "请在「设置 › 服务连接」中选择 TypeSafe 连接", code: "functions.invalid" }]);
+  const text_key = "workbench.judgment-rules.error.connection-required";
+  assert.deepEqual([unchosen.status, unchosen.body], [400, { error: pageText("zh")(text_key), code: "functions.invalid", text_key }]);
 });
 
 // ---- 2. The project catalog ------------------------------------------------------------------------------------------
@@ -193,7 +202,8 @@ test("W3-02-G2 MCP context_resolve names a catalog at another version and its ve
   const path = join("projects", "catalog.db");
   // The catalog's place in its Home, relative, so a page can name the part it stops.
   const { error, ...fields } = line;
-  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported } });
+  assert.deepEqual(fields, { code: "storage.schema_version_mismatch", details: { path, found: supported + 1, expected: supported },
+    text_key: "workbench.storage.error.version-mismatch", text_args: { store: path, found: supported + 1, expected: supported } });
   assert.equal(typeof error === "string" && !error.includes(home), true, "the message names no absolute path");
   const preserved = openTestSqlite(databasePath, { readonly: true });
   try {
@@ -293,31 +303,33 @@ async function artifactEdge(t: TestContext, failure: { current: unknown }, invok
 test("the artifact edge answers by kind: a plugin that is off is 403, and the code and the details of the failure are in the body", async t => {
   const failure: { current: unknown } = { current: undefined };
   const edge = await artifactEdge(t, failure);
-  const cases: Array<[ActionError, number]> = [
-    [new ActionError("actions.plugin_disabled", "此项目未启用该插件"), 403],
-    [new ActionError("actions.forbidden", "没有权限"), 403],
-    [new ActionError("actions.missing", "找不到这个成果"), 404],
-    [new ActionError("actions.input_invalid", "输入无效"), 400],
-    [new ActionError("actions.connection_required", "请先连接"), 503],
+  // The body says the dictionary words of the code's own key, never the raise site's message.
+  const cases: Array<[ActionError, number, string]> = [
+    [new ActionError("actions.plugin_disabled", "Plugin is off in this project"), 403, "common.error.plugin-disabled"],
+    [new ActionError("actions.forbidden", "No permission"), 403, "common.error.forbidden"],
+    [new ActionError("actions.missing", "Artifact not found"), 404, "common.error.not-found"],
+    [new ActionError("actions.input_invalid", "Invalid input"), 400, "common.error.invalid"],
+    [new ActionError("actions.connection_required", "Connection needed"), 503, "common.error.connection-required"],
   ];
-  for (const [error, status] of cases) {
+  for (const [error, status, key] of cases) {
     failure.current = error;
     const answer = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-    assert.deepEqual([answer.status, answer.body], [status, { error: error.message, code: error.code }], error.code);
+    assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(key), code: error.code, ...(error.recovery ? { recovery: error.recovery } : {}) }], error.code);
   }
   failure.current = new Error("读取失败");
   const uncoded = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: "这次没能完成，请稍后再试。", code: "actions.execution_failed" }]);
+  assert.deepEqual([uncoded.status, uncoded.body], [500, { error: pageText("zh")("workbench.http.request-could-not-be-completed-please-try-again"), code: "actions.execution_failed", text_key: "workbench.http.request-could-not-be-completed-please-try-again" }]);
 });
 
 // Since #2307 the Web edge keeps a refusal written in the page's language and says one written in another language in the page's own words (ui-error-words).
 test("the artifact edge keeps the original action refusal in its language and says it in the page's language otherwise", async t => {
-  const failure: { current: unknown } = { current: new ActionError("actions.missing", "外部来源拒绝原文") };
+  const failure: { current: unknown } = { current: new ActionError("actions.missing", "External source refused the original") };
   const edge = await artifactEdge(t, failure);
   const english = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench", "accept-language": "en" } });
   const chinese = await edge.send("GET", artifactPath, { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.equal(chinese.body.error, "外部来源拒绝原文");
-  assert.equal(english.body.error, "Couldn’t find this item. It may have been deleted or moved.");
+  // The message is for developers: each page reads the code's dictionary words in its own language.
+  assert.equal(chinese.body.error, pageText("zh")("common.error.not-found"));
+  assert.equal(english.body.error, pageText("en")("common.error.not-found"));
   assert.equal(english.body.code, "actions.missing");
 });
 
@@ -326,18 +338,19 @@ test("the artifact download's own missing-file message follows the request langu
     assert.equal(action.capability_id, artifactsModule.artifactsActions.browser.capability_id);
     return { selected: null } as Output;
   });
-  for (const [language, error] of [["zh", "这个版本没有可取回的文件"], ["en", "This version has no file to retrieve"]] as const) {
+  const text_key = "workbench.artifact-library-http.no-file";
+  for (const language of ["zh", "en"] as const) {
     const answer = await edge.send("GET", `/api${artifactPath}/file`, { headers: { "accept-language": language } });
-    assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error }]);
+    assert.deepEqual([answer.status, answer.body], [404, { code: "artifacts.file_missing", error: pageText(language)(text_key), text_key }]);
   }
 });
 
 test("the 成果 browser's route failures carry a code and the status of their kind", async t => {
   const edge = await artifactEdge(t, { current: undefined });
   const badVersion = await edge.send("GET", "/artifacts/versions/0", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  assert.deepEqual([badVersion.status, badVersion.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const badId = await edge.send("GET", "/artifacts/versions/%E0%A4%A", { headers: { "x-molis-work-fragment": "artifact-workbench" } });
-  assert.deepEqual([badId.status, badId.body], [400, { error: "成果版本编号无效", code: "artifacts.reference_invalid" }]);
+  assert.deepEqual([badId.status, badId.body], [400, { error: pageText("zh")("common.error.invalid"), code: "artifacts.reference_invalid", text_key: "common.error.invalid" }]);
   const artifactsErrors = declared(artifactsModule, "artifactsErrors");
   assert.deepEqual(Object.keys(artifactsErrors).sort(), ["continue_unavailable", "file_missing", "reference_invalid", "version_not_found", "workspace_unconfirmed"]);
   const status = (reason: string) => actionHttpStatus(artifactsErrors[reason]!("x"));
@@ -375,7 +388,7 @@ test("the import's failures are declared, each with the status of its kind: 415 
 
 /** What `ExternalDocumentImportError` answered on the merge-base, by reason (its own `status`); needs_auth was 401 and the three 422s are 400 now. */
 const EXTERNAL_DOCUMENT_STATUS: Readonly<Record<string, number>> = {
-  invalid_url: 400, needs_auth: 503, permission_denied: 403, not_found: 404, rate_limited: 429, network: 502, timeout: 504, provider: 502, too_large: 413,
+  invalid_url: 400, needs_auth: 503, permission_denied: 403, not_found: 404, rate_limited: 429, network: 502, provider: 502, too_large: 413,
   incomplete_content: 400, empty_content: 400, unsupported_document: 400,
 };
 
@@ -537,10 +550,11 @@ test("the Host edge tells the generic failure and a contract mismatch by the key
       assert.deepEqual([whole.status, whole.body.code, whole.body.text_key], [400, "actions.input_invalid", "common.error.invalid"], locale);
       assert.notEqual(whole.body.error, raw, `${locale}: the kernel's sentence is not shown, its key is`);
     }
-    // The same words without the key: in Chinese they are the owner's sentence and are kept; in en/ja they are only the wrong language.
-    assert.equal((await server.post("/owner-generic-words?locale=zh", "{}")).body.error, "能力执行失败");
-    assert.equal((await server.post("/owner-contract-words?locale=zh", "{}")).body.error, "输入不符合能力合同：标题还没写");
-    assert.doesNotMatch(String((await server.post("/owner-contract-words?locale=en", "{}")).body.error), /\p{Script=Han}/u);
+    // 104-2 (decision 97): the same words without the key are only a message, never shown: every language reads the code's sentence.
+    for (const locale of ["zh", "en", "ja"] as const) {
+      assert.equal((await server.post(`/owner-generic-words?locale=${locale}`, "{}")).body.error, pageText(locale)("common.error.internal"), locale);
+      assert.equal((await server.post(`/owner-contract-words?locale=${locale}`, "{}")).body.error, pageText(locale)("common.error.invalid"), locale);
+    }
   } finally {
     await server.close();
   }

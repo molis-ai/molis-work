@@ -8,10 +8,10 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 export function webEffectControl(request: IncomingMessage, response: ServerResponse, host: MolisWorkLocalHost, accountCurrent?: () => void) {
   const sessionCurrent = captureWebSessionAuthority();
   const assertCurrent = () => {
-    if (response.destroyed || request.aborted) throw new ActionError("actions.cancelled", "授权请求已断开");
+    if (response.destroyed || request.aborted) throw new ActionError("actions.cancelled", "Permission request disconnected", { text_key: "common.error.cancelled" });
     sessionCurrent();
     requireSynchronous(accountCurrent?.());
-    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭");
+    if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" });
   };
   return { assertCurrent, beforeEffect: assertCurrent };
 }
@@ -21,7 +21,7 @@ export function authorizationSettingsControl(request: IncomingMessage, response:
   const assertCurrent = () => {
     requestControl.assertCurrent();
     if (pluginPageRequest(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
-      throw new ActionError("actions.forbidden", "只有本机管理入口能访问这些授权");
+      throw new ActionError("actions.forbidden", "Management entry required for permissions", { text_key: "workbench.authorization.error.personal" });
     }
   };
   return { assertCurrent, beforeEffect: assertCurrent };

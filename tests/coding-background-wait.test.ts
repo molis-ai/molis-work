@@ -156,7 +156,7 @@ test("a round leaves a long command running in the background and parks on it: n
     // The person gives it up: the step is given back and nothing is left to go on; it cannot be given up twice.
     const reconcile = afterRestart[0]!.wait!.wait_id;
     assert.deepEqual(await adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { session_id: cut.session.session_id });
-    await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), /这个等待已经结束/);
+    await assert.rejects(adapter.collaboration!.control("b", { kind: "cancel-wait", wait_id: reconcile }, "user"), { code: "agent.collaboration_conflict", text_key: "workbench.prologue.error.wait-ended" });
     // Every command and wait of the project is kept, and still known after the restart.
     assert.deepEqual((await adapter.background!.read("b")).map(task => task.state).sort(), ["interrupted", "stopped", "succeeded", "succeeded", "succeeded", "succeeded"]);
     assert.equal((await adapter.background!.read("another")).length, 0);

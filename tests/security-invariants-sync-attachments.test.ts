@@ -22,7 +22,7 @@ test('S-126 PCSYNC-11/13 owner projects raw file bytes and large bodies without 
   assert.deepEqual(restored,original);assert.equal(original.artifact.format,1,'no mutation of the owner snapshot');
   const empty=value({original_file:{filename:'empty.bin',mime:'application/octet-stream',data_base64:''}}),projected=codec.encode(key,empty);
   assert.deepEqual(await codec.decode(key,projected.value,async ref=>projected.blobs.find(b=>b.digest===ref.digest)!.bytes),empty,'an empty imported file remains portable without a zero-byte reservation');
-  await assert.rejects(()=>codec.decode(key,encoded.value,async()=>Buffer.from('corrupt')),/校验失败/);
+  await assert.rejects(()=>codec.decode(key,encoded.value,async()=>Buffer.from('corrupt')),{code:'artifacts.artifact.hash_mismatch',text_key:'common.error.invalid'});
 });
 
 test("QEA-80: sync carries exact v1 TextRef import warnings with their fixed versions", async () => {
@@ -126,9 +126,9 @@ test('S-126 PCSYNC-01/11 owner rejects foreign space, project or identity before
   const codec=createArtifactSyncContent('space-alice'),encoded=codec.encode(key,value({original_file:{data_base64:Buffer.from('bytes').toString('base64'),filename:'x',mime:'application/octet-stream'}}));
   for(const change of [(v:ReturnType<typeof value>)=>v.artifact.spaceId='space-bob',(v:ReturnType<typeof value>)=>v.project.id='other',(v:ReturnType<typeof value>)=>v.artifact.identity.artifact_id='other']){
     const input=structuredClone(encoded.value) as ReturnType<typeof value>;change(input);let reads=0;
-    await assert.rejects(()=>codec.decode(key,input,async()=>{reads++;return new Uint8Array();}),/不匹配/);assert.equal(reads,0);
+    await assert.rejects(()=>codec.decode(key,input,async()=>{reads++;return new Uint8Array();}),{code:'artifacts.artifact.scope_invalid',text_key:'common.error.invalid'});assert.equal(reads,0);
   }
-  assert.throws(()=>codec.encode(key,value({original_file:{data_base64:'not base64',filename:'x',mime:'x'}})),/编码无效/);
+  assert.throws(()=>codec.encode(key,value({original_file:{data_base64:'not base64',filename:'x',mime:'x'}})),{code:'artifacts.artifact.payload_invalid',text_key:'common.error.invalid',message:/Invalid base64 in synced original/});
 });
 test('S-126 PCSYNC-11 common coordinator rejects an undeclared body reference before network or owner commit',async t=>{
   const home=mkdtempSync(join(tmpdir(),'molis-blob-scope-'));t.after(()=>rmSync(home,{recursive:true,force:true}));const space=personalStorageSpace('https://auth.example.test','work','alice');ensureStorageSpace(home,space);

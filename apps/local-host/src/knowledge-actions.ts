@@ -109,7 +109,7 @@ export function knowledgeModelLocator(homeDirectory: string): KnowledgeLocator |
       maxOutputTokens: "model-window" }));
     // Only an answer that fits the schema names sections; `locateSections` keeps the picks that are real.
     const draft = result.structured as KnowledgeLocateDraft | undefined;
-    if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("模型没有给出合格式的选节结果");
+    if (!draft || typeof draft !== "object") throw knowledgeErrors.answer_invalid("Model returned an invalid section selection", { key: "common.error.upstream" });
     return draft;
   };
 }
@@ -180,7 +180,7 @@ function pluginKnowledgeClient(client: HostActionClient): HostActionClient {
     discoverMatching: async (caller, select) => (await matchingActions(client, caller, select)).filter(allowedForPlugin),
     invoke: async (caller, reference, input) => {
       const target = await client.discoverOne(caller, reference);
-      if (target && !allowedForPlugin(target)) throw new ActionError("actions.forbidden", "插件不能代读仅限本人的对象来源");
+      if (target && !allowedForPlugin(target)) throw new ActionError("actions.forbidden", "Plugins cannot read owner-only sources", { text_key: "workbench.knowledge.error.owner-only" });
       return client.invoke(caller, reference, input);
     },
   };
@@ -213,7 +213,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
           try {
             const state = await querySubjectState({ caller, client, captureSubjectState: dispatch.capture } as KnowledgeCatalogAccess, piece.subject, piece, current.views);
             const control = state === "active" && dispatch.select([piece]);
-            if (!control) throw new ActionError("actions.forbidden", "原资料当前不可用于整理");
+            if (!control) throw new ActionError("actions.forbidden", "Source is unavailable for organization", { text_key: "workbench.knowledge.error.source-unavailable" });
             return control;
           } catch (error) { dispatch.dispose(); throw error; }
         } }];
@@ -351,7 +351,7 @@ export function createKnowledgeHost(ports: KnowledgeHostPorts): KnowledgeHost {
     },
     tally: (projectId, views) => service.tally(projectId, views),
     catalog: async (projectId, views, words, access) => {
-      if (access.caller.project_id !== projectId) throw new Error("资料目录与调用者项目不一致");
+      if (access.caller.project_id !== projectId) throw new Error("Knowledge catalog and caller belong to different projects");
       const action = { ...knowledgeActions.list, provider_id: KNOWLEDGE_PROVIDER_ID };
       await access.caller.validate_authority?.(action);
       const dispatch = prepareKnowledgeDispatch(access.caller, store, runtimeId => ports.sessionLifecycle?.(runtimeId));

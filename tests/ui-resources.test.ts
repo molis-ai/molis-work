@@ -183,7 +183,8 @@ test("FSS-34 the same Workbench build discovers and serves a language added only
       import { runInNewContext } from "node:vm";
       import { WEB_LOCALES, createWorkbenchLocale, renderWorkbenchDocument, workbenchLanguageResource, workbenchPlatformText } from "./dist/index.js";
       const word = "workbench.language.retry", escapedWord = process.argv[1];
-      const keyFragment = "repeatedkeyfragment1234567890";
+      // Only the best-saving fragments of the whole pack get a marker (there are 47), so this one is long enough to stay among them as the shared dictionary grows.
+      const keyFragment = "repeatedkeyfragment1234567890abcdefghij";
       const fragmentWords = Object.fromEntries(["language", "settings-appearance", "client-render", "context-onboarding", "fixture-one", "fixture-two"].map((group, index) => [
         "workbench." + group + "." + keyFragment + "_" + keyFragment + "-" + keyFragment, "Fragment example " + index,
       ]));

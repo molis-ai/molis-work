@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -259,8 +260,8 @@ test("BL-1034 server handoff alignment handles zero, single external, unavailabl
   currentViews = [...extViews, ...brokenViews, ...unavailableViews];
   const offers = await offerExecutors(edge.actions, scope);
   assert.equal(offers.find(offer => offer.plugin_id === EXT_EXECUTOR_ID)?.problem, undefined);
-  assert.match(offers.find(offer => offer.plugin_id === BROKEN_EXECUTOR_ID)?.problem ?? "", /mode catalog failed/);
-  assert.equal(offers.find(offer => offer.plugin_id === UNAVAILABLE_EXECUTOR_ID)?.problem, "Grant revoked");
+  assert.equal(offers.find(offer => offer.plugin_id === BROKEN_EXECUTOR_ID)?.problem, readWorkbenchText("common.error.internal"));
+  assert.equal(offers.find(offer => offer.plugin_id === UNAVAILABLE_EXECUTOR_ID)?.problem, readWorkbenchText("workbench.assistant.error.executor-revoked"));
   assert.deepEqual(stateCalls.sort(), [BROKEN_EXECUTOR_ID, EXT_EXECUTOR_ID].sort(), "unavailable executor never had state() called");
 
   stateCalls.length = 0;

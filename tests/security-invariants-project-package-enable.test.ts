@@ -495,7 +495,7 @@ test("S-84 SCS-08 a committed start still closes after caller withdrawal and can
         if (change === "disable") supervisor.revoke(PACKAGE_PLUGIN_ID);
         else allowed = false;
         gate.release.resolve();
-        if (change === "disable") await assert.rejects(pending, /启用没有完成/u);
+        if (change === "disable") await assert.rejects(pending, { code: "plugin.revoked", text_key: "workbench.installed.error.enable-failed" });
         else await assert.rejects(pending, { code: "actions.forbidden" });
         // The Runtime registers the package's actions as it starts it: a refused enable takes its committed start back (user decision
         // 2026-11-28), so the installation is off again and the rejected request leaves no action published.

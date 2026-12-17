@@ -44,15 +44,6 @@ const ensureDialog = () => {
   dialog.addEventListener("close", () => choose("declined"));
   return dialog;
 };
-const showStatus = (message: string, state = "done") => {
-  const toast = document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
-  if (toast) {
-    toast.textContent = message;
-    toast.dataset.mwState = state;
-    toast.classList.remove("is-error");
-    toast.classList.add("is-visible");
-  }
-};
 const waitForRestart = async (previousProcessId: number) => {
   const deadline = Date.now() + 30000;
   while (Date.now() < deadline) {
@@ -96,11 +87,14 @@ document.addEventListener("click", async (event) => {
   try {
     const plan = await post<Plan>("plan", { action: button.dataset.webServiceAction });
     if (plan.status === "no_change") {
-      showStatus(plan.message);
+      window.molisToast?.(plan.message);
       return;
     }
-    if (plan.status !== "ready")
-      throw new Error(plan.message || globalThis.t.text("workbench.settings-web-service.persistent-service-action-cannot-run-now"));
+    if (plan.status !== "ready") {
+      molisWorkRequest.show(error, plan, globalThis.t.text("workbench.settings-web-service.persistent-service-action-cannot-run-now"));
+      error.hidden = false;
+      return;
+    }
     dialog.querySelector("h2")!.textContent = globalThis.t.text("workbench.settings-web-service.preview-title", {
       operation: button.textContent!.trim(),
     });
@@ -136,16 +130,15 @@ document.addEventListener("click", async (event) => {
     const result = await post<Confirmation>("confirm", { plan_id: plan.plan_id, decision });
     if (decision === "confirmed") {
       if (result.status === "restarting") {
-        showStatus(globalThis.t.text("workbench.settings-web-service.restarting-service-waiting-new-process"), "running");
+        window.molisToast?.(globalThis.t.text("workbench.settings-web-service.restarting-service-waiting-new-process"), { duration: "long" });
         await waitForRestart(result.previous_process_id);
-        showStatus(globalThis.t.text("workbench.settings-web-service.service-restarted-connection-restored"));
-      } else showStatus(result.message);
+        window.molisToast?.(globalThis.t.text("workbench.settings-web-service.service-restarted-connection-restored"), { tone: "success" });
+      } else window.molisToast?.(result.message, { tone: "success" });
       // The service page shows the service as it is now: read again in place (the toast stays, it is the shell's).
       await globalThis.molisWorkRereadSettings?.(button);
     }
   } catch (caught) {
-    const toast = document.querySelector<HTMLElement>("[data-settings-toast], [data-toast]");
-    if (toast) toast.classList.remove("is-visible");
+    window.molisToast?.(molisWorkRequest.text(caught), { tone: "error" });
     if (error) {
       molisWorkRequest.show(error, caught);
       error.hidden = false;

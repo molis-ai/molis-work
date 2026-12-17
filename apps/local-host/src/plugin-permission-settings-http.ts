@@ -20,11 +20,11 @@ export async function handlePluginPermissionSettingsHttp({ request, response, ur
   const definition = Object.hasOwn(DOOR, url.pathname) ? DOOR[url.pathname] : undefined;
   if (request.method !== "POST" || !definition) return false;
   const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "这次设置操作已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Permission settings request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
-    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人查看插件的授权");
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot inspect permissions on behalf of the user", { text_key: "workbench.plugin-page.error.permissions" });
     const input = await readLocalWebBody(request);
     const caller = await localWebActionContext(localHost, undefined, PLUGIN_INSTALL_PERMISSIONS, controller.signal);
     const target = { capability_id: definition.capability_id, provider_id: PLUGIN_INSTALL_PROVIDER_ID };

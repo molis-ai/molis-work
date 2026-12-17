@@ -78,7 +78,7 @@ export class GovernanceRepository {
     const records = effects.map(row => {
       const approval = this.approvals?.read(projectId, text(row.approval_id));
       if (!approval || approval.review.target.subject.kind !== "goal-tree-proposal" || approval.review.target.subject.id !== row.proposal_id) {
-        throw new ActionError("actions.conflict", "目标树的物化结果缺少对应的原决定");
+        throw new ActionError("actions.conflict", "Materialized proposal item lacks its original decision", { text_key: "common.error.conflict" });
       }
       return mapGoalTreeProposalDecision(row, approval, libraryPartition(this.db));
     });

@@ -1,4 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { escapeHtml as esc, renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type {
   ComputerActivity,
   ComputerClientMessage,
@@ -35,7 +35,6 @@ function mountComputer() {
     ready = false,
     state: ComputerState | null = null;
   let shown = false,
-    panelOpen = false,
     retry = 0,
     retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
@@ -44,12 +43,12 @@ function mountComputer() {
     if (live) live.textContent = text || "";
   };
   const sayError = (error: unknown) => {
-    if (live) molisWorkRequest.show(live, error);
+    if (live) molisWorkRequest.show(live, error, readText("workbench.side-panel-computer.computer-helper-unavailable-right-now"));
   };
   const sendRaw = (message: ComputerClientMessage) => {
     if (socket && socket.readyState === 1 && ready) socket.send(JSON.stringify(message));
   };
-  const visible = () => shown && panelOpen && document.visibilityState === "visible";
+  const visible = () => shown && document.visibilityState === "visible";
   const connect = () => {
     if (socket) return;
     clearTimeout(retryTimer);
@@ -88,7 +87,7 @@ function mountComputer() {
         follow();
         return;
       }
-      if (message.type === "error") say(message.message);
+      if (message.type === "error") sayError(message);
     });
     socket.addEventListener("close", () => {
       socket = null;
@@ -136,6 +135,11 @@ function mountComputer() {
       missing = perms ? (Object.keys(perms) as ComputerPermission[]).filter((k) => !perms[k]) : [];
     let statusHtml = "";
     const box = (h: string, p: string) => "<h3>" + esc(globalThis.t.text(h)) + "</h3><p>" + esc(p) + "</p>";
+    let failureWords: string | undefined;
+    const problemBox = (title: string, words: string) => {
+      failureWords = words;
+      return box(title, words);
+    };
     if (!state.enabled) {
       const qs = new URLSearchParams();
       if (projectId) qs.set("project", projectId);
@@ -151,14 +155,14 @@ function mountComputer() {
         esc(globalThis.t.text("workbench.side-panel-computer.open-assistant-settings")) +
         "</a></p>";
     } else if (state.helper?.state === "unsupported") {
-      statusHtml = box(
+      statusHtml = problemBox(
         "workbench.side-panel-computer.unavailable",
-        problem?.message || globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later"),
+        globalThis.t.text("workbench.side-panel-computer.using-computer-needs-mac-os-14-later"),
       );
     } else if (state.helper?.state === "missing") {
-      statusHtml = box(
+      statusHtml = problemBox(
         "workbench.side-panel-computer.computer-helper-missing",
-        problem?.message || globalThis.t.text("workbench.side-panel-computer.install-has-no-computer-helper"),
+        globalThis.t.text("workbench.side-panel-computer.install-has-no-computer-helper"),
       );
     } else if (perms && missing.length) {
       const names = {
@@ -173,18 +177,20 @@ function mountComputer() {
         ) +
         missing
           .map(
-            (k) =>
+            (k, index) =>
               '<div class="side-computer-perm"><span>' +
               esc(names[k] || k) +
-              '</span><button type="button" data-computer-grant="' +
-              esc(k) +
-              '" class="primary">' +
-              esc(globalThis.t.text("workbench.side-panel-computer.grant")) +
-              "</button></div>",
+              "</span>" +
+              renderButton({
+                label: globalThis.t.text("workbench.side-panel-computer.grant"),
+                variant: index === 0 ? "primary" : "secondary",
+                attrs: { "data-computer-grant": k },
+              }) +
+              "</div>",
           )
           .join("");
     } else if (problem) {
-      statusHtml = box("workbench.side-panel-computer.computer-helper-unavailable-right-now", problem.message);
+      statusHtml = problemBox("workbench.side-panel-computer.computer-helper-unavailable-right-now", readText("common.request-client.can-t-do-that-right-now-try-again"));
     } else if (state.presence?.locked || state.presence?.away) {
       statusHtml =
         "<p>" +
@@ -198,6 +204,7 @@ function mountComputer() {
         "</p>";
     }
     statusBox.innerHTML = statusHtml;
+    if (failureWords && problem) molisWorkRequest.show(statusBox.querySelector("p")!, problem, failureWords);
     statusBox.hidden = !statusHtml;
     // The doing strip and controls.
     const acting = mode === "assistant" || mode === "paused" || mode === "taken-over";
@@ -278,12 +285,13 @@ function mountComputer() {
   connect();
   document.addEventListener("molis:side-shown", (event) => {
     const { detail } = event as SideShown;
-    panelOpen = detail?.open !== false;
-    const now = detail?.tab === "computer" && panelOpen;
-    if (now && !shown) {
-      shown = true;
+    if (detail?.tab !== "computer") return;
+    const now = detail.open !== false,
+      came = now && !shown;
+    shown = now;
+    if (came) {
       connect();
-    } else shown = now && shown;
+    }
     sendRaw({ type: "visible", visible: visible() });
   });
 }

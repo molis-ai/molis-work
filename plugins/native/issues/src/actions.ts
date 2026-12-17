@@ -1,5 +1,6 @@
-import { objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
-import { bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { bindDirectoryListHandler, collectPagesSync, objectSchema as object, createActionDefinition, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { ActionError, bindActionHandler, defineSubjectContextAction, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type EffectClass, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginModelClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { CreatedIssue, Issue, IssueListResult, IssueStore } from "./store.js";
 import { captureInput, createInput, creationToken, cursor, deleteInput, description, discardInput, draftInput, id, images, listInput, namingInput, text, title, type, updateInput, version,
@@ -7,7 +8,6 @@ import { captureInput, createInput, creationToken, cursor, deleteInput, descript
 import { IssueCaptures, type IssueNamed } from "./capture.js";
 import { ISSUE_IMAGE_LIMIT, validateIssueImages } from "./images.js";
 import { nameIssue, type IssueNaming } from "./naming.js";
-import { issueError } from "./errors.js";
 
 export const ISSUES_PLUGIN_ID = "1af96624-4c5a-46a1-a53e-e5e5c6fdb973";
 
@@ -39,6 +39,7 @@ const suggestName = asCommand(action<IssueNaming>()("suggest_name", "重新整�
 
 export const issuesActions = {
   prepare, cancel, nameDraft, suggestName, subject,
+  directoryList: defineDirectoryListAction("issues.directory.list", ["issues:read"]),
   // Saves a page's draft as a new record named by the person on that page.
   capture: action<CreatedIssue>()("capture", "保存录入的问题", "Save a prepared draft under the title and type chosen by the person. A new record can be undone.", "local_write", captureInput, createdIssue, ["user"], { undo, result_subject: issueResult }),
   // Taking a new record back requires the one-time creation_token returned by issues.create / issues.capture and deletes only while unchanged (Decision 88 / Ruling 28 D1, C-08).
@@ -52,7 +53,7 @@ export const issuesActions = {
 export const ISSUES_ACTIONS = Object.values(issuesActions);
 /** Words and screenshots being edited on a saved record, checked as a capture's are; nothing about them is kept. */
 function editing(input: IssueNamingInput): IssueNamingInput {
-  if (!input.description.trim() && !input.images?.length) throw issueError("actions.input_invalid", "issues.error.describe-or-image");
+  if (!input.description.trim() && !input.images?.length) throw new ActionError("actions.input_invalid", "Issue naming needs a description or an image", { text_key: "issues.error.describe-or-image" });
   validateIssueImages(input.images ?? []);
   return input;
 }
@@ -66,9 +67,13 @@ export function issueActionHandlers(store: IssueStore, model?: PluginModelClient
     bindActionHandler(issuesActions.capture, (input, caller) => captures.capture(input, caller)),
     bindActionHandler(issuesActions.discard, (input, caller) => store.discard(input, caller)),
     bindActionHandler(issuesActions.list, input => store.list(input)),
+    // Issues has no closed state. The owner's list contains every remaining issue.
+    bindDirectoryListHandler(issuesActions.directoryList, () => [{
+      rows: collectPagesSync(cursor => store.list({ cursor })).map(({ id, title }) => ({ id, title })),
+    }]),
     bindActionHandler(issuesActions.subject, (input, caller) => {
       const [issue] = store.list({ id: input.subject_id }).items;
-      if (!issue) throw issueError("actions.subject_unavailable", "issues.error.issue-missing");
+      if (!issue) throw new ActionError("actions.subject_unavailable", "Issue subject not found", { text_key: "issues.error.issue-missing" });
       return subjectContextPage({ subject: { kind: "issue", id: issue.id }, revision: String(issue.version),
         title: issue.title, content: issue.description, open: { surface: ISSUES_PLUGIN_ID, id: issue.id } }, input, caller);
     }),

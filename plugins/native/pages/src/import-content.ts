@@ -20,6 +20,7 @@ interface ConvertedPagesImport {
 export const MAX_IMPORT_CONTENT_BYTES = 1_000_000;
 const MAX_NODES = 30_000;
 const MAX_DEPTH = 80;
+const MAX_TABLE_CELLS = 10_000;
 const SKIPPED = new Set(["script", "style", "head", "title", "meta", "link", "base", "template"]);
 const BLOCKS = new Set(["p", "div", "article", "section", "main", "header", "footer", "aside", "address", "figure", "figcaption", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "hr", "table", "details", "summary", "dl", "dt", "dd"]);
 const MEDIA = new Set(["img", "iframe", "embed", "object", "video", "audio", "svg", "canvas"]);
@@ -29,8 +30,12 @@ type ImportNode = { type: string; attrs?: Record<string, string | number | boole
 type HtmlNode = { tag: string; attrs: Record<string, string>; children: HtmlNode[]; text?: string };
 
 export function convertImportContent(input: { name: string; format: PagesImportFormat; content: string }): ConvertedPagesImport {
-  if (typeof input.content !== "string" || !input.content.trim()) throw invalid("文档正文为空，无法导入");
-  if (new TextEncoder().encode(input.content).length > MAX_IMPORT_CONTENT_BYTES) throw invalid("单篇文档正文不能超过 1 MB");
+  // File imports have a name. The Markdown action can also supply an untitled body.
+  const name = input.name || "Markdown";
+  if (typeof input.content !== "string" || !input.content.trim()) throw pagesErrors.invalid("Empty import body", { key: "pages.error.import-empty", args: { name } });
+  if (new TextEncoder().encode(input.content).length > MAX_IMPORT_CONTENT_BYTES) {
+    throw pagesErrors.invalid("Import body exceeds the byte limit", { key: "pages.error.import-too-large", args: { name, limit: MAX_IMPORT_CONTENT_BYTES / 1_000_000 } });
+  }
   const warnings = new Set<string>();
   let title = fileTitle(input.name);
   let blocks: ImportNode[];
@@ -38,19 +43,19 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     blocks = input.content.replace(/^\uFEFF/u, "").replace(/\r\n?/gu, "\n").split(/\n[\t ]*\n/gu)
       .filter((part) => part.trim()).map((part) => paragraph(lines(part)));
   } else if (input.format === "csv") {
-    blocks = [csvTable(input.content, warnings)];
+    blocks = [csvTable(input.content, warnings, name)];
   } else if (input.format === "markdown" || input.format === "html") {
     const html = input.format === "markdown" ? marked.parse(input.content, { async: false, gfm: true }) : input.content;
-    const root = parseHtml(html);
+    const root = parseHtml(html, name);
     const heading = find(root, (node) => node.tag === "h1" && htmlText(node).trim().length > 0);
     const htmlTitle = find(root, (node) => node.tag === "title" && htmlText(node).trim().length > 0);
     // HTML whitespace as a reader sees it (one space per run), the same rule `inline` applies to the body's text.
     title = (heading ? htmlText(heading) : htmlTitle ? htmlText(htmlTitle) : title).replace(/\s+/gu, " ").trim();
-    blocks = new HtmlConverter(warnings).blocks(root.children);
+    blocks = new HtmlConverter(warnings, name).blocks(root.children);
   } else {
-    throw invalid("不支持这种文档格式");
+    throw pagesErrors.invalid("Unsupported document format", { key: "pages.error.import-format", args: { name } });
   }
-  if (!blocks.length || !blocks.some(hasContent)) throw invalid("文档没有可导入的正文");
+  if (!blocks.length || !blocks.some(hasContent)) throw pagesErrors.invalid("No importable blocks", { key: "pages.error.import-no-content", args: { name } });
   const first = blocks[0];
   const firstText = first.content?.map((node) => node.text ?? (node.type === "hard_break" ? " " : "")).join("");
   const firstHasLink = first.content?.some((node) => node.marks?.some((mark) => mark.type === "link"));
@@ -64,12 +69,12 @@ export function convertImportContent(input: { name: string; format: PagesImportF
     return { title, body: parsePagesBody(pagesNodeJSON(document)), warnings: [...warnings] };
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    throw invalid("文档结构无法转换为可编辑的 Pages 正文");
+    throw pagesErrors.invalid("Cannot convert document to an editable body", { key: "pages.error.import-structure", args: { name } });
   }
 }
 
 class HtmlConverter {
-  constructor(private readonly warnings: Set<string>) {}
+  constructor(private readonly warnings: Set<string>, private readonly name: string) {}
 
   blocks(nodes: HtmlNode[], marks: ImportMark[] = []): ImportNode[] {
     const result: ImportNode[] = [];
@@ -256,7 +261,7 @@ class HtmlConverter {
     }).filter((row) => row.content!.length > 0);
     if (content.length) {
       const width = Math.max(...content.map((row) => row.content!.length));
-      if (width * content.length > 10_000) throw invalid("表格单元格过多，请拆分后导入");
+      if (width * content.length > MAX_TABLE_CELLS) throw tableTooLarge(this.name);
       for (const row of content) while (row.content!.length < width) row.content!.push({ type: "table_cell", content: [paragraph([])] });
       results.push({ type: "table", content });
     }
@@ -264,12 +269,12 @@ class HtmlConverter {
   }
 }
 
-function parseHtml(html: string): HtmlNode {
+function parseHtml(html: string, name: string): HtmlNode {
   const root: HtmlNode = { tag: "", attrs: {}, children: [] };
   const stack = [root];
   let count = 0;
   const append = (node: HtmlNode) => {
-    if (++count > MAX_NODES) throw invalid("文档结构过大，请拆成多个文档后导入");
+    if (++count > MAX_NODES) throw pagesErrors.invalid("Import exceeds the node limit", { key: "pages.error.import-complex", args: { name } });
     stack.at(-1)!.children.push(node);
   };
   const parser = new Parser({
@@ -277,7 +282,7 @@ function parseHtml(html: string): HtmlNode {
       const node = { tag, attrs, children: [] };
       append(node);
       stack.push(node);
-      if (stack.length > MAX_DEPTH) throw invalid("文档嵌套过深，请简化后导入");
+      if (stack.length > MAX_DEPTH) throw pagesErrors.invalid("Import exceeds the nesting limit", { key: "pages.error.import-depth", args: { name } });
     },
     ontext(text) { append({ tag: "", attrs: {}, children: [], text }); },
     onclosetag() { if (stack.length > 1) stack.pop(); },
@@ -286,7 +291,11 @@ function parseHtml(html: string): HtmlNode {
   return root;
 }
 
-function csvTable(content: string, warnings: Set<string>): ImportNode {
+function tableTooLarge(name: string): ActionError {
+  return pagesErrors.invalid("Imported table exceeds the cell limit", { key: "pages.error.import-table-size", args: { name, limit: MAX_TABLE_CELLS } });
+}
+
+function csvTable(content: string, warnings: Set<string>, name: string): ImportNode {
   const rows: string[][] = [];
   let row: string[] = [];
   let value = "";
@@ -294,7 +303,7 @@ function csvTable(content: string, warnings: Set<string>): ImportNode {
   let closed = false;
   let cells = 0;
   const pushCell = () => {
-    if (++cells > 10_000) throw invalid("CSV 单元格过多，请拆分后导入");
+    if (++cells > MAX_TABLE_CELLS) throw tableTooLarge(name);
     row.push(value);
     value = "";
     closed = false;
@@ -313,14 +322,14 @@ function csvTable(content: string, warnings: Set<string>): ImportNode {
       row = [];
       if (char === "\r" && input[index + 1] === "\n") index++;
     } else if (char === '"' && value.length === 0 && !closed) quoted = true;
-    else if (closed && !/[\t ]/u.test(char)) throw invalid("CSV 引号后的内容无效");
+    else if (closed && !/[\t ]/u.test(char)) throw pagesErrors.invalid("Unexpected character after closing CSV quote", { key: "pages.error.csv-after-quote", args: { name } });
     else if (!closed) value += char;
   }
-  if (quoted) throw invalid("CSV 含未闭合的引号");
+  if (quoted) throw pagesErrors.invalid("Unclosed CSV quote", { key: "pages.error.csv-open-quote", args: { name } });
   if (value || row.length || closed) { pushCell(); rows.push(row); }
-  if (!rows.some((entry) => entry.some((cell) => cell.trim()))) throw invalid("CSV 没有可导入的内容");
+  if (!rows.some((entry) => entry.some((cell) => cell.trim()))) throw pagesErrors.invalid("CSV has no nonempty cells", { key: "pages.error.import-no-content", args: { name } });
   const width = Math.max(...rows.map((entry) => entry.length));
-  if (width * rows.length > 10_000) throw invalid("CSV 单元格过多，请拆分后导入");
+  if (width * rows.length > MAX_TABLE_CELLS) throw tableTooLarge(name);
   if (rows.some((entry) => entry.length !== width)) warnings.add("CSV 各行列数不一致，缺少的单元格已补空。");
   return { type: "table", content: rows.map((entry, index) => ({ type: "table_row", content: Array.from({ length: width }, (_, column) => ({
     type: index === 0 ? "table_header" : "table_cell", content: [paragraph(lines(entry[column] || ""))],
@@ -335,7 +344,6 @@ function fileTitle(name: string): string {
   return filename
     .replace(/[ _-]+(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/iu, "").trim();
 }
-function invalid(message: string): ActionError { return pagesErrors.invalid(message); }
 /** Decode labels only; URL validation and link marks always use the original target. */
 function displayPath(target: string): string {
   try { return decodeURIComponent(target); } catch { return target; }

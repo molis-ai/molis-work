@@ -146,7 +146,36 @@ interface AuthReply { verificationId: string; handle: string; nextStep: string; 
 
       form.querySelector('input')?.focus();
     }
-    const fail = (error: unknown) => { const failure = error as {code?: string; body?: {details?: {authCode?: string;retryAfterSeconds?: number}}}; const code=failure.body?.details?.authCode || failure.code; const wait=failure.body?.details?.retryAfterSeconds; const texts: Record<string, string>={INVALID_CREDENTIALS:readText("workbench.account.email-password-code-incorrect-please-try-again"),CHALLENGE_EXPIRED:readText("workbench.account.code-has-expired-request-new-code"),TRANSACTION_EXPIRED:readText("workbench.account.verification-expired-please-start-again"),RATE_LIMITED:readText("workbench.account.too-many-attempts-please-try-again-later"),IDENTITY_IN_USE:readText("workbench.account.sign-method-belongs-another-account"),LAST_LOGIN_METHOD:readText("workbench.account.keep-least-one-usable-sign-method-link-another"),VERSION_CONFLICT:readText("workbench.account.account-state-changed-go-back-reload-before-continuing"),SESSION_EXPIRED:readText("workbench.account.session-expired-please-sign-again"),REAUTH_REQUIRED:readText("workbench.account.verify-current-account-again"),FORBIDDEN:readText("workbench.account.do-not-have-permission-refresh-account-status"),TENANT_DISABLED:readText("workbench.account.tenant-disabled-contact-platform-administrator"),OWNER_TRANSFER_REQUIRED:readText("workbench.account.complete-ownership-transfer-before-leaving"),NOT_FOUND:readText("workbench.account.record-unavailable-refresh-try-again"),'account.invalid_configuration':readText("workbench.account.account-service-not-configured-local-features-remain-available")};message.textContent=texts[code || ""]||(code==='account.forbidden'&&failure instanceof Error&&failure.message)||readText("workbench.account.unable-complete-step-try-again-start-over");if(wait) { retryAt=Date.now()+wait*1000;message.textContent+=' '+Math.ceil(wait)+'s'; } };
+    // The account service names what went wrong by a structured code (`authCode`), each with its own sentence here; any other failure
+    // goes to the shared failure view (its own words, or this step's fallback). Either way the diagnostic ID stays with it.
+    const accountWords = (code: string | undefined): string | undefined => code ? ({
+      INVALID_CREDENTIALS: readText("workbench.account.email-password-code-incorrect-please-try-again"),
+      CHALLENGE_EXPIRED: readText("workbench.account.code-has-expired-request-new-code"),
+      TRANSACTION_EXPIRED: readText("workbench.account.verification-expired-please-start-again"),
+      RATE_LIMITED: readText("workbench.account.too-many-attempts-please-try-again-later"),
+      IDENTITY_IN_USE: readText("workbench.account.sign-method-belongs-another-account"),
+      LAST_LOGIN_METHOD: readText("workbench.account.keep-least-one-usable-sign-method-link-another"),
+      VERSION_CONFLICT: readText("workbench.account.account-state-changed-go-back-reload-before-continuing"),
+      SESSION_EXPIRED: readText("workbench.account.session-expired-please-sign-again"),
+      REAUTH_REQUIRED: readText("workbench.account.verify-current-account-again"),
+      FORBIDDEN: readText("workbench.account.do-not-have-permission-refresh-account-status"),
+      TENANT_DISABLED: readText("workbench.account.tenant-disabled-contact-platform-administrator"),
+      OWNER_TRANSFER_REQUIRED: readText("workbench.account.complete-ownership-transfer-before-leaving"),
+      NOT_FOUND: readText("workbench.account.record-unavailable-refresh-try-again"),
+      "account.invalid_configuration": readText("workbench.account.account-service-not-configured-local-features-remain-available"),
+    } as Record<string, string>)[code] : undefined;
+    const fail = (error: unknown) => {
+      const failure = error as { code?: string; callId?: unknown; recovery?: unknown; body?: { details?: { authCode?: string; retryAfterSeconds?: number } } } | null;
+      const wait = failure?.body?.details?.retryAfterSeconds;
+      const words = accountWords(failure?.body?.details?.authCode || failure?.code);
+      const shown = words ? Object.assign(new Error(words), typeof failure?.callId === "string" ? { callId: failure.callId } : {},
+        typeof failure?.recovery === "string" ? { recovery: failure.recovery } : {}) : error;
+      molisWorkRequest.show(message, shown, readText("workbench.account.unable-complete-step-try-again-start-over"));
+      if (wait) {
+        retryAt = Date.now() + wait * 1000;
+        message.append(" " + Math.ceil(wait) + "s");
+      }
+    };
     async function perform(run: () => Promise<void>) {
       if(busy)return;
       busy=true;

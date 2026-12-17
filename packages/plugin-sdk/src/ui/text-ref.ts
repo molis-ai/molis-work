@@ -124,7 +124,7 @@ function bound(ref: TextRef, { owner }: TextOwner): OwnedTextRef {
  */
 export function ownedTextRef(ref: TextRef, owner: TextOwner): OwnedTextRef {
   const problems = bindingProblems(ref, owner, "ownedTextRef");
-  if (problems.length > 0) throw uiTextErrors.text_ref_invalid(`文字引用不合规：${problems.join("；")}`);
+  if (problems.length > 0) throw uiTextErrors.text_ref_invalid(`Invalid text reference for prefix ${owner.prefix}`, { key: "common.error.invalid" });
   return bound(ref, owner);
 }
 

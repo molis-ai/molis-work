@@ -1,3 +1,5 @@
+import { inAssistantPage } from "./fixtures/assistant-saved-text.js";
+import { pageText } from "./fixtures/page-text.js";
 import { WORKBENCH_LANGUAGES } from "@molis-ai/molis-work-app-workbench";
 import { childPromptDelivery, childTail } from "../horizontal/agent-host/dist/adapters/prologue-child-setup.js";
 import { TASKBOARD_PROMPT } from "../horizontal/agent-host/dist/taskboard-prompt.js";
@@ -85,7 +87,7 @@ test("a child without its own folder cannot exceed its parent even when all its 
       await assert.rejects(f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate.",
         ...(folder ? { directory: { canonical_path: f.root, realpath_verified: true } } : {}) },
       { manifest, prompts: [agentPrompt("child", "Check the facts.")], authorizedDirectories: [f.root] }),
-      { code: "agent.role_execution_exceeded", message: /子角色/ });
+      { code: "agent.role_execution_exceeded", kind: "invalid", text_key: "workbench.agent-host.error.child-tools", message: /Child role exceeds/ });
     }
   }
   assert.deepEqual(f.requests, []);
@@ -355,7 +357,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     assert.throws(() => port().assertCurrent!({ ...parent.ref, run_id: "another-parent" }, child.subagent_id, child.child_run!), { code: "agent.collaboration_unknown" });
     const control: AgentSubagentControl = { actor_id: owner.actor_id, original_text: text, execution: {} };
     const send: AgentSubagentCommand = { kind: "send", text, child_run: child.child_run, request_id: "original-send" };
-    await assert.rejects(port().command!(parent.ref, child.subagent_id, send, { ...control, original_text: undefined }), /原件/);
+    await assert.rejects(port().command!(parent.ref, child.subagent_id, send, { ...control, original_text: undefined }), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
     const snapshot = await waitForSubagentChange(port(), parent.ref, child.subagent_id, null, 0);
     const changed = waitForSubagentChange(port(), parent.ref, child.subagent_id, snapshot.version, 10_000);
     const accepted = await port().command!(parent.ref, child.subagent_id, send, control);
@@ -378,9 +380,13 @@ test("subtask original requests deliver once, continue the same child and surviv
     const [after] = await port().list(parent.ref); assert.ok(after?.child_run);
     assert.equal(after.subagent_id, child.subagent_id); assert.equal(after.child_run.session_id, child.child_run.session_id);
     assert.notEqual(after.child_run.run_id, child.child_run.run_id); assert.equal(childCalls, 3);
-    assert.throws(() => port().assertCurrent!(parent.ref, child.subagent_id, child.child_run!), /原子任务执行已改变/);
+    assert.throws(() => port().assertCurrent!(parent.ref, child.subagent_id, child.child_run!), { code: "agent.collaboration_unknown", text_key: "workbench.prologue.error.subtask-changed" });
     assert.doesNotThrow(() => port().assertCurrent!(parent.ref, child.subagent_id, after.child_run!));
     assert.equal((await port().command!(parent.ref, child.subagent_id, { kind: "stop", child_run: child.child_run, request_id: "stale-stop" }, control)).state, "not-applied");
+    for (const locale of ["en", "ja"] as const) {
+      const receipt = await inAssistantPage(locale, () => port().checkRequest!(parent.ref, child.subagent_id, "stale-stop", control.actor_id));
+      assert.deepEqual(receipt, { state: "not-applied", reason: pageText(locale)("workbench.prologue.error.subtask-changed") });
+    }
     assert.equal((await port().command!(parent.ref, child.subagent_id, { kind: "extend-budget", child_run: after.child_run, attempts: 1, request_id: "allow-one-retry" }, control)).state, "applied");
     assert.equal((await port().command!(parent.ref, child.subagent_id, { kind: "retry", child_run: after.child_run, source: "user-requested", request_id: "retry-without-person-text" }, control)).state, "applied");
     await f.until(async () => (await port().list(parent.ref))[0]?.state === "completed");
@@ -673,10 +679,11 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
       assert.deepEqual(waiting.queued_answer, { pending_id: question.pending_id, pending_revision: question.pending_revision });
       const resume: AgentSubagentCommand = { kind: "resume-answer", request_id: "resume-duration", child_run: child.child_run, pending_id: question.pending_id, pending_revision: question.pending_revision! };
       const refuse = async (request_id: string, caller = control) => {
-        const result = await port().command!(parent.ref, child.subagent_id, { ...resume, request_id }, caller);
+        const result = await inAssistantPage("en", () => port().command!(parent.ref, child.subagent_id, { ...resume, request_id }, caller));
         assert.equal(result.state, "not-applied", request_id);
-        assert.match(result.reason, /目录|用户/u);
-        assert.deepEqual(await port().checkRequest!(parent.ref, child.subagent_id, request_id, caller.actor_id), result);
+        const key = request_id === "resume-other-actor" ? "workbench.prologue.error.folder-renewal" : "workbench.prologue.error.subtask-folder";
+        assert.equal(result.reason, pageText("en")(key));
+        assert.deepEqual(await inAssistantPage("en", () => port().checkRequest!(parent.ref, child.subagent_id, request_id, caller.actor_id)), result);
         const original = await port().conversation!(parent.ref, child.subagent_id);
         assert.deepEqual(original.child.child_run, child.child_run);
         assert.deepEqual(original.queued_answer, waiting.queued_answer, "refusing a new directory preserves the accepted answer");

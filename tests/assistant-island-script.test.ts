@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { showFailureWords } from "./fixtures/page-request.js";
 import test from "node:test";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { assistantModule } from "./fixtures/assistant-browser-module.js";
@@ -87,16 +88,13 @@ test("the bar shares its height with sheets and removes it while hidden", () => 
   const measure = assistantModule("stage", { document: { body: { style: {
     setProperty: (name: string, value: string) => style.set(name, value), removeProperty: (name: string) => style.delete(name),
   } } }, getComputedStyle: () => ({ paddingTop: "2px" }) }).measureDock;
-  let hidden = false;
-  const bar = { offsetHeight: 94, toggleAttribute: (name: string, value: boolean) => { assert.equal(name, "data-dock-hidden"); hidden = value; }, getBoundingClientRect: () => ({ top: 12 }) };
+  const bar = { offsetHeight: 94, getBoundingClientRect: () => ({ top: 12 }) };
   const island = { style: { setProperty: noop }, getBoundingClientRect: () => ({ top: 17 }) };
   measure(bar, island);
   assert.equal(style.get("--dock-h"), "94px");
-  assert.equal(hidden, false);
   bar.offsetHeight = 0;
   measure(bar, island);
   assert.equal(style.has("--dock-h"), false);
-  assert.equal(hidden, true);
 });
 
 test("S-plugin-connection-card B1 only supported login addresses pass the shared check", () => {
@@ -110,7 +108,8 @@ test("S-plugin-connection-card B1 the mounted card checks every address before e
     const open = (url: string) => { opened.push(url); };
     let url = "", click!: (event: unknown) => Promise<void>;
     const globals = { URL, t, clearTimeout, document: listener, window: { ...listener, open: () => ({ close: noop, location: { replace: open } }) },
-      molisWorkRequest: async () => ({ authorization_url: url }), molisWorkOpenExternalUrl: external ? open : undefined };
+      molisWorkRequest: Object.assign(async () => ({ authorization_url: url }), { show: showFailureWords }),
+      molisWorkOpenExternalUrl: external ? open : undefined };
     const card = assistantModule("connection", globals).createConnection({ thread: listener, api: async () => ({ state: "ask", html: "login", setup: {} }) });
     const note = { set textContent(value: string) { denied.push(value); }, classList: { add: noop } };
     const root = { dataset: {}, isConnected: true, contains: () => false, setAttribute: noop, removeAttribute: noop,
@@ -238,16 +237,21 @@ test("files from the side pane explain why a page receiver cannot accept them", 
   assert.deepEqual(notes, [t.text("workbench.side-panel-browser.files-were-not-given-page")]);
 });
 
-test("101-1 problem actions follow action_kind even when the developer message looks like a setting", () => {
+test("101-1 problem actions follow the failure's recovery even when the developer message looks like a setting", () => {
   const nodes: { href?: string }[] = [];
   const { problemAction, problemOf } = assistantModule("render", { document: { createElement: () => ({ ...listener }) } });
   const box = { append: (node: object) => nodes.push(node) };
-  problemAction(box, { action: "打开设置" }, t.text, noop);
-  assert.equal(nodes[0]?.href, undefined);
-  problemAction(box, problemOf({ body: { details: { action_kind: "open_model_settings" } } }), t.text, noop);
-  assert.equal(nodes[1]?.href, "/settings/models");
+  problemAction(box, { action: "打开设置" });
+  assert.equal(nodes.length, 1); assert.equal(nodes[0]?.href, undefined);
+  // The failure's recovery stays on the problem for the shared failure view, which draws its one settings link; the island adds none.
+  for (const recovery of ["open_model_settings", "reconnect"]) {
+    const shown = problemOf({ body: { recovery } });
+    assert.equal(shown.recovery, recovery);
+    problemAction(box, shown);
+  }
+  assert.equal(nodes.length, 1, "no second link beside the failure view's own");
   assert.equal(assistantModule("side-context", { t }).materialKindLabel("image"), t.text("workbench.assistant-island.material-kind-image"));
-  assert.equal(pageText("en")("workbench.assistant-island.open-model-settings"), "Open model settings");
+  assert.equal(pageText("en")("common.recovery.open-model-settings"), "Open model settings");
   assert.equal(pageText("zh")("workbench.assistant-island.group-waiting"), "等你");
   assert.equal(pageText("en")("workbench.assistant-island.group-waiting"), "Waiting on you");
 });

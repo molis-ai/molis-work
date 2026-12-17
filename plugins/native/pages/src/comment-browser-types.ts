@@ -29,4 +29,3 @@ export interface CommentElements {
   error: HTMLElement; title: HTMLElement; threads: HTMLElement; quote: HTMLElement; messages: HTMLElement;
   run: HTMLElement; notes: HTMLElement; discussion: HTMLElement; scope: HTMLElement; unsaved: HTMLElement;
 }
-export function commentErrorMessage(error: unknown): string { return error instanceof Error ? error.message : String(error); }

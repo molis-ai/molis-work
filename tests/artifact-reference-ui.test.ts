@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createArtifactReferenceRenderer } from "@molis-ai/molis-work-app-workbench";
-import { isProjectReference } from "@molis-ai/molis-work-app-workbench";
-import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { installHostUiText, readText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
+import { isProjectReference, renderArtifactReference as render } from "@molis-ai/molis-work-app-workbench";
+import { installHostUiText, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
 installHostUiText();
-const render = createArtifactReferenceRenderer({
-  escape: (value) => value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;"),
-  icon,
-  text: readText,
-});
 
 test("Workbench mounts Artifact links with the unchanged file endpoint", () => {
   const html = runWithLocale("zh", () => render("project://notes/result.md#summary", "Results <2026>"));

@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { openServerDatabase, Identity, ServerEvents, ContinuityService, createImDomain, startServer } from "@molis-ai/molis-work-module-local-collab";
 
 test("different server databases keep independent cookies; IM SSE checks membership and server shutdown closes streams",async()=>{
@@ -31,12 +32,12 @@ test("different server databases keep independent cookies; IM SSE checks members
     // D0017: bad URI encoding is an input refusal, never a retryable Host failure.
     for (const path of ["/continuity/api/projects/%ZZ", "/im/api/rooms/%ZZ/events"]) {
       const bad = await fetch(a.origin + path, { headers: { cookie: one.cookie } });
-      assert.equal(bad.status, 400); assert.equal((await bad.json()).code, "im.invalid_path");
+      assert.equal(bad.status, 400); assert.partialDeepStrictEqual(await bad.json(), { code: "im.invalid_path", text_key: "common.error.invalid" });
     }
     const named=await fetch(a.origin+'/im/api/rooms',{method:'POST',headers:{origin:a.origin,cookie:one.cookie,'content-type':'application/json'},body:JSON.stringify({client_id:randomUUID(),title:'SSE room'})});
     assert.equal(named.status,200);const room=(await named.json()).room;
     const denied=await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:outsider.cookie}});
-    assert.equal(denied.status,403);assert.equal((await denied.json()).code,'im.forbidden');
+    assert.equal(denied.status,403);assert.partialDeepStrictEqual(await denied.json(), { code: "im.forbidden", text_key: "workbench.local-collab.error.not-member" });
     const response=await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:one.cookie}});
     assert.equal(response.status,200);const reader=response.body!.getReader();const first=await reader.read();
     assert.match(new TextDecoder().decode(first.value),/event: ready/);
@@ -49,7 +50,7 @@ test("different server databases keep independent cookies; IM SSE checks members
     const extra: Response[] = [];
     for (let n = 2; n < 8; n++) { const stream = await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:one.cookie}}); assert.equal(stream.status,200); extra.push(stream); }
     const ninth = await fetch(a.origin+`/im/api/rooms/${room.id}/events`,{headers:{cookie:one.cookie}});
-    assert.equal(ninth.status,429); assert.equal((await ninth.json()).code,"im.stream_limit");
+    assert.equal(ninth.status,429); assert.partialDeepStrictEqual(await ninth.json(), { code: "im.stream_limit", text_key: "workbench.local-collab.error.stream-limit" });
     const ownRoomResponse = await fetch(a.origin+"/im/api/rooms",{method:"POST",headers:{origin:a.origin,cookie:outsider.cookie,"content-type":"application/json"},body:JSON.stringify({client_id:randomUUID(),title:"Other member"})});
     const ownRoom = (await ownRoomResponse.json()).room;
     const independent = await fetch(a.origin+`/im/api/rooms/${ownRoom.id}/events`,{headers:{cookie:outsider.cookie}}); assert.equal(independent.status,200);
@@ -62,13 +63,17 @@ test("different server databases keep independent cookies; IM SSE checks members
     const suffix=(a.storage.db.prepare('SELECT cookie_suffix FROM mw_server_identity').get() as {cookie_suffix:string}).cookie_suffix;
     a.storage.close();const reopened=openServerDatabase(join(directory,'a'));
     assert.equal((reopened.db.prepare('SELECT cookie_suffix FROM mw_server_identity').get() as {cookie_suffix:string}).cookie_suffix,suffix);reopened.close();
-    await assert.rejects(startServer({identity:b.identity,events:new ServerEvents(b.storage.db),continuity:new ContinuityService(b.storage.db,b.identity,new ServerEvents(b.storage.db),()=>{throw Error();}),hostname:'0.0.0.0',port:0}),/HTTPS/);
+    await assert.rejects(startServer({identity:b.identity,events:new ServerEvents(b.storage.db),continuity:new ContinuityService(b.storage.db,b.identity,new ServerEvents(b.storage.db),()=>{throw Error();}),hostname:'0.0.0.0',port:0}),{ code: "im.server.https_required", status: 400, text_key: "common.error.invalid" });
   } finally {
     if(a.server.listening)await a.close();if(a.storage.db.open)a.storage.close();await b.close();b.storage.close();await rm(directory,{recursive:true,force:true});
   }
 });
 
 test("D0017 unknown HTTP failures expose only a correlated code and preserve expected access refusals", async t => {
+  const deniedWords = "Access refusal from the active language pack";
+  t.after(installTextForTest({ locale: "en", packs: [
+    { format_version: 1, owner: "workbench", locale: "en", messages: { "common.error.forbidden": deniedWords } },
+  ] }));
   const directory=await mkdtemp(join(tmpdir(),"continuity-http-error-"));
   const storage=openServerDatabase(join(directory,"server")), identity=new Identity(storage.db), events=new ServerEvents(storage.db);
   const continuity=new ContinuityService(storage.db,identity,events,()=>{throw Error("not used");});
@@ -86,7 +91,9 @@ test("D0017 unknown HTTP failures expose only a correlated code and preserve exp
     assert.doesNotMatch(JSON.stringify(body)+line,/private credential|local\/path|invalid\\ncredential/);
     diagnostic.length=0;failure=Object.assign(new Error("private access diagnostic"),{code:"im.forbidden"});
     const denied=await fetch(server.origin+"/im/api/session");assert.equal(denied.status,403);
-    assert.deepEqual(await denied.json(),{code:"im.forbidden",error:"No access to this group"});
+    const refusal = await denied.json();
+    assert.deepEqual(refusal, { code: "im.forbidden", text_key: "common.error.forbidden", error: deniedWords });
+    assert.doesNotMatch(JSON.stringify(refusal), /private access diagnostic/);
     assert.equal(diagnostic.some(line=>line.includes("server.request_failed")),false);
     // R-07: structured ActionError instances keep their HTTP status instead of collapsing to 503.
     failure=new ActionError("actions.conflict","state moved",{kind:"conflict"});
@@ -135,7 +142,7 @@ test("Q-modules-server-02 (A5): GET /im/api/session rate-limits anonymous issuan
     const throttled = await fetch(server.origin + "/im/api/session");
     assert.equal(throttled.status, 429);
     assert.equal(throttled.headers.get("retry-after"), "60");
-    assert.equal((await throttled.json()).code, "im.server.rate_limited");
+    assert.partialDeepStrictEqual(await throttled.json(), { code: "im.server.rate_limited", text_key: "common.error.rate-limited" });
     assert.equal((storage.db.prepare("SELECT COUNT(*) AS n FROM mw_sessions WHERE member_id IS NULL").get() as { n: number }).n, 30);
     assert.equal((await fetch(server.origin + "/im/api/session", { headers: { cookie: keptCookie } })).status, 200, "existing cookie bypasses anonymous creation limit");
 

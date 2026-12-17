@@ -65,8 +65,8 @@ export class AssistantStepGate {
   async answer(workId: string, review_id: string, version: string, decision: "approve" | "reject", assertCurrent?: () => void): Promise<boolean> {
     const work = this.ports.store.get(this.ports.actorId, workId), gate = work.step_gate;
     if (!gate || gate.id !== review_id) return false;
-    if (gate.request_key !== version) throw assistantErrors.stale("这一步询问已经更新或结束");
-    if (!["approve", "reject"].includes(decision)) throw assistantErrors.invalid("请选择接着做或先不做");
+    if (gate.request_key !== version) throw assistantErrors.stale("Step question changed or closed", { key: "workbench.assistant.error.step-changed" });
+    if (!["approve", "reject"].includes(decision)) throw assistantErrors.invalid("Missing step decision", { key: "workbench.assistant.error.step-decision" });
     assertCurrent?.();
     const now = this.ports.store.update(this.ports.actorId, workId, null, { step_gate: undefined, step_answer: { request_key: gate.request_key, decision } }, false);
     if (decision === "approve") await this.ports.goOn(now, gate);
@@ -76,16 +76,16 @@ export class AssistantStepGate {
   /** Transfer refuses only the displayed step, without starting it or changing the person's preference. */
   withdrawForHandoff(work: StoredWork): StoredWork {
     const gate = work.step_gate;
-    if (!gate) throw assistantErrors.stale("The step is no longer waiting");
+    if (!gate) throw assistantErrors.stale("The step is no longer waiting", { key: "workbench.assistant.error.step-changed" });
     return this.ports.store.update(this.ports.actorId, work.work_id, work.revision,
       { step_gate: undefined, step_answer: { request_key: gate.request_key, decision: "reject", handoff: gate } }, false);
   }
 
   /** Switch it on or off. Off while a step is held answers yes for it: nothing asks any more, so the step goes on. */
   async set(workId: string, on: unknown): Promise<StoredWork> {
-    if (typeof on !== "boolean") throw assistantErrors.invalid("请说明开还是关");
+    if (typeof on !== "boolean") throw assistantErrors.invalid("Step gate requires a boolean", { key: "common.error.invalid" });
     const work = this.ports.store.get(this.ports.actorId, workId);
-    if (work.executor.kind === "plugin" || work.reply_target) throw assistantErrors.invalid("这项工作由别的执行方接着做，这里管不到它的每一步");
+    if (work.executor.kind === "plugin" || work.reply_target) throw assistantErrors.invalid("Plugin controls its own steps", { key: "workbench.assistant.error.plugin-steps" });
     const updated = this.ports.store.update(this.ports.actorId, workId, null, { ask_each_step: on ? true : undefined }, false);
     if (!on && work.step_gate) await this.answer(workId, work.step_gate.id, work.step_gate.request_key, "approve");
     return whenThere(() => this.ports.store.get(this.ports.actorId, workId)) ?? updated;

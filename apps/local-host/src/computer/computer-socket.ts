@@ -3,9 +3,13 @@ import type http from "node:http";
 import type { IncomingMessage } from "node:http";
 import type { Duplex } from "node:stream";
 import { WebSocketServer, type WebSocket } from "ws";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { COMPUTER_SOCKET_PATH, type ComputerClientMessage, type ComputerServerMessage } from "@molis-ai/molis-work-contracts/services/computer";
 import { loopbackHost } from "@molis-ai/molis-work-contracts/platform/loopback";
+import { localizeWebErrorMessage } from "../ui-error-words.js";
+import { resolveWebLocale } from "../web-locale.js";
 import type { ComputerDesk } from "./computer-desk.js";
+import { computerErrors } from "./computer-errors.js";
 
 /**
  * The computer tab's channel (specs/computer-use): the desk's state and the target app's pictures down, the person's
@@ -31,6 +35,12 @@ export function attachMolisWorkComputerSocket(server: http.Server, controlToken:
   });
 
   wss.on("connection", (ws: WebSocket, request: IncomingMessage) => {
+    const refuse = (error: ActionError) => {
+      const locale = resolveWebLocale(request.headers.cookie, request.headers["accept-language"]);
+      const frame = { type: "error", code: error.code, text_key: error.text_key, message: localizeWebErrorMessage(error, "common.error.internal", locale) } as const;
+      send(ws, frame);
+      ws.close();
+    };
     let authed = false;
     let authority: ReturnType<typeof bindWebSocketAuthority>;
     const bindAuthority = (proof: unknown) => {
@@ -49,10 +59,12 @@ export function attachMolisWorkComputerSocket(server: http.Server, controlToken:
       let message: ComputerClientMessage;
       try { message = JSON.parse(raw.toString("utf8")) as ComputerClientMessage; } catch { return; }
       if (!authed) {
-        if (message.type !== "auth" || !bindAuthority(message.token)) { send(ws, { type: "error", message: "电脑通道校验失败" }); ws.close(); return; }
+        if (message.type !== "auth" || !bindAuthority(message.token)) {
+          return refuse(new ActionError("actions.unauthenticated", "Computer socket authentication failed", { text_key: "workbench.computer.error.authentication" }));
+        }
         authed = true;
         const current = desk();
-        if (!current) { send(ws, { type: "error", message: "这个进程没有电脑助手" }); ws.close(); return; }
+        if (!current) return refuse(computerErrors.driver_unavailable("Computer desk unavailable", { key: "workbench.side-panel-computer.computer-helper-unavailable-right-now" }));
         send(ws, { type: "ready" });
         send(ws, { type: "state", state: current.state() });
         offState = current.onState(state => send(ws, { type: "state", state }));

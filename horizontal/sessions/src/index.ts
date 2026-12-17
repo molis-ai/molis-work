@@ -6,9 +6,11 @@ import {
   type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { DirectoryList, DirectoryListInput } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
-  sessionsErrors,
+  EXTERNAL_SESSION_LIST_MAX,
+  sessionsErrors as errors,
   type ExternalSessionAttributionInput,
   ExternalSessionAttributionSuggestInput,
   ExternalSessionAttributionSuggestOutput,
@@ -123,14 +125,14 @@ export class SessionsService {
     homeDirectory: string,
     private readonly ports: SessionsPorts,
   ) {
-    if (!ports?.permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动外部会话服务", { kind: "unavailable" });
+    if (!ports?.permissions) throw new ActionError("actions.unavailable", "Sessions service requires the permissions service", { kind: "unavailable", text_key: "common.error.unavailable" });
     this.store = new SessionsStore(homeDirectory, ports.permissions);
     this.discovery = new DiscoveryCoordinator(this.store, ports);
     this.stopRevocations = ports.permissions.onRevoked(event => {
       if (this.closed) return;
       if (event.capability === capability.sessionsRead) {
         this.store.decisions.noteRevocation(event.scopeKey, event.capability);
-        this.activeOps.abortProjectAiRead(event.scopeKey, sessionsErrors.scope_changed("当前项目的外部会话 AI 读取许可在读取期间已变化"));
+        this.activeOps.abortProjectAiRead(event.scopeKey, errors.scope_changed("Project AI read permission changed during the session read", { key: "workbench.sessions.error.ai-permission-changed" }));
         if (!this.inOwnScopeWrite) {
           this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
           this.ports.searchChanged();
@@ -140,7 +142,7 @@ export class SessionsService {
       const parsed = parseSessionScopeCapability(event.capability);
       if (!parsed) return;
       this.store.decisions.noteRevocation(event.scopeKey, event.capability);
-      this.activeOps.abortSource(parsed.entry_id, parsed.location_key, sessionsErrors.scope_changed("读取范围在读取期间已变化"));
+      this.activeOps.abortSource(parsed.entry_id, parsed.location_key, errors.scope_changed("Read scope changed during the session read", { key: "workbench.sessions.error.scope-changed" }));
       if (!this.inOwnScopeWrite) {
         this.discovery.cancelSource(parsed.entry_id, parsed.location_key);
         this.store.inTransaction(() => { this.store.bumpScopeRevision(); });
@@ -154,7 +156,7 @@ export class SessionsService {
     if (this.closed) return;
     this.closed = true;
     this.stopRevocations();
-    this.activeOps.abortAll(new ActionError("actions.cancelled", "外部会话服务已关闭"));
+    this.activeOps.abortAll(new ActionError("actions.cancelled", "Sessions service closed", { text_key: "common.error.cancelled" }));
     this.discovery.cancelAll();
     this.store.close();
   }
@@ -180,6 +182,14 @@ export class SessionsService {
 
   list(input: ExternalSessionListInput, caller: SessionsCaller): Promise<ExternalSessionListOutput> {
     return runSessionList(input, caller, this.store, this.discovery, this.ports);
+  }
+
+  /** The workbench directory: the newest sessions of the current project, or of the Home, as many as it has room for and the rest counted. */
+  async directory(input: DirectoryListInput, caller: SessionsCaller): Promise<DirectoryList> {
+    const list = await this.list({ view: caller.project_id ? "project" : "all", limit: Math.min(input.limit, EXTERNAL_SESSION_LIST_MAX) }, caller);
+    const rows = list.sessions.map(row => ({ id: row.session_key, title: row.title?.trim() || row.tool.display_name,
+      ...(row.activity === "running" ? { state: "running" as const } : {}) }));
+    return { sections: rows.length ? [{ rows }] : [], more: list.total - rows.length };
   }
 
   historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {

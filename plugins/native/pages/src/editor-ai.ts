@@ -101,8 +101,7 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
           if (!submission.uncertain && status !== undefined && [400, 404, 413].includes(status)) submission = undefined;
           else submission.uncertain = true;
           lead.className = "pages-pop-error";
-          lead.textContent = submission ? t(options.translate, "pages.editor.save-unconfirmed")
-            : error instanceof Error ? error.message : t(options.translate, "pages.error.save");
+          molisWorkRequest.show(lead, error, submission ? t(options.translate, "pages.editor.save-unconfirmed") : t(options.translate, "pages.error.save"));
           save.textContent = t(options.translate, "pages.action.retry");
         } finally {
           saving = false;
@@ -223,7 +222,10 @@ export function createEditorAi(popup: EditorPopup, options: PagesEditorMountOpti
     } catch (error) {
       if (token) releasePagesFrozen(view, token);
       if (request !== state.request) return;
-      pop.innerHTML = `<p class="pages-pop-error">${escapeHtml(error instanceof Error ? error.message : t(options.translate, "pages.editor.could-not-write"))}</p>`;
+      const problem = document.createElement("p");
+      problem.className = "pages-pop-error";
+      molisWorkRequest.show(problem, error, t(options.translate, "pages.editor.could-not-write"));
+      pop.replaceChildren(problem);
     } finally {
       if (state.aiRequest === controller) state.aiRequest = null;
     }

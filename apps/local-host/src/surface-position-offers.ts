@@ -15,7 +15,7 @@ type Binding = { choices: readonly PositionChoice[]; source: PositionOfferSource
 export const positionSubjectChoices = (offers: readonly HeldSurfaceOffer[]): PositionChoice[] => offers.map(offer => ({
   ...surfaceOfferLabel(offer), confirm: (context, current, beforeWrite) => surfaceOfferOperation(context, current).confirm(offer, beforeWrite),
 }));
-const expired = () => new ActionError("actions.offer_changed", "原操作已变化，请重新查看");
+const expired = () => new ActionError("actions.offer_changed", "Original offer changed", { text_key: "workbench.surfaces.error.offer-changed" });
 const opaque = (value: unknown): value is string => typeof value === "string" && /^[a-f0-9-]{36}$/u.test(value);
 
 export function positionOfferIntent(value: unknown): OfferIntent | null {
@@ -24,7 +24,7 @@ export function positionOfferIntent(value: unknown): OfferIntent | null {
     if (value.intent === "cancel" && Object.keys(value).length === 2) return { intent: value.intent, prepared: value.prepared };
     if (value.intent === "confirm" && Object.keys(value).length === 3 && opaque(value.choice)) return { intent: value.intent, prepared: value.prepared, choice: value.choice };
   }
-  throw new ActionError("actions.input_invalid", "原操作请求无效");
+  throw new ActionError("actions.input_invalid", "Invalid offer request", { text_key: "common.error.invalid" });
 }
 
 interface TrackedOfferWindow extends OfferWindow { readonly claimed: boolean }

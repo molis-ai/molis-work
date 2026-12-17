@@ -17,7 +17,7 @@ export const qwenCodeAdapter: ExternalSessionSourceAdapter = {
     }
     const res = await context.ports.commands.run(context.entry_id, spec.argv, signal);
     if (res.exit_code !== 0) {
-      throw sessionSourceFailure("read_error", res.stderr || "qwen sessions list failed", true);
+      throw sessionSourceFailure("read_error", "Qwen session listing failed", true);
     }
     let parsed: unknown;
     try {

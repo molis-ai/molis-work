@@ -5,7 +5,7 @@ import { buildRecord, insert, readRuleDefinition, readRuleDefinitionWithExtras }
 
 const namespace = 'personal_judgment_rules';
 export const judgmentConfigJournal = personalConfigJournal(namespace, 'functions', row => `${row}.id`, row => `${row}.id NOT LIKE 'declared:%'`);
-const invalid = () => functionsErrors.invalid('判断规则的同步定义无效');
+const invalid = () => functionsErrors.invalid('Invalid synced judgment rule', { key: 'common.error.invalid' });
 const validId = (value: string) => /^[A-Za-z0-9_.-]{1,160}$/u.test(value);
 const COLUMNS = `name,function_key,primitive,model,instructions,criteria_json,scene_id,scene_version,scene_provider_id,
   subject_kinds_json,scene_map_json,action_map_json,created_at`;
@@ -45,7 +45,7 @@ export function judgmentConfigReplica(db: DatabaseSync, spaceId: string, authori
       }
       const { definition: incoming, extras } = readRuleDefinitionWithExtras(data);
       const keyOwner = db.prepare('SELECT id FROM functions WHERE function_key=? AND id<>?').get(incoming.function_key, id);
-      if (keyOwner) throw functionsErrors.key_conflict('函数 key 已被占用');
+      if (keyOwner) throw functionsErrors.key_conflict('Function key already in use', { key: 'common.error.invalid' });
       const record = buildRecord({ ...incoming, id,
         updated_at: new Date(Math.max(Date.now(), Date.parse(String(row?.updated_at ?? incoming.created_at)) + 1)).toISOString(),
         last_preview: null, samples: [], });

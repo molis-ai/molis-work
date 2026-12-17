@@ -114,7 +114,9 @@ test("a settings refusal uses only the actual plugin's words or the shared words
         assert.ok(body.call_id);
         if (response === read) assert.ok(body.diagnostic_id);
         else assert.equal(f.host.callLog!.find(body.call_id).find(row => row.capability_id === id("settings.write"))?.message, diagnostic);
-        assert.equal(body.text_key, key === own ? own : undefined);
+        // Decision 97: a body names the key whose words it shows; a key the plugin may not name gave way to its kind's shared one, and a
+        // plugin's JavaScript that named none still reads in the shared words for its kind.
+        assert.equal(body.text_key, key === own ? own : key === undefined ? undefined : "common.error.invalid");
         assert.equal(body.error, key === own ? specific : shared, `${locale} ${key}`);
       }
     }
@@ -202,6 +204,7 @@ test("PEQ-05: in a project the sample's declarations are the person's to use, an
   const noteContext = await call<{ subject: { kind: string; id: string }; open?: { surface: string; id: string } }>("notes.read", { subject_id: made.note.id });
   assert.deepEqual(noteContext.subject, note);
   assert.deepEqual(noteContext.open, { surface: PLUGIN, id: made.note.id });
+  await assert.rejects(call("notes.read", { subject_id: "missing" }), { code: "notes.not_found", text_key: "notes.error.note-missing" });
   const bound = await call("attach.bind", { subject: doc, target: note, read: { title: "A document" } });
   assert.deepEqual(bound, { targets: [note] });
   assert.deepEqual(await call("attach.list", { subject: doc }), { targets: [note] });
@@ -662,8 +665,11 @@ test("P1-1: signed third-party sandbox package gets settings_entries (Workbench 
     const page = await browser.page();
     await page.viewport(1440, 960);
     await page.command("Page.navigate", { url: home.origin + "/projects/" + project.project_id + "/" });
-    await page.wait("Number(document.querySelector('[data-work-list=done] [data-n]')?.textContent) > 0");
-    await page.click("[data-work-list=done]");
+    // The first paint already shows the button. Wait for the bar to receive this project's events before using it.
+    await page.wait("Number(document.querySelector('[data-info-tab=done] [data-n]')?.textContent) > 0");
+    await page.click("button[data-dialog-open]");
+    await page.wait("document.querySelector('[data-assistant-panel]')?.checkVisibility()");
+    await page.click("[data-info-tab=done]");
     const event = '[data-work-list-rows=done] [data-work-event*="' + feedItem.item_id + '"]';
     await page.wait("document.querySelector(" + JSON.stringify(event) + ")");
     await page.click(event);

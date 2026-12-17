@@ -2,7 +2,7 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { FilePreviewContent } from "@molis-ai/molis-work-design-system";
 import type { FilesHost } from "./types.js";
 
-interface PreviewContent extends FilePreviewContent {
+export interface PreviewContent extends FilePreviewContent {
   source_url?: string;
   url?: string;
   raw?: string;
@@ -54,7 +54,6 @@ const safePdfUrl = (url: unknown) => {
 };
 // The shared preview renderer (design system), the same one the 成果库 uses: Markdown, CSV as a table, plain text.
 export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePreview } }: FilesHost, file: PreviewContent, note?: string) {
-  body.classList.remove("is-frame");
   // Where a handed-over page came from: the page itself opens again in the side panel's browser.
   const source = /^https?:\/\//.test(file.source_url || "")
     ? '<p class="side-files-source">' +
@@ -74,7 +73,7 @@ export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePr
       ? '<a class="side-files-link" download href="' +
         esc(safeFileUrl) +
         '">' +
-        esc(readText("workbench.browser-ui.download-original-file")) +
+        esc(readText("common.artifact.download-original-file")) +
         "</a>"
       : "";
   const head =
@@ -89,24 +88,16 @@ export function renderPreview(body: HTMLElement, { readText, kit: { renderFilePr
   if (type === "application/pdf" && pdfUrl) {
     body.classList.add("is-frame");
     body.innerHTML = head + '<iframe title="' + esc(file.title) + '" src="' + esc(pdfUrl) + '"></iframe>';
-    return;
+    return { dispose: () => body.classList.remove("is-frame") };
   }
-  if (safeFileUrl && /^image\//.test(type)) {
-    body.innerHTML = head + '<img alt="' + esc(file.title) + '" src="' + esc(safeFileUrl) + '">';
-    return;
+  let image = /^image\//.test(type) ? safeFileUrl : "";
+  if (!image && file.encoding === "base64" && /^image\/(png|jpeg|gif|webp|avif)$/.test(type) && typeof file.data === "string") {
+    const bytes = file.data.replace(/\s+/g, "");
+    if (/^[A-Za-z0-9+/=]+$/.test(bytes)) image = "data:" + type + ";base64," + bytes;
   }
-  if (
-    file.encoding === "base64" &&
-    /^image\/(png|jpeg|gif|webp|avif)$/.test(type) &&
-    typeof file.data === "string" &&
-    /^[A-Za-z0-9+/=\s]+$/.test(file.data)
-  ) {
-    body.innerHTML = head;
-    const img = document.createElement("img");
-    img.alt = file.title || "";
-    img.src = "data:" + type + ";base64," + file.data.replace(/\s+/g, "");
-    body.append(img);
-    return;
+  if (image) {
+    body.innerHTML = head + '<div class="side-files-image"><img alt="' + esc(file.title) + '" src="' + esc(image) + '"></div>';
+    return window.molisMediaZoom?.(body.querySelector<HTMLElement>(".side-files-image")!, body.querySelector<HTMLImageElement>("img")!);
   }
   if (file.encoding === "base64") {
     body.innerHTML =

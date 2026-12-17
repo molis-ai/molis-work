@@ -130,11 +130,11 @@ test("Attention overlay no longer changes Feed Item type or blocks markRead", as
       assert.ok(archived.read_at);
       assert.throws(
         () => feed.setDisposition(DEMO_PROJECT_ID, "inbox-message-1", "saved"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
       assert.throws(
         () => feed.linkGoal(DEMO_PROJECT_ID, "inbox-message-1", "CORE", "promoted"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
     } finally {
       store.close();
@@ -157,11 +157,11 @@ test("Feed disposition updates reject archived shortcuts", async () => {
       feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "archived");
       assert.throws(
         () => feed.setDisposition(DEMO_PROJECT_ID, item.item_id, "saved"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
       assert.throws(
         () => feed.linkGoal(DEMO_PROJECT_ID, item.item_id, "CORE", "promoted"),
-        /已忽略的 Feed Item/,
+        { code: "feed.invalid_transition", text_key: "feed.error.item-ignored" },
       );
       const restored = feed.restoreToFeed(DEMO_PROJECT_ID, item.item_id);
       assert.equal(restored.disposition, "inbox");

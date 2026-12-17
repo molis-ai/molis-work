@@ -5,7 +5,8 @@ import { isTerminalAgentPhase, type AgentStopCategory } from "@molis-ai/molis-wo
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { tryUiText, UI_TEXT_UNAVAILABLE } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { applyMemoryContext, applyMemoryRecalled } from "./prologue-memory-stream.js";
-import type { PrologueUsageReceipt } from "../inference.js";
+import { modelFailureReason, type PrologueUsageReceipt } from "../inference.js";
+import type { ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { closeInputs, noteInputEvent, steerOf } from "./prologue-inputs.js";
 import type { AgentControlState, ModelEvent } from "@prologue/sdk";
 export type { PrologueUsageReceipt } from "../inference.js";
@@ -69,7 +70,7 @@ export type PrologueEvent =
   | { type: "todo-changed"; items?: ReadonlyArray<{ id?: unknown; text?: unknown; state?: unknown }> }
   | { type: "run-recovered"; atMs: number; transcript: "durable-prefix"; questions?: ReadonlyArray<{ ref: { id: string; revision: number }; kind: string; prompt: string }>; operations: Array<{ summary: string; outcome: "completed" | "failed" | "not-dispatched" | "unknown" }> }
   | { type: "completed" }
-  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; status?: number; providerReason?: string; stop_category?: "model-idle" } }
+  | { type: "failed"; why?: string; error?: { code: string; safeMessage: string; status?: number; providerReason?: string; bodyRejected?: true; stop_category?: "model-idle" } }
   | { type: "cancelled" }
   | { type: string; [key: string]: unknown };
 
@@ -83,41 +84,25 @@ export interface PrologueApprovalWaiting {
 }
 
 /**
- * 兜底（决定 90）：只读运行时自己的错误码与英文原因，结果只决定怎么向人说明这次停止。
- * The stop category of a reason the runtime gave only as text (an SDK error string or control reason). Stops the Host
- * learned from an event or code carry `stop_category` already; this reads the runtime's own codes and words, never the
- * Host's sentences.
+ * The kind of stop a runtime code says when the provider is not why (that is `modelFailureReason`, the same reason a single call
+ * gets). Read from the code. 兜底（决定 90）：只有 `*_BUDGET_EXCEEDED` 用完的是轮数、时长还是用量，运行时没有字段，只读它自己的英文原句判断，
+ * 结果只决定怎么向人说明这次停止。
  */
-export function classifyPrologueStopReason(reason: string): AgentStopCategory | null {
-  const trimmed = reason.trim();
-  if (!trimmed) return null;
-  // Checked first: a write whose outcome is unknown may carry a timeout's words, and must never read as "send continue".
-  if (/\bEFFECT_RECONCILE_REQUIRED\b|\breconcile-required\b/u.test(trimmed)) return "outcome-unknown";
-  if (/\bROOT_PATH_PROTECTED\b/u.test(trimmed)) return "path-protected";
-  if (/\bSTORAGE_UNAVAILABLE\b/u.test(trimmed)) return "storage-unavailable";
-  // What this Home is handling at once has filled the pool: not the model, and not this round's own limit. The runtime
-  // gives it its own code; one resource too large, too many staged or an import too big stay RESOURCE_LIMIT_EXCEEDED.
-  if (/\bRESOURCE_CAPACITY_FULL\b/u.test(trimmed)) return "room-full";
-  if (/^MEMORY_SCOPE_DENIED(?:\b|:)/u.test(trimmed)) return "memory-permission";
-  if (/too many tool turns|AGENT_BUDGET_EXCEEDED.*turn|maxTurns|of its \d+ turns/iu.test(trimmed)) return "turn-limit";
-  if (/MODEL_CONTEXT_OVERFLOW|CONTEXT_BUDGET_EXCEEDED|context.?length.?exceeded|maximum context length|prompt is too long/iu.test(trimmed)) return "context-overflow";
-  if (/MODEL_BUDGET_EXCEEDED|AGENT_BUDGET_EXCEEDED|of its \d+ tokens|token/iu.test(trimmed) && /budget|limit|exceed|of its \d+ tokens/iu.test(trimmed)) return "budget";
-  if (/wall.?clock|duration|timed.?out|ETIMEDOUT|MODEL_TIMEOUT/iu.test(trimmed)) return "time-limit";
-  if (/MODEL_AUTH|invalid.?api.?key|unauthori[sz]ed/iu.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b(?:401|403)\b/u.test(trimmed)) || /\b(?:401|403)\b.*(?:auth|key|forbidden|unauthori[sz]ed)/iu.test(trimmed)) return "auth";
-  if (/MODEL_RATE_LIMITED|429|529|rate.?limit|overloaded|too many requests/iu.test(trimmed)) return "rate-limit";
-  if (/MODEL_UNAVAILABLE|service.?unavailable|bad.?gateway/iu.test(trimmed) || (/\bMODEL_HTTP_ERROR\b/u.test(trimmed) && /\b50[0234]\b/u.test(trimmed)) || /\b50[0234]\b.*(?:unavailable|bad gateway|service|server|internal)/iu.test(trimmed)) return "service-unavailable";
-  if (/MODEL_NETWORK_FAILED|ECONNREFUSED|ENOTFOUND|ECONNRESET|EHOSTUNREACH|ENETUNREACH|fetch failed/iu.test(trimmed)) return "network";
-  if (/MODEL_REFUSED|content.?filter|safety.?refus|refused by model/iu.test(trimmed)) return "refused";
-  if (/MODEL_OUTPUT_TRUNCATED|output.?truncated|max_tokens/iu.test(trimmed)) return "output-truncated";
-  if (/RUN_INTERRUPTED/u.test(trimmed)) return "interrupted";
-  if (/compaction-cancelled/u.test(trimmed)) return "compaction-cancelled";
-  if (/CONTEXT_COMPACTION/u.test(trimmed)) return "compaction-failed";
-  if (/guardrail.*(?:error|failed)/iu.test(trimmed)) return "guardrail-error";
-  if (/\bguardrail\b/iu.test(trimmed)) return "guardrail";
-  if (/^(?:cancelled|canceled)$/iu.test(trimmed)) return "cancelled";
-  if (/^stopped$/iu.test(trimmed)) return "stopped";
-  if (/\b(?:MODEL|AGENT|CONTEXT|RUN|TOOL|EFFECT|RUNTIME)_[A-Z0-9_]+\b/u.test(trimmed)) return "model-error";
-  return null;
+export function runtimeStopCategory(code: string, safeMessage = ""): AgentStopCategory | null {
+  switch (code) {
+    case "EFFECT_RECONCILE_REQUIRED": case "EFFECT_PAUSED_FOR_RECONCILE": case "STORAGE_RECONCILE_REQUIRED": return "outcome-unknown";
+    case "ROOT_PATH_PROTECTED": return "path-protected";
+    case "STORAGE_UNAVAILABLE": return "storage-unavailable";
+    // What this Home is handling at once has filled the pool: not the model, and not this round's own limit.
+    case "RESOURCE_CAPACITY_FULL": return "room-full";
+    case "MEMORY_SCOPE_DENIED": return "memory-permission";
+    case "RUN_INTERRUPTED": return "interrupted";
+    case "GUARDRAIL_FAILED": return "guardrail-error";
+    case "CANCELLED": return "cancelled";
+    case "AGENT_BUDGET_EXCEEDED": case "MODEL_BUDGET_EXCEEDED":
+      return /\bturns?\b|maxTurns/iu.test(safeMessage) ? "turn-limit" : /wall.?clock|duration|timed.?out/iu.test(safeMessage) ? "time-limit" : "budget";
+    default: return code.startsWith("CONTEXT_COMPACTION") ? "compaction-failed" : null;
+  }
 }
 
 export interface PrologueStreamState {
@@ -141,6 +126,8 @@ export interface PrologueStreamState {
   stop_reason?: string;
   /** What kind of end `stop_reason` describes, set where the event or code said so. */
   stop_category?: AgentStopCategory;
+  /** With `stop_category` `model-failed`: why the provider failed the model call (`modelFailureReason`). */
+  model_failure?: ModelProviderCheckReason;
   error_code?: string;
   material_reads?: ReturnType<typeof roundMaterialReads>;
   /** The Host held the ending as only a promise, continued it once, and the round still called nothing. */
@@ -734,7 +721,7 @@ function applyCompactionEnded(state: PrologueStreamState, event: PrologueEvent, 
   state.phase = "running";
   // A failed compaction is not the round's end: the round goes on while its history fits, and says so if it stops.
   if (event.type === "compaction-cancelled") {
-    state.stop_reason = message;
+    state.stop_reason = "Context compaction was cancelled; the context was not replaced";
     state.stop_category = "compaction-cancelled";
   }
   return true;
@@ -755,30 +742,24 @@ function applyTripped(state: PrologueStreamState, event: PrologueEvent, _at: str
   const tripped = event as Extract<PrologueEvent, { type: "tripped" }>;
   // A guardrail stop is terminal but is not a failure of the work.
   return endRound(state, "stopped", tripped.railFailed === true
-    ? `护栏 ${tripped.rail} 自身出错，已按绊停处理`
-    : `被护栏 ${tripped.rail} 拦下：${tripped.why}`, readCall, tripped.railFailed === true ? "guardrail-error" : "guardrail");
+    ? `Guardrail ${tripped.rail} failed and stopped the round`
+    : `Guardrail ${tripped.rail} stopped the round: ${tripped.why}`, readCall, tripped.railFailed === true ? "guardrail-error" : "guardrail");
 }
 
 function applyFailed(state: PrologueStreamState, event: PrologueEvent, _at: string | null, readCall?: ApprovalCallReader): boolean {
   const failed = event as Extract<PrologueEvent, { type: "failed"; why?: string }>;
-  const code = failed.error?.code;
+  const error = failed.error, code = error?.code;
   if (code) state.error_code = code;
-  if (failed.error?.stop_category === "model-idle") return endRound(state, "stopped", failed.error.safeMessage, readCall, "model-idle");
-  if (code === "RUN_INTERRUPTED") return endRound(state, "failed", "本轮因中断结束。已核实的操作已保留，可输入新要求继续。", readCall, "interrupted");
-  if (code?.startsWith("CONTEXT_COMPACTION")) {
-    return endRound(state, "failed", "上下文整理失败，原上下文未被替换，而它已放不下模型窗口，这一轮停下了；可以点继续再整理一次。", readCall, "compaction-failed");
+  if (error?.stop_category === "model-idle") return endRound(state, "stopped", error.safeMessage, readCall, "model-idle");
+  // What the run gives for developers: the runtime's code and English message, never the person's words (`stop_category` is).
+  const said = error ? `${error.code}: ${error.safeMessage}` : failed.why ?? "The runtime reported a failure without a reason";
+  // The provider failed the model call: the same reason, words and next step a single call gets, from the runtime's fields.
+  const reason = error && modelFailureReason(error.code, { status: error.status, provider_reason: error.providerReason, body_rejected: error.bodyRejected === true });
+  if (reason) {
+    state.model_failure = reason;
+    return endRound(state, "failed", said, readCall, "model-failed");
   }
-  if (!failed.error && !failed.why) return endRound(state, "failed", "运行时报告失败", readCall, "model-error");
-  // The runtime said why only in its own words: those are read once, here, as the runtime wrote them.
-  const reason = failed.error ? `${failed.error.code}: ${failed.error.safeMessage}` : failed.why!;
-  const provider = failed.error?.providerReason, status = failed.error?.status;
-  // A request the provider turns down as it is (wrong model name or address, an unsupported parameter): read from the runtime's fields.
-  const refusedRequest = provider === "model-not-found" || provider === "param-unsupported"
-    || code === "MODEL_HTTP_ERROR" && (status === 400 || status === 404 || status === 422);
-  const category = provider === "auth-invalid" ? "auth" : provider === "context-overflow" ? "context-overflow"
-    : provider === "quota-exceeded" ? "rate-limit" : refusedRequest ? "request-refused"
-    : classifyPrologueStopReason(reason) ?? undefined;
-  return endRound(state, "failed", reason, readCall, category);
+  return endRound(state, "failed", said, readCall, (error ? runtimeStopCategory(error.code, error.safeMessage) : null) ?? "model-error");
 }
 
 /**
@@ -827,7 +808,7 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   tripped: applyTripped,
   completed: (state, _event, _at, readCall) => endRound(state, "completed", undefined, readCall),
   failed: applyFailed,
-  cancelled: (state, _event, _at, readCall) => endRound(state, "cancelled", "已取消", readCall, "cancelled"),
+  cancelled: (state, _event, _at, readCall) => endRound(state, "cancelled", "Cancelled", readCall, "cancelled"),
   "model-response-repair": applyResponseRepair,
   "memory-recalled": applyMemoryRecalled,
   "memory-context": applyMemoryContext,
@@ -870,7 +851,7 @@ export function applyRunEvent(state: PrologueStreamState, event: PrologueEvent, 
  */
 export function withRunFacts(state: PrologueStreamState, ended: boolean, view: AgentRunView): AgentRunView {
   const { submitted_result: _result, memory_recalled: _memory, todo: _todo, turn_changes: _changes, sleeping_until: _asleep, retry_wait: _retry,
-    model_switch: prevSwitch, offers: _offers, skill_reads: _reads, tool_previews: _drafts, command_preview: _output, ...rest } = view;
+    model_switch: prevSwitch, model_failure: _failure, offers: _offers, skill_reads: _reads, tool_previews: _drafts, command_preview: _output, ...rest } = view;
   const now = state.model_now || undefined;
   const nowProvider = state.model_now_provider || undefined;
   const requested = ended ? undefined : state.model_requested || undefined;
@@ -894,6 +875,7 @@ export function withRunFacts(state: PrologueStreamState, ended: boolean, view: A
     ...(!ended && state.tool_previews?.length ? { tool_previews: state.tool_previews } : {}),
     ...(!ended && state.command_preview ? { command_preview: state.command_preview } : {}),
     ...(state.error_code ? { error_code: state.error_code } : {}),
+    ...(state.model_failure ? { model_failure: state.model_failure } : {}),
     // Entries and fact collections are replaced rather than changed in place (see `replaceActivity`), so published views share them safely.
     ...(view.frozen.host_tools.includes(SUBMIT_RESULT_TOOL) && state.submission?.accepted && state.submission.input
       ? { submitted_result: state.submission.input } : {}),

@@ -41,7 +41,7 @@ test("document import reads only the selected account, preserves provenance and 
         store.createToken({ serviceId: "notion", displayName: "B", token: "fixture-account-b" }),
       ]);
       const input = { source: "notion", url: "https://notion.so/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" };
-      await assert.rejects(importLocalArtifactDocument(input, ports), /多个账号/u);
+      await assert.rejects(importLocalArtifactDocument(input, ports), { code: "artifacts.document.connection_required", text_key: "workbench.artifacts.error.choose-connection" });
       assert.equal(calls.length, 0);
       const imported = await importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports);
       assert.deepEqual(calls, ["Bearer fixture-account-b", "Bearer fixture-account-b"]);
@@ -54,10 +54,10 @@ test("document import reads only the selected account, preserves provenance and 
       assert.deepEqual(artifacts.query.listArtifacts("board"), before);
       reflect = false;
       revoke = () => withConnectorConnections(home, store => { store.disconnect(b!.connection_id); });
-      await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports), /读取期间连接/u);
+      await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports), { code: "artifacts.document.connection_revoked", text_key: "workbench.artifacts.error.connection-changed", recovery: "reconnect" });
       assert.deepEqual(artifacts.query.listArtifacts("board"), before);
       revoke = undefined;
-      await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports), /所选连接不可用/u);
+      await assert.rejects(importLocalArtifactDocument({ ...input, connection_id: b!.connection_id }, ports), { code: "artifacts.document.credentials_unavailable", text_key: "workbench.artifacts.error.reauthorize", recovery: "reconnect" });
       assert.equal(withConnectorConnections(home, store => store.state(store.require(a!.connection_id))), "connected");
       const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
       beforeSave = async () => { entered.resolve(); await release.promise; };

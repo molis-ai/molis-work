@@ -6,7 +6,7 @@ import type { FormQuestion, FormSubmissionRecord } from "../contract.js";
 import { make } from "./dom.js";
 import { collectAnswers, missingRequired, questionsDiffer } from "./fields.js";
 import type { FormAnswer, FormPage } from "./page.js";
-import { setBusy, setTab, showNote } from "./status.js";
+import { setBusy, setTab, showFailure, showNote } from "./status.js";
 import type { Translate } from "./types.js";
 
 const uiText = globalThis.t;
@@ -155,7 +155,8 @@ export const submitPreview = async (page: FormPage) => {
     // preview was drawn, say so plainly; what was filled in stays on the page.
     const now = (error as { code?: unknown }).code === "form.invalid"
       ? await page.request<FormAnswer>("GET", "/" + encodeURIComponent(sel.id)).then(answer => answer.form.questions || [], () => null) : null;
-    showNote(page, now && questionsDiffer(page.previewQuestions, now) ? uiText.text("form.preview.questions-changed") : (error as Error).message, true);
+    if (now && questionsDiffer(page.previewQuestions, now)) showNote(page, uiText.text("form.preview.questions-changed"), true);
+    else showFailure(page, error, { fallback: uiText.text("form.fill.failed") });
   } finally { setBusy(page, false); }
 };
 
@@ -179,6 +180,7 @@ export const importAnswers = async (page: FormPage, input: HTMLInputElement) => 
   } catch (error) {
     // The files are sent in one request, refused whole by the route's bound: say so and how to get them in, not the general wording.
     const tooLarge = (error as { code?: unknown }).code === "actions.input_too_large";
-    showNote(page, tooLarge ? uiText.text("form.import.too-large") : (error as Error).message || uiText.text("form.import.failed"), true);
+    if (tooLarge) showNote(page, uiText.text("form.import.too-large"), true);
+    else showFailure(page, error, { fallback: uiText.text("form.import.failed") });
   } finally { setBusy(page, false); input.value = ""; }
 };

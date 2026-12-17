@@ -162,8 +162,8 @@ test("重新定时 refuses a time with no timezone, one more than a year out and
   const jobId = getScheduleReminder(h.db, once)!.jobId, inAnHour = new Date(h.clock.now + 3_600_000).toISOString();
   const before = () => [getScheduleReminder(h.db, once), h.schedule.get(jobId), h.schedule.get(task.jobId)];
   const kept = before();
-  assert.throws(() => h.management.reschedule({ job_id: jobId, at: inAnHour.slice(0, 19) }), { code: "schedule.job_invalid", message: /时区/ }, "a time with no timezone");
-  assert.throws(() => h.management.reschedule({ job_id: jobId, at: new Date(h.clock.now + 367 * DAY).toISOString() }), { code: "schedule.job_invalid", message: /一年以内/ },
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: inAnHour.slice(0, 19) }), { code: "schedule.job_invalid", text_key: "schedule.error.time-zone", text_args: { example: "YYYY-MM-DDTHH:mm:ss±HH:mm" } }, "a time with no timezone");
+  assert.throws(() => h.management.reschedule({ job_id: jobId, at: new Date(h.clock.now + 367 * DAY).toISOString() }), { code: "schedule.job_invalid", text_key: "schedule.error.reschedule-far" },
     "more than a year out");
   assert.throws(() => h.management.reschedule({ job_id: task.jobId, at: inAnHour }), { code: "schedule.job_not_found" }, "a task's alarm is no reminder");
   assert.deepEqual(before(), kept, "nothing was changed by any of them");
@@ -232,7 +232,7 @@ test("a skipped reminder is not turned back on: set_enabled refuses and points t
   const jobId = getScheduleReminder(h.db, once)!.jobId, skippedAt = getScheduleReminder(h.db, once)!.skippedAt;
 
   const before = [getScheduleReminder(h.db, once), h.schedule.get(jobId)];
-  assert.throws(() => h.ports.setEnabled(jobId, true), { code: "schedule.job_invalid", message: /重新定时/ }, "turning it back on is refused: its time is over");
+  assert.throws(() => h.ports.setEnabled(jobId, true), { code: "schedule.job_invalid", text_key: "schedule.error.reminder-skipped" }, "turning it back on is refused: its time is over");
   assert.deepEqual([getScheduleReminder(h.db, once), h.schedule.get(jobId)], before, "the refusal changes nothing: still off and skipped");
   assert.ok(skippedAt);
 

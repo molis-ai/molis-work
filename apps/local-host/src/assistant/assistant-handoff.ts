@@ -11,8 +11,8 @@ import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import { sessionRef, workPartition } from "./assistant-service-shared.js";
 
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-const changed = () => assistantErrors.stale("Review the latest handoff facts", undefined, { key: "workbench.handoff.changed" });
-const busy = () => assistantErrors.busy("The source session has not settled", undefined, { key: "workbench.handoff.busy" });
+const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
+const busy = () => assistantErrors.busy("The source session has not settled", { key: "workbench.handoff.busy" });
 
 // If the SDK was busy after withdrawal, retry from the same receipts. They confer no new authority.
 function handoffReviews(view: AssistantWorkView) {
@@ -69,7 +69,7 @@ export function handoffFacts(view: AssistantWorkView, originals: ReadonlySet<str
 export function selectHandoff(preview: AssistantHandoffPreview, choice: AssistantHandoffChoice) {
   if (choice.revision !== preview.revision) throw changed();
   if (!Array.isArray(choice.omit) || choice.omit.some(i => !Number.isSafeInteger(i) || !preview.facts[i] || requiredHandoffFact(preview.facts[i]!)))
-    throw assistantErrors.invalid("Invalid selection of optional facts");
+    throw assistantErrors.invalid("Invalid selection of optional facts", { key: "common.error.invalid" });
   const omit = new Set(choice.omit);
   return preview.facts.filter((_, index) => !omit.has(index));
 }
@@ -87,7 +87,7 @@ export class AssistantHandoff {
   private work(id: string, project: string) {
     const work = this.store.get(this.actor, id);
     if (!work.session_id || workPartition(work) !== project || work.executor.kind !== "assistant" || work.reply_target || work.delegated_by)
-      throw assistantErrors.scope("Choose an Assistant conversation in this project");
+      throw assistantErrors.scope("Choose an Assistant conversation in this project", { key: "common.error.forbidden" });
     return work;
   }
 
@@ -137,7 +137,7 @@ export class AssistantHandoff {
     const title = work.title;
     let revision = work.revision;
     const withdraw: SessionTransfer["withdraw"] = async (host, adapter, control) => {
-      if (!adapter.sessionLifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
+      if (!adapter.sessionLifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
       const fresh = await this.preview(id, project);
       if (fresh.busy || fresh.revision !== preview.revision || !run_id || this.work(id, project).revision !== work.revision) throw changed();
       const note = readWorkbenchText("workbench.handoff.withdrawn");
@@ -167,7 +167,7 @@ export class AssistantHandoff {
     };
     const commit: SessionTransfer["commit"] = async (adapter, control) => {
       const lifecycle = adapter.sessionLifecycle;
-      if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
+      if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
       const current = this.work(id, project);
       if (current.session_id !== work.session_id || current.revision !== revision) throw changed();
       const fresh = await this.preview(id, project);

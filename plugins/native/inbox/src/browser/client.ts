@@ -7,7 +7,7 @@ import { affectedEntryKeys, patchInboxEntries, replaceInboxStage } from "./refre
 
 const uiText = globalThis.t;
 
-export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "mount" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
+export type InboxHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>, "root" | "scope" | "pluginRoute" | "route" | "view" | "openItem" | "openPlugin" | "surfaceFor" | "showToast" | "invokeAction" | "onRefresh">;
 interface ComposeDraft {
   entry_keys: string[];
   title: string;
@@ -155,7 +155,6 @@ export function inboxClient(host: InboxHost): void {
     const load = async () => {
       signal.throwIfAborted();
       const hasList = Boolean(q("[data-inbox-list]"));
-      if (!hasList && host.mount?.target_slot_id === "workbench.directory") return;
       const keys = hasList && event?.target?.subjects?.length ? affectedEntryKeys(root, event.target.subjects) : undefined;
       if (keys && !keys.length) return;
       let apply: () => void;
@@ -307,7 +306,7 @@ export function inboxClient(host: InboxHost): void {
         }
         return;
       }
-      const row = target.closest<HTMLElement>("[data-inbox-row]"); if (row) { const id = row.dataset.inboxEntryKey!; if (host.mount?.target_slot_id === "workbench.directory") host.openItem(INBOX_PLUGIN_ID, id, row.querySelector("strong")?.textContent || undefined); else select(id); }
+      const row = target.closest<HTMLElement>("[data-inbox-row]"); if (row) select(row.dataset.inboxEntryKey!);
     })().catch(failure => error(failure));
   });
   listen("submit", event => {

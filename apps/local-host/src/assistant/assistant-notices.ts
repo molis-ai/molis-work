@@ -1,10 +1,11 @@
+import { readWorkbenchRef } from "../ui-error-words.js";
 import type { AssistantContinuations } from "./assistant-continuations.js";
 import type { AssistantFollowUps } from "./assistant-followups.js";
 import type { AgentScheduleCapability } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AssistantDelegations } from "./assistant-delegation.js";
 import { assistantAsksPerson, assistantRoundOpen, assistantStateUnknown, type AssistantNotice, type AssistantNoticeKind, type AssistantRule, type AssistantWorkState, type AssistantWorkObject } from "@molis-ai/molis-work-contracts/services/assistant";
 import { NOTICE_TTL_MS, scanNewMaterialOnce, type ScanLook } from "./assistant-material-scan.js";
-import type { AssistantStore, StoredWork } from "./assistant-store.js";
+import type { AssistantStore, StoredNotice, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { assistantErrors, whenThere } from "./assistant-errors.js";
 import { repeatingFailure } from "../host-log.js";
@@ -12,7 +13,7 @@ import { identity } from "./assistant-relations.js";
 import { memoryLearningSources } from "./assistant-inputs.js";
 import { RUNTIME, type AssistantServicePorts } from "./assistant-service-shared.js";
 import type { AssistantWorkReads } from "./assistant-work-reads.js";
-import { assistantWords } from "./assistant-saved-text.js";
+import { assistantWords, savedFailure } from "./assistant-saved-text.js";
 
 const SUBTASK_RESULT = "workbench.assistant-notice.subtask-result";
 
@@ -81,7 +82,8 @@ export class AssistantNotices {
         if (shownMaterial.has(notice.work_id)) return [];
         shownMaterial.set(notice.work_id, 1);
       }
-      const { state: _state, ...stored } = notice;
+      const { state: _state, text, ...rest } = notice;
+      const stored = { ...rest, text: noticeText(text) };
       const source = notice.reminder_source;
       const name = source && this.ports.reminderSourceName?.(source.plugin_id, source.install_id);
       const view = name && name !== stored.work_title && "key" in stored.text
@@ -122,7 +124,7 @@ export class AssistantNotices {
       this.store.setSetting(this.actorId, "material_scan", JSON.stringify({ started_at, finished_at: this.now().toISOString(), raised, projects: this.scanLooks }));
       return raised;
     } catch (error) {
-      this.store.setSetting(this.actorId, "material_scan", JSON.stringify({ started_at, finished_at: this.now().toISOString(), error: error instanceof Error ? error.message : String(error) }));
+      this.store.setSetting(this.actorId, "material_scan", JSON.stringify({ started_at, finished_at: this.now().toISOString(), error: savedFailure(error) }));
       throw error;
     } finally { this.#scanning = false; }
   }
@@ -161,7 +163,7 @@ export class AssistantNotices {
 
   async schedule(): Promise<AgentScheduleCapability> {
     const schedule = (await this.ports.host()).adapter(RUNTIME).schedule;
-    if (!schedule) throw assistantErrors.unsupported("当前运行时不能安排定时");
+    if (!schedule) throw assistantErrors.unsupported("Follow-up scheduler missing", { key: "common.error.invalid" });
     return schedule;
   }
 
@@ -186,4 +188,10 @@ export class AssistantNotices {
     }
     return settled;
   }
+}
+
+function noticeText(text: StoredNotice["text"]): AssistantNotice["text"] {
+  if (!("key" in text) || !text.failure) return text;
+  const { failure, ...label } = text;
+  return { label, original: readWorkbenchRef(failure) };
 }

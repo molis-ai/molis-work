@@ -59,7 +59,7 @@ test("PG035-WRITER-03 directory checks allow a held text inference but still ref
     const session = await adapter.createSession({ ...owner, title: "Held writer" });
     const writer = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Update the README" },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [project] });
-    await assert.rejects(adapter.assertDirectoriesIdle([project]), /Held writer.*仍有涉及此目录/);
+    await assert.rejects(adapter.assertDirectoriesIdle([project]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-busy", text_args: { title: "Held writer" } });
     await adapter.control(writer.ref, { kind: "cancel" });
   } finally {
     release.resolve();
@@ -81,7 +81,7 @@ test("PG035-WRITER-03 an unindexed SDK run needs proof even in an ephemeral sess
     const finished = collectRun(run, { signal: t.signal, maxTextChars: 1024, maxEvents: 100 });
     assert.equal(await Promise.race([entered.promise, finished]), undefined, "the unindexed request reached the provider and is still held");
     assert.ok((await sdk().listOpenWork()).items.some(item => item.kind === "run" && item.id === run.ref.id && item.origin.session === unknown.ref.id));
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" });
   } finally { release.resolve(); await adapter.close(); }
 }));
 
@@ -109,16 +109,16 @@ test("PG035-WRITER-03 an inference that starts and finishes inside the scan excu
     for (const item of [{ ...run, id: "other" }, { ...run, origin: { ...run.origin, session: "other" } }, { ...run, origin: { ...run.origin, session: undefined } },
       { ...run, kind: "pending" as const }, { ...run, kind: "effect" as const }]) {
       scan.mock.mockImplementationOnce(async () => ({ ...open, items: [item] }));
-      await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/);
+      await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" });
     }
     scan.mock.mockImplementationOnce(async () => ({ ...open, unavailable: [{ kind: "effect" as const, why: "unreadable" }] }));
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未能查清未结束执行/);
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.work-unreadable" });
     release.resolve(); await reply;
     assert.deepEqual((await list()).items, []);
     snapshot.resolve(open);
     await checking;
     scan.mock.mockImplementationOnce(async () => open);
-    await assert.rejects(adapter.assertDirectoriesIdle([root]), /未结束执行缺少目录归属/, "a later scan has no stale exemption");
+    await assert.rejects(adapter.assertDirectoriesIdle([root]), { code: "agent.directory_busy", text_key: "workbench.prologue.error.folder-unknown" }, "a later scan has no stale exemption");
   } finally { release.resolve(); await adapter.close(); }
 }));
 
@@ -211,17 +211,17 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const request = { ...owner, session, directory, role_id: "coordinator", task: "Delegate an isolated write.",
       subagent_workspaces: [{ worktree_id: "writer-a", directory: { canonical_path: childPath, realpath_verified: true } }] };
     // A child works only in a worktree the Host made of the output (plan A): a directory that is not one, even a linked one, is refused.
-    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), /不是宿主建的独立工作树/u);
-    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), /不是宿主建的独立工作树/u);
+    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+    await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent, childPath], worktrees: async () => [] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
     await assert.rejects(host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent],
-      worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), /不是宿主建的独立工作树/u, "the worktree's own id, not just its path");
+      worktrees: async () => [{ worktree_id: "writer-b", canonical_path: childPath }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" }, "the worktree's own id, not just its path");
     const worktrees = async () => [{ worktree_id: "writer-a", canonical_path: childPath }, { worktree_id: "parent", canonical_path: parent }, { worktree_id: "outer", canonical_path: root }, { worktree_id: "sibling", canonical_path: sibling }];
     if (decision === "approve") {
       const authority = { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees };
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), /独立的已授权目录/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), /指向主工作区/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), /重复/u);
-      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), /互不包含/u);
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [] }, authority), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.subtask-folder-required" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "parent", directory }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [...request.subagent_workspaces, ...request.subagent_workspaces] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.subtask-folder-invalid" });
+      await assert.rejects(host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] }, authority), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
     }
     assert.equal(calls, 0);
     const handle = await host.start("prologue", request, { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees });
@@ -293,11 +293,20 @@ for (const decision of ["approve", "reject", "reject-bare", "stop", "bridge-fail
     const revision = prompts.uses("system:agent-host/review.revise");
     assert.equal(revision.length, decision === "reject" ? 1 : 0);
     if (decision === "reject") assert.equal(revision[0]!.call_id, prompts.uses(`${owner.plugin_id}/${writer.prompt_id}`)[0]!.call_id);
-    if (decision === "bridge-failure") assert.match(before[0]!.error!, /宿主审查或归属记录失败/u);
+    if (decision === "bridge-failure") {
+      assert.equal(before[0]!.stop_category, "outcome-unknown", "the person is told to check before going on, in words read from the category");
+      assert.equal(before[0]!.error, "Host review or ownership record of the subtask failed; it was stopped", "the error is the developers' diagnostic");
+    }
     if (escaped) assert.ok(before[0]!.activity!.some(item => item.name === "write" && item.state === "failed"));
     if (decision === "approve" || decision === "command") assert.equal(queue.receipt(writeReview!)?.effect_settled, true);
     const commandResult = decision === "command" ? await adapter.readCommandOutput({ runtime_id: "prologue", session_id: before[0]!.child_run!.session_id }, { run_id: before[0]!.child_run!.run_id, call_id: "fixture-run-command" }) : undefined;
-    if (commandResult) assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
+    if (commandResult) {
+      assert.ok(JSON.stringify(commandResult).includes(childPath), "command result identifies the actual child cwd");
+      const childRun = before[0]!.child_run!;
+      await assert.rejects(adapter.readCommandOutput({ runtime_id: "prologue", session_id: childRun.session_id },
+        { run_id: childRun.run_id, call_id: "absent-command" }),
+        { code: "agent.command_receipt_unknown", text_key: "workbench.prologue.error.command-unknown", recovery: "check_result" });
+    }
     // A wait the runtime ended itself has no decision behind it: only the decision store and the runtime's own records survive a restart,
     // so the time the Host noticed the end is not kept (S-review-decision-provenance). Everything a person or a rule decided is.
     const terminal = (request: AgentReviewRequest) => { const receipt = queue.receipt(request.review_id); return { request, receipt: receipt && !receipt.source ? { ...receipt, decided_at: null } : receipt }; };

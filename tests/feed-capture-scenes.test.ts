@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import test from "node:test";
@@ -204,7 +204,9 @@ test("BRC-05 S-89 a Feed choice from a real GET cannot bind, preview, or run aft
 
   remove();
   t.after(register("fixture.replacement"));
-  const invalid = { code: "actions.binding_invalid", message: "这个判断规则的出处变了，请重新选择" };
+  // The HTTP client exposes the rendered message. The scene call below exposes its key.
+  const { messages } = JSON.parse(await readFile(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8"));
+  const invalid = { code: "actions.binding_invalid", message: messages["common.scene-mismatch.judgment_provider_changed"] };
   await assert.rejects(home.web.post(rules, { ...input, name: "Refused binding" }), invalid);
   await assert.rejects(home.web.post(preview, previewInput), invalid);
   const caller: ActionCallContext = { actor_id: "owner", project_id: project.project_id, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: FEED_ACTION_PERMISSIONS };

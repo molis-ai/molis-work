@@ -28,7 +28,7 @@ export function projectBoardScope(adapter: AgentRuntimeAdapter, runtimeId: strin
   return {
     /** The caller's own conversations, and which overlap a round the caller is about to start in one of its own sessions. */
     async read(probe?: { session_id?: string; directory: string; text: string }) {
-      if (probe?.session_id && !(await owns(probe.session_id))) throw agentErrors.session_unknown("当前项目找不到这条会话");
+      if (probe?.session_id && !(await owns(probe.session_id))) throw agentErrors.session_unknown("Session not found in this project", { key: "workbench.agent-host.error.session-missing" });
       const { items, overlaps } = await adapter.projectBoard!.read(project, probe);
       return { items: await mine(items, item => item), overlaps: await mine(overlaps, overlap => overlap.conversation) };
     },
@@ -36,7 +36,7 @@ export function projectBoardScope(adapter: AgentRuntimeAdapter, runtimeId: strin
     async requireOwn(waitId: string) {
       const { items } = await adapter.projectBoard!.read(project);
       const waiting = items.find(item => item.wait_id === waitId);
-      if (!waiting || !(await owns(waiting.session_id))) throw agentErrors.session_unknown("当前项目找不到这次等待");
+      if (!waiting || !(await owns(waiting.session_id))) throw agentErrors.session_unknown("Wait not found in this project", { key: "workbench.agent-host.error.wait-missing" });
     },
   };
 }

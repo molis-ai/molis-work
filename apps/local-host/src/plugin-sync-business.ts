@@ -9,7 +9,7 @@ function checkStatement(check: (sql: string) => void, sql: string): void {
     check(sql);
   } catch (error) {
     if (error instanceof ActionError) throw error;
-    throw new ActionError("actions.forbidden", error instanceof Error ? error.message : String(error));
+    throw new ActionError("actions.forbidden", "Plugin sync statement rejected", { text_key: "common.error.forbidden" });
   }
 }
 
@@ -26,7 +26,7 @@ export function pluginSyncBusinessDatabase(db: PluginDatabaseConnection, inTrans
   };
   const write = (sql: string, parameters: readonly PluginSqlValue[]) => {
     authorize();
-    if (!inTransaction()) throw new ActionError('actions.forbidden', '同步业务写入必须处于宿主当前事务');
+    if (!inTransaction()) throw new ActionError('actions.forbidden', 'Plugin sync writes require the active host transaction', { text_key: 'common.error.forbidden' });
     checkStatement(assertWriteStatement, sql);
     guard(sql, parameters, 'write');
     const run = () => db.prepare(sql).run(...parameters) as {changes: number | bigint};

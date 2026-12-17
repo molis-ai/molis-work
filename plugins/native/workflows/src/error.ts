@@ -1,4 +1,6 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-plugin-sdk";
+import { pluginMayNameTextKey, type ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 
 /**
  * Workflows' own error codes, every one `workflows.<reason>`. The kind is the sort of failure; the Host's edge turns it into the status
@@ -12,7 +14,7 @@ export const workflowsErrors = defineErrorCodes("workflows", {
   conflict: "conflict",
   /** A station's capability is not registered, not granted or not available right now. */
   unavailable: "invalid",
-  /** A link is not set up yet (no rule, no model, or a mapping that needs a change). */
+  /** A link is not set up yet (no rule or a mapping that needs a change). */
   not_ready: "invalid",
   /** The content a run points at can no longer be read (it may have been deleted). */
   missing: "invalid",
@@ -22,4 +24,13 @@ export const workflowsErrors = defineErrorCodes("workflows", {
   ambiguous: "invalid",
   /** A content capability answered with another station's reference. */
   invalid_result: "invalid",
-});
+}, { uncertain: "check_result" });
+
+/** Stations, pickers and previews carry display strings. Never put a diagnostic or another plugin's private words there. */
+export function refusalReason(error: Pick<ActionError, "text_key" | "text_args"> | undefined, fallback: string): string {
+  if (error?.text_key && pluginMayNameTextKey(error.text_key, "workflows")) {
+    const words = tryUiText(error.text_key, error.text_args);
+    if (words) return words;
+  }
+  return tryUiText(fallback) ?? "";
+}

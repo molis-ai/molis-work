@@ -1,7 +1,6 @@
 import type {} from "@molis-ai/molis-work-plugin-sdk";
 import type { UiPageWorkspaces, UiPageReviews, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { CodingHost } from "./main/host.js";
-import { mountCodingDirectory } from "./main/directory-mount.js";
 import { mountCodingSubtask } from "./subtask-conversation.js";
 import { mountCoding } from "./main/mount.js";
 import { mountCodingSettings } from "./settings/mcp.js";
@@ -41,9 +40,7 @@ export function codingWorkbench(host: CodingWorkbenchHost): void {
   const codingRoot = (host.root.matches("[data-coding-workbench]") ? host.root : host.root.querySelector("[data-coding-workbench]")) as HTMLElement | null;
   if (!codingRoot) {
     const settings = (host.root.matches("[data-coding-settings]") ? host.root : host.root.querySelector("[data-coding-settings]")) as HTMLElement | null;
-    if (settings) { mountCodingSettings(host, settings); return; }
-    const directory = host.root.matches("[data-coding-directory]") ? host.root : host.root.querySelector("[data-coding-directory]");
-    if (directory) mountCodingDirectory({ ...host, root: directory });
+    if (settings) mountCodingSettings(host, settings);
     return;
   }
   if (host.view.task) { mountCodingSubtask(host); return; }

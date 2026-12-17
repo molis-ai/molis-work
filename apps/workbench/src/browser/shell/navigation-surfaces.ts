@@ -23,7 +23,6 @@ export function createNavigation(
     | "route"
     | "workspace"
     | "treePane"
-    | "desktopDirectoryOrigin"
   >,
 ) {
   const readSurfaceDirectory = readClientPluginDirectory;
@@ -100,43 +99,23 @@ export function createNavigation(
     return openWorkbenchSurface(surface, itemId, title, directoryTabMode());
   };
 
-  /* Opening a plugin's place from any entry (the switcher, the Dock, a strip's plugin tab, ?openSurface=) is this one call, so
+  /* Opening a plugin's place from any entry (the plugins' panel, a directory group, a strip's plugin tab, ?openSurface=) is this one call, so
        no entry presses another's button (specs/product-flow-governance §4.6.2, 口径 8). The origin is the switcher's entry for it,
        when there is one: its place in the directory decides whether the directory column opens. */
   const openSurfaceEntry = (surface: string, origin: HTMLElement | null = null, clickEvent?: MouseEvent) => {
     const directory = directoryPanelFor(surface);
     const nextDirectory = page.desktopDirectoryPanels.some((panel) => panel.dataset.directoryPanel === directory) ? directory : "root";
     setDesktopDirectory(nextDirectory, true, true, origin);
-    const pluginId = origin?.dataset.pluginId;
-    if (pluginId && pluginId !== "home" && pluginId !== "market" && nextDirectory !== "root")
-      page.documents.setDirectoryCollapsed?.(false, false);
     if (!openDirectorySurface(surface, undefined, undefined, clickEvent)) setDesktopWorkSurface(canonicalSurface(surface), true, true);
     if (surface === "home" && page.uiScope === "current" && page.localPathname() !== "/") {
       history.pushState({ workSurface: "home" }, "", page.route("/"));
     }
-    if (matchMedia("(max-width: 760px)").matches)
-      page.editing.setMobileView(nextDirectory === "root" || surface === "home" || surface === "market" ? "document" : "tree");
+    page.editing.setMobileView("document");
   };
 
-  const syncPluginDirectory = (directory: string) => {
-    const empty = directory === "root";
-    page.workspace.classList.toggle("is-plugin-directory-empty", empty);
-    const currentSection = canonicalSurface(directory);
-    document.querySelectorAll<HTMLElement>("[data-plugin-section]").forEach((section) => {
-      const show = !empty && section.dataset.pluginSection === currentSection;
-      section.hidden = !show;
-      if (show) {
-        section.classList.add("is-expanded");
-        section.dataset.pluginExpanded = "true";
-      }
-    });
-  };
-
-  const setPluginSectionExpanded = (id: string) => {
-    const sectionId = directoryPanelFor(id);
-    if (!page.desktopDirectoryPanels.some((panel) => panel.dataset.directoryPanel === sectionId)) return;
-    page.documents.setDirectoryCollapsed?.(false, false);
-    setDesktopDirectory(sectionId, true, false);
+  /** The settings' own lists are sections of the pane; everything else is the one list of words. */
+  const showSection = (directory: string) => {
+    for (const section of page.treePane.querySelectorAll<HTMLElement>("[data-plugin-section]")) section.hidden = section.dataset.pluginSection !== directory;
   };
 
   const setDesktopDirectory = (directory: string, persist = true, focusTarget = true, origin: HTMLElement | null = null) => {
@@ -144,36 +123,14 @@ export function createNavigation(
     directory = directoryPanelFor(directory);
     const available = new Set(page.desktopDirectoryPanels.map((panel) => panel.dataset.directoryPanel));
     const next = available.has(directory) || directory === "root" ? directory : "root";
-    const current = page.treePane.dataset.desktopDirectory;
-    if (current === "root" && next !== "root" && origin?.closest?.<HTMLElement>('[data-directory-panel="root"]')) {
-      page.desktopDirectoryOrigin = origin;
-    }
     page.treePane.dataset.desktopDirectory = next;
     for (const panel of page.desktopDirectoryPanels) {
       const id = panel.dataset.directoryPanel;
       if (panel.closest<HTMLElement>("[data-plugin-section]")) panel.hidden = id !== next;
     }
-    syncPluginDirectory(next);
-    if (
-      next === "settings" ||
-      next === "project-settings" ||
-      (persist && origin?.closest?.<HTMLElement>("[data-plugin-strip]") && next !== "root")
-    ) {
-      page.documents.setDirectoryCollapsed?.(false, false);
-      const storedWidth = parseFloat(page.workspace.style.getPropertyValue("--tree-width")) || 0;
-      if (storedWidth > 0 && storedWidth < 200) page.workspace.style.setProperty("--tree-width", "240px");
-    }
+    showSection(next);
     page.immersiveNavigation?.sync();
-    if (focusTarget) {
-      requestAnimationFrame(() => {
-        const nextFocus = origin?.closest?.<HTMLElement>("[data-plugin-strip]")
-          ? origin
-          : next === "root" && page.desktopDirectoryOrigin?.isConnected
-            ? page.desktopDirectoryOrigin
-            : origin;
-        nextFocus?.focus?.();
-      });
-    }
+    if (focusTarget) requestAnimationFrame(() => origin?.focus());
     if (persist) page.queueSave();
   };
 
@@ -186,6 +143,5 @@ export function createNavigation(
     directoryPanelFor,
     openDirectorySurface,
     openWorkbenchSurface,
-    setPluginSectionExpanded,
   };
 }

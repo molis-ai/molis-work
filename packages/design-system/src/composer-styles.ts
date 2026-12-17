@@ -136,8 +136,8 @@ ${composerFoldRules("")}
   @media (max-width: 600px), (max-height: 560px) and (pointer: coarse) {${composerRestTouch(".mw-composer[data-rest]")}
   }`;
 
-/** The scene controls folded behind 更多, opened above the box (a narrow box; the bar's box at rest, craft-finish-bar.ts). */
-export function composerFoldRules(scope: string): string {
+/** The scene controls folded behind 更多, opened above the box (a narrow box). */
+function composerFoldRules(scope: string): string {
   const at = scope ? scope + " " : "";
   return `
     ${at}.mw-composer__more { display: block; }
@@ -146,14 +146,15 @@ export function composerFoldRules(scope: string): string {
 }
 
 /**
- * The composer at rest where height is scarce (user 2026-11-08): nothing written, attached or said (`data-rest`, kept by the
- * client) and it is one row inside the box: ＋, who it goes to, the input, the scene controls (or 更多), then the end of the bar
+ * The composer at rest where height is scarce (user 2026-11-08): no more than a line written, nothing attached or said
+ * (`data-rest`, kept by the client) and it is one row inside the box (`--composer-row` says the sheet lays it so): ＋, who it goes to, the input, the scene controls (or 更多), then the end of the bar
  * (the microphone, send). The parts keep their elements and only change place (the foot lets its two groups into the box's columns),
- * so the first letter typed grows it into the rows above with the caret where it was (browser/composer-view.ts eases it).
+ * so the first word past the line grows it into the rows above with the caret where it was (browser/composer-view.ts eases it).
  * `scope` is the composer at rest: the page sheet gives it under the media query, the board under its own mark.
  */
 export function composerRestRules(scope: string): string {
   return `
+    ${scope} { --composer-row: 1; }
     ${scope} > .mw-composer__box { grid-template-columns: auto auto minmax(0, 1fr) auto auto; align-items: center; padding: 2px; }
     ${scope} :is(.mw-composer__foot, .mw-composer__start) { display: contents; }
     ${scope} .mw-compose__anchor { grid-area: 1 / 1; }

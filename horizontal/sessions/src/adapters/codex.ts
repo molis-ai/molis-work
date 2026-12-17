@@ -1,4 +1,4 @@
-import { sessionsErrors } from "@molis-ai/molis-work-contracts/services/sessions";
+import { sessionsErrors as errors } from "@molis-ai/molis-work-contracts/services/sessions";
 import {
   sessionSourceFailure,
   type AdapterDiscoveryBatch,
@@ -56,10 +56,10 @@ export const codexAdapter: ExternalSessionSourceAdapter = {
 
   async readHistory(context, nativeId, input, signal): Promise<AdapterReadOutput> {
     if (!isValidNativeId(nativeId)) {
-      throw sessionsErrors.not_found("外部会话不存在或已被移除");
+      throw errors.not_found("Invalid native session ID", { key: "common.error.not-found" });
     }
     if (!context.ports.protocols) {
-      throw sessionsErrors.read_failed("Codex 协议读取端口不可用");
+      throw errors.read_failed("Codex thread reader is not configured", { key: "common.error.upstream" });
     }
     const response = await context.ports.protocols.codexThreadRead(context.root ?? "", nativeId, signal);
     const normalizedEntries = response.entries.map((entry, idx) =>

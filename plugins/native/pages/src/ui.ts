@@ -12,7 +12,7 @@ import { PAGES_TEMPLATES } from "./templates.js";
 
 export const PAGES_UI_CONTRIBUTION_ID = "io.molis.work.native.pages.ui.v1";
 
-export type PagesUiSurface = "directory" | "workbench" | "comments";
+export type PagesUiSurface = "workbench" | "comments";
 
 export interface PagesUiPrimitives {
   escape(value: unknown): string;
@@ -29,7 +29,6 @@ export const pagesUiDescriptor: UiContributionDeclaration = {
   label: "Pages",
   surfaces: [
     { surface_id: "comments", target_slot_id: "workbench.side", format: "declarative-html" },
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
   ],
   slots: [],
@@ -40,8 +39,6 @@ export const pagesUiContribution: UiContribution<PagesUiModel> = {
   render(request: UiRenderRequest<PagesUiModel>): string {
     switch (request.surface as PagesUiSurface) {
       case "comments": return renderPagesComments();
-      case "directory":
-        return "";
       case "workbench":
         return renderPagesWorkbench(request.model);
       default:

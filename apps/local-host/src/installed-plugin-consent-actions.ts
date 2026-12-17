@@ -66,7 +66,7 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       pluginConsentSettingsDoor.entryOf(caller);
       await caller.beforeEffect();
       const consent = ledger.revoke(input.consent_id, now());
-      if (!consent) throw pluginErrors.consent_unknown("没有这条同意记录");
+      if (!consent) throw pluginErrors.consent_unknown("Consent record not found", { key: "workbench.installed.error.consent-missing" });
       consentsChanged();
       return { consent };
     }),
@@ -77,19 +77,19 @@ export function pluginConsentHandlers(ledger: PluginConsentLedger, now: () => st
       const selected = current(), manifest = selected?.manifest;
       const source = manifest?.ports?.inputs?.find(port => port.port === input.port)?.default_source;
       const system = source ? systemOutputSource(source.plugin_id) : undefined;
-      if (!manifest || !source || !system) throw new ActionError("actions.target_invalid", "只能同意宿主随带的插件声明、从平台资料服务读取的默认来源");
+      if (!manifest || !source || !system) throw new ActionError("actions.target_invalid", "Expected a bundled default material source", { text_key: "workbench.installed.error.default-source" });
       const subject = consentSubject.defaultWiring(input.port, source);
       await caller.beforeEffect();
       pluginConsentSettingsDoor.entryOf(caller);
       const latest = current();
       if (latest?.manifest !== manifest || latest.record?.install_id !== selected?.record?.install_id || latest.record?.installation_generation !== selected?.record?.installation_generation
         || latest.record?.manifest_digest !== selected?.record?.manifest_digest || !latest.confirmedGrants)
-        throw new ActionError("actions.provider_changed", "插件安装已变化，请重新读取");
+        throw new ActionError("actions.provider_changed", "Plugin installation changed", { text_key: "workbench.installed.error.changed" });
       ledger.record({ plugin_id: manifest.plugin_uuid, manifest_digest: pluginManifestDigest(manifest), granted_by: "user",
         grants: [{ kind: "default_wiring", subject }], at: now() });
       const consent = ledger.consents(manifest.plugin_uuid).find(row => row.kind === "default_wiring" && row.subject === subject && row.revoked_at === null
        );
-      if (!consent) throw pluginErrors.consent_unknown("同意没有记下");
+      if (!consent) throw pluginErrors.consent_unknown("Consent record missing after write", { key: "workbench.installed.error.consent-unsaved" });
       consentsChanged();
       return { consent };
     }),

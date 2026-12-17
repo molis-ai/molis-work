@@ -1,4 +1,5 @@
 // RAC-2810: the platform Artifact HTTP composition reads Manifest file declarations at its current path.
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { defineArtifactContinueAction, parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
@@ -58,6 +59,6 @@ test("RAC-418: the Manifest check refuses a file declaration that cannot work", 
   for (const field of ["file", "continue"] as const) for (const side of ["consumes", "produces"] as const) {
     const manifest = structuredClone(pagesManifest);
     (manifest.artifacts[side][0]! as Record<string, unknown>)[field] = field === "file" ? { extensions: [".md"] } : { capability_id: "pages.artifacts.continue" };
-    assert.throws(() => parsePluginManifest(manifest), new RegExp(`不再声明 ${field}：「从这一版继续」写在继续动作的 intake 上`), side + " " + field);
+    assert.throws(() => parsePluginManifest(manifest), declarationRefusal(new RegExp(`不再声明 ${field}：「从这一版继续」写在继续动作的 intake 上`)), side + " " + field);
   }
 });

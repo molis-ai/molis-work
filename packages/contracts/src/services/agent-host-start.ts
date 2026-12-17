@@ -168,28 +168,28 @@ export function planTextMaterial(material: AgentTextMaterial, maxChars = AGENT_T
 function checkTextMaterial(material: AgentTextMaterial): void {
   const okStr = (v: unknown, max: number) => typeof v === "string" && v.length > 0 && v.length <= max;
   if (!material || typeof material.title !== "string" || !okStr(material.material_id, AGENT_TEXT_MATERIAL_ID_CHARS) || typeof material.text !== "string") {
-    throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
+    throw new ActionError("actions.input_invalid", "Invalid text material ID, title or body", { kind: "invalid", text_key: "common.error.invalid" });
   }
   if ("source_version_uuid" in material && !isUuid(material.source_version_uuid)) {
-    throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
+    throw new ActionError("actions.input_invalid", "Invalid text material version UUID", { kind: "invalid", text_key: "common.error.invalid" });
   }
   const badSubj = material.subject !== undefined && (!material.subject || typeof material.subject !== "object" || !okStr(material.subject.kind, 200) || !okStr(material.subject.id, 16_584));
   if (badSubj || (material.material_ref !== undefined && (!material.material_ref || typeof material.material_ref !== "object")) || (material.read_revision !== undefined && !okStr(material.read_revision, 200))) {
-    throw new ActionError("actions.input_invalid", "材料的来源引用或读取版本无效", { kind: "invalid" });
+    throw new ActionError("actions.input_invalid", "Invalid material reference or read revision", { kind: "invalid", text_key: "common.error.invalid" });
   }
 }
 
 /** Metadata and verbatim body share one data resource, never a role/system prompt. */
 export function agentTextMaterialContent(material: AgentTextMaterial, maxChars = AGENT_TEXT_MATERIAL_CHARS): string {
   checkTextMaterial(material);
-  if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "固定材料的标题、来源或版本无效", { kind: "invalid" });
+  if (!material.read_by_range && material.title.length > AGENT_INLINE_MATERIAL_TITLE_CHARS) throw new ActionError("actions.input_invalid", "Inline material title exceeds its length limit", { kind: "invalid", text_key: "common.error.invalid" });
   if (material.read_by_range === true) return JSON.stringify({ material_id: material.material_id,
     // The title says what the material is, so the model can choose whether to read it; an over-long one stays in the read.
     ...(material.title.length <= AGENT_INLINE_MATERIAL_TITLE_CHARS ? { title: material.title } : {}),
     tool: "read-round-text", units: material.title.length + 2 + material.text.length, layout: ["title", "\n\n", "text"] });
   const header = inlineMaterialHeader(material);
   const content = `${header}\n\n${material.text}`;
-  if (content.length > maxChars) throw new ActionError("agent.material_too_large", `材料连同来源超过 ${String(maxChars).replace(/\B(?=(\d{3})+$)/g, ",")} 字符，请在文件中选择较小片段后重新保存`, { kind: "too_large" });
+  if (content.length > maxChars) throw new ActionError("agent.material_too_large", "Inline material and source exceed the character limit", { kind: "too_large", text_key: "workbench.agent-host.error.material-limit", text_args: { limit: maxChars } });
   return content;
 }
 
@@ -252,12 +252,12 @@ export interface AgentRunBudget {
 /** Runtime limits are explicit positive safe integers; omitted values keep SDK defaults. */
 export function parseAgentRunBudget(value: AgentRunBudget | undefined): AgentRunBudget | undefined {
   if (value === undefined) return undefined;
-  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("执行预算格式无效");
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new ActionError("actions.input_invalid", "Invalid agent run budget", { text_key: "common.error.invalid" });
   const budget: AgentRunBudget = {};
   for (const field of ["max_turns", "max_output_tokens", "max_total_tokens", "max_duration_ms", "context_window_tokens"] as const) {
     const limit = value[field];
     if (limit === undefined) continue;
-    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > MAX_TIMER_MS) throw new Error(`执行预算 ${field} 必须为有效的正整数`);
+    if (!Number.isSafeInteger(limit) || limit < 1 || field === "max_duration_ms" && limit > MAX_TIMER_MS) throw new ActionError("actions.input_invalid", `Invalid agent run budget limit: ${field}`, { text_key: "common.error.invalid" });
     budget[field] = limit;
   }
   return budget;

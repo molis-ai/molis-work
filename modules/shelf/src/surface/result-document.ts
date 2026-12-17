@@ -20,9 +20,9 @@ export function checkedDocument(value: unknown, expected: ArtifactReference): Re
   const row = value && typeof value === "object" ? value as Record<string, unknown> : {};
   const ref = row.reference && typeof row.reference === "object" ? row.reference as Record<string, unknown> : {};
   if (!isUuid(ref.version_uuid)
-    || typeof row.title !== "string" || typeof row.saved_at !== "string" || typeof row.markdown !== "string") throw shelfErrors.invalid("成果提供方返回的正文格式无效");
+    || typeof row.title !== "string" || typeof row.saved_at !== "string" || typeof row.markdown !== "string") throw shelfErrors.invalid("Invalid artifact document response", { key: "common.error.invalid" });
   if (ref.version_uuid !== expected.version_uuid) {
-    throw shelfErrors.invalid("成果提供方返回的版本身份与请求不一致");
+    throw shelfErrors.invalid("Artifact document version does not match the request", { key: "common.error.invalid" });
   }
   return { reference: { version_uuid: ref.version_uuid }, title: row.title, saved_at: row.saved_at, markdown: row.markdown };
 }
@@ -36,7 +36,7 @@ const sha256 = (value: string) => createHash("sha256").update(value).digest("hex
  */
 export function shelfCopyOf(record: Pick<FixedVersionRecord, "producer_plugin_id" | "payload" | "version_uuid">, document: ResultDocument,
   project: { project_id: string; project_path: string }): ShelfArtifactPreview {
-  if (document.reference.version_uuid !== record.version_uuid) throw shelfErrors.invalid("成果提供方返回的版本身份与请求不一致");
+  if (document.reference.version_uuid !== record.version_uuid) throw shelfErrors.invalid("Artifact document version does not match the request", { key: "common.error.invalid" });
   const reference = { version_uuid: record.version_uuid };
   const source = { project_id: project.project_id, project_path: project.project_path, reference,
     producer_plugin_id: record.producer_plugin_id, content_hash: sha256(JSON.stringify(record.payload)) };

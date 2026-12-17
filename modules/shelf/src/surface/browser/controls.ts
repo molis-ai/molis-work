@@ -12,16 +12,6 @@ import { benchClick } from "./bench.js";
 import { cancelJob, runJob } from "./run.js";
 import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
-/** Spans that act as buttons answer Enter and Space like one. */
-function activatePaper(event: Event): void {
-  const key = event as KeyboardEvent;
-  if (key.key !== "Enter" && key.key !== " ") return;
-  const control = closest(event, "[role=button]");
-  if (!control) return;
-  event.preventDefault();
-  control.click();
-}
-
 /** Compare a result with its source, or leave the comparison. */
 async function toggleCompare(page: ShelfPage): Promise<void> {
   if (!page.selected || page.selected.group !== "result") return;
@@ -86,16 +76,7 @@ function installStrip(page: ShelfPage): void {
 export function installControls(page: ShelfPage): void {
   const { lifetime, bench, preview } = page;
   lifetime.listen(preview, "submit", (event) => submitComposer(page, event));
-  lifetime.listen(bench, "keydown", activatePaper);
   lifetime.listen(bench, "click", (event) => benchClick(page, event));
-  lifetime.listen(bench, "click", (event) => {
-    if (!closest(event, "[data-shelf-retry-admit]") || !page.admitRetry) return;
-    const { files } = page.admitRetry;
-    page.admitRetry = null;
-    page.stickyHint = "";
-    renderBar(page, page.lastBarKind);
-    admitFiles(page, files).catch((error) => { if (lifetime.alive) showAdmissionError(page, error); });
-  });
   lifetime.listen(bench.querySelector("[data-shelf-run]"), "click", () => runJob(page));
   lifetime.listen(bench.querySelector("[data-shelf-cancel]"), "click", () => cancelJob(page));
   lifetime.listen(preview, "input", (event) => typedInEditor(page, event));

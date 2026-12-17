@@ -3,14 +3,14 @@ import type { PluginRouteBinding, PluginRouteRequest } from "@molis-ai/molis-wor
 import { selected, type CodingActivation } from "./route-activation.js";
 import { bodyOf } from "./route-selections.js";
 import { text } from "./run-inputs.js";
-import { codingFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 import type { CodingExecution } from "./routes.js";
 
 /** Coding supplies only its owned parent reference. The Host owns child history, admission and original requests. */
 export function subtaskConversationRoutes(a: CodingActivation): PluginRouteBinding[] {
   const target = (request: PluginRouteRequest, execution: CodingExecution) => {
     const record = selected(a, request, execution);
-    if (!record.runtime_session_id) throw codingFailure("coding.server.no-subtasks");
+    if (!record.runtime_session_id) throw codingErrors.invalid("Session has no subtasks to merge", { key: "coding.server.no-subtasks" });
     return { sessionId: record.session_id, session: { runtime_id: record.runtime_id, session_id: record.runtime_session_id },
       run: { session_id: record.runtime_session_id, run_id: text(request.params.runId, "coding.field.original-run") },
       child: text(request.params.childId, "coding.field.subtask") };

@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { readProductEnv } from "@molis-ai/molis-work-storage";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { sendLocalWebRefusal, sendLocalWebJson as sendJson, readLocalWebBody as readBody } from "./web-http.js";
@@ -32,7 +33,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
       ? body.action as MolisWorkWebServiceAction
       : null;
     if (!action) {
-      sendJson(response, 400, { error: "常驻服务操作无效" });
+      sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid resident service operation", { text_key: "common.error.invalid" }));
       return true;
     }
     try {
@@ -50,7 +51,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
       const planId = typeof body.plan_id === "string" ? body.plan_id : "";
       const decision = body.decision === "confirmed" || body.decision === "declined" ? body.decision : null;
       if (!planId || !decision) {
-        sendJson(response, 400, { error: "常驻服务确认缺少 plan 或明确决定" });
+        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing service plan or decision", { text_key: "workbench.web.error.confirm-plan" }));
         return true;
       }
       const confirmation = await webService.confirmFromWeb({ plan_id: planId, decision }, serviceProcessId(), current);
@@ -71,7 +72,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
     const body = await readBody(request);
     const action = body.action === "connect" || body.action === "remove" ? body.action : null;
     if (!runtimeId || !action) {
-      sendJson(response, 400, { error: "Runtime 或接入操作无效" });
+      sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Invalid runtime integration request", { text_key: "common.error.invalid" }));
       return true;
     }
     try {
@@ -91,7 +92,7 @@ export async function handleLocalRuntimeSettingsHttp(request: IncomingMessage, r
       const decision = body.decision === "confirmed" || body.decision === "declined" ? body.decision : null;
       const planId = typeof body.plan_id === "string" ? body.plan_id.trim() : "";
       if (!runtimeId || !decision || !planId) {
-        sendJson(response, 400, { error: "Runtime 接入确认缺少 plan 或明确决定" });
+        sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Missing runtime plan or decision", { text_key: "workbench.web.error.confirm-plan" }));
         return true;
       }
       const result = await runtimeIntegrations.confirm({ runtime_id: runtimeId, plan_id: planId, decision }, current);

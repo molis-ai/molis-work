@@ -1,3 +1,4 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isPluginUuid } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { settingsClientAsset, renderPluginFrameClientScript, pluginWorkbenchClientAsset, pluginFrameServedStylesheet, renderMolisWorkPluginBaseStylesheet as defaultPluginBaseStylesheet, renderMolisWorkCapabilitiesClientScript, platformSurfaceClientScript, BUILTIN_PLUGIN_WORKBENCH, renderMolisWorkInstalledPluginStylesheet, renderMolisWorkMemorySettingsClientScript, renderMolisWorkKnowledgeClientScript, renderMolisWorkMainlineClientScript, renderMolisWorkKitClientScript, renderMolisWorkWorkRecordsClientScript, renderMolisWorkAssistantSubtasksClientScript, renderMolisWorkChooserSearchClientScript } from "@molis-ai/molis-work-app-workbench";
 import { createHash } from "node:crypto";
@@ -9,7 +10,7 @@ import type { PlatformSurfaceClientPath } from "@molis-ai/molis-work-ui-host";
 import { BASELINE_REGISTRY, baselinePackageFile, COMPOSER_CLIENT_SCRIPT, selectChevronSvg } from "@molis-ai/molis-work-design-system";
 import { appearanceSheet } from "./appearance-sheet.js";
 import { tightenServedJs, tightenServedCss } from "./served-page-text.js";
-import { sendLocalWebJson as sendJson } from "./web-http.js";
+import { sendLocalWebRefusal } from "./web-http.js";
 import { currentLocale } from "./web-locale.js";
 
 type LanguageAsset = NonNullable<ReturnType<typeof workbenchLanguageResource>>;
@@ -97,13 +98,13 @@ export function createLocalWebAssets(ports: {
     renderMolisWorkSettingsStylesheet,
     renderMolisWorkPluginBaseStylesheet = defaultPluginBaseStylesheet,
   } = ports.renderer;
-  type Asset = { body: string | Buffer; contentType: string; etag: string };
+  type Asset = { body: string | Buffer; contentType: string; etag: string; module?: boolean };
   // An asset is compacted once per process; requests that come while it is being compacted wait for the same result.
   const workbenchAssets = new Map<string, Asset | Promise<Asset>>();
   function servePtyClient(request: IncomingMessage, response: ServerResponse): boolean {
     const filePath = ptyClientFilePath();
     if (!fs.existsSync(filePath)) {
-      sendJson(response, 404, { error: "desktop pty client missing" });
+      sendLocalWebRefusal(response, new ActionError("actions.missing", "Desktop PTY client missing", { text_key: "common.error.not-found" }));
       return true;
     }
     const body = fs.readFileSync(filePath);
@@ -172,7 +173,7 @@ export function createLocalWebAssets(ports: {
       : pathname === "/assets/molis-work-plugin-base.css"
         ? { body: renderMolisWorkPluginBaseStylesheet(), contentType: "text/css; charset=utf-8" }
       : pathname === "/assets/molis-work-plugin-frame.js"
-        ? { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8" }
+        ? { body: renderPluginFrameClientScript(), contentType: "text/javascript; charset=utf-8", compact: true }
       : pathname === "/assets/molis-work-workbench.js"
         ? { body: renderMolisWorkWorkbenchClientScript(), contentType: "text/javascript; charset=utf-8" }
       : pathname === "/assets/molis-work-mainline.js"
@@ -206,11 +207,12 @@ export function createLocalWebAssets(ports: {
           ? { body: renderMolisWorkSettingsStylesheet(), contentType: "text/css; charset=utf-8" }
           : bundledAppearanceFile(pathname);
       if (!loaded) return false;
+      const module = Boolean(client && packs.find(pack => pack.plugin_uuid === id)?.clientFactory instanceof URL);
       const compacting = (async (): Promise<Asset> => {
         const body = "compact" in loaded && loaded.compact ? loaded.body
           : loaded.contentType.startsWith("text/javascript") ? await tightenServedJs(loaded.body.toString())
           : loaded.contentType.startsWith("text/css") ? await tightenServedCss(loaded.body.toString()) : loaded.body;
-        return { body, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
+        return { body, module, contentType: loaded.contentType, etag: `"${createHash("sha256").update(body).digest("base64url")}"` };
       })();
       asset = compacting;
       workbenchAssets.set(key, compacting);
@@ -220,7 +222,7 @@ export function createLocalWebAssets(ports: {
     }
     // A compaction that failed, or a send that threw, answers this request; the failed compaction is not kept (above).
     if (asset instanceof Promise) return asset.then(ready => sendAsset(request, response, ready)).catch((error: unknown) => {
-      if (!response.headersSent) sendJson(response, 500, { error: "页面资源暂时无法生成，请刷新重试" });
+      if (!response.headersSent) sendLocalWebRefusal(response, new ActionError("actions.execution_failed", "Page asset generation failed", { text_key: "workbench.web.error.page-load" }));
       else response.destroy(error instanceof Error ? error : undefined);
       return true as const;
     });
@@ -230,6 +232,8 @@ export function createLocalWebAssets(ports: {
     const { etag } = asset;
     const headers = {
       "content-type": asset.contentType,
+      // Only the opaque frame imports the plugin module. It uses the same policy as a package client.
+      ...(asset.module ? { "access-control-allow-origin": "null", vary: "Origin" } : {}),
       // Fonts and the shared mask are read from opaque srcdoc frames.
       ...(asset.contentType === "font/woff2" || asset.contentType === "image/svg+xml" ? { "access-control-allow-origin": "*" } : {}),
       "cache-control": "private, max-age=0, must-revalidate",

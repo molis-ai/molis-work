@@ -27,7 +27,7 @@ export interface PluginOwnerFilesScope {
 export function ownerFilesRoot(homeDirectory: string, projectId: string | null): string {
   const home = realpathSync(homeDirectory);
   if (projectId === null) return home;
-  if (!isOwnerFilesSegment(projectId)) throw pluginErrors.declaration_invalid("插件的主人文件根需要项目 ID 是一个普通目录名");
+  if (!isOwnerFilesSegment(projectId)) throw pluginErrors.declaration_invalid("The owner files root requires a project ID that is a single directory name", { key: "common.error.invalid" });
   return partitionRoot(home, projectId);
 }
 
@@ -44,11 +44,11 @@ export function pluginOwnerFilesFor(scope: PluginOwnerFilesScope & { readonly pa
   if (declaration === undefined) return undefined;
   // The folder's name is its owner: a plugin's UUID, or a platform part's own `system.` id (Shelf's files are `plugin-files/system.shelf/`).
   // No package installs under that prefix (S-reserved-host-prefix), so a package's folder is always its UUID.
-  if (!isPluginOrPlatformId(definition.manifest.plugin_uuid)) throw pluginErrors.declaration_invalid("主人文件夹只按插件 UUID 或平台部件自己的 system. 名字存放");
+  if (!isPluginOrPlatformId(definition.manifest.plugin_uuid)) throw pluginErrors.declaration_invalid("Owner files require a plugin UUID or a platform ID", { key: "common.error.invalid" });
   if (scope.partitionScope && (scope.partitionScope.install_id !== context.install_id || scope.partitionScope.partition_id !== scope.project_id)) {
-    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 的文件只给它在这个分区里的实例`);
+    throw pluginErrors.declaration_invalid("Owner files belong to a different plugin installation or partition", { key: "common.error.invalid" });
   }
-  if (!scope.home) throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 声明了主人文件，但这个插件平台没有 Home`);
+  if (!scope.home) throw pluginErrors.declaration_invalid("Plugin owner files require a Home", { key: "common.error.invalid" });
   const base = preparedOwnerFilesBase(ownerFilesRoot(scope.home.directory, scope.project_id), definition.manifest.plugin_uuid);
   const { client } = createPluginOwnerFilesClient(definition.manifest, declaration, openPluginOwnerFiles(base, declaration),
     { install_id: context.install_id, installation_generation: context.installation_generation, assertActive, requireGrant: permission => context.requireGrant(permission) },
@@ -77,7 +77,7 @@ export function checkedOwnerFilesRoots(homeDirectory: string): string[] {
     const folder = join(root, OWNER_FILES_DIRECTORY);
     const stat = lstatSync(folder, { throwIfNoEntry: false });
     if (stat && (stat.isSymbolicLink() || realpathSync(folder) !== folder)) {
-      throw pluginErrors.declaration_invalid("存它文件的文件夹指向这个空间之外，为稳妥没有动；处理好后可以重试");
+      throw pluginErrors.declaration_invalid("Owner files root is a link or resolves outside the partition", { key: "workbench.partition.error.unsafe-folder" });
     }
   }
   return roots;
@@ -91,14 +91,16 @@ export function checkedOwnerFilesRoots(homeDirectory: string): string[] {
  */
 export function removePluginOwnerFiles(homeDirectory: string, pluginUuid: string): void {
   // Only an installed package's folder is cleaned up, and a package installs under a UUID only: no other name reaches the delete.
-  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("只清理按插件 UUID 存放的主人文件夹");
-  const failures: unknown[] = [];
+  if (!isPluginUuid(pluginUuid)) throw pluginErrors.declaration_invalid("Removing owner files requires a plugin UUID", { key: "common.error.invalid" });
+  const cleanupErrors: unknown[] = [];
   for (const root of checkedOwnerFilesRoots(homeDirectory)) {
     try {
       removeOwnerFiles(root, pluginUuid);
     } catch (error) {
-      failures.push(error instanceof ActionError && error.code === "actions.forbidden" ? pluginErrors.declaration_invalid(error.message) : error);
+      cleanupErrors.push(error instanceof ActionError && error.code === "actions.forbidden"
+        ? pluginErrors.declaration_invalid("Owner files cleanup refused a folder outside its space", { key: "workbench.storage.error.folder-outside" })
+        : error);
     }
   }
-  if (failures.length > 0) throw failures[0];
+  if (cleanupErrors.length > 0) throw cleanupErrors[0];
 }

@@ -96,13 +96,13 @@ export class AgentDefinitions {
     const ids = new Set(registration.prompts.map(prompt => prompt.prompt_id));
     for (const role of registration.roles) {
       const missing = role.prompt_ids.filter(id => !ids.has(id));
-      if (missing.length) throw agentDefinitionsErrors.invalid(`角色 ${role.role_id} 引用了未登记的 Prompt：${missing.join("、")}`);
+      if (missing.length) throw agentDefinitionsErrors.invalid("Role references unregistered prompts", { key: "common.error.invalid" });
     }
     const methods = new Set<string>();
     for (const method of registration.methods ?? []) {
-      if (methods.has(method.skill_id)) throw agentDefinitionsErrors.invalid(`${registration.owner_id} 重复登记了方法 ${method.skill_id}`);
+      if (methods.has(method.skill_id)) throw agentDefinitionsErrors.invalid("Duplicate skill registration", { key: "common.error.invalid" });
       methods.add(method.skill_id);
-      if (!method.body.trim()) throw agentDefinitionsErrors.invalid(`${registration.owner_id}/${method.skill_id} 的方法正文为空`);
+      if (!method.body.trim()) throw agentDefinitionsErrors.invalid("Empty registered skill body", { key: "common.error.invalid" });
     }
     const declarations = this.scopes.get(registration.owner_id) ?? new Map();
     const kept = cloneAgentRegistration(registration);
@@ -182,7 +182,7 @@ export class AgentDefinitions {
     const owner = this.scopes.get(pluginId)?.get(installId);
     const role = owner && offering(owner) && owner.source.kind === "plugin" ? owner.roles.find(item => item.role_id === roleId) : undefined;
     const prompt = role && ownPrompt(owner!, role);
-    if (!prompt) throw agentDefinitionsErrors.not_found("这个角色已不再提供，请重新选择");
+    if (!prompt) throw agentDefinitionsErrors.not_found("Role prompt no longer available", { key: "common.error.character-removed" });
     const current = this.prompts.inForce(pluginId, prompt.prompt_id, prompt);
     const { body, use } = edition === "package"
       ? { body: prompt.body, use: { ...current.use, user_revision: null } } : current;
@@ -316,7 +316,7 @@ export function agentDeclarationsFor(homeDirectory: string): AgentDeclarations {
  */
 export function agentDefinitionsFor(homeDirectory: string, registrations: () => readonly AgentDefinitionRegistration[]): AgentDefinitions {
   // An empty path resolves to the working directory, and a Home would be made there.
-  if (!homeDirectory) throw promptErrors.not_found("没有 Home，没有登记 Prompt 的地方");
+  if (!homeDirectory) throw promptErrors.not_found("Missing Home for prompt registration", { key: "common.error.not-found" });
   const home = resolveHomeDirectory(homeDirectory);
   let registry = registries.get(home);
   if (!registry) {
@@ -359,6 +359,5 @@ export function withPlatformPrompts(registrations: readonly AgentDefinitionRegis
 export function assertInstructionRoles(registration: AgentDefinitionRegistration): void {
   const roles = new Set(registration.roles.map(role => role.role_id));
   const stray = registration.prompts.find(prompt => prompt.role_id !== undefined && !roles.has(prompt.role_id));
-  if (stray) throw promptErrors.instruction_role_unknown(`指令 ${stray.prompt_id} 说它为角色 ${stray.role_id} 做事，但 ${registration.owner_id} 没有声明这个角色`,
-    { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
+  if (stray) throw promptErrors.instruction_role_unknown("Instruction role not declared by its owner", { key: "common.error.invalid" }, { owner_id: registration.owner_id, prompt_id: stray.prompt_id, role_id: stray.role_id! });
 }

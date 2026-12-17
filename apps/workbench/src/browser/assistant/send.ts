@@ -198,11 +198,11 @@ export function createSend({
       const error = cause as SendError;
       error.checkSend = () => checkSent(intent, consumed);
       if (![UI_HOST_CLIENT_CODES.outcomeUnknown, "assistant.pending_request"].includes(error.code!)) forgetIntent(intent);
-      const data = error.body?.details || {}, visible = here();
+      const data = error.body?.details || {}, recovery = error.recovery ?? error.body?.recovery, visible = here();
       if (data.work) retainSent(data.work);
       if (visible) {
         if (data.work && !intent.projectOnce) chooseSent(data.work);
-        if (data.action || data.action_kind) session.problem = { ...error, name: error.name, message: error.message, action: data.action, action_kind: data.action_kind };
+        if (data.action || recovery === "open_model_settings") session.problem = { ...error, name: error.name, message: error.message, action: data.action, recovery };
         if (session.curId) await reload(); else renderer.render();
       }
       throw error;

@@ -6,7 +6,7 @@ import { scheduleErrors } from "./error.js";
 /** Fifty rows is Schedule's default page, not a limit on what a project may hold. */
 export const SCHEDULE_PAGE_SIZE = 50;
 
-const invalid = () => scheduleErrors.task_invalid("分页位置无效", undefined, { key: "schedule.error.page-invalid" });
+const invalid = () => scheduleErrors.task_invalid("Invalid schedule page size or cursor", { key: "common.error.invalid" });
 
 export function pageSize(request: SchedulePageRequest): number {
   const size = request.page_size === undefined ? SCHEDULE_PAGE_SIZE : Number(request.page_size);

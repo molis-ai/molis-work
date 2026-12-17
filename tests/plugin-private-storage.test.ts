@@ -91,7 +91,7 @@ test("startup never replaces an installation with other content; an explicit rep
     await runtime.start(first.install.install_id);
     storage.set("draft:one", "未发送的需求");
     const restarted = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
-    assert.throws(() => restarted.install({ definition: next, deployment: "local" }), /请先确认替换/);
+    assert.throws(() => restarted.install({ definition: next, deployment: "local" }), { code: "plugin.upgrade_required", text_key: "workbench.plugin-runtime.error.confirm-replacement" });
     assert.equal(restarted.get(first.install.install_id).manifest_digest, first.install.manifest_digest);
     assert.equal(restarted.get(first.install.install_id).grants.join(","), grants.join(","));
     const changed = await restarted.upgrade({ install_id: first.install.install_id, definition: next });
@@ -101,7 +101,7 @@ test("startup never replaces an installation with other content; an explicit rep
     assert.equal(storage.get("draft:one"), "未发送的需求");
     const freshRuntime = new PluginRuntime(repository, undefined, { owners: ISOLATED_OWNERS });
     const changedAgain = { ...next, manifest: { ...next.manifest, name: "Different manifest" } };
-    assert.throws(() => freshRuntime.install({ definition: changedAgain, deployment: "local", grants }), /请先确认替换/);
+    assert.throws(() => freshRuntime.install({ definition: changedAgain, deployment: "local", grants }), { code: "plugin.upgrade_required", text_key: "workbench.plugin-runtime.error.confirm-replacement" });
     await restarted.stop(changed.install.install_id);
   } finally { db.close(); }
 });

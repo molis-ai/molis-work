@@ -106,22 +106,22 @@ export function createScheduledOperations(options: {
 }) {
   const { db, schedule, projectId } = options;
   const describe = (identity: ScheduledOperationIdentity) => {
-    if (identity.projectId !== options.projectId || !identity.installationId || !identity.pluginId) throw new ActionError("actions.forbidden", "定时操作缺少当前项目的插件安装身份");
+    if (identity.projectId !== options.projectId || !identity.installationId || !identity.pluginId) throw new ActionError("actions.forbidden", "Scheduled operation requires a plugin installation in this project", { text_key: "common.error.forbidden" });
     const current = options.describe(identity);
-    if (!current || current.installationId !== identity.installationId) throw scheduleErrors.job_invalid("只有安装好的插件才能设定时执行", undefined, { key: "schedule.error.operation-installed-only" });
+    if (!current || current.installationId !== identity.installationId) throw scheduleErrors.job_invalid("Scheduled operation requires a matching installation", { key: "schedule.error.operation-installed-only" });
     return current;
   };
   return {
     add(identity: ScheduledOperationIdentity, input: ScheduledOperationInput): { scheduleId: string } {
       const now = options.now?.() ?? Date.now(), at = Date.parse(input.at), repeat = input.repeat ?? "none";
       if (!Number.isFinite(at) || !/(?:Z|[+-]\d{2}:?\d{2})$/.test(input.at.trim())) throw missingTimeZone("job_invalid");
-      if (at < now - 60_000) throw scheduleErrors.job_invalid("时间已经过去了", undefined, { key: "schedule.error.reschedule-past" });
-      if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("时间最多设在一年以内", undefined, { key: "schedule.error.reschedule-far" });
+      if (at < now - 60_000) throw scheduleErrors.job_invalid("Scheduled operation is past due", { key: "schedule.error.reschedule-past" });
+      if (at > now + 366 * DAY) throw scheduleErrors.job_invalid("Scheduled operation is more than a year away", { key: "schedule.error.reschedule-far" });
       return db.transaction(() => {
         const current = describe(identity), operation = current.operations.find(item => item.id === input.operation);
-        if (!operation) throw scheduleErrors.job_invalid("只能定时运行这个插件自己的功能：没有 " + input.operation, undefined, { key: "schedule.error.operation-not-own", args: { operation: input.operation } });
+        if (!operation) throw scheduleErrors.job_invalid("Plugin does not provide the requested operation", { key: "schedule.error.operation-not-own", args: { operation: input.operation } });
         const count = listScheduledOperations(db).filter(run => run.pluginId === identity.pluginId && run.state !== "completed").length;
-        if (count >= OPERATIONS_PER_INSTALLATION) throw scheduleErrors.job_invalid("这个插件的定时执行已经太多了，先取消一些", undefined, { key: "schedule.error.operation-too-many" });
+        if (count >= OPERATIONS_PER_INSTALLATION) throw scheduleErrors.job_invalid("Plugin reached its scheduled operation limit", { key: "schedule.error.operation-too-many" });
         const id = randomUUID(), title = operation.description || operation.id, due = new Date(at).toISOString();
         const job = schedule.register({ plugin_id: SCHEDULE_PLUGIN_ID, capability_id: SCHEDULE_OPERATION_WAKEUP, object_ref: projectId + "|" + id,
           title: current.title + uiText.text("common.punctuation.label-separator") + title, due_at: due,
@@ -172,11 +172,11 @@ export function setScheduledOperationEnabled(db: ScheduleTaskDatabase, schedule:
     const run = scheduledOperationForJob(db, jobId);
     if (!run) return null;
     if (enabled && (run.state === "needs_review" || run.state === "completed")) {
-      if (run.state === "completed") throw scheduleErrors.job_invalid("这条一次性定时操作已经完成，请新建定时", undefined, { key: "schedule.error.operation-completed" });
-      throw scheduleErrors.job_invalid("请先在定时操作详情确认恢复方式", undefined, { key: "schedule.error.operation-confirm-first" });
+      if (run.state === "completed") throw scheduleErrors.job_invalid("One-time operation already completed", { key: "schedule.error.operation-completed" });
+      throw scheduleErrors.job_invalid("Scheduled operation requires a recovery decision", { key: "schedule.error.operation-confirm-first" });
     }
     if (enabled && run.state === "paused" && listScheduledOperationOccurrences(db, run.id).some(item => item.state === "running" || item.state === "unknown")) {
-      throw scheduleErrors.job_invalid("上次定时操作的结果尚未确认，不能直接重跑", undefined, { key: "schedule.error.operation-unconfirmed" });
+      throw scheduleErrors.job_invalid("Previous scheduled run has an unconfirmed outcome", { key: "schedule.error.operation-unconfirmed" });
     }
     saveScheduledOperation(db, { ...run, state: enabled ? "enabled" : run.state === "needs_review" || run.state === "completed" ? run.state : "paused" });
     return schedule.setEnabled(jobId, enabled, run.jobOwner);
@@ -196,14 +196,14 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
   if (!run || run.jobOwner !== input.plugin_id) return { detail: "operation_cancelled" };
   if (run.state !== "enabled") return { status: "plugin_unavailable", detail: "operation_inactive" };
   const occurrence = occurrenceAt(db, run, input.due_at);
-  if (!occurrence) throw new Error("定时执行尚未登记本次持久记录");
+  if (!occurrence) throw new Error("Scheduled operation was not prepared before dispatch");
   if (occurrence.state === "succeeded" || occurrence.state === "failed") return { status: occurrence.state === "succeeded" ? "ok" : "failed", detail: "already_handled" };
   if (occurrence.state === "skipped") return { detail: "skipped" };
-  if (occurrence.state !== "pending") throw new Error("本次执行结果未知，不能自动重跑");
+  if (occurrence.state !== "pending") throw scheduleErrors.job_invalid("Cannot replay a run with an unconfirmed outcome", { key: "schedule.error.operation-unconfirmed" });
   const original = JSON.stringify(run), now = ports.now ?? (() => new Date());
   const assertCurrent = () => {
     wakeup.beforeEffect();
-    if (JSON.stringify(getScheduledOperation(db, run.id)) !== original) throw new Error("定时操作已暂停、取消或改变");
+    if (JSON.stringify(getScheduledOperation(db, run.id)) !== original) throw scheduleErrors.job_invalid("Scheduled operation changed during execution", { key: "schedule.error.run-changed" });
   };
   if (!ports.currentInstallation(run)) {
     return { status: "plugin_unavailable", detail: "plugin_not_running" };
@@ -213,12 +213,12 @@ export async function runScheduledOperation(db: ScheduleTaskDatabase, input: Sch
   const signal = AbortSignal.any([wakeup.signal, executor.signal]);
   const control: ScheduleWakeupControl = { signal, beforeEffect() {
     signal.throwIfAborted(); assertCurrent(); executor.beforeEffect();
-    if (!ports.currentInstallation(run)) throw new ActionError("actions.plugin_unavailable", "定时操作的所属插件当前未运行");
+    if (!ports.currentInstallation(run)) throw new ActionError("actions.plugin_unavailable", "Scheduled operation provider is not running", { text_key: "schedule.error.plugin-not-running" });
   } };
   await write(() => {
     control.beforeEffect();
     const current = occurrenceAt(db, run, input.due_at);
-    if (current?.state !== "pending") throw new Error("本次定时执行已被处理");
+    if (current?.state !== "pending") throw new Error("Scheduled occurrence is no longer pending at dispatch");
     saveScheduledOperationOccurrence(db, { ...occurrence, state: "running", startedAt: now().toISOString() });
   });
   let outcome: ScheduledOperationOutcome;

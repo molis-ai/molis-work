@@ -5,7 +5,7 @@ import { GALLERY_STYLES } from "./catalog-gallery-styles.js";
 import { STUDIO_STYLES } from "./catalog-studio-styles.js";
 import { renderCatalogExamples } from "./catalog-examples.js";
 import { escapeHtml, icon, renderButton, renderDirectoryRow, renderStatusMark, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { CATALOG_PRIMITIVE_STYLES, TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
+import { CATALOG_PRIMITIVE_STYLES, TASK_BOARD_STYLES, WORKSPACE_FRAME_STYLES, ICON_LIBRARY, SKILL_PACK_STYLES, BASELINE_SPEC, baselineToken, renderProjectMonogram, MW_ACTION_TONES, MW_CONTENT_MARKS, MW_CONTENT_SURFACES, MW_HUES, MW_STATUS_TONES, MW_SURFACES, MW_TYPE_TONES, type MwContentMarkId, type MwHueId, renderBarContext, renderBarStatus, renderBrief, renderBriefFocus, renderBriefRecent, renderBriefSection, renderBriefStatus, renderCaption, renderFileGroup, renderFileRow, renderProgressTrack, renderSteps, renderWordmark, CAPSULE_COMPOSER_STYLES, COMPOSER_STYLES, PRESENTATION_FORM_STYLES, DIFF_VIEW_STYLES, LIST_STAGE_STYLES, RESTING_STATE_STYLES, STAGE_DETAIL_BAR_STYLES, NOTICE_STYLES, CHART_STYLES, COMPOSITION_STYLES } from "@molis-ai/molis-work-design-system";
 import { renderStateRingCatalog } from "./status-ring-catalog.js";
 import { mark, resolveCatalogSay, section, specimen, type CatalogSay } from "./catalog-parts.js";
 import { CATALOG_CLIENT_SCRIPT } from "./board-clients.js";
@@ -126,7 +126,7 @@ const ICON_GROUP_KEY = {
 
 
 /** The board's chapters, in the order a designer reads it: the language, what it is made of, how it moves and shows, then what is built from it. */
-export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "workspace", "shell"] as const;
+export const CATALOG_CHAPTER_IDS = ["language", "composition", "icons", "controls", "feedback", "lists", "motion", "display", "patterns", "platform", "workspace"] as const;
 export type CatalogChapterId = typeof CATALOG_CHAPTER_IDS[number];
 const CHAPTER_TITLES = {
   language: "workbench.catalog-board.ds.chapter-language",
@@ -140,7 +140,6 @@ const CHAPTER_TITLES = {
   patterns: "workbench.catalog-board.ds.chapter-patterns",
   platform: "workbench.catalog-board.ds.chapter-platform",
   workspace: "workbench.catalog-board.ds.chapter-workspace",
-  shell: "workbench.catalog-board.ds.chapter-shell",
 } as const;
 const CHAPTER_SUMMARIES = {
   language: "workbench.catalog-board.ds.chapter-language-summary",
@@ -154,7 +153,6 @@ const CHAPTER_SUMMARIES = {
   patterns: "workbench.catalog-board.ds.chapter-patterns-summary",
   platform: "workbench.catalog-board.ds.chapter-platform-summary",
   workspace: "workbench.catalog-board.ds.chapter-workspace-summary",
-  shell: "workbench.catalog-board.ds.chapter-shell-summary",
 } as const;
 /** Which page of the board is drawn: the overview, one chapter, or every chapter on one page. */
 export type CatalogPage = CatalogChapterId | "overview" | "all";
@@ -181,7 +179,7 @@ function catalogEntries(html: string): CatalogEntry[] {
   return starts.map((match, at) => {
     const part = html.slice(match.index, starts[at + 1]?.index ?? html.length).trimEnd();
     const heading = /<h2[^>]*>([\s\S]*?)<\/h2>/u.exec(part)?.[1]?.replace(/<[^>]+>/gu, "").trim();
-    if (!heading) throw new Error(`组件板的 ${match[1]} 一节没有标题。`);
+    if (!heading) throw new Error(`Board section ${match[1]} has no heading`);
     return { id: match[1]!, title: heading, html: part };
   });
 }
@@ -612,7 +610,7 @@ export function renderPrimitiveCatalog(options: CatalogOptions = {}): string {
     : drawn.map(chapter => `${chapterHead(chapter, say, page !== "all")}\n${chapter.entries.map(entry => page === "all" ? drawEntry(entry, say) : galleryEntry(entry, say)).join("\n")}`).join("\n");
   return `<div class="mw-catalog" data-catalog-page="${page}">
     ${catalogIndex(chapters, page, say, href)}
-    <style>${CATALOG_PRIMITIVE_STYLES}${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${RESTING_STATE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${TASK_BOARD_STYLES}${WORKSPACE_FRAME_STYLES}${WORKSPACE_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
+    <style>${CATALOG_PRIMITIVE_STYLES}${CATALOG_EXTRA_STYLES}${COMPOSER_STYLES}${CAPSULE_COMPOSER_STYLES}${CATALOG_PATTERN_STYLES}${COMPOSER_BOARD_STYLES}${KEEP_EDITS_BOARD_STYLES}${APPEARANCE_BOARD_STYLES}${SKILL_PACK_STYLES}${SKILL_SELECTION_BOARD_STYLES}${CAPABILITY_PACK_BOARD_STYLES}${WORK_RECORDS_BOARD_STYLES}${LANGUAGE_BOARD_STYLES}${RECOVERY_BOARD_STYLES}${CODING_BASICS_BOARD_STYLES}${HOME_PAGE_ADOPTION_BOARD_STYLES}${DISPLAY_BOARD_STYLES}${DIFF_VIEW_STYLES}${STAGE_DETAIL_BAR_STYLES}${LIST_STAGE_STYLES}${RESTING_STATE_STYLES}${STAGE_BOARD_STYLES}${NOTICE_STYLES}${CHART_STYLES}${NOTICE_BOARD_STYLES}${COMPOSITION_STYLES}${COMPOSITION_BOARD_STYLES}${TASK_BOARD_STYLES}${WORKSPACE_FRAME_STYLES}${WORKSPACE_BOARD_STYLES}${options.presentationLocale ? PRESENTATION_FORM_STYLES + PRESENTATION_BOARD_STYLES : ""}${STUDIO_STYLES}${GALLERY_STYLES}</style>
     ${body}
   </div>
   <script>${CATALOG_CLIENT_SCRIPT}</script>`;
@@ -642,7 +640,6 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     patterns: () => [arrivalSection(say), composeSection(say), recoverySections(say), codingBasicsSection(say), homePageAdoptionSections(say), saveBarSection(say), replayGridSection(say), askRowSection(say), placeholderListSection(say), skillLineSection(say), skillWhySection(say)],
     platform: () => [renderCatalogExamples(section, say), connectionCardLink()],
     workspace: () => [workspaceFrameSection(say), taskBoardSection(say), recordTabsSection(say), textDirectorySection(say), sideColumnSection(say), residentBarSection(say)],
-    shell: () => [],
   };
   const directory = CATALOG_CHAPTER_IDS.map(id => {
     const extras = host.filter(part => part.chapter === id);
@@ -658,14 +655,14 @@ function catalogChapters(options: CatalogOptions, say: CatalogSay): { chapters: 
     const entries = selected ? catalogEntries([...core[id](), ...extras.map(part => part.render())].join("\n"))
       : labels.map(label => ({ id: label.id, title: escapeHtml(label.title), html: "" }));
     if (page === "all" && (entries.length !== labels.length || entries.some((entry, i) => entry.id !== labels[i]!.id))) {
-      throw new Error(`组件板 ${id} 目录与正文不一致。`);
+      throw new Error(`Board contents do not match section ${id}`);
     }
     return { id, title: say(CHAPTER_TITLES[id]), summary: say(CHAPTER_SUMMARIES[id]), entries };
   });
   if (page === "all") {
     const specimens = new Set(chapters.flatMap(chapter => chapter.entries).flatMap(entry => [...entry.html.matchAll(/data-primitive="([^"]+)"/gu)].map(([, id]) => id)));
     for (const kind of PRIMITIVE_CATALOG_IDS) {
-      if (!specimens.has(kind)) throw new Error(`组件板缺少 ${kind} 的标本。`);
+      if (!specimens.has(kind)) throw new Error(`Missing board specimen for ${kind}`);
     }
   }
   return { chapters, page };

@@ -1,4 +1,7 @@
+import { copyTabBeside, openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
+import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
+import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
 import { observePageRefresh } from "./fixtures/plugin-frame-browser.js";
 import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import assert from 'node:assert/strict';
@@ -30,10 +33,10 @@ function http(b: Browser) {
 type Child = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 const children = new WeakMap<Browser, Child>();
 const child = (b: Browser) => { const value = children.get(b); assert.ok(value); return value; };
-async function page(b: Browser, t: TestContext) {
+async function page(b: Browser, t: TestContext, width = 390, height = 640) {
   const view = await pluginFrameBrowser(t, b, builtinPluginUuid("feed"));
   children.set(b, view);
-  await b.setViewport(390, 640, false);
+  await b.setViewport(width, height, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   b.setFrameInitScript(`window.t403Reads={total:0,pending:0,holdNext:false,held:false};
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{${observePageRefresh}
@@ -206,7 +209,7 @@ test('RAC-2840: an unrelated Goal write advances cursor with zero host refresh b
   finally { try { await gate.close(); } catch (error) { failures.push(error); } }
   if (!failures.length) {
     // Opening Goals afterward mounts its srcdoc iframe and shows the new Goal in #molis-work-data.
-    await b.evaluate(`document.querySelector('[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]')?.click()`);
+    await b.click(`[data-plugin-strip] [data-work-surface-open="${builtinPluginUuid("goals")}"]`);
     await b.goals.clientReady();
     await b.goals.waitFor(`(()=>{const el=document.querySelector('#molis-work-data');if(!el)return false;const state=JSON.parse(el.textContent||'null');return state&&state.snapshot?.cursor>=${targetCursor}&&state.goals.some(x=>x.goal.goal_id===${JSON.stringify(createdGoalId)});})()`, limits.natural);
     const goalState = await b.goals.evaluate<PublicState>("JSON.parse(document.querySelector('#molis-work-data').textContent)");
@@ -266,8 +269,7 @@ test('91B-0b Feed restores each tab’s filters through frame reuse, split and r
   await b.click(`[data-titlebar-tabs] [data-tab-id="${original}"] .tab-item-trigger`);
   await expectList(left, 'oranges', orange!, 'all');
 
-  await b.click('[data-layout-open]');
-  await b.click('[data-layout-split=right]');
+  await copyTabBeside(b);
   await right.clientReady();
   await right.click('[data-feed-quick=unread]');
   await right.waitFor("t403Reads.pending === 0 && document.querySelector('[data-feed-quick=unread]').getAttribute('aria-pressed') === 'true'");
@@ -300,8 +302,9 @@ test('91B-0b a Goal opened from Feed keeps its work view, an empty copy keeps it
   await b.showGoalStageList();
   await left.click('[data-goal-stage-list] [data-select-goal=CORE]');
   await left.waitFor(work('CORE'));
-  await b.click('[data-layout-open]');
-  await b.click('[data-layout-split=right]');
+  // Open the plugin itself beside CORE so the new view starts without a selected goal.
+  await b.click('[data-titlebar-tabs] .tab-add-button');
+  await b.click(`[data-plus-open="${plugin}"] + .tab-menu-beside`);
   await right.waitFor(board('list'));
   await right.click('[data-board-view-tab=kanban]');
   await right.waitFor(board('kanban'));
@@ -403,12 +406,12 @@ test('T405-17B5-UI-01: a real Feed refresh preserves retained menu focus and nev
     await native(b, 'summary'); await child(b).waitFor('window.__feedMenuTest.snapshot().menuOpen');
     assert.equal((await state()).control, 'summary');
     await refresh(async () => {
-      // At 390×640 the project's mark is still shown at the strip's right end (<960px, POLISH-05 as rewritten, POLISH-71) and keeps focus on press.
-      await b.click('.navigator-project-selector');
-      assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===document.querySelector('.navigator-project-selector')"), true);
+      await b.click('[data-bar-menu=projects]');
+      assert.equal(await b.evaluate("document.hasFocus() && document.querySelector('[data-project-panel]').contains(document.activeElement)"), true);
+      await b.evaluate("window.projectFocus = document.activeElement");
       assert.equal((await state()).documentFocused, false, 'The user moved focus out of the pending Feed document');
     });
-    assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===document.querySelector('.navigator-project-selector')"), true, 'The resolved read must not steal focus from the owner');
+    assert.equal(await b.evaluate("document.hasFocus()&&document.activeElement===window.projectFocus"), true, 'The resolved read must not steal focus from the owner');
     assert.equal((await state()).documentFocused, false); assert.equal((await snapshot(b)).menuOpen, true);
   } catch (error) { failures.push(error); try { await shot(b, 'focus-refresh-failed'); } catch (captureError) { failures.push(captureError); } }
   finally { try { await stopPage(b); } catch (error) { failures.push(error); } }
@@ -427,24 +430,21 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
     const row = feedDatabaseOf(b.store.db, projectId).prepare('SELECT status, config_json FROM feed_sources WHERE source_id = ?').get(id) as { status: string; config_json: string } | undefined;
     return row && { status: row.status, decision: (JSON.parse(row.config_json) as { _molis_work_lifecycle?: { history_decision?: string } })._molis_work_lifecycle?.history_decision ?? null };
   };
-  const directory = await pluginFrameBrowser(t, b, `${builtinPluginUuid("feed")}:source-directory`), preview = await pluginFrameBrowser(t, b, 'sources');
+  const feed = await pluginFrameBrowser(t, b, builtinPluginUuid("feed")), preview = await pluginFrameBrowser(t, b, "sources");
+  b.setFrameInitScript(`window.molisWorkbenchPluginFactories = new Proxy({}, {
+    set(target, key, factory) {
+      target[key] = host => { window.feedHost = host; return factory(host); };
+      return true;
+    }
+  });`);
   await b.setViewport(1440, 960, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=${builtinPluginUuid("feed")}` }, b.sessionId));
   await b.waitFor(`document.body.dataset.desktopSurface==='${builtinPluginUuid("feed")}' && document.querySelector('[data-work-surface="${builtinPluginUuid("feed")}"]')?.dataset.uiClientState==='ready'`);
-  // Feed's product entry opens its main surface; its separately declared source directory is shown in the real Host slot.
-  await b.evaluate(`(() => {
-    const workspace=document.querySelector('[data-workspace]');
-    workspace.classList.remove('is-plugin-directory-empty','is-directory-collapsed');
-    workspace.style.setProperty('--tree-width','240px');
-    document.querySelector('#shell-directory-pane').dataset.desktopDirectory='sources';
-    for(const section of document.querySelectorAll('[data-plugin-section]'))section.hidden=section.dataset.pluginSection!=='${builtinPluginUuid("feed")}';
-    for(const panel of document.querySelectorAll('[data-directory-panel]'))panel.hidden=panel.dataset.directoryPanel!=='sources';
-  })()`);
   const detail = (id: string) => `[data-source-detail="${id}"]`;
   const open = async (id: string) => {
-    await directory.waitFor(`document.querySelector('[data-source-entry-id="${id}"]')?.getClientRects().length>0`);
-    await directory.click(`[data-source-entry-id="${id}"]`);
+    // Open the source's own page through Feed's SDK port, the same target as a source result.
+    await feed.evaluate(`feedHost.openView({ surface: "source-workbench", id: ${JSON.stringify(id)} })`);
     await preview.waitFor(`document.querySelector('${detail(id)}')?.hidden===false`);
     await preview.click(`${detail(id)} .source-runtime-actions summary`);
     await preview.waitFor(`document.querySelector('${detail(id)} [data-source-delete=delete_local_history]')?.getClientRects().length>0`);
@@ -476,4 +476,60 @@ test('#2475 M2 C-08 a source page asks before deleting local history, a cancel d
   // The DELETE is in flight once the question closes; wait for Feed's own record rather than for a fixed time.
   for (const deadline = Date.now() + limits.commit; lifecycle(dropped.source_id)?.decision === null && Date.now() < deadline;) await new Promise(resolve => setTimeout(resolve, 50));
   assert.deepEqual(lifecycle(dropped.source_id), { status: 'disconnected', decision: 'delete_local_history' }, 'the confirmed question deletes with the local history');
+});
+
+test("Global search opens the selected source in its owner's declared record view", { timeout: 90_000 }, async t => {
+  const b = await browser(t), plugin = builtinPluginUuid("feed"), projectId = b.projectId!;
+  const service = createLocalFeedSourceService(b.store.db, projectId);
+  const create = async (name: string) => {
+    const { source } = await service.register({ kind: "web_query", query: name, name });
+    const { item } = service.feed.ingestItem({ source, externalId: name, title: "Article", summary: name, body: name,
+      occurredAt: new Date().toISOString(), attention: false });
+    return { name, source: source.source_id, item: item.item_id };
+  };
+  const first = await create("AlmanacOrion"), other = await create("IndigoShore");
+  // Fixtures wrote directly to the provider. Rebuild the index through the running project before opening the palette.
+  const host = b.localHost;
+  assert.ok(host);
+  const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  await host.actionClient(reference).invoke(await host.localPersonContext(reference), searchActions.rebuild, { scope: "project" });
+  await page(b, t, 1440, 900);
+  const view = child(b);
+  const expectSource = async (row: typeof first, previous: typeof first) => {
+    // The menu changes before the reply with the new list arrives.
+    await view.waitFor(`document.querySelector('[data-feed-task-toggle="${row.source}"]')?.getAttribute('aria-current') === 'page'
+      && document.querySelector('[data-feed-entry-id][data-feed-item-id="${row.item}"]')?.checkVisibility()
+      && !document.querySelector('[data-feed-item-id="${previous.item}"]')?.checkVisibility()`, 15_000);
+    assert.deepEqual(await view.evaluate(`[...document.querySelectorAll('[data-feed-entry-id]')]
+      .filter(entry => entry.checkVisibility()).map(entry => entry.dataset.feedItemId)`), [row.item]);
+  };
+  await view.click("[data-feed-rail-toggle]");
+  await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${other.source}"]`);
+  await expectSource(other, first);
+  const search = async (row: typeof first) => {
+    await b.evaluate(openGlobalSearch);
+    await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
+    await b.command("Input.insertText", { text: row.name }, b.sessionId);
+    const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${row.source}"]`;
+    await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
+    await b.click(hit);
+  };
+  await search(first);
+  await expectSource(first, other);
+  assert.equal(await b.evaluate("document.body.dataset.desktopSurface"), plugin);
+
+  // The live page refuses one request, then leaves the next in flight until its tab is closed.
+  const notice = `[...document.querySelectorAll('.mw-toast.is-visible')].some(node =>
+    node.checkVisibility() && node.innerText.includes(window.t.text('workbench.global-search.record-not-shown')))`;
+  await view.evaluate(`t403Reads.host.onOpenRecord(() => false); true`);
+  await search(other);
+  await b.waitFor(notice);
+  await b.waitFor(`!(${notice})`);
+  await view.evaluate(`t403Reads.host.onOpenRecord(request => new Promise(() => { window.waitingFor = request.id; })); true`);
+  await search(other);
+  await view.waitFor("window.waitingFor === " + JSON.stringify(other.source));
+  const tab = `[data-tab-kind="plugin"][data-plugin="${plugin}"]`;
+  await b.click(tab + " [data-tab-close]");
+  await b.waitFor(`!document.querySelector('${tab}') && !document.querySelector('[data-work-surface="${plugin}"] iframe[data-plugin-frame]')`);
+  assert.equal(await b.evaluate(notice), false);
 });

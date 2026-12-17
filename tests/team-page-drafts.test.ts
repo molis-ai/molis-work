@@ -20,7 +20,7 @@ test('T2 page drafts CAS within the authorized installation, recover only author
   assert.deepEqual(teamPageDraft(home,owner,{key,expected:null,value:'clobber'}),{swapped:false});
   assert.deepEqual(teamPageDraft(home,owner,{key}),{value});
   assert.deepEqual(teamPageDraft(home,{...owner,install_id:'other'},{key}),{value:null});
-  assert.throws(()=>teamPageDraft(home,{...owner,actor_id:'agent'},{key}),/当前团队页面/);
+  assert.throws(()=>teamPageDraft(home,{...owner,actor_id:'agent'},{key}),{code:'actions.forbidden',text_key:'common.error.forbidden'});
   teamPageDraft(home,owner,{key:'opaque',value:JSON.stringify({fromTeam:'no data copied'})});
   teamPageDraft(home,owner,{key:'raw',value:'new original',typedBase:'original'});
   const recovery=()=>readSqliteStore(homeSqlitePath(home,'home'), db=>recoverPageDrafts(db).map(draft=>draft.text).sort());

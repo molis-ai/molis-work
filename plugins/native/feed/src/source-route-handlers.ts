@@ -19,25 +19,25 @@ export function createFeedSourceRouteHandlers(options: FeedRouteHandlerPorts): R
       return { status: result.registered ? 201 : 200, body: result };
     },
     "feed.sources.update": async ({ params, request }) => {
-      const result = await options.actions.invoke(feedSourceActions.update, { source_id: requireParam(params.source_id, "Feed 来源不存在"),
+      const result = await options.actions.invoke(feedSourceActions.update, { source_id: requireParam(params.source_id, "source_id"),
         ...Object.fromEntries(["name", "description", "scope", "values"].flatMap(key => request.body[key] !== undefined ? [[key, request.body[key]]] : [])) });
       return { status: 200, body: result };
     },
     "feed.sources.delete": async ({ params, request }) => {
       const historyDecision = request.body.history_decision;
-      if (historyDecision !== "retain_history" && historyDecision !== "delete_local_history") throw feedErrors.request_invalid("删除来源前必须选择保留或删除本地历史");
-      const result = await options.actions.invoke(feedSourceActions.delete, { source_id: requireParam(params.source_id, "Feed 来源不存在"), history_decision: historyDecision });
+      if (historyDecision !== "retain_history" && historyDecision !== "delete_local_history") throw feedErrors.request_invalid("Source deletion needs a history decision", { key: "feed.ui.choose-what-do-local-history-either-option-stops" });
+      const result = await options.actions.invoke(feedSourceActions.delete, { source_id: requireParam(params.source_id, "source_id"), history_decision: historyDecision });
       return { status: 200, body: result };
     },
     "feed.sources.schedule": async ({ params, request }) => {
-      const input: Record<string, unknown> = { ...request.body, source_id: requireParam(params.source_id, "Feed 来源不存在") };
+      const input: Record<string, unknown> = { ...request.body, source_id: requireParam(params.source_id, "source_id") };
       const result = await options.actions.invoke(feedSourceActions.schedule, input);
       return { status: 200, body: result };
     },
     "feed.sources.action": async ({ params, request }) => {
-      const sourceId = requireParam(params.source_id, "Feed 来源不存在");
+      const sourceId = requireParam(params.source_id, "source_id");
       const action = params.action ?? "";
-      if (!SOURCE_ACTIONS.has(action)) throw feedErrors.request_invalid("来源动作不存在");
+      if (!SOURCE_ACTIONS.has(action)) throw feedErrors.request_invalid("Unknown Feed source action", { key: "common.error.invalid" });
       const result = action === "pause" || action === "resume" ? await options.actions.invoke(feedSourceActions.enabled, { source_id: sourceId, enabled: action === "resume" })
         : action === "disconnect" ? await options.actions.invoke(feedSourceActions.disconnect, { source_id: sourceId })
         : await options.actions.invoke(feedSourceActions.sync, { source_id: sourceId,

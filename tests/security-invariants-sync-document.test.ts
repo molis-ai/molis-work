@@ -27,7 +27,7 @@ function fixture(storage?: SyncDocumentStorage) {
     observe: data => new Map(data.items.map(row => [row.id, createHash('sha256').update(row.body).digest('hex')])),
     read(data, key) { if (bad) throw new SyntaxError('PRIVATE_DOCUMENT_SENTINEL'); if(unavailable&&key==='one')throw errors.unavailable('PRIVATE_ORIGINAL_PATH'); return data.items.find(row => row.id === key)?.body ?? null; },
     apply(data, key, value) {
-      if (missing) throw errors.waiting('missing', { sync_waiting: true });
+      if (missing) throw errors.waiting('missing', undefined, { sync_waiting: true });
       if (value !== null && typeof value !== 'string') { data.items.length = 0; throw errors.invalid('PRIVATE_DOCUMENT_SENTINEL'); }
       data.items = data.items.filter(row => row.id !== key);
       if (typeof value === 'string') data.items.push({ id: key, body: value });

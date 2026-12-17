@@ -148,7 +148,7 @@ async function format(client: LspClient, uri: string, languageId: string, input:
     if (text === input.after) return { text, fact: { state: "unchanged", source: name } };
     return { text, fact: { state: "formatted", source: name, lines: changedLineCount(input.after, text), as_written: input.after } };
   } catch (error) {
-    return { text: input.after, fact: { state: "failed", source: name, reason: reasonOf(error, "the formatter failed") } };
+    return { text: input.after, fact: { state: "failed", source: name, reason: toolReport(error) } };
   }
 }
 
@@ -242,9 +242,8 @@ export function applyEdits(text: string, edits: readonly TextEditLike[]): string
   return result;
 }
 
-/** Why a write was not checked: the cause thrown with the failure (`CheckCauseError`), and its words for the person. */
+/** The review renders the cause. The optional source detail comes from the tool, never from an exception message. */
+const toolReport = (error: unknown) => error instanceof CheckCauseError ? error.report : "";
 interface Unchecked { readonly cause: AgentWriteCheckCause; readonly reason: string }
-/** The failure as it was thrown, or `fallback` when what was thrown says nothing. */
 const unchecked = (error: unknown, fallback: Unchecked): Unchecked =>
-  error instanceof Error && error.message ? { cause: checkCauseOf(error), reason: reasonOf(error, fallback.reason) } : fallback;
-const reasonOf = (error: unknown, fallback: string) => error instanceof Error && error.message ? error.message.slice(0, 300) : fallback;
+  error instanceof Error ? { cause: checkCauseOf(error), reason: toolReport(error) } : fallback;

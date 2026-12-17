@@ -7,14 +7,14 @@ import type { ComputerActivity } from "@molis-ai/molis-work-contracts/services/c
 import { defaultSelfPids, isSelfProcess, tierOf, type AppTierVerdict } from "./app-tiers.js";
 import { isUnnamedContainer, modelImageReason, nodeIsClickable, pointerFromNode, secureField } from "./computer-act.js";
 import { isDesktopRiskWithdrawalError, preAssessDesktopAction, type DesktopActionRiskAssessor } from "./computer-action-risk.js";
-import { isHelperFailure, isRefused, refused } from "./computer-errors.js";
+import { computerErrors, isHelperFailure, isRefused, refused } from "./computer-errors.js";
 import { injectDesktopAction } from "./computer-inject.js";
 import { refuseCapture, refuseDespiteWindowText, refuseLanding, refuseSelfApproval, type LandingProbe } from "./computer-policy.js";
 import { StepProgress, treeHash } from "./computer-progress.js";
 import { ocrText } from "./computer-ocr.js";
 import { windowMenuHint } from "./computer-windows.js";
 import { modelPicture } from "./computer-zoom.js";
-import type { ComputerRecords } from "./computer-records.js";
+import { computerStepFailure, type ComputerRecords } from "./computer-records.js";
 import type { HelperConnection } from "./helper-connection.js";
 
 /** Moves of the person's mouse this recent make the next action wait for the mouse to settle. */
@@ -39,7 +39,7 @@ const noViewReceipt = () => ({ tree: JSON.stringify({ action: "completed", obser
 
 /** A refusal is written on the round's record before it leaves the driver, so the words survive Prologue's refusal code. */
 function rememberRefusal(ctx: DeskContext, app: { bundle_id: string; name: string } | null, error: Error): never {
-  if (isRefused(error)) ctx.recordStep({ kind: "refused", app, summary: error.message });
+  if (isRefused(error)) ctx.recordStep({ kind: "refused", app, summary: "", failure: computerStepFailure(error) });
   throw error;
 }
 
@@ -143,7 +143,7 @@ export class ComputerDriver {
     const retired = new WeakSet<HostSurfaceContext>();
     const roundFor = (context: HostSurfaceContext) => {
       requireSynchronous(context.assertCurrent());
-      if (closed || retired.has(context)) throw refused("driver-unavailable", "原轮次的电脑已释放");
+      if (closed || retired.has(context)) throw refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" });
       let round = rounds.get(context);
       if (!round) rounds.set(context, round = { state: { observedAt: null, progress: new StepProgress() }, live: true });
       return round;
@@ -153,7 +153,7 @@ export class ComputerDriver {
       const round = roundFor(context);
       // Dispatch evidence belongs to this call, not to another concurrent read or effect in the same round.
       const bound = scopedDeskContext(this.ctx, context, () => {
-        if (closed || rounds.get(context) !== round || !round.live) throw refused("driver-unavailable", "原轮次的电脑已释放");
+        if (closed || rounds.get(context) !== round || !round.live) throw refused("driver-unavailable", "Computer lease released", { key: "workbench.computer.error.release" });
         requireSynchronous(assertOriginal?.());
       });
       await context.beforeEffect(); bound.assertCurrent();
@@ -165,7 +165,7 @@ export class ComputerDriver {
       }
       catch (error) {
         if (afterCompleted && bound.acknowledged()) return afterCompleted();
-        if (bound.dispatches() > 0) throw Object.assign(refused(isRefused(error) ? error.refusal : "driver-unavailable", "无法确认原桌面操作是否完整完成，请核对原应用。", true), { cause: error });
+        if (bound.dispatches() > 0) throw Object.assign(refused(isRefused(error) ? error.refusal : "driver-unavailable", "Desktop action outcome unknown", { key: "workbench.computer.error.check-result" }, true), { cause: error });
         throw error;
       }
     };
@@ -211,10 +211,10 @@ export class ComputerDriver {
   private async appState(assertCurrent?: () => void): Promise<AppState> {
     requireSynchronous(assertCurrent?.());
     const target = this.ctx.target();
-    if (!target) throw new Error("还没有选定要操作的应用");
+    if (!target) throw computerErrors.invalid("No application selected", { key: "workbench.computer.error.choose-app" });
     const state = await this.ctx.helper.call<AppState>("app.state", { pid: target.pid, self_pids: this.selfPids() }, undefined, assertCurrent);
     requireSynchronous(assertCurrent?.());
-    if (state.pid !== target.pid || state.bundle_id !== target.bundle_id) throw refused("outside-target", "原应用进程已变化，请重新选择应用后观察");
+    if (state.pid !== target.pid || state.bundle_id !== target.bundle_id) throw refused("outside-target", "Target application changed", { key: "workbench.computer.error.app-changed" });
     return state;
   }
 
@@ -238,11 +238,11 @@ export class ComputerDriver {
     const target = this.ctx.target();
     if (!original && !target) return null;
     if (!original || !target || original.pid !== target.pid || original.bundle_id !== target.bundle_id) {
-      throw refused("outside-target", "原应用已变化，请重新观察");
+      throw refused("outside-target", "Target application changed", { key: "workbench.computer.error.app-changed" });
     }
     const state = await this.appState();
     const current = computerWindowTarget(state.target);
-    if (JSON.stringify(original) !== JSON.stringify(current)) throw refused("outside-target", "原应用窗口或焦点已变化，请重新观察");
+    if (JSON.stringify(original) !== JSON.stringify(current)) throw refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
     this.useWindow?.(original);
     return state;
   }
@@ -258,7 +258,7 @@ export class ComputerDriver {
       ...(action ? { action } : {}),
       userForbidden: this.ctx.settings.forbiddenIds(),
     });
-    if (why) throw refused("outside-target", why);
+    if (why) throw why;
   }
 
   private async screenshot(state: AppState, assertCurrent?: () => void): Promise<Buffer> {
@@ -268,7 +268,7 @@ export class ComputerDriver {
       .catch(error => { requireSynchronous(assertCurrent?.()); throw windowChanged(error) ? error : this.translate(error); });
     requireSynchronous(assertCurrent?.());
     const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked, selfPids: this.selfPids() });
-    if (why) throw refused("outside-target", why);
+    if (why) throw why;
     const png = Buffer.from(shot.png, "base64");
     this.ctx.emitFrame(png);
     return png;
@@ -295,13 +295,13 @@ export class ComputerDriver {
     const target = this.ctx.target();
     if (!target) {
       this.progress.reset();
-      if (kind === "screenshot") throw new Error("还没有选定应用：先用 surface-act 的 app 动作打开或切到一个应用");
+      if (kind === "screenshot") throw computerErrors.invalid("No application selected", { key: "workbench.computer.error.choose-app" });
       const running = await this.ctx.helper.call<{ apps: { bundle_id: string; name: string }[] }>("apps.running");
       return new TextEncoder().encode(renderApps(running.apps, this.ctx.settings.forbiddenIds()));
     }
-    if (!state) throw refused("outside-target", "原应用窗口已变化");
+    if (!state) throw refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
     try { this.forbidCheck(state); } catch (error) { rememberRefusal(this.ctx, this.appRef(), this.translate(error)); }
-    if (!state.window || !state.target) throw new Error(`「${target.name}」现在没有打开的窗口`);
+    if (!state.window || !state.target) throw computerErrors.invalid("Application has no open window", { key: "workbench.computer.error.no-window", args: { app: target.name } });
     this.ctx.mark(`正在查看「${target.name}」`, null);
     if (kind === "screenshot") {
       const png = await this.screenshot(state).catch(error => rememberRefusal(this.ctx, this.appRef(), this.translate(error)));
@@ -315,7 +315,7 @@ export class ComputerDriver {
         width: state.window.frame[2], height: state.window.frame[3] }, windows: (state.windows ?? []).map(one => ({ title: one.title, focused: one.focused,
           minimized: one.minimized, at: [Number(one.frame[0]) - x, Number(one.frame[1]) - y], size: [one.frame[2], one.frame[3]] })) }));
     }
-    if (kind === "dom") throw new Error("桌面应用没有 DOM：请用 accessibility-tree 观察");
+    if (kind === "dom") throw computerErrors.invalid("DOM observation is unsupported for desktop apps", { key: "common.error.invalid" });
     const tree = await this.ctx.helper.call<Tree>("observe.tree", { pid: target.pid, max_nodes: 600, self_pids: this.selfPids() });
     const rendered = renderTree(state, tree);
     const base = rendered.text;
@@ -340,7 +340,7 @@ export class ComputerDriver {
   /** Waits for the person's mouse to settle before the Assistant moves it; refuses when it does not. */
   private async settled(): Promise<void> {
     for (let waited = 0; this.ctx.pendingPersonMove(); waited += 100) {
-      if (waited >= 2_000) { this.ctx.pauseForPerson(); throw refused("person-present", "用户正在用鼠标，助理暂停；等用户交还后先重新观察。"); }
+      if (waited >= 2_000) { this.ctx.pauseForPerson(); throw refused("person-present", "Paused for user input", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" }); }
       await new Promise(resolve => setTimeout(resolve, 100));
     }
   }
@@ -351,11 +351,11 @@ export class ComputerDriver {
     if (action.what === "app") {
       return this.receipt(await this.switchApp(action.app), action);
     }
-    if (action.what === "navigate") throw new Error("桌面应用没有网址可打开；网页上的事用侧栏浏览器");
+    if (action.what === "navigate") throw computerErrors.invalid("Desktop navigation is unsupported", { key: "workbench.computer.error.use-browser" });
     const target = this.ctx.target();
-    if (!target || !state) throw new Error("还没有选定应用：先用 app 动作打开或切到一个应用");
-    try { this.forbidCheck(state, action.what); } catch (error) { const translated = this.translate(error); this.ctx.recordStep({ kind: "refused", app: this.appRef(), summary: translated.message }); throw translated; }
-    if (!state.window || !state.target) throw new Error(`「${target.name}」现在没有打开的窗口`);
+    if (!target || !state) throw computerErrors.invalid("No application selected", { key: "workbench.computer.error.choose-app" });
+    try { this.forbidCheck(state, action.what); } catch (error) { const translated = this.translate(error); this.ctx.recordStep({ kind: "refused", app: this.appRef(), summary: "", failure: computerStepFailure(translated) }); throw translated; }
+    if (!state.window || !state.target) throw computerErrors.invalid("Application has no open window", { key: "workbench.computer.error.no-window", args: { app: target.name } });
     const originalWindow = computerWindowTarget(state.target);
     const [ox, oy] = state.window.frame;
     const at = (x: number, y: number): [number, number] => [ox + x, oy + y];
@@ -373,7 +373,7 @@ export class ComputerDriver {
       const translated = this.translate(error);
       if (isHelperFailure(error) && error.code === "window.changed" && error.partial === false) throw translated;
       this.ctx.recordStep({ kind: isRefused(translated) ? "refused" : "failed", app: this.appRef(),
-        summary: `${this.ctx.activity()?.summary ?? action.what}：${translated.message}`,
+        summary: this.ctx.activity()?.summary ?? "", failure: computerStepFailure(translated),
         ...(this.ctx.activity()?.point ? { point: this.ctx.activity()!.point! } : {}) });
       throw translated;
     }
@@ -428,19 +428,19 @@ export class ComputerDriver {
     const installed = await this.ctx.helper.call<{ apps: { bundle_id: string; name: string }[] }>("apps.installed");
     const running = await this.ctx.helper.call<{ apps: { bundle_id: string; name: string }[] }>("apps.running");
     const known = running.apps.find(app => app.bundle_id === bundleId) ?? installed.apps.find(app => app.bundle_id === bundleId);
-    if (!known) throw new Error(`这台电脑上没有应用「${bundleId}」：先观察一次，看正在运行的应用列表`);
+    if (!known) throw computerErrors.not_found("Requested application not found", { key: "workbench.computer.error.app-missing" });
     const verdict = tierOf(known, this.ctx.settings.forbiddenIds());
     const blocked = refuseSelfApproval(known, "", this.ctx.settings.forbiddenIds());
-    if (blocked) rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, refused("outside-target", blocked));
+    if (blocked) rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, blocked);
     await this.settled();
     this.ctx.mark(`打开或切到「${known.name}」`, null);
     let state: AppState;
     try { state = await this.ctx.helper.call<AppState>("app.open", { bundle_id: bundleId, self_pids: this.selfPids() }, 30_000); }
     catch (error) { throw this.translate(error); }
     // Prologue judged the switch by exactly this identity: an app that answers to another one is not the app approved.
-    if (state.bundle_id !== bundleId) throw refused("outside-target", `打开的应用是「${state.bundle_id}」，不是要求的「${bundleId}」`);
+    if (state.bundle_id !== bundleId) throw refused("outside-target", "Target application changed", { key: "workbench.computer.error.app-changed" });
     if (isSelfProcess(state.pid, this.selfPids())) {
-      rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, refused("outside-target", "禁区：Molis Work 自己的进程窗口：助理不能操作自己的确认卡"));
+      rememberRefusal(this.ctx, { bundle_id: known.bundle_id, name: known.name }, refused("outside-target", "Self approval blocked", { key: "workbench.computer.error.self" }));
     }
     this.ctx.setTarget(state.window && state.target ? { bundle_id: bundleId, name: state.name || known.name, pid: state.pid, verdict } : null);
     this.ctx.changed();
@@ -452,19 +452,19 @@ export class ComputerDriver {
   private async landsOnTarget(point: [number, number], windowId: number): Promise<void> {
     const probe = await this.ctx.helper.call<LandingProbe>("probe.point", { point, self_pids: this.selfPids() });
     const why = refuseLanding(probe, this.ctx.target()?.pid ?? -1, this.selfPids());
-    if (why || probe.window?.id !== windowId) throw refused("outside-target", why ?? "落点不在原应用窗口");
+    if (why || probe.window?.id !== windowId) throw why ?? refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
   }
 
   private async pointerTarget(x: number, y: number, state: AppState | null, requireUncovered = true): Promise<{ label: string; role?: string; fingerprint: string; truncated: boolean }> {
     const target = this.ctx.target();
-    if (!target || !state?.window || !state.target) throw refused("outside-target", "无法核对原点击位置");
+    if (!target || !state?.window || !state.target) throw refused("outside-target", "Cannot verify pointer target", { key: "workbench.computer.error.landing" });
     const probe = await this.ctx.helper.call<LandingProbe & { element?: { name?: string; role?: string; fingerprint?: string; name_truncated?: boolean } }>(
       "probe.point", { point: [state.window.frame[0] + x, state.window.frame[1] + y], self_pids: this.selfPids() });
     const selfPids = this.selfPids();
     const why = refuseLanding(probe, target.pid, selfPids);
     if (why || probe.window?.id !== state.target.window_id) {
       if (requireUncovered || isSelfProcess(probe.window?.pid, selfPids) || isSelfProcess(probe.element?.pid, selfPids)) {
-        throw refused("outside-target", why ?? "原坐标不再落在原应用窗口");
+        throw why ?? refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" });
       }
       return { label: "", fingerprint: "", truncated: true };
     }
@@ -475,9 +475,9 @@ export class ComputerDriver {
 
   private async focusedField(): Promise<{ label: string; sensitive: boolean }> {
     const target = this.ctx.target();
-    if (!target) throw refused("outside-target", "还没有选定输入目标");
+    if (!target) throw refused("outside-target", "Missing input target", { key: "workbench.computer.error.choose-app" });
     const field = await this.ctx.helper.call<{ name: string; secure: boolean }>("focused.field", { pid: target.pid, self_pids: this.selfPids() });
-    if (typeof field.name !== "string" || typeof field.secure !== "boolean") throw refused("driver-unavailable", "无法核对原输入框");
+    if (typeof field.name !== "string" || typeof field.secure !== "boolean") throw refused("driver-unavailable", "Cannot verify focused field", { key: "workbench.computer.error.field" });
     return { label: field.name, sensitive: field.secure };
   }
 
@@ -523,7 +523,7 @@ export class ComputerDriver {
     if (action.what === "text") {
       try {
         const field = await this.focusedField();
-        if (field.sensitive) throw refused("outside-target", "焦点在密码类输入框里：助理不替用户输入密码，请用户自己完成");
+        if (field.sensitive) throw refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" });
         focusedFieldLabel = field.label || undefined;
       } catch (error) {
         if (isDesktopRiskWithdrawalError(error)) throw error;
@@ -557,16 +557,19 @@ export class ComputerDriver {
         case "person.present":
           this.ctx.pauseForPerson();
           // Some of the step's events may have landed already: Prologue settles it as needing reconciliation, never replays it.
-          return refused("person-present", "用户动了鼠标或键盘，助理暂停；等用户交还后先重新观察。", error.partial !== false);
-        case "window.changed": case "file.delivery_unavailable": return refused("outside-target", error.message, error.partial === true);
-        case "landing.covered": return refused("outside-target", `${error.message}；不点，先重新观察。`, error.partial);
-        case "capture.password": case "field.password": case "field.none": return refused("outside-target", error.message, error.partial);
-        case "presence.unavailable": return refused("screen-locked", error.message, error.partial);
+          return refused("person-present", "Paused for user input", { key: "workbench.side-panel-computer.while-have-paused-taken-over-step-will-not" }, error.partial !== false);
+        case "window.changed": return refused("outside-target", "Target window changed", { key: "workbench.computer.error.window-changed" }, error.partial === true);
+        case "file.delivery_unavailable": return refused("outside-target", "File delivery unavailable", { key: "workbench.desktop-shelf.file-read-failed" }, error.partial === true);
+        case "landing.covered": return refused("outside-target", "Pointer target covered", { key: "workbench.computer.error.landing" }, error.partial);
+        case "capture.password": return refused("outside-target", "Unmasked password field in capture", { key: "workbench.computer.error.capture-password" }, error.partial);
+        case "field.password": return refused("outside-target", "Password field focused", { key: "workbench.computer.error.password" }, error.partial);
+        case "field.none": return refused("outside-target", "No focused field", { key: "workbench.computer.error.field" }, error.partial);
+        case "presence.unavailable": return refused("screen-locked", "User presence unavailable", { key: "workbench.computer.error.locked" }, error.partial);
         case "permission.input_monitoring": case "monitor.unavailable": case "helper.closed":
         case "permission.accessibility": case "permission.screen_recording": case "helper.crashed": case "computer.crashed": case "helper.timeout": case "computer.timeout":
         case "helper.unsupported": case "computer.unsupported": case "helper.missing": case "computer.missing": case "helper.start_failed": case "computer.start_failed": case "helper.restarting_too_often": case "computer.restarting_too_often":
-          return refused("driver-unavailable", error.message, error.partial);
-        default: return new Error(error.message);
+          return refused("driver-unavailable", "Computer helper unavailable", { key: error.text_key ?? "common.error.unavailable", args: error.text_args }, error.partial);
+        default: return error;
       }
     }
     return error instanceof Error ? error : new Error(String(error));

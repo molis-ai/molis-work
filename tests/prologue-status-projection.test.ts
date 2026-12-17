@@ -124,7 +124,7 @@ test("status reads only the latest projection and keeps full history available o
     const detail = await adapter.readSession(ref);
     assert.equal(detail.runs.length, 100); assert.equal(restores, 1);
     assert.equal((await adapter.read(runs[0]!.ref)).turns.find(turn => turn.kind === "assistant")?.text, "保存的正文 0");
-    await assert.rejects(adapter.control(runs[0]!.ref, { kind: "resume" }), /历史执行没有活动控制句柄/);
+    await assert.rejects(adapter.control(runs[0]!.ref, { kind: "resume" }), { code: "agent.capability_unavailable", text_key: "workbench.prologue.error.history-read-only" });
   } finally { await adapter.close(); }
 });
 
@@ -265,7 +265,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
     detach();
     await assert.rejects(restoreAdapter.start({ ...owner, session: restoredSession, directory, task: "Retry", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } }), /start rejected/);
-    assert.throws(() => restoreAdapter.observe(savedRun.ref, () => {}), /找不到这次执行/);
+    assert.throws(() => restoreAdapter.observe(savedRun.ref, () => {}), { code: "agent.run_unknown", text_key: "workbench.prologue.error.run-missing" });
     const reloaded = await restoreAdapter.readSession(restoredSession);
     assert.equal(restores, 2);
     assert.equal(reloaded.runs.length, 1);

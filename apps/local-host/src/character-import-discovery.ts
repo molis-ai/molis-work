@@ -16,7 +16,7 @@ const sharedCommand = (name: string): boolean =>
 
 /** The browser submits only a candidate id. Captured file contents never come from a browser request. */
 export function createCharacterDiscovery(options: CharacterDiscoveryOptions) {
-  const home = confirmedDirectory(options.userHome, "用户目录"), env = options.env ?? process.env;
+  const home = confirmedDirectory(options.userHome, "home"), env = options.env ?? process.env;
   const captures = new Map<string, CharacterImportSnapshot>(), captureSizes = new Map<string, number>();
   let capturedBytes = 0;
   const executable = (runtime: CharacterImportRuntimeId): string | null => {
@@ -50,7 +50,7 @@ export function createCharacterDiscovery(options: CharacterDiscoveryOptions) {
   };
   return {
     executable(runtime: CharacterImportRuntimeId): string | null {
-      if (!CHARACTER_IMPORT_RUNTIMES.includes(runtime)) throw characterErrors.invalid("不支持的外部 AI 工具来源");
+      if (!CHARACTER_IMPORT_RUNTIMES.includes(runtime)) throw characterErrors.invalid("Unsupported external tool", { key: "workbench.characters.error.tool-unsupported" });
       return executable(runtime);
     },
     get(candidateId: string): CharacterImportSnapshot | null {

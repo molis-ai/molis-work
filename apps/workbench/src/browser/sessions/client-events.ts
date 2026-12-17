@@ -1,6 +1,7 @@
+import { toastFailure } from "../failure-toast.js";
 import type { ProjectSelection } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { ExternalSessionAttributionInput, ExternalSessionRow, ExternalSessionSource } from "@molis-ai/molis-work-contracts/services/sessions";
-import { copyPlainText, sessionsApi } from "./api.js";
+import { sessionsApi } from "./api.js";
 import { populateAttributionDialog, type DetailViewState } from "./detail-view.js";
 import { nextRovingTab } from "./poll.js";
 
@@ -60,7 +61,7 @@ function runAttributionAction(
   guards.busyAttr.add(row.session_key);
   if (button) button.disabled = true;
   void act.applyAttribution(row, decision)
-    .catch((err) => act.toast((err as Error)?.message || uiText.text("workbench.sessions.read-failed"), true))
+    .catch((err) => toastFailure(err, uiText.text("workbench.sessions.read-failed")))
     .finally(() => {
       guards.busyAttr.delete(row.session_key);
       if (button) button.disabled = false;
@@ -90,7 +91,7 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
       act.kickPoller();
       return act.loadList();
     })
-      .catch((err) => act.toast((err as Error)?.message || uiText.text("workbench.sessions.read-failed"), true))
+      .catch((err) => toastFailure(err, uiText.text("workbench.sessions.read-failed")))
       .finally(() => {
         guards.refreshing = false;
         refreshBtn.disabled = false;
@@ -122,9 +123,7 @@ function handleSurfaceClick(ctx: SessionsSurfaceMutable, act: SessionsClientActi
 function handleDetailClick(ctx: SessionsSurfaceMutable, act: SessionsClientActions, guards: EventGuards, target: HTMLElement): void {
   const copyResume = target.closest<HTMLElement>("[data-detail-copy-resume]");
   if (copyResume?.dataset.detailCopyResume) {
-    void copyPlainText(copyResume.dataset.detailCopyResume).then((ok) => {
-      if (ok) act.toast(uiText.text("workbench.sessions.copied-command"));
-    });
+    void window.molisCopy!(copyResume, copyResume.dataset.detailCopyResume, { done: uiText.text("workbench.sessions.copied-command") });
     return;
   }
   const detail = ctx.detail;
@@ -208,7 +207,7 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
     if (submitBtn) submitBtn.disabled = true;
     void act.applyAttribution(detail.row, decision).then(() => ctx.attrDialog.close()).catch((err: Error) => {
       const errEl = ctx.attrDialog.querySelector<HTMLElement>("[data-sessions-attr-error]");
-      if (errEl) { errEl.hidden = false; errEl.textContent = err.message; }
+      if (errEl) { errEl.hidden = false; molisWorkRequest.show(errEl, err, uiText.text("common.request-client.can-t-do-that-right-now-try-again")); }
     }).finally(() => {
       guards.busyAttr.delete(detail.row.session_key);
       if (submitBtn) submitBtn.disabled = false;
@@ -217,12 +216,12 @@ export function bindSessionsClientEvents(ctx: SessionsSurfaceMutable, act: Sessi
 
   ctx.root.addEventListener("molis-work:view-refresh", () => { void act.loadList(); });
   ctx.root.addEventListener("molis-work:select-item", (event) => {
-    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string }>).detail;
+    const d = (event as CustomEvent<{ itemId?: string | null; panel?: string; intent?: string }>).detail;
     if (d?.panel === "unfiled" || d?.panel === "all" || d?.panel === "project") {
       ctx.view = d.panel;
       void act.loadList();
-
     }
+    if (d?.itemId !== undefined) ctx.root.toggleAttribute("data-session-item", !!d.itemId && d.intent === "restore");
     if (d?.itemId) void act.openSession(d.itemId);
     else if (d?.itemId === null) act.clearDetail();
   });

@@ -61,14 +61,14 @@ function homeMembership(ports: DirectoryPorts, catalogPlugins = installedProject
   const { reference: { project_id, storage_key } } = ports;
   const membership = ports.readCatalog(catalog => {
     if (resolve(catalog.getProject(project_id).database_path) !== storage_key || catalog.recycle.isRecycled(project_id))
-      throw new ActionError("actions.scope_mismatch", "原项目已关闭或变化");
+      throw new ActionError("actions.scope_mismatch", "Original project closed or replaced", { text_key: "workbench.local.error.project-closed" });
     const { plugins, revision } = catalog.projectPluginMembershipWithRevision(project_id);
     const reach = new Set(plugins);
     const removed = new Set(catalogPlugins.filter(entry => entry.manifest && !reach.has(entry.manifest.plugin_uuid)
       && catalog.wasProjectPluginRemoved(project_id, entry.manifest.plugin_uuid)).map(entry => entry.manifest!.plugin_uuid));
     return { shown: reach, disabled: new Set(catalog.disabledPartitionPlugins(project_id)), removed, revision };
   });
-  if (!membership) throw new ActionError("actions.unavailable", "项目目录尚未打开");
+  if (!membership) throw new ActionError("actions.unavailable", "Project catalog not open", { text_key: "common.error.unavailable" });
   return membership;
 }
 
@@ -193,7 +193,7 @@ export function surfaceHomeDirectory(ports: DirectoryPorts) {
   }, assertCurrent() {
     const turn = currentTurn(), generation = currentReadCheckGeneration();
     if (!ports.store.db.open || (sampledIn !== turn || sampledGeneration !== generation) && facts(sample(ports)) !== original)
-      throw new ActionError("actions.provider_changed", "首页的插件目录已变化，请重新读取");
+      throw new ActionError("actions.provider_changed", "Home plugin directory changed", { text_key: "workbench.surfaces.error.home-changed" });
     sampledIn = turn;
     sampledGeneration = generation;
     for (const { route } of entries) route?.owner.assertCurrent();

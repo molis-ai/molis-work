@@ -19,7 +19,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
   dispose(): void;
 } {
   if (input.plugin_uuid !== context.plugin_id) {
-    throw uiHostErrors.plugin_denied("Host 的 Plugin Manifest 与安装上下文不匹配");
+    throw uiHostErrors.plugin_denied("Manifest does not match the installation", { key: "common.error.forbidden" });
   }
   const canRegister = input.permissions.some(item => item.permission === "ui:register");
   const contributions = [...input.ui.contributions], hasViews = !!input.ui.views?.length;
@@ -27,7 +27,7 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
   let disposed = false;
   const authorize = () => {
     if (disposed || !canRegister) {
-      throw uiHostErrors.plugin_denied("Plugin UI 未声明权限或已停止");
+      throw uiHostErrors.plugin_denied("Plugin UI permission is missing or the plugin has stopped", { key: "common.error.forbidden" });
     }
     context.requireGrant("ui:register");
   };
@@ -36,10 +36,10 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
       register<TModel>(contribution: UiContribution<TModel>) {
         authorize();
         // Whose it is comes from the Manifest the Host trusts, never from the contribution: one that names an owner is refused.
-        if (declaresOwner(contribution.descriptor)) throw uiHostErrors.plugin_denied("UI contribution 不能自己写插件身份，由平台按 Manifest 填写");
+        if (declaresOwner(contribution.descriptor)) throw uiHostErrors.plugin_denied("UI contribution cannot supply its own plugin identity", { key: "common.error.forbidden" });
         const descriptor = structuredClone(contribution.descriptor);
         if (!contributions.includes(descriptor.contribution_id)) {
-          throw uiHostErrors.plugin_denied("只能注册 Manifest 声明的自身 UI contribution");
+          throw uiHostErrors.plugin_denied("Plugin can register only its own declared UI contributions", { key: "common.error.forbidden" });
         }
         host.register<TModel>(ownedContribution({ descriptor, render(request) {
           authorize();
@@ -50,13 +50,13 @@ export function createPluginUiClient(host: UiHostApi, context: PluginStartContex
       },
       unregister(contributionId) {
         authorize();
-        if (!registrations.has(contributionId)) throw uiHostErrors.plugin_denied("不能移除其他 Plugin 的 UI contribution");
+        if (!registrations.has(contributionId)) throw uiHostErrors.plugin_denied("Plugin cannot remove another plugin\u2019s UI contribution", { key: "common.error.forbidden" });
         host.unregister(contributionId);
         registrations.delete(contributionId);
       },
       invalidate(target) {
         // Its own pages only, so no permission: the plugin id is the activation's, and every page reads again as its reader.
-        if (disposed || !views.active()) throw uiHostErrors.plugin_denied("Plugin 已停止，不能再让页面重新读取");
+        if (disposed || !views.active()) throw uiHostErrors.plugin_denied("Stopped plugin cannot request a page refresh", { key: "common.error.forbidden" });
         if (hasViews) {
           views.invalidate(target);
         } else if (target?.topics?.length) {

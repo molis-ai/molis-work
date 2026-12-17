@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { browserModule } from "./fixtures/workbench-browser-module.js";
-import { TAB_WORKSPACE_STYLES } from "../apps/workbench/src/styles/tab-workspace.js";
 import {
   TAB_SHARE_MAX,
   TAB_SHARE_MIN,
@@ -29,7 +28,4 @@ test("PFG-26 tabs hug when they fit, share equally when they overflow, and stop 
   assert.equal(tabScrollAllotment(400, 30 + 30, 8, 4), 316);
   assert.equal(tabScrollAllotment(0, 60, 8, 4), 0);
   assert.equal(typeof browserModule("shell/tab-workspace-strip").createStrip({}).shareTabStrip, "function");
-  assert.match(TAB_WORKSPACE_STYLES, /--tab-share-width, max-content/);
-  assert.match(TAB_WORKSPACE_STYLES, /\[data-titlebar-tabs\] \.tab-scroll \{ flex: 0 1 auto; width: max-content; min-width: 0; \}/);
-  assert.doesNotMatch(TAB_WORKSPACE_STYLES, /min-width: 172px/);
 });

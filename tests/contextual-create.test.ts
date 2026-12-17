@@ -60,7 +60,7 @@ test("W4-1 Q02/Q04/Q08: 记成待办 and 记下灵光 are creation entries, made
     // Changed since it was made: 撤销 is refused by the owner and neither discards nor changes it; the token is spent.
     const before = (await listed()).items.find(item => item.id === spark.subject!.id)!;
     await invoke("lingguang.update", { id: before.id, title: "改过的标题" });
-    await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), /别处修改/u);
+    await assert.rejects(undoCreated(OWNER, spark.undo_token!, actions), { code: "lingguang.conflict", text_key: "lingguang.error.changed-before-discard" });
     const edited = (await listed()).items.find(item => item.id === before.id);
     assert.equal(edited?.title, "改过的标题", "still there, as edited");
     // W4-2-11: a replay returns the current record but its undo still names the first revision.
@@ -136,8 +136,8 @@ test("RAC-137 R11: a page names a creation entry by the id its owner declared; o
   const entry = view("notes.create", { intake: intake() }), twin = view("tasks.create", { intake: intake({ title: "任务", verb: "记成任务" }) });
   const at = focus("n2"), key = contextualCandidates([entry, offers], at).find(item => item.origin === "intake")!.key;
   assert.equal(intakeKey([entry, offers], at, undefined, "note"), key);
-  assert.throws(() => intakeKey([entry, offers], at, undefined, "nobody-declares-this"), /已不在当前内容的候选里/u);
-  assert.throws(() => intakeKey([entry, twin, offers], at, undefined, "note"), /已不在当前内容的候选里/u);
+  assert.throws(() => intakeKey([entry, offers], at, undefined, "nobody-declares-this"), { code: "contextual.stale", text_key: "workbench.contextual.error.destination-changed" });
+  assert.throws(() => intakeKey([entry, twin, offers], at, undefined, "note"), { code: "contextual.stale", text_key: "workbench.contextual.error.destination-changed" });
 });
 
 test("W4-1 Q08: with an undo offered now, the entry is made at once and the undo kept behind a token", async () => {
@@ -270,7 +270,11 @@ test("W4-2-03 W4-2-04: 存为文档 is made at once by Pages, in Pages too, and 
 
     // Changed since it was made: the owner refuses, says so, and the document is still there as it was edited.
     await invoke("pages.update", { id: document.id, title: "改过的标题", expected_version: document.version });
-    await assert.rejects(undoCreated(OWNER, made.undo_token!, actions), /改过/u);
+    await assert.rejects(undoCreated(OWNER, made.undo_token!, actions), (error: Error & { code?: string; text_key?: string; text_args?: Record<string, unknown> }) => {
+      assert.deepEqual([error.code, error.text_key], ["pages.conflict", "pages.error.discard-changed"]);
+      assert.equal(error.text_args?.title, "改过的标题", "the words name the document as it is now");
+      return true;
+    });
     assert.equal((await get(document.id)).title, "改过的标题");
 
     // The same request again after the edit (the page keeps its request id for the same selection): Pages answers with the document as it is

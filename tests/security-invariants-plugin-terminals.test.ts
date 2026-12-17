@@ -6,6 +6,7 @@ import { WebSocket } from "ws";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PTY_MESSAGE_MAX_BYTES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { attachMolisWorkPtySocket } from "@molis-ai/molis-work-app-local-host";
+import { readErrorWord, readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { grantPartitionFixture, partitionProbe, servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 
@@ -68,23 +69,23 @@ test("SYS-15 S-47 terminal page controls only its server-created panel and canno
   assert.match(String((await own.wait(message => message.type === "data" && String(message.data).includes("OWNED_OUTPUT"))).data), /OWNED_OUTPUT/);
   for (const command of [{ type: "spawn", panelId: "owned-terminal", attachOnly: true },
     { type: "write", panelId: "owned-terminal", data: "FORBIDDEN_INPUT\n" }, { type: "kill", panelId: "owned-terminal" }]) {
-    other.send(command); assert.match(String((await other.wait(message => message.type === "error")).message), /不属于/);
+    other.send(command); assert.equal(String((await other.wait(message => message.type === "error")).message), readErrorWord("common.error.forbidden", "zh"));
   }
   assert.equal(other.messages.some(message => message.type === "data"), false);
   own.send({ type: "spawn", panelId: "owned-terminal", attachOnly: true, command: "/bin/sh" });
-  assert.match(String((await own.wait(message => message.type === "error")).message), /只能连接/);
+  assert.equal(String((await own.wait(message => message.type === "error")).message), readErrorWord("common.error.invalid", "zh"));
   own.send({ type: "spawn", panelId: "invented", command: "/bin/sh", cwd: directory });
-  assert.match(String((await own.wait(message => message.type === "error")).message), /只能连接/);
+  assert.equal(String((await own.wait(message => message.type === "error")).message), readErrorWord("common.error.invalid", "zh"));
   assert.equal(pty.alive("invented"), false);
   assert.equal((await f.request(`/api/plugins/${b.id}/ask`, { method: "POST", body: {} })).status, 403, "another Runtime invocation cannot take the existing panel");
   const project = await f.project("Terminal boundary");
   await grantPartitionFixture(f.host, project, a.id);
   const projectPage = await socketClient(t, url, await page(a.id, `/projects/${project.project_id}`));
   projectPage.send({ type: "spawn", panelId: "owned-terminal", attachOnly: true });
-  assert.match(String((await projectPage.wait(message => message.type === "error")).message), /不属于/);
+  assert.equal(String((await projectPage.wait(message => message.type === "error")).message), readErrorWord("common.error.forbidden", "zh"));
   await f.request(`/api/host/plugin-pages/${aPage}`, { method: "DELETE" });
   own.send({ type: "write", panelId: "owned-terminal", data: "STALE_INPUT\n" });
-  assert.match(String((await own.wait(message => message.type === "error")).message), /失效/);
+  assert.equal(String((await own.wait(message => message.type === "error")).message), readWorkbenchText("workbench.plugin-page.error.access", "zh"));
   assert.equal(pty.alive("owned-terminal"), true, "closing the page does not restart or kill its accepted terminal");
   const reopened = await socketClient(t, url, await page(a.id));
   reopened.send({ type: "spawn", panelId: "owned-terminal", attachOnly: true });

@@ -1,6 +1,6 @@
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerDelivery, ComposerFileFact, ComposerMention, ComposerSubmission } from "@molis-ai/molis-work-plugin-sdk/page-globals";
-import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionRecovery, ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
  * One input (specs/unified-input-voice/spec.md §10.3, O2): a framed page's AI composer is not drawn in the page. The page's
@@ -55,7 +55,7 @@ export interface ComposerSnapshot {
 /** An outcome as it crosses: `unknown` names the page's check by a number the parent asks with. */
 export type BridgedOutcome =
   | { state: "sent"; receipt?: unknown }
-  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[] }
+  | { state: "failed"; message: string; feedback?: "page"; unreadable?: { index: number; reason: string }[]; recovery?: ActionRecovery }
   | { state: "unknown"; check: number };
 
 export type ComposerCalls = {
@@ -115,8 +115,8 @@ export type ComposerDown =
   | { type: "composer-act"; id: number; act: "control" | "command" | "receiver" | "notice" | "chip"; key: string; value?: string }
   | { type: "composer-text"; id: number; text: string }
   | { type: "composer-materials"; id: number; materials: ComposerMaterial[]; files?: ComposerFileFact[] }
-  /** How wide and where the bar's input stands over the page, so its conversation column aligns with it (`--mw-bar-column` / `--mw-bar-left`). */
-  | { type: "composer-column"; id: number; width: number; left?: number };
+  /** How wide and where the bar's input stands, so the page's conversation column aligns with it (`--mw-bar-column` / `--mw-bar-left`), and how far it has grown over the page's foot, so what stands there is lifted clear (`--mw-bar-over`). */
+  | { type: "composer-column"; id: number; width: number; left?: number; over?: number };
 
 /** A receiver the bar can take: the framed page in front, as the bar's registry (`molisBarReceivers`) lists it. */
 export interface BarReceiver {

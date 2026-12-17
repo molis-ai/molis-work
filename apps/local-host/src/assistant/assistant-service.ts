@@ -1,4 +1,5 @@
 import { AssistantHandoff, type SessionTransfer } from "./assistant-handoff.js";
+import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { readWorkbenchText } from "../ui-error-words.js";
 import type { Page, PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -20,7 +21,7 @@ import { controlAssistantWork } from "./assistant-work-control.js";
 import { AssistantFollowUps } from "./assistant-followups.js";
 import type { AgentDelegation, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ACCEPTANCE_PROVIDER_ID } from "@molis-ai/molis-work-contracts/modules/acceptance";
-import { ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, PERSONAL_SPACE_PROJECT_ID, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { runBackgroundWork } from "../web-locale.js";
 import { hostLog } from "../host-log.js";
 import { AssistantDelegations } from "./assistant-delegation.js";
@@ -64,13 +65,13 @@ export { sameLocalTimeLater } from "./assistant-followups.js";
 function checkContext(value: unknown): AssistantContextSnapshot | null {
   if (value === undefined || value === null) return null;
   const context = value as AssistantContextSnapshot;
-  if (!context || typeof context !== "object" || !context.source || typeof context.source.surface !== "string") throw assistantErrors.invalid("当前页面信息格式无效");
+  if (!context || typeof context !== "object" || !context.source || typeof context.source.surface !== "string") throw assistantErrors.invalid("Invalid page context", { key: "common.error.invalid" });
   // Identifiers are lookup keys. A truncated prefix can name a different object or surface.
   const { object, source } = context;
   if (!source.surface || (source.plugin_id !== undefined && typeof source.plugin_id !== "string")
     || (object !== undefined && (!object || typeof object.kind !== "string" || !object.kind || typeof object.id !== "string" || !object.id
       || (object.version !== undefined && typeof object.version !== "string" && typeof object.version !== "number")))) {
-    throw assistantErrors.invalid("当前页面信息格式无效");
+    throw assistantErrors.invalid("Invalid page context", { key: "common.error.invalid" });
   }
   // The person's selection and the names of what they look at go whole (decision 91); `truncated` is only the page's own word that it could read part of it.
   const selection = context.selection && typeof context.selection.text === "string" ? { text: context.selection.text, ...(context.selection.truncated ? { truncated: true } : {}) } : undefined;
@@ -128,7 +129,7 @@ export class AssistantService {
     this.offers = new AssistantOffers({ store, actorId, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}), ...(ports.scopeActions ? { personActions: ports.scopeActions } : {}),
       personUndo: (work, view, output) => this.outcomes.recordUndo(work, view, output),
       readSubject: (work, subject) => this.materials.readSubject(work, subject), authority: work => ports.authority(work, { source: "card" }), jobs: this.jobs, personRan: (work, view, input, output) => this.outcomes.recordResult(work, view, input, output, false),
-      createWork: async (title, scope, context, caller) => this.createWork(title, context, caller, await this.partitionOf(caller.project_ref, scope), undefined), fail: (code, message) => assistantErrors[code.slice("assistant.".length) as keyof typeof assistantErrors](message) });
+      createWork: async (title, scope, context, caller) => this.createWork(title, context, caller, await this.partitionOf(caller.project_ref, scope), undefined) });
     this.followUps = new AssistantFollowUps<StoredWork>({ actorId, records: store.followUps, now: () => this.now(), ...(ports.timeZone ? { timeZone: ports.timeZone } : {}),
       work: workId => store.get(actorId, workId), notify: (notice, dedupe) => store.raiseNotice(actorId, notice, dedupe) !== null,
       holdWork: async work => {
@@ -232,7 +233,7 @@ export class AssistantService {
   /** The page of a work's own rounds before the round `before` names (`AssistantWorkView.earlier_rounds`): nothing is dropped, it is paged. */
   async rounds(workId: string, before: string): Promise<AssistantRoundsPage> {
     const work = this.store.get(this.actorId, workId);
-    if (!work.session_id) throw assistantErrors.not_found("这一轮不在这项工作里");
+    if (!work.session_id) throw assistantErrors.not_found("Turn not found in work", { key: "workbench.assistant.error.round-missing" });
     const part = await this.reads.assistantPart(work, before);
     return { rounds: this.dispatcher.settleUnsent(work, part.rounds), ...(part.earlier_rounds ? { earlier_rounds: part.earlier_rounds } : {}) };
   }
@@ -257,28 +258,28 @@ export class AssistantService {
   async send(input: AssistantSendInput, caller: AssistantSendCaller, writtenBy?: StoredRound["written_by"], stillCurrent?: () => boolean): Promise<AssistantSendResult> {
     // D37. A re-ask starts a new round. Refuse mixed targets before claiming the request or touching a work.
     if (input?.reask !== undefined && (!input.work_id || input.target !== undefined || input.about !== undefined || input.delivery !== undefined)) {
-      throw assistantErrors.invalid("重新问只能在已有工作上开始新的一轮，不能同时回答、补充或排队");
+      throw assistantErrors.invalid("Reask cannot accompany an answer or supplement", { key: "workbench.assistant.error.reask-separate" });
     }
     const author = writtenBy ?? input?.written_by ?? (input?.reask !== undefined ? "host" : undefined);
-    const text = input?.reask !== undefined ? readWorkbenchText("workbench.agent-question-card.ask-again", caller.reply_locale ?? this.ports.lastLocale?.()) : checkText(input?.text, "要发送的内容");
+    const text = input?.reask !== undefined ? readWorkbenchText("workbench.agent-question-card.ask-again", caller.reply_locale ?? this.ports.lastLocale?.()) : checkText(input?.text, "message");
     if (input?.work_id && input.work_item_id !== undefined) assertSameWorkItem(this.store.get(this.actorId, input.work_id), workItemIdOf(input.work_item_id));
     const original_input = sentOriginal(input, caller.original_input, writtenBy);
     let materials = this.materialAccess.checkSend(input.materials);
     const context = checkContext(input.context);
     const choice = input.executor;
-    if (choice !== undefined && choice.kind !== "assistant" && !(choice.kind === "plugin" && typeof choice.plugin_id === "string" && choice.plugin_id)) throw assistantErrors.invalid("不认识的执行者");
-    if (input.mode !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.mode !== "string" || !input.mode)) throw assistantErrors.invalid("只有交给执行方插件的新工作可以在这里选择第一轮的方式");
+    if (choice !== undefined && choice.kind !== "assistant" && !(choice.kind === "plugin" && typeof choice.plugin_id === "string" && choice.plugin_id)) throw assistantErrors.invalid("Unknown executor", { key: "common.error.invalid" });
+    if (input.mode !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.mode !== "string" || !input.mode)) throw assistantErrors.invalid("Initial mode requires new plugin work", { key: "common.error.invalid" });
     if (input.executor_session_id !== undefined && (input.work_id || choice?.kind !== "plugin" || typeof input.executor_session_id !== "string" || !input.executor_session_id)) {
-      throw assistantErrors.invalid("只有交给执行方插件的新工作可以接着一个已有的会话");
+      throw assistantErrors.invalid("Existing session requires new plugin work", { key: "workbench.assistant.error.new-session-only" });
     }
-    if (input.delivery !== undefined && !(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery)) throw assistantErrors.invalid("delivery 只能是 next-boundary、interrupt 或 after-run");
-    if (input.delivery !== undefined && (!input.work_id || input.target === "answer")) throw assistantErrors.invalid("送达方式只用在已有工作的补充上，新工作和回答问题都不带");
-    if (input.target === "answer" ? !input.work_id || !input.answer_to : input.answer_to !== undefined) throw assistantErrors.invalid("回答需要指定原工作和问题");
-    if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("提交内容标识无效");
-    if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("草稿版本无效");
+    if (input.delivery !== undefined && !(AGENT_STEER_MODES as readonly unknown[]).includes(input.delivery)) throw assistantErrors.invalid("Unknown delivery mode", { key: "common.error.invalid" });
+    if (input.delivery !== undefined && (!input.work_id || input.target === "answer")) throw assistantErrors.invalid("Delivery mode requires a supplement", { key: "common.error.invalid" });
+    if (input.target === "answer" ? !input.work_id || !input.answer_to : input.answer_to !== undefined) throw assistantErrors.invalid("Missing work or question for answer", { key: "common.error.invalid" });
+    if (input.submission_id !== undefined && (typeof input.submission_id !== "string" || !/^[A-Za-z0-9-]{8,}$/.test(input.submission_id))) throw assistantErrors.invalid("Invalid submission ID", { key: "common.error.invalid" });
+    if (input.draft_revision !== undefined && (!input.work_id || !Number.isSafeInteger(input.draft_revision) || input.draft_revision < 1)) throw assistantErrors.invalid("Invalid draft revision", { key: "common.error.invalid" });
     if (input.subtask) {
       if (input.work_id !== input.subtask.binding?.work_id || !["send", "continue"].includes(input.subtask.operation)
-        || input.character !== undefined || input.reask !== undefined || input.target === "answer" || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target");
+        || input.character !== undefined || input.reask !== undefined || input.target === "answer" || input.delivery !== undefined) throw assistantErrors.invalid("Invalid subtask input target", { key: "common.error.invalid" });
       this.store.get(this.actorId, input.work_id);
     }
     const claim = this.store.requests.claimRequest(this.actorId, String(input.request_id ?? ""), input.work_id);
@@ -296,7 +297,7 @@ export class AssistantService {
       if (input.workspace_id !== undefined && (!caller.holdFolder || !original_input || author || caller.thread_context || input.subtask
         || input.target || input.delivery || input.about || choice?.kind === "plugin" || existing?.reply_target || existing?.delegated_by
         || existing?.executor.kind === "plugin" || caller.project_ref?.project_id !== partition.project_id))
-        throw assistantErrors.scope("A project folder requires a personal Assistant send in this project");
+        throw assistantErrors.scope("A project folder requires a personal Assistant send in this project", { key: "common.error.forbidden" });
       const folder = input.workspace_id !== undefined ? caller.holdFolder!(partition.project_id, input.workspace_id) : undefined;
       materials = await this.materialAccess.documentInputs(materials);
       materials = await readComposerMaterials(materials, { project_ref: partition }, this.ports);
@@ -304,27 +305,27 @@ export class AssistantService {
       await caller.beforeStart?.();
       assertSendCurrent(stillCurrent);
       originalInput?.assertCurrent(); assertLifetime?.();
-      requireSynchronous(caller.assertBeforeStart?.());
+      requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
       const scopeActions = this.ports.scopeActions && (() => this.ports.scopeActions!({ project_ref: partition }));
       const serves = existing ? undefined : await eventServes(input, scopeActions);
       const workItemId = existing ? existing.work_item_id : await verifyWorkItem(input.work_item_id, scopeActions);
       originalInput?.assertCurrent(); assertLifetime?.();
-      requireSynchronous(caller.assertBeforeStart?.());
+      requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
       work = existing ? this.store.get(this.actorId, existing.work_id) : await this.createWork(text, context, caller, partition, choice, serves, workItemId);
       // A new work can be archived and restored while the first executor is still replying.
       originalInput ??= this.store.permissionTransitions.holdWorkInput(work.work_id);
       if (!existing && this.ports.workTitle) titleWork(this.store, this.actorId, work, text, this.ports.workTitle, { locale: caller.reply_locale ?? this.ports.lastLocale?.(), signal: this.background.signal },
         error => hostLog.warn("assistant", "work_title_failed", error));
       this.store.permissionTransitions.assertWorkPermissionTransitionFree(work.work_id);
-      if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("这项工作已经归档或收回");
+      if (work.archived || work.delegated_by?.taken_back_at) throw assistantErrors.state("Work archived or taken back", { key: "workbench.assistant.error.work-closed" });
       const workId = work.work_id;
       const original = work;
       assertInput = () => {
         this.store.permissionTransitions.assertWorkPermissionTransitionFree(workId); originalInput?.assertCurrent(); assertLifetime?.();
         const current = this.store.get(this.actorId, workId);
         if (current.archived || current.delegated_by?.taken_back_at || current.executor.kind !== original.executor.kind)
-          throw assistantErrors.state("工作已结束或交给另一执行方");
-        requireSynchronous(caller.assertBeforeStart?.());
+          throw assistantErrors.state("Original work ended or transferred", { key: "workbench.assistant.error.work-ended" });
+        requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
       };
       assertInput();
       this.store.requests.bindWork(this.actorId, input.request_id, work.work_id);
@@ -341,7 +342,7 @@ export class AssistantService {
       let savedDraft = work.draft_revision; draftCurrent = () => ownsDraft && this.store.get(this.actorId, draftWorkId).draft_revision === savedDraft;
       // Before the input hold and the material links: a work with no session yet has no round to interrupt or wait behind.
       if (!created) assertRoundToAddress(Boolean(work.executor.kind === "plugin" ? work.executor.session_id : work.session_id), input);
-      if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("请在原评论内继续这项讨论");
+      if (work.reply_target && caller.thread_request !== work.thread_round?.attempt_id) throw assistantErrors.scope("Reply must continue in the original thread", { key: "workbench.assistant.error.original-comment" });
       if (created && input.executor_session_id) work = await adoptSession(this.store, this.actorId, work, await this.dispatcher.executorOf(work), input.executor_session_id, assertInput);
       if (!author && work.executor.kind === "assistant") {
         inputHold = this.continuations.begin(work, text, draftCurrent()); work = inputHold.work; savedDraft = work.draft_revision;
@@ -350,7 +351,7 @@ export class AssistantService {
       work = await this.chooseCharacter(work, input.character, assertInput);
       // A new work of the Assistant's own takes the role a new task gets (task → project default → my default → the Assistant), once.
       if (created && input.character === undefined && !work.delegated_by && work.executor.kind === "assistant" && this.ports.resolveRole) work = await defaultCharacter(this.store, this.actorId, this.ports.resolveRole, work, assertInput);
-      if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials, caller.reply_locale ?? this.ports.lastLocale?.());
+      if (materials.some(item => item.reference)) materials = await this.materials.readReferences(work, materials);
       const methods = await this.materials.chosenMethods(work, materials);
       if (input.reask !== undefined) methods.chosen.push(await reaskMaterial(work, input.reask, this.store.rounds(work.work_id), (await this.ports.host()).adapter(RUNTIME)));
       assertRoleMaterials(methods.chosen, this.store.preferences.budgets(this.actorId).untrustedChars);
@@ -382,9 +383,9 @@ export class AssistantService {
           try { assertInput?.(); return true; } catch { return false; }
         };
         const kept = draftCurrent() && canKeep() ? this.store.update(this.actorId, work.work_id, null, { draft: text }, false) : this.store.get(this.actorId, work.work_id);
-        const cause = assistantFailure(error);
-        const failure = uncertain ? assistantErrors.pending_request(`${cause.message.replace(/。$/u, "")}。原输入可能已受理，请先核对这次请求再发送`) : cause;
-        throw new ActionError(failure.code, failure.message, { kind: failure.kind, cause: failure,
+        const failure = uncertain ? assistantErrors.pending_request("Request acceptance unconfirmed, no replay", { key: "workbench.assistant.error.pending-request" }) : assistantFailure(error);
+        throw new ActionError(failure.code, "Assistant send failed", { kind: failure.kind, cause: failure, recovery: failure.recovery,
+          text_key: failure.text_key ?? ACTION_ERROR_TEXT_KEYS[actionErrorKind(failure)], text_args: failure.text_args,
           details: { ...failure.details, work: this.reads.publicWork(kept, await this.reads.stateSafely(kept)) } });
       }
       throw assistantFailure(error);
@@ -419,7 +420,7 @@ export class AssistantService {
   }
 
   saveDraft(workId: string, draft: string, expectedDraftRevision?: number): AssistantWork {
-    if (typeof draft !== "string") throw assistantErrors.invalid("草稿须为文字");
+    if (typeof draft !== "string") throw assistantErrors.invalid("Draft must be text", { key: "common.error.invalid" });
     const current = this.store.get(this.actorId, workId);
     if (expectedDraftRevision !== undefined && current.draft_revision !== expectedDraftRevision) {
       return this.reads.publicWork(current, "idle");
@@ -449,7 +450,7 @@ export class AssistantService {
     // Chosen only among the executors this project offers now, and kept by the plugin's id.
     const executor = choice?.kind === "plugin" ? await this.dispatcher.executorOf({ project_ref: partition }, choice.plugin_id) : null;
     const scopeTitle = await this.ports.projectTitle?.(partition.project_id).catch(() => null);
-    await caller.beforeStart?.(); requireSynchronous(caller.assertBeforeStart?.());
+    await caller.beforeStart?.(); requireSynchronous(caller.assertBeforeStart?.(), "Final authority check must be synchronous");
     // Decision 91 rule 4: the work starts named by the request as it was written (a page shortens a long one on screen only); an
     // automatic title the text model writes may replace it (`titleWork`), never one the person gave.
     return this.store.create({ actor_id: this.actorId, title: text.trim(), scope: partition.project_id, origin: context && !hasExternalSessionContext(context) ? context.source : null, ...(scopeTitle ? { scope_title: scopeTitle } : {}), ...(workItemId ? { work_item_id: workItemId } : {}), ...(serves ? { serves } : {}),
@@ -460,7 +461,7 @@ export class AssistantService {
   /** The partition a new work runs in: the page's project, or for personal work the personal space (spec R15), wherever it was asked from. */
   async partitionOf(page: LocalHostProjectReference | undefined, selected?: PartitionId): Promise<LocalHostProjectReference> {
     if (page && (selected === undefined || selected === page.project_id)) return page;
-    if (selected !== undefined && selected !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.scope("只能在当前项目或个人空间新建工作");
+    if (selected !== undefined && selected !== PERSONAL_SPACE_PROJECT_ID) throw assistantErrors.scope("Work scope must be the current project or personal space", { key: "workbench.assistant-http.invalid-work-scope" });
     return this.ports.personalSpace();
   }
 
@@ -469,16 +470,16 @@ export class AssistantService {
     const work = this.store.get(this.actorId, workId);
     if (!work.session_id) return { blockers: [], rounds: [] };
     const adapter = (await this.ports.host()).adapter(RUNTIME);
-    if (!adapter.recovery) throw assistantErrors.unsupported("当前运行时不能核对中断的执行");
+    if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     return recoveryView(await adapter.recovery.inspect(sessionRef(work)));
   }
 
   /** The person has checked the outcome: close the interrupted round so the work can go on. Never re-runs it. */
   async closeInterrupted(workId: string, input: { run_id: string; version: number }): Promise<AssistantWorkView> {
     const work = this.store.get(this.actorId, workId);
-    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("这一轮不属于这项工作");
+    if (!work.session_id || !this.store.rounds(work.work_id).some(round => round.run_id === input.run_id)) throw assistantErrors.scope("Turn belongs to another work", { key: "common.error.forbidden" });
     const adapter = (await this.ports.host()).adapter(RUNTIME);
-    if (!adapter.recovery) throw assistantErrors.unsupported("当前运行时不能核对中断的执行");
+    if (!adapter.recovery) throw assistantErrors.unsupported("Recovery controls unavailable", { key: "common.error.invalid" });
     await adapter.recovery.close(sessionRef(work), String(input.run_id), Number(input.version));
     if (work.delegated_by) await this.delegations.closed(work);
     return this.read(workId);
@@ -531,15 +532,14 @@ async function chooseCharacter(store: AssistantStore, actorId: string, character
     return work.character !== undefined ? store.update(actorId, work.work_id, null, { character: undefined }, false) : work;
   }
   const ref = parseRoleRef(choice);
-  if (!ref) throw assistantErrors.invalid("角色选择无效");
-  if (work.executor.kind === "plugin") throw assistantErrors.invalid("这项工作由执行方插件负责，它的角色在插件自己的会话里选择");
-  if (!characters) throw assistantErrors.invalid("角色服务尚未接通");
+  if (!ref) throw assistantErrors.invalid("Invalid character reference", { key: "common.error.invalid" });
+  if (work.executor.kind === "plugin") throw assistantErrors.invalid("Plugin work chooses roles in the plugin", { key: "workbench.assistant.error.plugin-role" });
+  if (!characters) throw assistantErrors.invalid("Character service missing", { key: "common.error.invalid" });
   const catalog = await characters(workReference(work)), found = catalog ? catalogChoice(catalog, ref) : null;
-  if (!found) throw assistantErrors.invalid("当前分区里没有这个角色");
+  if (!found) throw assistantErrors.invalid("Selected role is no longer available", { key: "common.error.character-removed" });
   if (!found.available) {
     const originalDisabled = found.reason === "original_disabled";
-    throw assistantErrors.character_unavailable(originalDisabled ? "所选角色的原件已停用，请重新选择。" : "所选角色已停用，请重新选择。",
-      { action: "重新选择角色", reason: found.reason }, { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" });
+    throw assistantErrors.character_unavailable("Selected role disabled", { key: originalDisabled ? "common.error.character-original-disabled" : "common.error.character-disabled" }, { action: readWorkbenchText("workbench.assistant.error.choose-character"), reason: found.reason });
   }
   const held = storedCharacter(work.character);
   if (held && roleKey(held.ref) === roleKey(ref) && held.title === found.character.title && held.character_id === found.character.character_id) return work;

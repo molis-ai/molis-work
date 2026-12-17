@@ -66,13 +66,13 @@ export class PluginSqlite implements PluginSqliteDatabase {
   }
 
   currentDecision() {
-    return this.writer("本人决定").decision;
+    return this.writer("read the current decision").decision;
   }
 
   /** The project's journal for a read; the window must have been given one. */
   journalReader(): PluginJournalReader {
     const { journal } = this.current();
-    if (!journal) throw storageErrors.no_window("这个窗口没有项目日志");
+    if (!journal) throw storageErrors.no_window("No project journal in the current database window", { key: "common.error.internal" });
     return journal;
   }
 
@@ -80,7 +80,7 @@ export class PluginSqlite implements PluginSqliteDatabase {
   journalWriter(what: string): PluginJournalWriter {
     this.writer(what);
     const { journal } = this.current();
-    if (!journal || !("appendEvent" in journal)) throw storageErrors.no_window("这个写窗口没有项目日志");
+    if (!journal || !("appendEvent" in journal)) throw storageErrors.no_window("No writable journal in the current database window", { key: "common.error.internal" });
     return journal;
   }
 
@@ -88,7 +88,7 @@ export class PluginSqlite implements PluginSqliteDatabase {
     return {
       get: (...parameters) => this.current().reader.get(sql, bind(parameters)) ?? undefined,
       all: (...parameters) => this.current().reader.all(sql, bind(parameters)),
-      run: (...parameters) => ({ changes: this.writer("写入").run(sql, bind(parameters)).changes }),
+      run: (...parameters) => ({ changes: this.writer("write").run(sql, bind(parameters)).changes }),
     };
   }
 
@@ -101,17 +101,17 @@ export class PluginSqlite implements PluginSqliteDatabase {
   }
 
   savepoint<T>(body: () => { readonly keep: boolean; readonly value: T }): T {
-    return this.writer("保存点").savepoint(body);
+    return this.writer("create a savepoint").savepoint(body);
   }
 
   private open<T>(next: SqliteWindow, body: () => T): T {
-    if (this.window) throw storageErrors.window_conflict("Goals 的数据库窗口不能嵌套：一次调用只借一次句柄");
+    if (this.window) throw storageErrors.window_conflict("Nested Goals database window", { key: "common.error.internal" });
     this.window = next;
     try {
       const result = body();
       if (isThenable(result)) {
         result.then(undefined, () => undefined);
-        throw storageErrors.async_body("Goals 的数据库窗口必须同步完成，不能包含异步等待");
+        throw storageErrors.async_body("Goals database callback returned a promise", { key: "common.error.internal" });
       }
       return result;
     } finally {
@@ -120,13 +120,13 @@ export class PluginSqlite implements PluginSqliteDatabase {
   }
 
   private current(): SqliteWindow {
-    if (!this.window) throw storageErrors.no_window("Goals 的数据库只在一次调用的同步窗口里可用：这里没有窗口");
+    if (!this.window) throw storageErrors.no_window("No active Goals database window", { key: "common.error.internal" });
     return this.window;
   }
 
   private writer(what: string): PluginDatabaseTransaction {
     const { transaction } = this.current();
-    if (!transaction) throw storageErrors.read_only(`只读调用里不能做${what}`);
+    if (!transaction) throw storageErrors.read_only(`Cannot ${what} in a read-only database window`, { key: "common.error.conflict" });
     return transaction;
   }
 }
@@ -134,7 +134,7 @@ export class PluginSqlite implements PluginSqliteDatabase {
 function bind(parameters: readonly unknown[]): PluginSqlValue[] {
   return parameters.map((value, index) => {
     if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "bigint" || value instanceof Uint8Array) return value;
-    throw storageErrors.parameter_invalid(`第 ${index + 1} 个参数的类型插件数据库不认：${typeof value}`);
+    throw storageErrors.parameter_invalid(`Invalid SQL parameter ${index + 1} of type ${typeof value}`, { key: "common.error.internal" });
   });
 }
 

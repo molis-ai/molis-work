@@ -154,7 +154,7 @@ test("ASC-18: rejecting controls on an idle work changes neither its stored choi
   const work = store.create({ actor_id: "user", title: "Untouched work", scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
   try {
     for (const kind of ["pause", "resume", "stop"] as const) {
-      await assert.rejects(service.control(work.work_id, { kind }), /没有在执行或等待的工作/);
+      await assert.rejects(service.control(work.work_id, { kind }), { code: "assistant.state", text_key: "workbench.assistant.error.nothing-to-stop" });
       assert.deepEqual(store.get("user", work.work_id), work, `${kind} is rejected without changing the work revision or future continuation`);
       assert.equal(cancellations, 0);
     }
@@ -265,7 +265,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
       assert.deepEqual(events, keep ? ["withdraw"] : ["cancel", "withdraw"]);
     }
     for (const input of [{ kind: "stop", keep_connections: "yes" }, { kind: "pause", keep_connections: true }]) {
-      await assert.rejects(service.control(workId, input as never), /明确选择/);
+      await assert.rejects(service.control(workId, input as never), { code: "assistant.invalid", text_key: "common.error.invalid" });
     }
   } finally { service.continuations.close(); db.close(); await adapter.close(); await rm(home, { recursive: true, force: true }); }
 });

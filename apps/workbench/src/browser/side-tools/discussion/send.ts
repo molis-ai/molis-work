@@ -11,7 +11,7 @@ interface Submission {
 }
 
 export function createSender(state: DiscussionState, drafts: Drafts, view: DiscussionView, roomSession: Room) {
-  const { draftKey, submissionKey, writeDraft, syncDockDraft } = drafts;
+  const { draftKey, submissionKey, readDraft, writeDraft, syncDockDraft } = drafts;
   const { setError, paintAll } = view;
   const { ensureReady, reloadAfterSend, roomPath } = roomSession;
   // An in-flight POST is shared in memory. Its id must survive reloading an unacknowledged draft.
@@ -33,7 +33,7 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
       subjects = state.subjects.slice();
     if (!body && !state.subjects.length) return { state: "failed", message: globalThis.t.text("workbench.discussion.write-placeholder") };
     if (!(await ensureReady()) || !state.room)
-      return { state: "failed", message: state.error || globalThis.t.text("workbench.discussion.request-failed") };
+      return { state: "failed", message: typeof state.error === "object" ? errorText(state.error.cause) : state.error || globalThis.t.text("workbench.discussion.request-failed") };
     if (project !== projectId() || thread !== state.target.threadId || (room && room !== state.room.id))
       return { state: "failed", message: globalThis.t.text("workbench.discussion.request-failed") };
     const key = draftKey();
@@ -53,7 +53,7 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
     }
     if (entry.pending) return entry.pending;
     // The bottom editor may still be waiting on its debounced write when Send is pressed.
-    const kept = writeDraft(messageText, key);
+    const kept = writeDraft(messageText, key, subjects);
     syncDockDraft(key, messageText, kept);
     try {
       localStorage.setItem(receiptKey, JSON.stringify({ signature, id: entry.id }));
@@ -65,23 +65,31 @@ export function createSender(state: DiscussionState, drafts: Drafts, view: Discu
         await imApi(roomPath() + "/messages", { ...payload, client_id: entry.id });
       } catch (error) {
         const message = errorText(error);
-        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry) setError(message);
+        if (target === state.target && key === draftKey() && submissions.get(receiptKey) === entry) setError({ cause: error });
         return { state: "failed", message };
       }
       if (submissions.get(receiptKey) !== entry) return { state: "sent" };
       submissions.delete(receiptKey);
-      try {
-        const saved = savedSubmission(receiptKey);
-        if (saved?.id === entry.id) localStorage.removeItem(receiptKey);
-        if ((!saved || saved.id === entry.id) && localStorage.getItem(key) === messageText) localStorage.removeItem(key);
-      } catch {
-        /* Draft storage failure must not turn a sent message into a retry. */
+      const unsent = (items: DiscussionState["subjects"]) =>
+        items.filter((item) => !subjects.some((sent) => sent.kind === item.kind && sent.id === item.id));
+      const saved = savedSubmission(receiptKey);
+      if (saved?.id === entry.id) {
+        try {
+          localStorage.removeItem(receiptKey);
+        } catch {
+          /* Storage failure must not turn a confirmed send into a retry. */
+        }
       }
-      const dock = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
-      if (dock?.value === messageText) syncDockDraft(key, "", true);
+      if (!saved || saved.id === entry.id) {
+        const draft = readDraft(key);
+        const text = draft.text === messageText ? "" : draft.text;
+        const kept = writeDraft(text, key, unsent(draft.subjects));
+        const dock = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
+        if (dock?.value === messageText) syncDockDraft(key, "", kept);
+      }
       if (key === draftKey()) {
         if (state.quote === quote) state.quote = null;
-        state.subjects = state.subjects.filter((subject) => !subjects.includes(subject));
+        state.subjects = unsent(state.subjects);
         // Even a same-topic search selects a new reading window. Keep its cursor and any in-flight lookup.
         if (target === state.target) {
           setError("");

@@ -1,11 +1,20 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { ActionError } from '@molis-ai/molis-work-contracts/platform/actions';
+import { ActionError, defineErrorCodes } from '@molis-ai/molis-work-contracts/platform/actions';
 import { TEAM_ID_HEADER } from '@molis-ai/molis-work-contracts/platform/storage';
 import { cloudServiceEndpoint } from './cloud-service-endpoint.js';
 import type { PersonalAccountLease } from './personal-auth.js';
 import { publications } from './team-memory-publications.js';
 import { requestTeamJson } from './team-cloud-request.js';
-import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal } from './web-http.js';
+import { readLocalWebBody, requestAbortSignal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from './web-http.js';
+import { localizeActionErrorResponse } from "./ui-error-words.js";
+
+const memoryErrors = defineErrorCodes("team_memory", { unavailable: "unavailable", publication_changed: "conflict" });
+
+function publicationChanged(response: ServerResponse) {
+  const { status, body } = localizeActionErrorResponse(memoryErrors.publication_changed("Publication intent changed", { key: "workbench.team-memory.changed" }));
+  // The team page uses this protocol code to refresh the list.
+  writeLocalJson(response, status, { ...body, code: "TEAM_PUBLICATION_CHANGED" });
+}
 
 interface MemoryAuthority {
   home: string;
@@ -48,28 +57,28 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
   try {
     assertCurrent();
     const origin = cloudServiceEndpoint()?.endpoint;
-    if (!origin) throw new Error('TEAM_SERVICE_UNAVAILABLE');
+    if (!origin) throw memoryErrors.unavailable("Team service not configured", { key: "common.error.unavailable" });
     const action = url.pathname.slice('/api/team-memory/'.length);
     const read = req.method === 'GET' && url.pathname === '/api/team-memory';
     if (!read && (req.method !== 'POST' || !fields.has(action))) {
-      sendLocalWebJson(res, 404, {error:'NOT_FOUND'});
+      sendLocalWebRefusal(res, new ActionError("actions.missing", "Unknown team memory route", { text_key: "common.error.endpoint-not-found" }));
       return;
     }
     const remote = action === 'retry' ? 'publish' : action;
     const dest = new URL('/v1/team-memory' + (read ? '' : '/' + remote), origin);
     const body = read ? undefined : await readLocalWebBody(req, 128 * 1024);
     if (body && !validWrite(action, body, teamId)) {
-      sendLocalWebJson(res, 400, {error:'INVALID_TEAM_PUBLICATION'});
+      sendLocalWebRefusal(res, new ActionError("actions.input_invalid", "Invalid team publication", { text_key: "common.error.invalid" }));
       return;
     }
     if (read) {
       if (url.searchParams.get('teamId') !== teamId) {
-        sendLocalWebJson(res, 409, {error:'TEAM_SPACE_CHANGED'});
+        sendLocalWebRefusal(res, new ActionError("actions.conflict", "Team space changed", { text_key: "common.error.account-changed" }));
         return;
       }
       const after = url.searchParams.get('after') ?? '0';
       if (!/^\d+$/u.test(after) || !Number.isSafeInteger(Number(after))) {
-        sendLocalWebJson(res, 400, {error:'INVALID_CURSOR'});
+        sendLocalWebRefusal(res, new ActionError("actions.input_invalid", "Invalid team memory cursor", { text_key: "common.error.invalid" }));
         return;
       }
       dest.searchParams.set('after', after);
@@ -81,7 +90,7 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
     const intent = remote === 'publish' && typeof body?.clientId === 'string'
       ? store.prepare(body.clientId, typeof body.text === 'string' ? body.text : undefined) : undefined;
     if (intent === null) {
-      sendLocalWebJson(res,409,{error:'TEAM_PUBLICATION_CHANGED',code:'TEAM_PUBLICATION_CHANGED'});
+      publicationChanged(res);
       return;
     }
     const payload = body && JSON.stringify(intent ?? body);
@@ -90,25 +99,25 @@ export async function handleTeamMemoryHttp(req: IncomingMessage, res: ServerResp
       headers: {Authorization:'Bearer ' + token, [TEAM_ID_HEADER]:teamId, 'Content-Type':'application/json'},
       ...(payload && {body:payload}),
     }), assertCurrent);
-    if (!response.data) throw new Error('TEAM_MEMORY_UNAVAILABLE');
+    if (!response.data) throw memoryErrors.unavailable("Invalid team memory response", { key: "common.error.unavailable" });
     if (read && response.ok) {
-      if (response.data.viewerUserId !== lease.userId || response.data.teamId !== teamId) throw new Error('TEAM_SPACE_CHANGED');
+      if (response.data.viewerUserId !== lease.userId || response.data.teamId !== teamId) throw memoryErrors.unavailable("Team memory response outside current space", { key: "common.error.unavailable" });
       sendLocalWebJson(res, response.status, {...response.data,pending:store.pending()});
       return;
     }
     if (intent) {
       const changed = response.status === 409 && response.data.error === 'TEAM_PUBLICATION_CHANGED';
-      if (response.ok && (typeof response.data.id !== 'string' || !/^[0-9a-f]{64}$/u.test(response.data.id))) throw new Error('TEAM_MEMORY_UNAVAILABLE');
+      if (response.ok && (typeof response.data.id !== 'string' || !/^[0-9a-f]{64}$/u.test(response.data.id))) throw memoryErrors.unavailable("Invalid team memory response", { key: "common.error.unavailable" });
       // A refusal now says nothing about whether an earlier attempt committed.
       if (response.ok || changed) store.settle(intent.clientId, intent.text);
       if (changed) {
-        sendLocalWebJson(res,409,{error:'TEAM_PUBLICATION_CHANGED',code:'TEAM_PUBLICATION_CHANGED'});
+        publicationChanged(res);
         return;
       }
     }
     sendLocalWebJson(res, response.status, response.data);
   } catch (error) {
     if (error instanceof ActionError) sendLocalWebRefusal(res, error);
-    else sendLocalWebJson(res, 503, {error:'TEAM_MEMORY_UNAVAILABLE'});
+    else sendLocalWebRefusal(res, memoryErrors.unavailable("Team memory request failed", { key: "common.error.unavailable" }));
   } finally { control.dispose(); }
 }

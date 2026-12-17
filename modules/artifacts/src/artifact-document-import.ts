@@ -115,13 +115,13 @@ export async function importArtifactDocument(input: RawFields<ArtifactFileImport
     const allowed = ports.externalSources
       ? (typeof ports.externalSources === "function" ? await ports.externalSources() : ports.externalSources)
       : [];
-    if (!allowed.includes(source)) throw documentErrors.source_invalid("请选择支持的文档来源");
-    const url = requiredString(input.url, "请输入文档链接", 4096);
-    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, "请选择有效连接");
+    if (!allowed.includes(source)) throw documentErrors.source_invalid("Unsupported document source", { key: "workbench.artifacts.error.source-unsupported" });
+    const url = requiredString(input.url, () => documentErrors.input_invalid("Invalid document URL", { key: "workbench.import.enter-document-s-https-url" }), 4096);
+    const connection_id = input.connection_id === undefined ? undefined : requiredString(input.connection_id, () => documentErrors.input_invalid("Missing document connection ID", { key: "workbench.artifacts.error.connection-required" }));
     document = await ports.readExternal({ source, url, ...(connection_id ? { connection_id } : {}) });
-  } else throw documentErrors.source_invalid("请选择支持的文档来源");
+  } else throw documentErrors.source_invalid("Unsupported document source", { key: "workbench.artifacts.error.source-unsupported" });
 
-  if (document.format !== "file" && !document.content.trim()) throw documentErrors.empty("没有读到可导入的正文；请检查文档内容与访问权限");
+  if (document.format !== "file" && !document.content.trim()) throw documentErrors.empty("Document import returned no text", { key: "workbench.artifacts.error.document-empty" });
   await ports.beforeSave?.();
   ports.signal?.throwIfAborted();
   // Defer persisting >6 MiB originals until extraction, beforeSave (beforeEffect) and abort checks all pass (R-05 / F-modules-server-07).
@@ -152,7 +152,7 @@ function registerDocument(ports: ArtifactDocumentImportPorts, document: Imported
   if (filename === undefined && document.source === "file") identity.push("document_import");
   const artifactId = `document-${digest(JSON.stringify(identity))}`;
   const latest = ports.artifacts.query.latestArtifactVersion(ports.projectId, artifactId);
-  if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("这个来源的固定版本格式暂不支持，请更新 Molis Work 后再导入");
+  if (latest && !isImportedDocumentVersion(latest)) throw documentErrors.unsupported_version("Unsupported version of a previously imported document", { key: "workbench.artifacts.error.version-unsupported" });
   const warnings = document.warnings.map(warning => ownedTextRef(warning, WORKBENCH_TEXT_OWNER));
   const payload = JSON.parse(JSON.stringify(document)) as ArtifactJsonValue;
   const previous = latest?.payload;
@@ -187,8 +187,8 @@ function registerDocument(ports: ArtifactDocumentImportPorts, document: Imported
 const mediaType = /^(?:audio|video)\//iu;
 
 async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pick<ArtifactDocumentImportPorts, "readHtml" | "readFileText" | "offered">): Promise<{ document: ImportedArtifactDocument; pendingOriginal?: PendingOriginal }> {
-  const filename = requiredString(input.filename, "请选择一个文档文件", 255);
-  if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("文件名无效");
+  const filename = requiredFilename(input.filename);
+  if (/[\\/\u0000-\u001f]/u.test(filename)) throw documentErrors.filename_invalid("Invalid document filename", { key: "workbench.native-folder-files.file-name-isnt-valid" });
   // Words and web pages (the text and HTML readers) become the version's own text. Any other file is kept as it is: its original
   // bytes and media type, no text read out of it (A3).
   const format = materialFormatOf(filename), type = format?.extractor, html = type === "html";
@@ -214,12 +214,12 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
       return {
         document: {
           source: "file",
-          source_id: input.source_id === undefined ? `${filename}:${"sha256" in original ? original.sha256 : digest(original.data_base64)}` : requiredString(input.source_id, "文档来源标识无效", 512),
+          source_id: input.source_id === undefined ? `${filename}:${"sha256" in original ? original.sha256 : digest(original.data_base64)}` : sourceId(input.source_id),
           source_url: null, title, content: text, format: "file", warnings, original_file: original,
         },
       };
     }
-    const explicitSourceId = input.source_id === undefined ? undefined : requiredString(input.source_id, "文档来源标识无效", 512);
+    const explicitSourceId = input.source_id === undefined ? undefined : sourceId(input.source_id);
     return {
       document: { source: "file", source_id: explicitSourceId ?? "", source_url: null, title, content: text, format: "file", warnings },
       pendingOriginal: { ...resolved.pending, ...(explicitSourceId === undefined ? { sourceFilename: filename } : {}) },
@@ -227,9 +227,9 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
   }
   const resolved = input.original_file === undefined ? undefined : await originalFileOf(input.original_file, ports.offered);
   const content = typeof input.content === "string" ? input.content : resolved ? await readOriginalText(resolved.bytes) : undefined;
-  if (content === undefined) throw documentErrors.content_invalid("文件必须是 UTF-8 文本");
+  if (content === undefined) throw documentErrors.content_invalid("Expected a UTF-8 text file", { key: "workbench.import.file-cannot-be-read-save-text-files-utf" });
   const original = content.replace(/^\uFEFF/u, "");
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(original)) throw documentErrors.binary("文件包含二进制内容，请使用 UTF-8 文本导出");
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/u.test(original)) throw documentErrors.binary("Binary data in text file", { key: "workbench.import.file-cannot-be-read-save-text-files-utf" });
   const extracted = html ? await ports.readHtml(original) : null;
   const title = givenTitle(input.title) ?? (extracted?.title || filename.replace(/\.[^.]+$/u, ""));
   const originalFile = resolved && "original" in resolved ? resolved.original : undefined;
@@ -238,7 +238,7 @@ async function readFileDocument(input: RawFields<ArtifactFileImport>, ports: Pic
     document: {
       source: "file",
       // A filename is not a durable remote document ID. Different files with the same name remain separate snapshots.
-      source_id: input.source_id === undefined ? `${filename}:${digest(originalFile && "data_base64" in originalFile ? originalFile.data_base64 : original)}` : requiredString(input.source_id, "文档来源标识无效", 512),
+      source_id: input.source_id === undefined ? `${filename}:${digest(originalFile && "data_base64" in originalFile ? originalFile.data_base64 : original)}` : sourceId(input.source_id),
       source_url: null, title,
       content: extracted?.content ?? original,
       format: format?.document === "text" ? "text" : "markdown",
@@ -256,9 +256,9 @@ async function readOriginalText(read: () => Promise<Buffer>): Promise<string> {
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
     if (code === "ERR_FS_FILE_TOO_LARGE" || code === "ERR_STRING_TOO_LONG") {
-      throw documentErrors.too_large("文本文件太大，超过本机可一次读取的容量，请拆分后导入");
+      throw documentErrors.too_large("Text file exceeds the local read limit", { key: "workbench.artifacts.error.text-too-large" });
     }
-    if (code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw documentErrors.content_invalid("文件必须是 UTF-8 文本");
+    if (code === "ERR_ENCODING_INVALID_ENCODED_DATA") throw documentErrors.content_invalid("Expected a UTF-8 text file", { key: "workbench.import.file-cannot-be-read-save-text-files-utf" });
     throw error;
   }
 }
@@ -272,15 +272,15 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   | { original: ArtifactOriginalFile; bytes: () => Promise<Buffer> }
   | { pending: PendingOriginal; bytes: () => Promise<Buffer> }
 > {
-  if (!value || typeof value !== "object") throw documentErrors.original_invalid("原文件快照无效");
+  if (!value || typeof value !== "object") throw documentErrors.original_invalid("Invalid original file snapshot", { key: "common.error.invalid" });
   const file: RawOriginal = value;
-  const name = requiredString(file.filename, "原文件名无效", 255);
-  if (/[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.original_invalid("原文件名无效");
-  const mime = requiredString(file.mime, "原文件类型无效", 128).toLowerCase();
-  if (!/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(mime)) throw documentErrors.original_invalid("原文件类型无效");
+  const name = requiredFilename(file.filename);
+  if (/[\\/\u0000-\u001f]/u.test(name)) throw documentErrors.original_invalid("Invalid original filename", { key: "workbench.native-folder-files.file-name-isnt-valid" });
+  const mime = requiredString(file.mime, () => documentErrors.input_invalid("Invalid original media type", { key: "common.error.invalid" }), 128).toLowerCase();
+  if (!/^[a-z0-9][a-z0-9!#$&^_.+-]*\/[a-z0-9][a-z0-9!#$&^_.+-]*$/u.test(mime)) throw documentErrors.original_invalid("Invalid original media type", { key: "common.error.invalid" });
   const data = file.data_base64;
   if (data === undefined) {
-    if (!offered) throw documentErrors.original_not_offered("没有收到原文件：请随导入一起交给宿主，或附上原文件内容");
+    if (!offered) throw documentErrors.original_not_offered("Import lacks the original file", { key: "workbench.artifacts.error.original-missing" });
     if (offered.size_bytes <= ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
       const bytes = await offered.read();
       return { original: { filename: name, mime, data_base64: bytes.toString("base64") }, bytes: async () => bytes };
@@ -289,13 +289,25 @@ async function originalFileOf(value: unknown, offered: OfferedOriginal | undefin
   }
   if (typeof data !== "string" || data.length > 8_000_000 || data.length % 4 || !/^[A-Za-z0-9+/]*={0,2}$/u.test(data)
     || Buffer.from(data, "base64").toString("base64") !== data || Buffer.from(data, "base64").length > ARTIFACT_ORIGINAL_INLINE_MAX_BYTES) {
-    throw new ActionError("artifacts.document.original_invalid", "原文件必须为有效的 base64，最大 6 MB；更大的原文件请随导入交给宿主", { kind: "too_large" });
+    throw new ActionError("artifacts.document.original_invalid", "Original file has invalid base64 or exceeds the inline limit", {
+      kind: "too_large", text_key: "workbench.artifacts.error.original-invalid", text_args: { max: ARTIFACT_ORIGINAL_INLINE_MAX_BYTES / 1_000_000 },
+    });
   }
   return { original: { filename: name, mime, data_base64: data }, bytes: async () => Buffer.from(data, "base64") };
 }
 
-function requiredString(value: unknown, message: string, maxLength?: number): string {
-  if (typeof value !== "string" || !value.trim() || maxLength !== undefined && value.length > maxLength) throw documentErrors.input_invalid(message);
+function requiredFilename(value: unknown): string {
+  const max = 255;
+  return requiredString(value, () => documentErrors.input_invalid("Missing or oversized document filename",
+    { key: "workbench.artifacts.error.filename-limit", args: { max } }), max);
+}
+
+function sourceId(value: unknown): string {
+  return requiredString(value, () => documentErrors.input_invalid("Invalid document source ID", { key: "common.error.invalid" }), 512);
+}
+
+function requiredString(value: unknown, invalid: () => ActionError, maxLength?: number): string {
+  if (typeof value !== "string" || !value.trim() || maxLength !== undefined && value.length > maxLength) throw invalid();
   return value.trim();
 }
 

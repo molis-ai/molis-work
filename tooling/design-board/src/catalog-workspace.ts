@@ -7,6 +7,7 @@ import {
   renderTaskBoard, renderTaskGlance, renderTaskMark, type TaskLine, type TaskLineState, type TaskWorker,
 } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderBarCircles, renderBarTools, renderCapsule, renderSideBlock, renderSideColumn, renderTextDirectory } from "@molis-ai/molis-work-design-system";
+import { composerLabelsIn } from "./catalog-composer.js";
 import { section, specimen, type CatalogSay } from "./catalog-parts.js";
 
 const EDITOR: TaskWorker = { icon: "edit", tone: "purple" }, ASSISTANT: TaskWorker = { icon: "sparkles" }, DEVELOPER: TaskWorker = { icon: "code", tone: "blue" };
@@ -186,14 +187,14 @@ function toolLabel(say: CatalogSay, id: typeof TOOLS[number]): string {
 }
 const barTools = (say: CatalogSay, on: readonly string[] = [], live = false) => renderBarTools({ label: say("workbench.catalog-board.ws.tools-label"), items: TOOLS.map(id => ({ icon: TOOL_ICONS[id], label: toolLabel(say, id), on: on.includes(id), attrs: live ? { "data-ws-tool": id } : {} })) });
 const barCircles = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "user", label: say("workbench.catalog-board.ws.circle-you"), dot: "news" }, { icon: "folder", label: say("workbench.catalog-board.ws.circle-project") }, { icon: "grid", label: say("workbench.catalog-board.ws.circle-plugins") }] });
-const capsuleTools = (say: CatalogSay) => renderButton({ label: say("workbench.catalog-board.ws.attach"), icon: "plus", iconOnly: true, variant: "ghost", size: "sm" }) + renderButton({ label: say("workbench.catalog-board.ws.speak"), icon: "mic", iconOnly: true, variant: "ghost", size: "sm" });
 function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idle"; next?: boolean; role?: boolean; value?: string }): string {
   const status = { wait: say("workbench.catalog-board.ws.status-wait", { n: 2 }), run: say("workbench.catalog-board.ws.status-run", { n: 3 }), idle: say("workbench.catalog-board.ws.status-idle") }[options.state];
+  const step = (id: string, label: string) => ({ id, label, source: label });
   return renderCapsule({
-    label: say("workbench.catalog-board.ws.input-label"), placeholder: options.role ? say("workbench.catalog-board.ws.input-editor") : say("workbench.catalog-board.ws.input"), status: { state: options.state, label: status }, tools: capsuleTools(say),
-    send: { label: say("workbench.catalog-board.ws.send"), disabled: !options.value }, ...(options.value ? { value: options.value } : {}),
-    ...(options.next ? { next: [{ label: say("workbench.catalog-board.ws.next-1") }, { label: say("workbench.catalog-board.ws.next-2") }] } : {}),
-    ...(options.role ? { role: { icon: "edit" as const, hue: "purple", label: say("workbench.catalog-board.ws.role-editor") } } : {}),
+    composer: { kind: "ai", labels: composerLabelsIn(say, say("workbench.common.assistant"), say("workbench.catalog-board.ws.attach")), placeholder: options.role ? say("workbench.catalog-board.ws.input-editor") : say("workbench.catalog-board.ws.input"),
+      ...(options.value ? { text: options.value } : {}), ...(options.role ? { receiver: { label: say("workbench.catalog-board.ws.role-editor"), icon: "edit", resetLabel: say("workbench.catalog-board.ws.close", { name: say("workbench.catalog-board.ws.role-editor") }) } } : {}) },
+    status: { state: options.state, label: status },
+    ...(options.next ? { next: [step("next-1", say("workbench.catalog-board.ws.next-1")), step("next-2", say("workbench.catalog-board.ws.next-2"))] } : {}),
   });
 }
 

@@ -4,6 +4,8 @@ import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { pathLabel } from "@molis-ai/molis-work-contracts/modules/workspace-artifacts";
 
 import type { GitChange, GitHead, GitStatus } from "./porcelain.js";
+import { changeGroups, changeId, sideOf, type GitListKind } from "./changes.js";
+export type { GitListKind } from "./changes.js";
 
 /**
  * What the Git surface shows.
@@ -20,8 +22,6 @@ export type GitPhase =
   | "not-a-repository"
   | "unavailable"
   | "error";
-
-export type GitListKind = "staged" | "changes" | "conflicts";
 
 export interface GitListItem {
   kind: GitListKind;
@@ -70,9 +70,20 @@ export type GitStateView = Omit<GitView, GitListKind> & { counts: Record<GitList
 /** The worktree list keeps a distinct position for both sides of a partially staged path. */
 export function pageGitChanges(projection: GitView, request: PageRequest): Page<GitListItem> & { view: GitStateView } {
   const { conflicts, staged, changes, ...view } = projection;
-  const group = { conflicts: "0", staged: "1", changes: "2" };
-  const page = pageByKey([...conflicts, ...staged, ...changes], request, row => group[row.kind] + "/" + row.path.join("/"), "ascending");
+  const page = pageByKey(changeGroups.flatMap(({ kind }) => projection[kind]), request,
+    row => changeGroups.findIndex(group => group.kind === row.kind) + "/" + pathLabel(row.path), "ascending");
   return { ...page, view: { ...view, counts: { conflicts: conflicts.length, staged: staged.length, changes: changes.length } } };
+}
+
+/** Give the SDK the full page order, including untracked paths among the other working-tree changes. */
+export function gitDirectorySections(view: GitView) {
+  const size = view.conflicts.length + view.staged.length + view.changes.length;
+  if (!size) return [];
+  const { items } = pageGitChanges(view, { page_size: size });
+  return changeGroups.map(({ kind, title_text }) => ({
+    title_text,
+    rows: items.filter(item => item.kind === kind).map(({ path }) => ({ id: changeId(path, sideOf(kind)), title: pathLabel(path) })),
+  }));
 }
 
 export function projectGit(input: GitProjectionInput): GitView {

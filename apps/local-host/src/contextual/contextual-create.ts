@@ -74,7 +74,7 @@ function keep(owner: UndoOwner, views: readonly ActionView[], install: string,
   return token;
 }
 
-const staleUndo = () => contextualErrors.stale("这次新建已不能在这里撤销，请到原处修改");
+const staleUndo = () => contextualErrors.stale("Contextual undo is no longer valid", { key: "workbench.contextual.error.undo-expired" });
 
 /** Claiming and dismissing a card both release only its owner's token. */
 function take(owner: UndoOwner, token: string) {

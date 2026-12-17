@@ -1,4 +1,5 @@
 import { reportSchema, type ScheduleRoundReport } from "./action-schema.js";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { defineRunDecisionAction, defineRunsOverviewAction, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { InvalidateTopic } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -32,6 +33,7 @@ export const scheduleWakeupActions = {
 const decide = defineRunDecisionAction("schedule.runs.decide", "处理错过的定时任务", ["schedule:read", "schedule:write"], "project");
 
 export const scheduleRunsActions = {
+  directoryList: defineDirectoryListAction("schedule.directory.list", ["schedule:read"]),
   overview: defineRunsOverviewAction("schedule.runs.overview", "定时任务的运行概况", ["schedule:read"], "project"),
   // Running or skipping a missed run sets its task or alarm again, or ends a one-time one.
   decide: { ...decide, action: { ...decide.action, invalidates: ["self", "search", "overview"] as const } },

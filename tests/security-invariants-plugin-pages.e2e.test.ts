@@ -1,3 +1,4 @@
+import { pressSideTool } from "./fixtures/workbench-bar.js";
 import { SHELF_PLUGIN_ID, builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
@@ -237,12 +238,7 @@ test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and ca
   const store = openPagesStore(browser.homeDirectory, browser.projectId!);
   const page = (()=>{try{return store.create({title:"Embedded witness",body:{type:"doc",content:[{type:"paragraph",content:[{type:"text",text:"PRIVATE_EMBEDDED_WITNESS"}]}]}})}finally{store.close()}})();
   // Observe only the public host ports that the production plugin factory already receives.
-  await pluginFrameInitScript(t, browser, `
-    let factories;
-    Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
-      factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.publicViewForTest=host.view;return factory(host)};return true}});
-    }});
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.publicViewForTest = host.view;");
   await browser.navigate(()=>browser.command("Page.navigate",{url:browser.origin+"/projects/"+browser.projectId+`/?openPlugin=${builtinPluginUuid("cognia")}`},browser.sessionId));
   await child.waitFor("window.publicViewForTest && document.querySelector('[data-cognia-rows]')");
   await child.evaluate("window.slot=document.body.appendChild(document.createElement('div'));slot.style.cssText='position:absolute;left:-40px;top:-20px;width:2000px;height:1600px';");
@@ -266,12 +262,7 @@ test("SYS-15-U7 S-47 embedded content is host owned, confined to the page and ca
 
 test("D0033-02 S-47 plugin printing reaches the trusted print document without executing supplied HTML", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    globalThis.molisWorkbenchPluginFactories = new Proxy({}, { set(target, name, factory) {
-      target[name] = host => { globalThis.__printDocument = html => host.printDocument(html); return factory(host); };
-      return true;
-    } });
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "globalThis.__printDocument = html => host.printDocument(html);");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/?openPlugin=${builtinPluginUuid("cognia")}` }, browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("cognia")); await child.waitFor("typeof __printDocument === 'function'");
@@ -314,7 +305,7 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
   const ownerFrame = `[data-side-body="plugin:${SHELF_PLUGIN_ID}/side"] iframe`;
   const child = await pluginFrameBrowser(t, browser, SHELF_PLUGIN_ID, ownerFrame);
   await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/projects/${browser.projectId}/` }, browser.sessionId));
-  await browser.evaluate(`document.dispatchEvent(new CustomEvent('molis:side-open',{detail:{tab:'plugin:${SHELF_PLUGIN_ID}/side'}}))`);
+  await pressSideTool(browser, `plugin:${SHELF_PLUGIN_ID}/side`);
   await browser.waitFor(`document.querySelector(${JSON.stringify(ownerFrame)})?.contentDocument?.querySelector('[data-work-surface="${SHELF_PLUGIN_ID}"]')?.dataset.uiClientState==='ready'`);
   await child.waitFor("document.querySelector('[data-shelf-search]')");
   assert.deepEqual(await child.evaluate(`(()=>{
@@ -326,8 +317,7 @@ test("D0033-01 S-47 the real side plugin cannot read either trusted ancestor, it
     assert.equal(await child.evaluate(`fetch(${JSON.stringify(path)}).then(response=>response.status)`), 403, path);
   }
   assert.equal(await child.evaluate(`fetch(${JSON.stringify(`/projects/${browser.projectId}/api/platform/shelf/`)}).then(response=>response.status)`), 200, "the same isolated bridge still serves the side plugin's own content");
-  // The page collapses the side from the layout menu (收起右侧); the side has no close event of its own (07-1 S4b).
-  await browser.evaluate("document.body.dataset.sideOpen === 'true' && (document.querySelector('[data-layout-open]').click(), document.querySelector('[data-layout-action=side]').click())");
+  await browser.click(`[data-side-block="plugin:${SHELF_PLUGIN_ID}/side"] [data-side-close]`);
   await browser.waitFor("document.body.dataset.sideOpen==='false'");
 });
 
@@ -388,11 +378,7 @@ test("S-ui-text-page FSS-08 a replacement document before first connection never
 test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visible typed requests still work", { timeout: 60_000 }, async t => {
   // A5: enable both participants so the visible frame can navigate to the same real target the hidden frame is denied.
   const browser = await openGoalBrowser(t, "user", undefined, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    let factories;Object.defineProperty(globalThis,'molisWorkbenchPluginFactories',{configurable:true,get:()=>factories,set:value=>{
-      factories=new Proxy(value,{set:(target,key,factory)=>{target[key]=host=>{window.uiForTest=host;return factory(host)};return true}});
-    }});
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.uiForTest = host;");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + `/?openPlugin=${builtinPluginUuid("cognia")}` }, browser.sessionId));
   await child.waitFor("window.uiForTest && document.querySelector('[data-cognia-rows]')");
@@ -425,12 +411,7 @@ test("D0124 D0335 S-47 hidden plugin UI cannot navigate or open an object; visib
 // D0109 / S-47: use the actual child SDK and parent bridge, but keep the browser's print UI out of this lifecycle check.
 test("D0109 S-47 scriptless print frames release on timeout, afterprint and owner disposal", { timeout: 60_000 }, async t => {
   const browser = await openGoalBrowser(t, true, undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
-  await pluginFrameInitScript(t, browser, `
-    const factories = {};
-    globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {
-      target[name] = host => { globalThis.__printHost = host; return factory(host); }; return true;
-    } });
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "globalThis.__printHost = host;");
   const child = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   await browser.command("Page.addScriptToEvaluateOnNewDocument", { source: `(() => {
     const schedule = window.setTimeout;
@@ -690,6 +671,7 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
     summary: "Feed block summary", body: "Feed block private content", occurredAt: now, attention: false,
   }).item;
 
+  browser.observePageClient(builtinPluginUuid("cognia"), "globalThis.__blockHost = host;");
   await pluginFrameInitScript(t, browser, `
     const factories = {};
     globalThis.molisWorkbenchPluginFactories = new Proxy(factories, { set(target, name, factory) {

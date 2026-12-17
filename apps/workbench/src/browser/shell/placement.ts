@@ -124,19 +124,6 @@ export const createPlacement = (host: PlacementHost) => {
       surface.dataset.workSurfaceLabel = homeLabel;
       surface.setAttribute("aria-label", readText("workbench.placement.personal-space") + " · " + homeLabel);
     });
-    let previousHomeLabel = "";
-    document.querySelectorAll<HTMLElement>('[data-plugin-id="home"]').forEach((link) => {
-      if (link.getAttribute("aria-label")) link.setAttribute("aria-label", homeLabel);
-      if (link.getAttribute("title")) link.setAttribute("title", homeLabel);
-      // The label span is the link's own direct span (immersive-shell marks it up as icon + span + hint); its text is the
-      // value shown now, read before it is replaced, so nothing compares against a translation.
-      const labelSpan = link.querySelector<HTMLElement>(":scope > span");
-      if (labelSpan) {
-        previousHomeLabel = labelSpan.textContent.trim();
-        labelSpan.textContent = homeLabel;
-      }
-    });
-    if (previousHomeLabel) document.title = document.title.replace(previousHomeLabel, homeLabel);
   }
 
   /* ---- Opening an object wherever it lives ---- */
@@ -854,7 +841,8 @@ export const createPlacement = (host: PlacementHost) => {
         append(held!.items);
         const more = () => {
           if (!held!.next && held!.error === null) return;
-          const reason = node("p", held!.error || "");
+          const reason = node("p", "");
+          if (held!.error) molisWorkRequest.show(reason, held!.error.cause, readText("workbench.placement.couldn-t-read-project-s-items"));
           const button = node(
             "button",
             source.title + " · " + readText(held!.error === null ? "workbench.side-panel-files.load-more" : "common.control.retry"),
@@ -875,7 +863,7 @@ export const createPlacement = (host: PlacementHost) => {
               held!.next = page.next_cursor;
               held!.error = null;
             } catch (error) {
-              held!.error = (error as Error).message || readText("workbench.placement.couldn-t-read-project-s-items");
+              held!.error = { cause: error };
             }
             reason.remove();
             button.remove();

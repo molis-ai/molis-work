@@ -3,6 +3,7 @@ import { SQLITE_BUSY_TIMEOUT_MS } from "@molis-ai/molis-work-storage";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { readWorkbenchText, resolveActionErrorText } from "../ui-error-words.js";
 import { type ActionCallContext, ActionError, type ActionHandlerBinding, type ActionReference, type ActionView, actionReachesAudience, defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isLoopbackHttpUrl } from "@molis-ai/molis-work-contracts/platform/loopback";
 import type { UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
@@ -126,10 +127,10 @@ export interface PluginBindingTarget {
 
 /** The one place a binding scope is built. */
 export function pluginBindingScope(target: PluginBindingTarget): string {
-  if (!part(target.install_id)) throw pluginBindingErrors.scope_invalid("插件安装标识无效");
+  if (!part(target.install_id)) throw pluginBindingErrors.scope_invalid("Invalid plugin installation ID", { key: "common.error.invalid" });
   if (target.project_id === undefined && target.record_key === undefined) return INSTALLATION + target.install_id;
-  if (!part(target.project_id)) throw pluginBindingErrors.scope_invalid("按记录绑定的账号要在一个项目里");
-  if (!isPluginConnectionRecordKey(target.record_key)) throw pluginBindingErrors.record_key_invalid("记录键必须是 1 到 128 个字符，不含 /、: 和控制字符");
+  if (!part(target.project_id)) throw pluginBindingErrors.scope_invalid("A record binding needs a project", { key: "workbench.connectors.error.record-project" });
+  if (!isPluginConnectionRecordKey(target.record_key)) throw pluginBindingErrors.record_key_invalid("Invalid plugin connection record key", { key: "common.error.invalid" });
   return INSTALLATION + target.install_id + PROJECT + target.project_id + RECORD + target.record_key;
 }
 
@@ -202,26 +203,28 @@ function connectionFromRow(row: Row): ConnectorConnectionRecord {
 }
 
 /** Counts UTF-16 units, unless told otherwise: ids a port admits by characters (`bind`) must be counted the same way here. */
-function requiredText(value: unknown, label: string, max?: number, counted: "units" | "characters" = "units"): string {
+function requiredText(value: unknown, field: "name" | "token" | "service" | "scope" | "plugin" | "slot", max?: number, counted: "units" | "characters" = "units"): string {
   const text = typeof value === "string" ? value.trim() : "";
-  if (!text) throw connectorErrors["connector.connection.invalid"](`${label}不能为空`);
+  if (!text) throw connectorErrors["connector.connection.invalid"](`Missing connection ${field}`,
+    { key: field === "name" ? "workbench.connectors.error.name-required" : field === "token" ? "workbench.connectors.error.token-required" : "common.error.invalid" });
   if (max !== undefined && (counted === "characters" ? [...text].length : text.length) > max) {
-    throw connectorErrors["connector.connection.invalid"](`${label}不能为空且最多 ${max} 个字符`);
+    throw connectorErrors["connector.connection.invalid"](`Connection ${field} exceeds its length limit`,
+      field === "token" ? { key: "workbench.connectors.error.key-limit", args: { limit: max } } : { key: "common.error.invalid" });
   }
   return text;
 }
 
 export type ConnectorTokenInput = { serviceId: string; displayName: string; token: string; accountLabel?: string | null; authMethod?: "token" | "oauth" };
 function tokenValue(value: string): string {
-  const token = requiredText(value, "凭据", 16_384);
-  if (token.length < 8 || /[\r\n]/u.test(token)) throw connectorErrors["connector.connection.invalid"]("凭据格式无效");
+  const token = requiredText(value, "token", 16_384);
+  if (token.length < 8 || /[\r\n]/u.test(token)) throw connectorErrors["connector.connection.invalid"]("Invalid connection token format", { key: "workbench.connectors.error.key-invalid" });
   return token;
 }
 /** The same validation applies before private staging and before creating a live token connection. */
 export function normalizeConnectorTokenInput(input: ConnectorTokenInput): ConnectorTokenInput {
-  const serviceId = requiredText(input.serviceId, "服务", 100);
-  if (!SERVICE_ID.test(serviceId)) throw connectorErrors["connector.connection.invalid"]("服务 ID 无效");
-  return { ...input, serviceId, displayName: requiredText(input.displayName, "连接名称"), token: tokenValue(input.token) };
+  const serviceId = requiredText(input.serviceId, "service", 100);
+  if (!SERVICE_ID.test(serviceId)) throw connectorErrors["connector.connection.invalid"]("Invalid service ID", { key: "common.error.invalid" });
+  return { ...input, serviceId, displayName: requiredText(input.displayName, "name"), token: tokenValue(input.token) };
 }
 
 /** Consumers use updated_at as a revision: two writes in one clock tick must still differ. */
@@ -324,8 +327,8 @@ export class ConnectorConnectionStore {
 
   require(connectionId: string, serviceId?: string): ConnectorConnectionRecord {
     const connection = this.get(connectionId);
-    if (!connection) throw connectorErrors["connector.connection.not_found"]("找不到这条连接");
-    if (serviceId && connection.service_id !== serviceId) throw connectorErrors["connector.connection.service_mismatch"]("连接不属于这个服务");
+    if (!connection) throw connectorErrors["connector.connection.not_found"]("Connection not found", { key: "workbench.connectors.error.missing" });
+    if (serviceId && connection.service_id !== serviceId) throw connectorErrors["connector.connection.service_mismatch"]("Connection belongs to a different service", { key: "workbench.connectors.error.service-mismatch" });
     return connection;
   }
 
@@ -350,7 +353,7 @@ export class ConnectorConnectionStore {
     inConnectorTransaction(this.db, () => {
       const connection = this.require(id), change = this.addressChange(connection);
       if (!change || change === "missing" || revision !== change.revision || generation !== change.generation)
-        throw connectorErrors["connector.connection.invalid"]("连接或服务已改变，请重新核对");
+        throw connectorErrors["connector.connection.invalid"]("Connection or service changed", { key: "workbench.connectors.error.changed" });
       if (protocol) {
         new ConnectorProtocolStore(this.db).save(protocol);
         if (protocol.protocol === "mcp" && "endpoint" in protocol && typeof protocol.endpoint === "string") {
@@ -402,9 +405,9 @@ export class ConnectorConnectionStore {
     this.require(connectionId, serviceId);
     const origin = pinnableOrigin(address);
     const previous = this.targetOrigin(connectionId);
-    if (previous && previous !== origin) throw connectorErrors["connector.connection.service_mismatch"](`这条连接已绑定 ${previous}；如需访问 ${origin}，请新建连接`);
+    if (previous && previous !== origin) throw connectorErrors["connector.connection.service_mismatch"]("Connection is pinned to another origin", { key: "workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", args: { pinned: previous, origin } });
     this.db.prepare("INSERT OR IGNORE INTO connector_connection_targets (connection_id,origin) VALUES (?,?)").run(connectionId, origin);
-    if (this.targetOrigin(connectionId) !== origin) throw connectorErrors["connector.connection.service_mismatch"]("连接已绑定另一服务地址，请新建连接");
+    if (this.targetOrigin(connectionId) !== origin) throw connectorErrors["connector.connection.service_mismatch"]("Connection origin changed", { key: "workbench.connectors.error.different-site" });
     return origin;
   }
 
@@ -419,7 +422,7 @@ export class ConnectorConnectionStore {
     this.require(connectionId, serviceId);
     const origin = pinnableOrigin(address);
     if (this.targetOrigin(connectionId) === origin) return origin;
-    if (this.held(connectionId)) throw connectorErrors["connector.connection.service_mismatch"](`这条连接还有别处在用；如需访问 ${origin}，请新建连接`);
+    if (this.held(connectionId)) throw connectorErrors["connector.connection.service_mismatch"]("Connection is in use elsewhere", { key: "workbench.connectors.error.site-in-use", args: { origin } });
     this.db.prepare("INSERT INTO connector_connection_targets(connection_id,origin) VALUES (?,?) ON CONFLICT(connection_id) DO UPDATE SET origin=excluded.origin").run(connectionId, origin);
     this.db.prepare("UPDATE connector_connections SET updated_at = ? WHERE connection_id = ?").run(nextChange(this.db, connectionId, this.now()), connectionId);
     this.onChange?.(connectionId);
@@ -454,22 +457,22 @@ export class ConnectorConnectionStore {
 
   /** Register only after the protocol adapter has completed its real handshake. */
   saveProtocol(input: ConnectorProtocolConnectionInput, protocol?: ConnectorProtocolConfiguration): ConnectorConnectionRecord {
-    if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("连接标识无效");
-    const displayName = requiredText(input.displayName, "连接名称");
+    if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) throw connectorErrors["connector.connection.invalid"]("Invalid connection or service ID", { key: "common.error.invalid" });
+    const displayName = requiredText(input.displayName, "name");
     let endpoint: URL | null = null;
     if (input.transport !== "stdio") {
-      try { endpoint = new URL(input.endpoint); } catch { throw connectorErrors["connector.connection.invalid"]("MCP 地址无效"); }
+      try { endpoint = new URL(input.endpoint); } catch { throw connectorErrors["connector.connection.invalid"]("Invalid MCP endpoint", { key: "workbench.connectors.error.endpoint-invalid" }); }
     }
-    if (endpoint && (endpoint.username || endpoint.password || endpoint.hash || (endpoint.protocol !== "https:" && !isLoopbackHttpUrl(endpoint)))) throw connectorErrors["connector.connection.invalid"]("MCP 地址无效");
+    if (endpoint && (endpoint.username || endpoint.password || endpoint.hash || (endpoint.protocol !== "https:" && !isLoopbackHttpUrl(endpoint)))) throw connectorErrors["connector.connection.invalid"]("Invalid MCP endpoint", { key: "workbench.connectors.error.endpoint-invalid" });
     for (const ref of [input.credentialRef, input.refreshRef, input.expiresRef]) {
-      if (ref && !ref.startsWith(`connector-protocol:${input.connectionId}:`)) throw connectorErrors["connector.connection.invalid"]("MCP 凭据引用无效");
+      if (ref && !ref.startsWith(`connector-protocol:${input.connectionId}:`)) throw connectorErrors["connector.connection.invalid"]("Invalid MCP credential reference", { key: "common.error.invalid" });
     }
-    if (input.credentialRef && !this.secrets.get(input.credentialRef)?.trim()) throw connectorErrors["connector.connection.disconnected"]("MCP 凭据尚未保存");
+    if (input.credentialRef && !this.secrets.get(input.credentialRef)?.trim()) throw connectorErrors["connector.connection.disconnected"]("Connection credentials are incomplete", { key: "workbench.connectors.error.credentials-missing" });
     const hadExisting = inConnectorTransaction(this.db, () => {
       const raw = this.db.prepare("SELECT * FROM connector_connections WHERE connection_id = ?").get(input.connectionId) as Row | undefined;
-      if (raw && raw.removed_at !== null) throw connectorErrors["connector.connection.invalid"]("已删除的连接不能复用，请新建连接");
+      if (raw && raw.removed_at !== null) throw connectorErrors["connector.connection.invalid"]("Cannot reuse a removed connection", { key: "workbench.connectors.error.removed" });
       const existing = raw ? connectionFromRow(raw) : null;
-      if (existing && (existing.service_id !== input.serviceId || existing.auth_method !== "mcp")) throw connectorErrors["connector.connection.service_mismatch"]("连接不属于这个 MCP 服务");
+      if (existing && (existing.service_id !== input.serviceId || existing.auth_method !== "mcp")) throw connectorErrors["connector.connection.service_mismatch"]("Connection belongs to a different service", { key: "workbench.connectors.error.service-mismatch" });
       const now = nextChange(this.db, input.connectionId, this.now());
       this.db.prepare(`INSERT INTO connector_connections
         (connection_id,service_id,display_name,account_label,auth_method,credential_ref,refresh_ref,expires_ref,source,disconnected_at,created_at,updated_at,authorized_at)
@@ -495,23 +498,23 @@ export class ConnectorConnectionStore {
     stableAccountValidated?: boolean;
   }, protocol?: ConnectorProtocolConfiguration, tenantOrigin?: string | null): ConnectorConnectionRecord {
     if (!isConnectionId(input.connectionId) || !SERVICE_ID.test(input.serviceId)) {
-      throw connectorErrors["connector.connection.invalid"]("OAuth 连接标识无效");
+      throw connectorErrors["connector.connection.invalid"]("Invalid OAuth connection ID", { key: "common.error.invalid" });
     }
-    const displayName = requiredText(input.displayName, "连接名称");
+    const displayName = requiredText(input.displayName, "name");
     if (!this.secrets.get(input.accessRef)?.trim() || (input.refreshRef && !this.secrets.get(input.refreshRef)?.trim())) {
-      throw connectorErrors["connector.connection.disconnected"]("OAuth 凭据尚未保存完整");
+      throw connectorErrors["connector.connection.disconnected"]("Connection credentials are incomplete", { key: "workbench.connectors.error.credentials-missing" });
     }
     const hadExisting = inConnectorTransaction(this.db, () => {
       const raw = this.db.prepare("SELECT * FROM connector_connections WHERE connection_id = ?").get(input.connectionId) as Row | undefined;
       if (raw && raw.removed_at !== null) {
-        throw connectorErrors["connector.connection.invalid"]("已删除的连接不能复用，请新建连接");
+        throw connectorErrors["connector.connection.invalid"]("Cannot reuse a removed connection", { key: "workbench.connectors.error.removed" });
       }
       const existing = raw ? connectionFromRow(raw) : null;
       if (existing && (existing.service_id !== input.serviceId || existing.auth_method !== "oauth")) {
-        throw connectorErrors["connector.connection.service_mismatch"]("不能把授权写入另一服务的连接");
+        throw connectorErrors["connector.connection.service_mismatch"]("OAuth grant belongs to a different service", { key: "workbench.connectors.error.service-mismatch" });
       }
       if (!input.stableAccountValidated && existing?.account_label && input.accountLabel && existing.account_label !== input.accountLabel.trim()) {
-        throw connectorErrors["connector.connection.service_mismatch"]("授权账号与原连接不同，请新增连接");
+        throw connectorErrors["connector.connection.service_mismatch"]("OAuth account differs from the connected account", { key: "workbench.connectors.error.account-mismatch" });
       }
       const now = nextChange(this.db, input.connectionId, this.now());
       this.db.prepare(`INSERT INTO connector_connections
@@ -541,10 +544,10 @@ export class ConnectorConnectionStore {
   }
 
   saveCli(input: { serviceId: string; displayName: string; externalId: string; accountLabel: string; expectedRevisions?: ReadonlyMap<string, string> }): ConnectorConnectionRecord {
-    if (!SERVICE_ID.test(input.serviceId) || !input.externalId.trim()) throw connectorErrors["connector.connection.invalid"]("外部连接标识无效");
+    if (!SERVICE_ID.test(input.serviceId) || !input.externalId.trim()) throw connectorErrors["connector.connection.invalid"]("Invalid external connection ID", { key: "common.error.invalid" });
     const connectionId = `external-${createHash("sha256").update(input.serviceId).update("\0external\0").update(input.externalId).digest("hex").slice(0, 24)}`;
     const existing = this.db.prepare("SELECT updated_at,removed_at FROM connector_connections WHERE connection_id=?").get(connectionId) as { updated_at: string; removed_at: string | null } | undefined;
-    if (input.expectedRevisions ? input.expectedRevisions.get(connectionId) !== existing?.updated_at : existing) throw connectorErrors["connector.connection.invalid"]("CLI 检查期间连接已变化，请重新读取后连接");
+    if (input.expectedRevisions ? input.expectedRevisions.get(connectionId) !== existing?.updated_at : existing) throw connectorErrors["connector.connection.invalid"]("Connection changed during CLI verification", { key: "workbench.connectors.error.check-changed" });
     const now = nextChange(this.db, connectionId, this.now());
     inConnectorTransaction(this.db, () => {
       this.db.prepare(`INSERT INTO connector_connections
@@ -552,7 +555,7 @@ export class ConnectorConnectionStore {
         VALUES (?,?,?,?,'cli',NULL,NULL,NULL,'external',NULL,?,?,?)
         ON CONFLICT(connection_id) DO UPDATE SET display_name=excluded.display_name,account_label=excluded.account_label,
           disconnected_at=NULL,removed_at=NULL,enabled=1,updated_at=excluded.updated_at,authorized_at=excluded.authorized_at`)
-        .run(connectionId, input.serviceId, requiredText(input.displayName, "连接名称"), input.accountLabel, now, now, now);
+        .run(connectionId, input.serviceId, requiredText(input.displayName, "name"), input.accountLabel, now, now, now);
       this.rememberAddresses(connectionId, input.serviceId);
     });
     if (existing) this.onChange?.(connectionId);
@@ -562,13 +565,13 @@ export class ConnectorConnectionStore {
   rename(connectionId: string, displayName: string): ConnectorConnectionRecord {
     this.require(connectionId);
     this.db.prepare("UPDATE connector_connections SET display_name = ?, updated_at = ? WHERE connection_id = ?")
-      .run(requiredText(displayName, "连接名称"), nextChange(this.db, connectionId, this.now()), connectionId);
+      .run(requiredText(displayName, "name"), nextChange(this.db, connectionId, this.now()), connectionId);
     return this.require(connectionId);
   }
 
   replaceToken(connectionId: string, token: string): ConnectorConnectionRecord {
     const connection = this.require(connectionId);
-    if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("这条连接不能用令牌更新");
+    if (!(["token", "oauth"] as string[]).includes(connection.auth_method) || !connection.credential_ref) throw connectorErrors["connector.connection.invalid"]("Connection does not support token updates", { key: "workbench.connectors.error.key-unsupported" });
     const value = tokenValue(token);
     this.secrets.put(connection.credential_ref, value);
     if (connection.auth_method === "token") new ConnectorProtocolStore(this.db).remove(connectionId);
@@ -611,37 +614,37 @@ export class ConnectorConnectionStore {
 
   resolveToken(connectionId: string, serviceId: string): string {
     const connection = this.require(connectionId, serviceId);
-    if (!connection.enabled || connection.disconnected_at || this.addressChange(connection) || !connection.credential_ref) throw connectorErrors["connector.connection.disconnected"]("所选连接已断开，请重新选择或授权");
+    if (!connection.enabled || connection.disconnected_at || this.addressChange(connection) || !connection.credential_ref) throw connectorErrors["connector.connection.disconnected"]("Selected connection is disconnected or unconfirmed", { key: "workbench.connectors.error.disconnected" });
     const token = this.secrets.get(connection.credential_ref)?.trim();
-    if (!token) throw connectorErrors["connector.connection.disconnected"]("所选连接需要重新授权");
+    if (!token) throw connectorErrors["connector.connection.disconnected"]("Connection requires authorization", { key: "workbench.connectors.error.reconnect" });
     return token;
   }
 
   bind(input: { scopeId: string; pluginId: string; slotId: string; serviceId: string; connectionId: string; expectedConnectionId?: string }): void {
     const connection = this.require(input.connectionId, input.serviceId);
-    if (this.state(connection) !== "connected") throw connectorErrors["connector.connection.disconnected"]("连接不可用，请先重新授权");
+    if (this.state(connection) !== "connected") throw connectorErrors["connector.connection.disconnected"]("Connection requires authorization", { key: "workbench.connectors.error.reconnect" });
     // A plugin's scope is written only by `pluginBindingScope` (plugin-binding-scopes.ts, where the encoding is described):
     // `plugin-installation:<install>`, or `…/project:<project>/record:<key>` for a `per_record` slot. One that does not read back is refused.
-    const scope = typeof input.scopeId === "string" && isPluginBindingScope(input.scopeId) ? input.scopeId : requiredText(input.scopeId, "作用域", 512);
+    const scope = typeof input.scopeId === "string" && isPluginBindingScope(input.scopeId) ? input.scopeId : requiredText(input.scopeId, "scope", 512);
     const target = parsePluginBindingScope(scope);
-    if (isPluginBindingScope(scope) && !target) throw pluginBindingErrors.scope_invalid("插件连接槽的作用域无效");
-    const plugin = requiredText(input.pluginId, "插件", 160, "characters");
-    const slot = requiredText(input.slotId, "用途", 160, "characters");
+    if (isPluginBindingScope(scope) && !target) throw pluginBindingErrors.scope_invalid("Invalid plugin binding scope", { key: "common.error.invalid" });
+    const plugin = requiredText(input.pluginId, "plugin", 160, "characters");
+    const slot = requiredText(input.slotId, "slot", 160, "characters");
     const now = this.now().toISOString();
     if (input.expectedConnectionId === connection.connection_id) {
       if (this.binding(scope, plugin, slot)?.connection_id === connection.connection_id) return;
-      throw pluginBindingErrors.account_bound("这里原先选择的账号已改变，请刷新后再换");
+      throw pluginBindingErrors.account_bound("Bound account changed before the switch", { key: "workbench.connectors.error.binding-changed" });
     }
     if (input.expectedConnectionId !== undefined) {
       const updated = this.db.prepare(`UPDATE connector_bindings SET connection_id=?, updated_at=?
         WHERE scope_id=? AND plugin_id=? AND slot_id=? AND connection_id=?`).run(connection.connection_id, now, scope, plugin, slot, input.expectedConnectionId);
-      if (!updated.changes) throw pluginBindingErrors.account_bound("这里原先选择的账号已改变，请刷新后再换");
+      if (!updated.changes) throw pluginBindingErrors.account_bound("Bound account changed before the switch", { key: "workbench.connectors.error.binding-changed" });
     } else if (target?.record_key !== undefined) {
       const inserted = inConnectorTransaction(this.db, () => {
         const result = this.db.prepare(`INSERT INTO connector_bindings (scope_id,plugin_id,slot_id,connection_id,updated_at)
           VALUES (?,?,?,?,?) ON CONFLICT(scope_id,plugin_id,slot_id) DO NOTHING`).run(scope, plugin, slot, connection.connection_id, now);
         if (!result.changes && this.binding(scope, plugin, slot)?.connection_id !== connection.connection_id)
-          throw pluginBindingErrors.account_bound("这条记录已经选好账号；要换账号，先断开");
+          throw pluginBindingErrors.account_bound("A record already has an account", { key: "workbench.connectors.error.already-bound" });
         return result.changes;
       });
       if (!inserted) return;
@@ -684,9 +687,9 @@ export class ConnectorConnectionStore {
 /** The origin a connection may be pinned to: HTTPS, or HTTP on this computer, with no user name or password. */
 function pinnableOrigin(address: string): string {
   let endpoint: URL;
-  try { endpoint = new URL(address); } catch { throw connectorErrors["connector.connection.invalid"]("服务地址无效"); }
+  try { endpoint = new URL(address); } catch { throw connectorErrors["connector.connection.invalid"]("Invalid service address", { key: "workbench.connectors.error.address-invalid" }); }
   if ((!isLoopbackHttpUrl(endpoint) && endpoint.protocol !== "https:") || endpoint.username || endpoint.password) {
-    throw connectorErrors["connector.connection.invalid"]("服务地址必须使用 HTTPS 或本机 HTTP，且不能包含账号密码");
+    throw connectorErrors["connector.connection.invalid"]("Unsupported service address", { key: "workbench.connectors.error.address-invalid" });
   }
   return endpoint.origin;
 }
@@ -800,10 +803,10 @@ export class ConnectorProtocolStore {
   }
   /** A device authorization may be polled; only its final commit consumes the session. */
   read<T extends ConnectorProtocolConfiguration>(state: string, origin: string, now = Date.now()): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("授权状态无效，请重新连接");
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("Invalid authorization state", { key: "workbench.connectors.error.state-invalid" });
     const row = this.db.prepare("SELECT created_at,configuration_json FROM connector_authorization_sessions WHERE state=? AND origin=? AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0")
       .get(state, origin) as { created_at: number; configuration_json: string } | undefined;
-    if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw connectorErrors["connector.connection.invalid"]("授权会话不存在或已过期，请重新连接");
+    if (!row || now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) throw connectorErrors["connector.connection.invalid"]("Authorization session missing or expired", { key: "workbench.connectors.error.session-expired" });
     return { state, origin, createdAt: row.created_at, configuration: JSON.parse(row.configuration_json) as T };
   }
   /** Consume only the matching method, with its original origin for MCP and device authorization. */
@@ -815,7 +818,7 @@ export class ConnectorProtocolStore {
     return this.claim(state, now, null, method);
   }
   private claim<T extends ConnectorProtocolConfiguration>(state: string, now: number, origin: string | null, method?: "oauth" | "mcp" | "device"): ConnectorAuthorizationSession<T> {
-    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("授权状态无效，请重新连接");
+    if (!/^[A-Za-z0-9_-]{43}$/u.test(state)) throw connectorErrors["connector.connection.invalid"]("Invalid authorization state", { key: "workbench.connectors.error.state-invalid" });
     const match = `state=? AND (? IS NULL OR origin=?) AND (? IS NULL OR
       CASE WHEN json_extract(configuration_json, '$.grant')='device' THEN 'device' ELSE json_extract(configuration_json, '$.protocol') END=?)
       AND COALESCE(json_extract(configuration_json, '$.claimed'),0)=0`;
@@ -823,10 +826,10 @@ export class ConnectorProtocolStore {
     const row = this.db.prepare(`UPDATE connector_authorization_sessions SET configuration_json=json_set(configuration_json,'$.claimed',1)
       WHERE ${match} RETURNING origin,created_at,configuration_json`).get(state, origin, origin, method ?? null, method ?? null) as
       { origin: string; created_at: number; configuration_json: string } | undefined;
-    if (!row) throw connectorErrors["connector.connection.invalid"]("授权会话不存在或已使用，请重新连接");
+    if (!row) throw connectorErrors["connector.connection.invalid"]("Authorization session missing or already used", { key: "workbench.connectors.error.session-used" });
     if (now < row.created_at || now - row.created_at > CONNECTOR_AUTH_TTL_MS) {
       this.discard(state);
-      throw connectorErrors["connector.connection.invalid"]("授权已过期，请重新连接");
+      throw connectorErrors["connector.connection.invalid"]("Authorization expired", { key: "workbench.connectors.error.expired" });
     }
     const { claimed: _, ...configuration } = JSON.parse(row.configuration_json);
     return { state, origin: row.origin, createdAt: row.created_at, configuration: configuration as T };
@@ -871,8 +874,8 @@ export function projectConnectorStatus(input: {
   const entries = actions.map(view => ({ capability_id: view.capability_id, provider_id: view.provider.provider_id,
     title: view.action.title, operation: view.operation, input_schema: view.action.input_schema, permissions: view.action.permissions,
     available: view.availability.available && authorized(view) && connectivity === "connected",
-    ...(!view.availability.available ? { reason: view.availability.reason } : !authorized(view) ? { reason: "当前调用者未获准使用此能力" }
-      : !active ? { reason: "连接已停用或断开" } : connectivity !== "connected" ? { reason: "尚未通过当前配置的连通检查" } : {}) }));
+    ...(!view.availability.available ? { reason: resolveActionErrorText(view.availability) ?? view.availability.reason } : !authorized(view) ? { reason: readWorkbenchText("common.error.forbidden") }
+      : !active ? { reason: readWorkbenchText("workbench.connectors.error.disconnected") } : connectivity !== "connected" ? { reason: readWorkbenchText("workbench.connectors.error.check-required") } : {}) }));
   const callable = entries.filter(entry => entry.available).length, granted = actions.filter(authorized).length;
   return {
     configuration: { state: input.configured ? "complete" : "incomplete", enabled: input.enabled, revision, source: input.source },
@@ -953,7 +956,7 @@ export function invalidateConnectorRequests(home: string, id: string): void {
   const name = connectorHomeKey(home), slots = boundUses.get(name);
   if (slots) for (const [slot, use] of slots) if (use.connectionId === id) slots.delete(slot);
   for (const listener of listeners.get(name) ?? []) listener(id);
-  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(connectorRequestErrors.changed("连接已改变，请重新执行"));
+  for (const controller of requests.get(key(home, id))?.keys() ?? []) controller.abort(connectorRequestErrors.changed("Connection changed during a request", { key: "workbench.connectors.error.request-changed" }));
 }
 
 /** A binding change permanently cancels only requests using that exact slot, including A→B→A. */
@@ -962,7 +965,7 @@ export function invalidateConnectorBindingRequests(home: string, binding: Connec
   boundUses.get(name)?.delete(changed);
   for (const [connectionKey, pending] of requests) {
     if ((JSON.parse(connectionKey) as string[])[0] !== name) continue;
-    for (const [controller, request] of pending) if (request.binding === changed) controller.abort(connectorRequestErrors.changed("账号连接槽已改变，请重新执行"));
+    for (const [controller, request] of pending) if (request.binding === changed) controller.abort(connectorRequestErrors.changed("Account binding changed during a request", { key: "workbench.connectors.error.request-binding-changed" }));
   }
 }
 
@@ -977,7 +980,7 @@ export async function withConnectorRequest<T>(home: string, id: string, signal: 
   requests.set(connectionKey, pending);
   const combined = signal ? AbortSignal.any([signal, controller.signal]) : controller.signal;
   try { combined.throwIfAborted(); const result = await run(combined); combined.throwIfAborted(); return result; }
-  finally { controller.abort(new Error("这次连接调用已结束")); finish(); pending.delete(controller); if (!pending.size) requests.delete(connectionKey); }
+  finally { controller.abort(new ActionError("actions.cancelled", "Connection request ended", { text_key: "workbench.connectors.error.request-ended" })); finish(); pending.delete(controller); if (!pending.size) requests.delete(connectionKey); }
 }
 
 const closers = new Set<(home: string) => Promise<void>>();
@@ -998,7 +1001,7 @@ export async function closeConnectorResources(home: string | undefined, director
     }
   }
   const closing = [...requests.entries()].filter(([connection]) => name !== undefined && (JSON.parse(connection) as string[])[0] === name).flatMap(([, pending]) => [...pending.entries()]);
-  for (const [controller] of closing) controller.abort(new ActionError("actions.host_closed", "Host 已关闭，请重新打开接入请求"));
+  for (const [controller] of closing) controller.abort(new ActionError("actions.host_closed", "Host closed during connection setup", { text_key: "workbench.connectors.error.closed" }));
   await Promise.all(closing.map(([, request]) => request.done));
   if (name !== undefined) await Promise.all([...closers].map(close => close(name)));
   directory?.close();
@@ -1023,7 +1026,7 @@ export function replacedOAuthShape(connection: Pick<ConnectorConnectionRecord, "
 }
 
 /** What the settings page tells the person about such a connection. */
-export const REPLACED_OAUTH_NOTE = "这条连接是用旧的授权方式建立的，不能再使用：请新增一条连接，并把原来绑在这条连接上的来源重新绑定到新连接";
+export const REPLACED_OAUTH_NOTE = "workbench.connectors.error.replaced-auth";
 
 // ---------------------------------------------------------------------------
 // connectors-store.ts
@@ -1091,7 +1094,7 @@ export function withConnectorProtocols<T>(home: string, operation: (store: Conne
 
 /** These values never enter protocol JSON or HTTP responses. */
 export function connectorProtocolSecrets(home: string, sessionId: string) {
-  if (!isUuid(sessionId)) throw connectorErrors["connector.connection.invalid"]("连接凭据标识无效");
+  if (!isUuid(sessionId)) throw connectorErrors["connector.connection.invalid"]("Invalid credential session ID", { key: "common.error.invalid" });
   const reference = (name: string) => `connector-protocol:${sessionId}:${name}`;
   return {
     reference,
@@ -1130,7 +1133,7 @@ export function withConnectorConnections<T>(homeDirectory: string, operation: (s
   };
   if (!existingOnly) return withConnectorsStore(homeDirectory, run);
   const found = withConnectorsStore(homeDirectory, db => ({ value: run(db) }), true);
-  if (!found && existingOnly === "required") throw connectorErrors["connector.connection.not_found"]("连接不存在");
+  if (!found && existingOnly === "required") throw connectorErrors["connector.connection.not_found"]("Connection not found", { key: "workbench.connectors.error.missing" });
   return found?.value;
 }
 
@@ -1202,7 +1205,7 @@ export function connectionAccess(home: string, service: Pick<UnifiedPermissionSe
 
 export function requireConnectionForCaller(home: string, service: Pick<UnifiedPermissionService, "check"> | undefined, caller: ActionCallContext,
   connectionId: string, capabilityId: string): void {
-  if (!connectionAccess(home, service, caller, connectionId, capabilityId)) throw new ActionError("actions.forbidden", "这条连接没有绑定给这个插件，个人空间也没有允许这个项目使用");
+  if (!connectionAccess(home, service, caller, connectionId, capabilityId)) throw new ActionError("actions.forbidden", "Connection is neither bound to this plugin nor shared with its project", { text_key: "workbench.connectors.error.binding-required" });
 }
 
 /**
@@ -1483,7 +1486,7 @@ export async function observeConnectionCall<T>(home: string, id: string, action:
   const settle = async (outcome: ConnectorCallObservation["outcome"], error?: unknown) => {
     if (!dispatched) return;
     await caller.beforeEffect(); caller.signal?.throwIfAborted();
-    if (!initial || await revision() !== initial) throw connectorErrors["connector.connection.invalid"]("调用期间连接已变化，结果不能继续用于原任务");
+    if (!initial || await revision() !== initial) throw connectorErrors["connector.connection.invalid"]("Connection changed before the result could be used", { key: "workbench.connectors.error.result-changed" });
     await caller.beforeEffect(); caller.signal?.throwIfAborted();
     const identity: CallIdentity = { action, actor_id: caller.actor_id, project_id: caller.project_id, ...(caller.call_id ? { call_id: caller.call_id } : {}) };
     try {
@@ -1518,19 +1521,19 @@ export const connectionSwitchErrors = defineErrorCodes("connector.switch", {
  * to connected (not disabled, disconnected, nor waiting for the person to log in again, S-70). Every consumer asks again before it writes.
  */
 export function switchTarget(home: string, fromId: string, toId: string): { from: ConnectorConnectionRecord; to: ConnectorConnectionRecord } {
-  if (fromId === toId) throw connectionSwitchErrors.same_connection("要换成的是同一个账号");
+  if (fromId === toId) throw connectionSwitchErrors.same_connection("Switch target is the current account", { key: "workbench.connectors.error.same-account" });
   return withConnectorConnections(home, store => {
     const from = store.get(fromId), to = store.get(toId);
-    if (!from || !to) throw connectionSwitchErrors.connection_missing("账号已不存在");
-    if (from.service_id !== to.service_id) throw connectionSwitchErrors.service_mismatch("只能换成同一服务的另一个账号");
-    if (shownState(home, to, store.state(to), lastConnectorCheck(store, to.connection_id)) !== "connected") throw connectionSwitchErrors.target_unavailable("要换成的账号现在不可用，请先连好它");
+    if (!from || !to) throw connectionSwitchErrors.connection_missing("Switch account not found", { key: "workbench.connectors.error.account-missing" });
+    if (from.service_id !== to.service_id) throw connectionSwitchErrors.service_mismatch("Accounts belong to different services", { key: "workbench.connectors.error.switch-service" });
+    if (shownState(home, to, store.state(to), lastConnectorCheck(store, to.connection_id)) !== "connected") throw connectionSwitchErrors.target_unavailable("Switch target is unavailable", { key: "workbench.connectors-settings.new-connection-isn-t-available-right-now-check" });
     return { from, to };
   });
 }
 
 /** The stable code of a refusal, never its words: the page says it in the person's language (§13.4). */
-export function refusalCode(error: unknown, fallback: (message: string) => ActionError): string {
-  return error instanceof ActionError ? error.code : fallback("").code;
+export function refusalCode(error: unknown, fallback: (message: string, text: { key: string }) => ActionError): string {
+  return error instanceof ActionError ? error.code : fallback("Account switch failed", { key: "common.error.conflict" }).code;
 }
 
 export type { ConnectorCheckObservation, ConnectorCallObservation, ConnectorObservations } from "@molis-ai/molis-work-contracts/services/connector-host";

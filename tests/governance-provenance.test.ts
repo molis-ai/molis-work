@@ -16,15 +16,16 @@ test("native proposal provenance sorts sources and rejects premature confirmatio
   assert.equal(provenance.normalizeProposalSource({ ...input, confidence: 1, requires_user_confirmation: true }, 0).confidence, 1);
   const cases = [
     ...[-1, 2, NaN, Infinity].map((confidence) => ({ input: { ...input, confidence },
-      code: "goals.goal_tree_proposal.confidence_invalid", message: "第 3 个条目的置信度必须在 0 到 1 之间" })),
+      code: "goals.goal_tree_proposal.confidence_invalid", text_key: "goals.error.proposal-confidence" })),
     { input: { ...input, requires_user_confirmation: false }, code: "goals.goal_tree_proposal.user_confirmation_required",
-      message: "Goal Tree 提案的每个条目都必须等待用户确认，不能提前物化为正式事实" },
+      text_key: "goals.error.proposal-confirmation-required" },
   ];
   for (const entry of cases) assert.throws(() => provenance.normalizeProposalSource(entry.input, 2), (error) => {
     assert.ok(error instanceof ActionError);
     assert.equal(error.kind, "invalid");
     assert.equal(error.code, entry.code);
-    assert.equal(error.message, entry.message);
+    assert.equal(error.text_key, entry.text_key);
+    assert.deepEqual(error.text_args, { number: 3 });
     return true;
   });
 });

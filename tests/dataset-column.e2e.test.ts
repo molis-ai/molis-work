@@ -50,11 +50,19 @@ test("Dataset names a column in the open table, sharing edits across languages a
     const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`);
     await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=${locale}&next=${next}` }, sessionId));
     await browser.surfaceReady(DATASET_PLUGIN_ID);
-    // On a narrow screen the restored editor takes the place of the directory.
+    const words = pageTextForPacks(locale, [shippedPagePack("dataset", locale)]);
+    assert.equal(await evaluate("document.querySelector('[data-dataset-new]').textContent.trim()"), words("dataset.action.new"));
+    // Changing languages restores the same table. Its list can appear before the editor replaces it.
     const row = `[data-dataset-id="${dataset.id}"]`;
-    await waitFor(`document.querySelector('${row}')`);
-    if (await evaluate("document.querySelector('[data-dataset-stage-workspace]').hidden")) await click(row);
+    if (operation === "initial") {
+      await waitFor(`document.querySelector('${row}')`);
+      await click(row);
+    }
     await waitFor(`document.querySelector('${row}[aria-selected="true"]') && !document.querySelector('[data-dataset-stage-workspace]').hidden`);
+    assert.equal(await evaluate("document.querySelector('[data-dataset-artifact-bar]').textContent.trim()"), words("dataset.fixed.save"));
+    assert.equal(await evaluate("document.querySelector('[data-dataset-snapshot]').textContent.trim()"), words("dataset.version.save"));
+    assert.equal(await evaluate("!!document.querySelector('.dataset-prompt label [data-dataset-ai-prompt]')"), true);
+    assert.equal(await evaluate("document.querySelector('[data-dataset-generate]').closest('label')"), null);
     await click("details:has([data-dataset-ai-prompt]) > summary");
     await click("[data-dataset-ai-prompt]");
     await frameCommand("Input.insertText", { text: request });
@@ -71,7 +79,6 @@ test("Dataset names a column in the open table, sharing edits across languages a
       await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: theme }] }, sessionId);
       await waitFor("document.documentElement.dataset.resolvedTheme === " + JSON.stringify(theme));
       const shown = await evaluate<string>(note + ".innerText");
-      const words = pageTextForPacks(locale, [shippedPagePack("dataset", locale)]);
       assert.ok(shown.startsWith(words("dataset.ai.invalid-reply")), locale + " / " + theme + ": localized refusal");
       assert.ok(shown.includes(invalid), locale + " / " + theme + ": full reply should be visible");
       assert.ok(await evaluate(note + ".scrollWidth <= " + note + ".clientWidth"));
@@ -143,4 +150,33 @@ test("Dataset retries an oversized naming request by reference, preserving the e
   assert.ok(calls[0]?.call_id);
   assert.deepEqual(register.uses(`${MATERIALS_NOTICE.owner_id}/${MATERIALS_NOTICE.prompt_id}`).filter(row => row.caller === DATASET_PLUGIN_ID), []);
   assert.doesNotMatch(JSON.stringify(calls), /候选列名|完了日|PRIVATE_TABLE|PRIVATE_COLUMN|PRIVATE_CELL|fixture-local-model-key/u);
+});
+
+test("Dataset builds its empty table in the frame, confirms a paste and filters the imported rows", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, { projectPlugins: ["dataset"] });
+  assert.ok(browser);
+  const { origin, projectId, command, sessionId, navigate } = browser;
+  const { click, waitFor, frameCommand, evaluate } = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
+  const next = encodeURIComponent(`/projects/${projectId}/?openPlugin=${DATASET_PLUGIN_ID}`);
+  await navigate(() => command("Page.navigate", { url: `${origin}/locale?lang=zh&next=${next}` }, sessionId));
+  await browser.surfaceReady(DATASET_PLUGIN_ID);
+  await click('[data-dataset="directory"] .tree-create[data-dataset-new]');
+  await waitFor("document.querySelector('[data-dataset-table-empty] .dataset-ghost')?.checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('.dataset-identity [data-dataset-description]').placeholder"), "可选");
+  for (const button of ["add-column", "import-file", "paste-open"]) {
+    assert.ok(await evaluate(`document.querySelector('[data-dataset-table-empty] [data-dataset-${button}]').checkVisibility()`));
+  }
+  assert.equal(await evaluate("!!document.querySelector('[data-dataset-column-name],[data-dataset-column-type]')"), false);
+  await click("[data-dataset-paste-open]");
+  await waitFor("document.activeElement.matches('[data-dataset-csv]')");
+  assert.equal(await evaluate("document.querySelector('.dataset-panel summary span').textContent"), "导入 CSV（会覆盖当前表）");
+  await frameCommand("Input.insertText", { text: "列\nA\nB\nC\nD\nE\nF\nG\nH" });
+  await click("[data-dataset-import]");
+  await waitFor("document.querySelector('[data-dataset-confirm]').open");
+  await click("[data-dataset-confirm] [data-confirm-ok]");
+  await waitFor("document.querySelector('input[type=search][data-dataset-filter]').checkVisibility()");
+  await click("[data-dataset-filter]");
+  await frameCommand("Input.insertText", { text: "ZZ" });
+  await waitFor("document.querySelector('[data-dataset-filter-empty]').checkVisibility()");
+  assert.equal(await evaluate("document.querySelector('[data-dataset-filter-empty]').textContent"), "没有匹配的格子");
 });

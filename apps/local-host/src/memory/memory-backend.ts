@@ -7,7 +7,7 @@ import { pluginMemoryScene } from "./memory-plugin-scene.js";
 /** Prologue Memory of the runtime as the memory service's store: personal memories are its `user` scope. */
 export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapability>, control?: AgentMemoryExecutionControl, caller?: MemoryCaller): MemoryBackendPort {
   const store = async () => {
-    if (!caller) throw memoryErrors.off("记忆后端缺少可信调用者");
+    if (!caller) throw memoryErrors.off("Memory backend requires a trusted caller", { key: "common.error.invalid" });
     const memory = (await source()).withCaller({ actor_id: caller.actor_id, project_id: caller.project_id, consumer: caller.consumer,
       ...(caller.plugin_id ? { plugin_id: caller.plugin_id } : {}), ...(caller.person !== undefined ? { person: caller.person } : {}),
       ...(caller.session_id ? { session_id: caller.session_id } : {}),
@@ -20,7 +20,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
       ...(caller.change ? { change: caller.change } : {}), ...(caller.erase_target ? { erase_target: caller.erase_target } : {}),
       current_scene: caller.current_scene ?? (caller.plugin_id ? pluginMemoryScene(caller.plugin_id, undefined, caller.project_id) : caller.consumer === "assistant" ? "assistant" : "common"), purpose: caller.purpose ?? "management" });
     if (!control) return memory;
-    if (!memory.withExecution) throw memoryErrors.off("当前运行时不能保留记忆调用的执行控制");
+    if (!memory.withExecution) throw memoryErrors.off("Memory backend lacks execution control", { key: "common.error.invalid" });
     return memory.withExecution(control);
   };
   const prologueScope = (scope: MemoryScope) => scope === "personal" ? "user" as const : scope === "character" ? "character" as const : "project" as const;
@@ -30,13 +30,13 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
     rank: rankTextCandidates,
     previewSessionPurge: async input => {
       const memory = await store();
-      if (!memory.previewSessionPurge) throw memoryErrors.unavailable("当前运行时不能完整预览会话记忆");
+      if (!memory.previewSessionPurge) throw memoryErrors.unavailable("Session purge preview is unavailable", { key: "common.error.unavailable" });
       const page = await memory.previewSessionPurge(input);
       return { ...page, items: page.items.map(item => ({ ...item, scope: item.scope === "user" ? "personal" : item.scope })) };
     },
     purgeSessionTarget: async input => {
       const memory = await store();
-      if (!memory.purgeSessionTarget) throw memoryErrors.unavailable("当前运行时不能按原会话决定清理");
+      if (!memory.purgeSessionTarget) throw memoryErrors.unavailable("Session purge cannot resume from the original decision", { key: "common.error.unavailable" });
       return memory.purgeSessionTarget({ ...input, scope: prologueScope(input.scope) });
     },
     withCaller: ({ signal, ...identity }) => prologueMemoryBackend(source, control, Object.freeze({ ...structuredClone(identity), ...(signal ? { signal } : {}) })),
@@ -60,7 +60,7 @@ export function prologueMemoryBackend(source: () => Promise<AgentMemoryCapabilit
     previewMutation: async input => (await store()).previewMutation({ ...input, scope: prologueScope(input.scope) }),
     tombstone: async input => view(await (await store()).tombstone({ ...input, scope: prologueScope(input.scope) })),
     remove: async input => (await store()).remove({ ...input, scope: prologueScope(input.scope) }),
-    screen: async text => { const memory = await source(); if (!memory.screen) throw memoryErrors.off("当前运行时不能筛查"); return memory.screen(text); },
+    screen: async text => { const memory = await source(); if (!memory.screen) throw memoryErrors.off("Memory screening is unavailable", { key: "common.error.invalid" }); return memory.screen(text); },
     previewBatch: async input => (await store()).previewBatch({ ...input, scope: prologueScope(input.scope) }),
     applyBatch: async input => (await store()).applyBatch(input),
     previewScope: async (scope, owner) => (await store()).previewScope(prologueScope(scope), owner),

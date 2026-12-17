@@ -96,7 +96,7 @@ test("a cold snapshot is sent with the round's output limit and one cut at that 
     "Goal: check the second line. Next: rea");
   finish = "length";
   await assert.rejects(compact({ older, instructions: [task], reportUsage: async ({ callId }) => { receipts.push(callId); } }),
-    { code: "MODEL_OUTPUT_TRUNCATED" });
+    { code: "MODEL_OUTPUT_TRUNCATED", text_key: "workbench.assistant-stop.compaction-failed" });
   assert.deepEqual(requests.map(request => request.max_tokens), [777, 777]);
   assert.equal(receipts.length, 2, "the cut snapshot's usage is still charged to the round");
 });
@@ -142,8 +142,8 @@ test("cancellation drops late prefix text and never falls through to cold compac
   const pending = f.compact({ older, signal: abort.signal, summarizeWithPrefix: () => late.promise });
   abort.abort();
   late.resolve("late snapshot");
-  await assert.rejects(pending, { code: "CANCELLED" });
-  await assert.rejects(f.compact({ older, signal: abort.signal }), { code: "CANCELLED" });
+  await assert.rejects(pending, { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
+  await assert.rejects(f.compact({ older, signal: abort.signal }), { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
   assert.equal(f.counts().creates, 0);
 });
 
@@ -156,7 +156,7 @@ test(`cancel while ${phase} a cold snapshot stops the run once and drops late te
   abort.abort();
   f.release();
   f.emit({ type: "text-delta", text: "late" }); f.emit({ type: "completed" });
-  await assert.rejects(pending, { code: "CANCELLED" });
+  await assert.rejects(pending, { code: "CANCELLED", text_key: "workbench.assistant-stop.compaction-cancelled" });
   assert.deepEqual(f.counts(), { creates: 1, cancels: 1, unsubscribes: 1 });
 });
 
@@ -187,7 +187,8 @@ test("the parent receipt must settle before a snapshot, including charges for re
     const invalid = fixture([usage, ...end]);
     invalid.release();
     const captured: string[] = [];
-    await assert.rejects(invalid.compact({ older, reportUsage: async event => { captured.push(event.callId); } }), { code });
+    await assert.rejects(invalid.compact({ older, reportUsage: async event => { captured.push(event.callId); } }),
+      code === "CONTEXT_COMPACTION_INVALID" ? { code, text_key: "workbench.assistant-stop.compaction-failed" } : { code });
     assert.deepEqual(captured, ["c1"]);
     assert.deepEqual(invalid.counts(), { creates: 1, cancels: 0, unsubscribes: 1 });
   }
@@ -651,7 +652,7 @@ test("non-Anthropic model with compact_at_percent and thinking budget does not c
     await assert.rejects(
       host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "reply done", session_title: "anthropic bad budget" } as never,
         { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] }),
-      { code: "actions.input_invalid" },
+      { code: "actions.input_invalid", text_key: "workbench.prologue.error.output-limit" },
     );
   } finally {
     await adapter.close();

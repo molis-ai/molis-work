@@ -370,7 +370,7 @@ export function createHostPermissions(home: string | undefined, enabled: HostEna
       const plugin = event.subjectKey.slice("plugin:".length);
       // The plugin's grant to refresh its pages in that scope ends with it (X1), and so does every call it has open (C-09).
       if (home) pluginPagesFor(home).revokeRefresh(plugin, event.scopeKey === "home" ? null : event.scopeKey.slice("partition:".length));
-      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("插件的授权已撤销"), event);
+      abortPluginActivationCalls(plugin, pluginErrors.grant_denied("Plugin grant revoked", { key: "workbench.mcp-access.access-revoked" }), event);
       // A stored service allow turned off or revoked also ends what keeps running on it in that space (a terminal's program, C-09).
       if (event.capability.startsWith("service:")) storedAllows.end(event);
     }
@@ -683,7 +683,7 @@ export async function inheritPredecessorGrants(service: UnifiedPermissionService
   caller: PermissionCaller): Promise<number> {
   if (!manifest.supersedes || !isPluginUuid(manifest.supersedes) || manifest.supersedes === manifest.plugin_uuid) return 0;
   if (!service.copyGrantsFrom) {
-    throw new ActionError("actions.unavailable", "权限服务不支持原子继承前代授权");
+    throw new ActionError("actions.unavailable", "Permission service lacks atomic grant inheritance", { text_key: "common.error.unavailable" });
   }
   return service.copyGrantsFrom(caller, manifest.supersedes, manifest.plugin_uuid, {
     capabilities: declaredPluginCapabilities(manifest),

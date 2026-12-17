@@ -58,7 +58,7 @@ async function observedSideBrowser(t: TestContext, browser: AuditBrowser, url: s
     await browser.command('Network.enable', {}, browser.sessionId);
     await openSideBrowser(browser, url);
   } catch (error) {
-    const state = await browser.command('Runtime.evaluate', { expression: `(()=>{const q=s=>document.querySelector(s),view=q('[data-browser-view]'),canvas=q('[data-browser-canvas]');return {address:q('[data-browser-address]')?.value,stopHidden:q('[data-browser-action=stop]')?.hidden,coverHidden:q('[data-browser-cover]')?.hidden,cover:q('[data-browser-cover]')?.textContent.slice(0,500),live:[...document.querySelectorAll('[data-mw-announce]')].map(n=>n.textContent),canvas:canvas?{width:canvas.width,height:canvas.height,box:canvas.getBoundingClientRect().toJSON()}:null,viewport:view?.getBoundingClientRect().toJSON(),tab:q('[data-side-tab=browser]')?.getAttribute('aria-selected'),requests:window.__auditRequests?.filter(r=>r.path.includes('/browser')).slice(-8)}})()`, returnByValue: true }, browser.sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
+    const state = await browser.command('Runtime.evaluate', { expression: `(()=>{const q=s=>document.querySelector(s),view=q('[data-browser-view]'),canvas=q('[data-browser-canvas]');return {address:q('[data-browser-address]')?.value,stopHidden:q('[data-browser-action=stop]')?.hidden,coverHidden:q('[data-browser-cover]')?.hidden,cover:q('[data-browser-cover]')?.textContent.slice(0,500),live:[...document.querySelectorAll('[data-mw-announce]')].map(n=>n.textContent),canvas:canvas?{width:canvas.width,height:canvas.height,box:canvas.getBoundingClientRect().toJSON()}:null,viewport:view?.getBoundingClientRect().toJSON(),tab:q('[data-side-tool=browser]')?.getAttribute('aria-pressed'),requests:window.__auditRequests?.filter(r=>r.path.includes('/browser')).slice(-8)}})()`, returnByValue: true }, browser.sessionId, 1500).catch(observation => ({ unavailable: String(observation) }));
     t.diagnostic('T405 side browser open failed ' + JSON.stringify({ url, messages, state }));
     throw error;
   } finally { for (const stop of off) stop(); }
@@ -236,9 +236,7 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
   await browser.click("[data-browser-action=give]");
   await browser.waitFor("document.querySelector('[data-step-offer]')");
   await browser.click("[data-step-offer]");
-  await browser.waitFor("document.querySelector('.workbench-bar [data-assistant-panel]:not([hidden])') && document.querySelector('[data-side-tab=browser][aria-selected=true]')");
-  // VUX-36: the shared width is marked on the root by the Assistant's layout script, not found by a page-wide :has().
-  await browser.waitFor("document.body.hasAttribute('data-side-shared')");
+  await browser.waitFor("document.querySelector('.workbench-bar [data-assistant-panel]:not([hidden])') && document.querySelector('[data-side-tool=browser][aria-pressed=true]')");
   const reachable = await browser.evaluate(`(() => {
     const selectors = ['[data-browser-action=approve-once]', '[data-browser-action=approve-site]',
       '[data-browser-action=reject]', '[data-browser-action=sites]', '[data-assistant-panel-close]'];
@@ -250,14 +248,12 @@ test("BBA-01 / BBA-02: a narrow Assistant leaves the browser's review choices re
   assert.deepEqual(reachable, [9, 9, 9, 9, 9], "all three browser choices, site settings and Assistant minimise are physically reachable");
   await browser.click("[data-browser-action=reject]");
   await browser.waitFor("document.querySelector('[data-browser-approval]').hidden");
-  assert.equal(await browser.evaluate("document.activeElement.dataset.sideEar"), "browser");
+  assert.equal(await browser.evaluate("document.activeElement.closest('[data-side-block]')?.dataset.sideBlock"), "browser");
   const bodies = await browser.evaluate<string[]>("window.__auditRequests.filter(row=>row.path.endsWith('/api/agent/reviews/decide')).map(row=>row.body)");
   assert.deepEqual(bodies.map(body => JSON.parse(body)), [{ review_id: id, version: "proposal-1", decision: "reject" }]);
   assert.equal(queue.receipt(id)?.status, "rejected");
   assert.equal(a.effects(), 0);
-  // POLISH-21 VUX-36: the press in the side panel put the conversation away, once its click had gone out (the key did not
-  // move from under the pointer); the width is no longer shared, and the mark goes with it.
-  await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden && !document.body.hasAttribute('data-side-shared')");
+  await browser.waitFor("document.querySelector('[data-assistant-panel]').hidden");
 });
 
 test("BL-side-browser-alert-overwritten: a refused site save stays announced as an alert when the page finishes loading after it, until the person acts", { timeout: 90_000 }, async t => {

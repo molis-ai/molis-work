@@ -10,6 +10,9 @@ import { MemoryService } from "@molis-ai/molis-work-service-memory";
 import { ensureSystemAgentService, MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { person } from "./fixtures/home-runtime.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
+import { readFileSync } from "node:fs";
+
+const ZH = (JSON.parse(readFileSync(new URL("../apps/workbench/resources/locales/zh.json", import.meta.url), "utf8")) as { messages: Record<string, string> }).messages;
 
 /** Native date segments receive pointer/key events; no assignment to the date value. */
 async function enterDeadline(page: ChromePage, selector: string, year: number) {
@@ -91,6 +94,9 @@ for (const laterEdit of [false, true]) test(laterEdit
   };
   await openRenewal();
   const input = row + " [data-memory-renew-expiry]";
+  await page.evaluate(`document.querySelector('${input}').focus()`);
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+  assert.ok(await page.evaluate(`document.activeElement !== document.querySelector('${input}') && document.querySelector('${input}').checkVisibility()`), "Escape leaves the enhanced date field without losing the edit");
   assert.equal(await page.evaluate(`document.querySelector('${input}').value`), "", "no default expiry decision");
   await enterDeadline(page, input, new Date(start).getFullYear() + 1);
   const expiry = await page.evaluate<string>(`new Date(document.querySelector('${input}').value).toISOString()`);
@@ -114,7 +120,9 @@ for (const laterEdit of [false, true]) test(laterEdit
   const historyBeforeRetry = (await client.invoke(memoryActions.history, { memory_id: saved.memory_id })).revisions;
   await page.click(root + " [data-memory-retry]");
   if (laterEdit) {
-    await page.wait(`document.querySelector('${root} [data-memory-error]')?.checkVisibility() && document.querySelector('${root} [data-memory-error]').textContent.includes('记忆已变化')`);
+    // The stale retry is refused by the memory store's version check, in its dictionary words (decision 97), never a message.
+    await page.wait(`document.querySelector('${root} [data-memory-error]')?.checkVisibility()`);
+    assert.ok((await page.evaluate<string>(`document.querySelector('${root} [data-memory-error]').textContent`)).includes(ZH["workbench.agent-host.error.memory-changed"]!));
     assert.equal(await page.evaluate(`document.querySelector('${root} [data-memory-retry]')?.checkVisibility()`), true);
     await page.screenshot(join(tmpdir(), "molis-memory-renewal-conflict-20261104.png"));
   } else await page.wait(`!document.querySelector('${root} [data-memory-retry]') && document.querySelector('${root} [data-memory-list]')?.getAttribute('aria-busy') === 'false'`);

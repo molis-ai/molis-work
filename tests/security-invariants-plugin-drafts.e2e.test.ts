@@ -19,12 +19,10 @@ test("SYS-15-D1 opaque page drafts persist through reload, reject invalid writes
   const browser = await openGoalBrowser(t, "user", seedBoard, undefined, undefined, undefined, { chrome, projectPlugins: ["cognia", "todo"] }); if (!browser) return;
   const cognia = await pluginFrameBrowser(t, browser, builtinPluginUuid("cognia"));
   const todo = await pluginFrameBrowser(t, browser, builtinPluginUuid("todo"));
-  // Observe the public host passed to the actual plugin factory; the draft broker remains production code.
-  await pluginFrameInitScript(t, browser, `
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
-    }});
-  `);
+  // Observe the public host passed to the actual plugin client. Both pages use the real draft broker.
+  for (const plugin of ["cognia", "todo"] as const) {
+    browser.observePageClient(builtinPluginUuid(plugin), "window.testPageDrafts = host.drafts;");
+  }
   const open = async (name: string) => {
     await browser.navigate(() => browser.command("Page.navigate", { url: browser.origin + "/projects/" + browser.projectId + "/?openPlugin=" + name }, browser.sessionId));
     await browser.surfaceReady(name);
@@ -53,11 +51,7 @@ test("SYS-15-D1 opaque page drafts persist through reload, reject invalid writes
 test("ASR-04 existing draft writes finish before account preparation and a failed save keeps the page usable", {timeout:60_000}, async t => {
   const browser=await openDrafts(t);if(!browser)return;
   const child=await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
-  await pluginFrameInitScript(t,browser,`
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
-    }});
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.testPageDrafts = host.drafts;");
   await browser.navigate(()=>browser.command("Page.navigate",{url:browser.origin+"/projects/"+browser.projectId+`/?openPlugin=${builtinPluginUuid("cognia")}`},browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("cognia"));await child.waitFor("window.testPageDrafts");
   await browser.evaluate(`{
@@ -91,10 +85,8 @@ test("ASR-04 existing draft writes finish before account preparation and a faile
 const openCogniaDrafts = async (t: Parameters<typeof openGoalBrowser>[0]) => {
   const browser=await openDrafts(t);if(!browser)return;
   const child=await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.testPageDrafts = host.drafts;");
   await pluginFrameInitScript(t,browser,`
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
-    }});
     // The port the view's drafts talk to the page over, so a test can post on it past the view's own gate, as a plugin could.
     const post=MessagePort.prototype.postMessage;window.rawDraftResults={};
     MessagePort.prototype.postMessage=function(message,...rest){
@@ -189,11 +181,7 @@ test("ASR-04 a frame whose draft another view wrote over, or whose compareAndSwa
 test("FSS-35 ASR-04 words typed into a view's input within the typing pause are saved before the view answers the page's flush", {timeout:60_000}, async t => {
   const browser=await openDrafts(t);if(!browser)return;
   const child=await pluginFrameBrowser(t,browser,builtinPluginUuid("cognia"));
-  await pluginFrameInitScript(t,browser,`
-    window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,factory){
-      target[key]=host=>{window.testPageDrafts=host.drafts;return factory(host)};return true;
-    }});
-  `);
+  browser.observePageClient(builtinPluginUuid("cognia"), "window.testPageDrafts = host.drafts;");
   await browser.navigate(()=>browser.command("Page.navigate",{url:browser.origin+"/projects/"+browser.projectId+`/?openPlugin=${builtinPluginUuid("cognia")}`},browser.sessionId));
   await browser.surfaceReady(builtinPluginUuid("cognia"));await child.waitFor("window.testPageDrafts && typeof window.molisComposer === 'function'");
   await child.evaluate(`(() => {

@@ -446,7 +446,7 @@ export class MolisWorkProjectCatalog {
    */
   prepareWorkspaceDirectory(projectId: string, workspaceId: string, mode: "read" | "write"): { path: string; exists: boolean } {
     const folder = this.projects.query.projectDirectories(projectId).directories.find(item => item.workspace_id === workspaceId);
-    if (!folder) throw projectDirectoryErrors.directory_revoked("这个文件夹已经不是当前项目的目录");
+    if (!folder) throw projectDirectoryErrors.directory_revoked("Directory no longer belongs to this project", { key: "workbench.project.error.directory-revoked" });
     if (mode === "write" && folder.access !== "read_write") throw directoryReadOnly(workspaceId);
     return this.projects.lifecycle.prepareWorkspaceDirectory(workspaceId, mode);
   }
@@ -492,12 +492,12 @@ export class MolisWorkProjectCatalog {
     input: DeleteMolisWorkProjectInput,
     options?: { allowRecycled?: boolean; beforeCommit?: () => void },
   ): Promise<MolisWorkProjectDeletionResult> {
-    if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("个人空间不能删除；可以把里面的内容移到项目或逐个删除");
+    if (typeof input.project_id === "string" && input.project_id.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Personal space cannot be deleted", { key: "workbench.project.error.personal-delete" });
     return notifyAfterAsync(this.homeDirectory, this.projectDeletion.deleteProject(input, options));
   }
 
   renameProject(projectId: string, displayName: string, actorId: string, expectedDisplayName?: string, author?: PermissionCaller): MolisWorkProjectRecord {
-    if (typeof projectId === "string" && projectId.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("个人空间不能改名");
+    if (typeof projectId === "string" && projectId.trim() === PERSONAL_SPACE_PROJECT_ID) throw catalogErrors.personal_space("Personal space cannot be renamed", { key: "workbench.project.error.personal-rename" });
     return notifyAfter(this.homeDirectory, this.projects.commands.renameProject(projectId, displayName, actorId, expectedDisplayName, author));
   }
 

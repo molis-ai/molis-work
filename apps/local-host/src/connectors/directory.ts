@@ -1,3 +1,4 @@
+import { readWorkbenchText } from "../ui-error-words.js";
 import { type ActionCallContext, ActionError, type ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { type IntegrationKind, type PluginConnectionCardDeclaration, type PluginConnectionServiceDeclaration, connectorRequestServiceFrom } from "@molis-ai/molis-work-contracts/platform/plugin-integrations";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
@@ -151,7 +152,7 @@ export function describeConnectorStatus(home: string, id: string, actions: reado
     const row = store.require(id);
     return { row, configured: store.state({ ...row, enabled: true, disconnected_at: null }) === "connected" };
   }, true);
-  if (!found) throw connectorErrors["connector.connection.not_found"]("连接不存在");
+  if (!found) throw connectorErrors["connector.connection.not_found"]("Connection not found", { key: "workbench.connectors.error.missing" });
   const { row, configured } = found;
   const protocol = withConnectorProtocols(home, store => store.get<StoredMcpConfiguration>(id), true);
   return projectConnectorStatus({ revision: row.updated_at, enabled: row.enabled, active: row.enabled && !row.disconnected_at,
@@ -185,18 +186,20 @@ export function connectorSetupChecker(home: string, authorize: (scope: Connector
     authorize: async (scope, input) => {
       const request = connectorAuthorizationInitiator(home, idOf(input));
       if (scope.plugin_id !== ASSISTANT_PLUGIN_ID || !request || request.runtime_session_id !== scope.session_id || request.actor_id !== scope.actor_id
-        || request.project_id !== scope.project_id) throw new ActionError("actions.forbidden", "接入请求不属于当前助理会话");
+        || request.project_id !== scope.project_id) throw new ActionError("actions.forbidden", "Setup request belongs to another assistant session", { text_key: "workbench.connectors.error.foreign-request" });
       await authorize(scope);
     },
     read: async (_scope, input, signal) => {
       signal.throwIfAborted();
       const request = connectorAuthorizationStatus(home, idOf(input));
-      if (!request) return { status: "failed", note: "接入请求已经不存在" };
+      if (!request) return { status: "failed", note: readWorkbenchText("workbench.connectors.error.setup-missing") };
       const source = { ref: `connector-setup:${request.id}` };
       if (request.status === "prepared" || request.status === "pending") return { status: "pending", source, note: "仍在等待本人完成接入；关闭页面不会取消" };
-      if (request.status !== "connected") return { status: "failed", source, note: `接入请求已${request.status === "cancelled" ? "取消" : request.status === "expired" ? "过期" : "失败"}` };
+      if (request.status !== "connected") return { status: "failed", source, note: request.status === "cancelled"
+        ? readWorkbenchText("workbench.connectors.error.setup-cancelled") : request.status === "expired"
+          ? readWorkbenchText("workbench.connectors.error.expired") : readWorkbenchText("workbench.connectors.error.setup-failed") };
       const connection = listConnectorConnectionViews(home, request.service_id).find(row => row.connection_id === request.connection_id);
-      if (!connection?.enabled || connection.state !== "connected") return { status: "failed", source, note: "连接已停用、移除或需要重新授权" };
+      if (!connection?.enabled || connection.state !== "connected") return { status: "failed", source, note: readWorkbenchText("workbench.connectors.error.disconnected") };
       return { status: "satisfied", source, note: `「${connection.display_name}」已提交接入；继续前核对当前账号、权限及实际能力。登录成功不代表原任务完成` };
     },
   };

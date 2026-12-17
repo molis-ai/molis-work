@@ -20,7 +20,7 @@ export function automationProjectSnapshot(home: string, catalog: MolisWorkProjec
   assertPassiveProjectAvailable(home, reference.project_id);
   const project = catalog.getProject(reference.project_id);
   if (resolve(project.database_path) !== reference.storage_key || catalog.recycle.isRecycled(reference.project_id)) {
-    throw new ActionError("actions.conflict", "项目已变更，请重新打开");
+    throw new ActionError("actions.conflict", "Project identity changed", { text_key: "workbench.automation.error.project-changed" });
   }
   const incarnation = JSON.stringify([project.created_at, reference.storage_key]);
   if (!scan) return { incarnation, folders: [], revision: null, plugins: null };
@@ -29,5 +29,5 @@ export function automationProjectSnapshot(home: string, catalog: MolisWorkProjec
 
 type ProjectObservation = ReturnType<typeof automationProjectSnapshot>;
 export function assertAutomationProject(seen: ProjectObservation, current: ProjectObservation): void {
-  if (!isDeepStrictEqual(seen, current)) throw new ActionError("actions.conflict", "项目或目录授权已变化，请重新查看建议");
+  if (!isDeepStrictEqual(seen, current)) throw new ActionError("actions.conflict", "Project or directory access changed", { text_key: "workbench.automation.error.access-changed" });
 }

@@ -5,8 +5,9 @@ import { artifactVersionPath, isOwnerKeptVersion, type ArtifactBrowserView, type
 import { platformNavigationLabel } from "../platform-surfaces.js";
 import { renderArtifactPortInputs } from "./port-input-ui.js";
 
-/** An undeclared type shows its last segment. */
-const typeIdLabel = (typeId: string) => typeId.split(".").filter(Boolean).at(-1) || typeId;
+const versionName = (version: number) => uiText.text("workbench.browser-ui.version-number", { version });
+const typeName = (version: ArtifactBrowserView["versions"][number], title: ArtifactBrowserUiModel["typeTitle"]) =>
+  title?.(version) ?? uiText.text(isImportedDocumentVersion(version) ? "workbench.browser-ui.imported-file-type" : "workbench.browser-ui.other-type");
 
 export const ARTIFACT_BROWSER_UI_CONTRIBUTION_ID = "io.molis.work.native.artifacts.browser.v1";
 
@@ -56,38 +57,28 @@ function directory({ view, routePrefix, primitives: p, typeTitle, languagePrevie
     else groups.set(artifact.artifact_type_id, [artifact]);
   }
   const folds = [...groups.entries()].map(([typeId, versions]) => {
-    const attention = versions.some((artifact) => artifact.availability === "unavailable" || artifact.lifecycle_state === "archived");
-    const mark = attention ? "alert" : "check";
-    const tone = attention ? "attention" : "ready";
     const rows = versions.map((artifact) => {
       const selected = view.selected?.version_uuid === artifact.version_uuid;
       const title = artifact.title;
-      const status = artifact.lifecycle_state === "archived"
-        ? uiText.text("workbench.browser-ui.archived")
-        : artifact.availability === "unavailable"
-          ? uiText.text("workbench.browser-ui.content-unavailable")
-          : uiText.text("workbench.browser-ui.available");
-      const statusTone = artifact.lifecycle_state === "archived"
-        ? "quiet"
-        : artifact.availability === "unavailable"
-          ? "blocked"
-          : "done";
-      const link = languagePreview ? "" : ` href="${p.escape(routePrefix + artifactVersionPath(artifact))}" draggable="true" data-frame-asset="artifact" data-frame-asset-id="${p.escape(artifact.version_uuid)}" data-frame-asset-title="${p.escape(title)}" data-frame-asset-caption="${p.escape(`v${artifact.version}`)}"`;
-      return `<article class="mw-stage-item">
+      const archived = artifact.lifecycle_state === "archived";
+      const status = archived ? uiText("workbench.browser-ui.archived")
+        : artifact.availability === "unavailable" ? uiText("workbench.browser-ui.content-unavailable") : "";
+      const version = p.escape(versionName(artifact.version));
+      const link = languagePreview ? "" : ` href="${p.escape(routePrefix + artifactVersionPath(artifact))}" draggable="true" data-frame-asset="artifact" data-frame-asset-id="${p.escape(artifact.version_uuid)}" data-frame-asset-title="${p.escape(title)}" data-frame-asset-caption="${version}"`;
+      return `<article class="mw-stage-item"${archived ? " data-dimmed" : ""}>
         <a class="mw-stage-entry directory-list-row${selected ? " is-selected" : ""}"${link}>
           ${languagePreview ? "" : `<span class="mw-stage-leading" translate="no"><strong>${p.escape(title)}</strong></span>`}
-          <span class="mw-entry-source">v${artifact.version}</span>
-          <span class="mw-status mw-status--${statusTone} mw-status--plain mw-entry-status" data-mw-state="${artifact.lifecycle_state === "archived" ? "archived" : artifact.availability === "unavailable" ? "unavailable" : "ready"}">${status}</span>
+          <span class="mw-entry-source">${version}</span>
+          ${status ? `<span class="mw-status mw-status--${archived ? "quiet" : "blocked"} mw-status--plain mw-entry-status" data-mw-state="${archived ? "archived" : "unavailable"}">${status}</span>` : ""}
         </a>
       </article>`;
     }).join("");
-    const titles = new Set(versions.map(version => typeTitle?.(version)));
+    const titles = new Set(versions.map(version => typeName(version, typeTitle)));
     const title = titles.size === 1 ? titles.values().next().value : undefined;
     return `<details class="mw-collection-fold" data-artifact-type-fold="${p.escape(typeId)}" open>
       <summary>
         <span class="mw-collection-caret" aria-hidden="true">${glyph("chevron-down")}</span>
-        <span class="mw-collection-mark is-${tone}" aria-hidden="true">${glyph(mark)}</span>
-        <strong>${p.escape(title ?? typeIdLabel(typeId))}</strong>
+        <strong>${p.escape(title ?? uiText.text("workbench.browser-ui.other-type"))}</strong>
         <small>${versions.length}</small>
       </summary>
       <div class="artifact-stage-group-body" role="list">${rows}</div>
@@ -106,26 +97,26 @@ function documentPreview(artifact: NonNullable<ArtifactBrowserView["selected"]>,
   const original = payload.original_file && typeof payload.original_file === "object" && !Array.isArray(payload.original_file) ? payload.original_file : null;
   const originalName = typeof original?.filename === "string" && original.filename.trim() ? original.filename.trim() : artifact.title;
   const mime = typeof original?.mime === "string" ? original.mime : "";
-  const image = !languagePreview && /^image\/(?:png|jpeg|gif|webp|avif)$/u.test(mime) ? `<img class="artifact-document-image" src="${p.escape(file)}" alt="${p.escape(artifact.title)}">` : "";
+  const image = !languagePreview && /^image\/(?:png|jpeg|gif|webp|avif)$/u.test(mime) ? `<button type="button" class="file-preview-picture" data-mw-picture><img class="file-preview-image" src="${p.escape(file)}" alt="${p.escape(artifact.title)}"></button>` : "";
   const fileHandlerAttrs = languagePreview ? "" : ` data-artifact-file-name="${p.escape(originalName)}"${mime ? ` data-artifact-file-mime="${p.escape(mime)}"` : ""} data-artifact-file-url="${p.escape(file)}"`;
   const fileHandlersSlot = languagePreview ? "" : `<span class="artifact-file-handlers" data-artifact-file-handlers hidden></span>`;
-  const actions = `<p class="artifact-document-actions"><a class="mw-btn" href="${p.escape(file)}" download>${uiText(original ? "workbench.browser-ui.download-original-file" : "workbench.browser-ui.download-text")}</a>${fileHandlersSlot}</p>`;
+  const actions = `<p class="artifact-document-actions"><a class="mw-btn mw-btn--secondary" href="${p.escape(file)}" download data-artifact-download>${uiText(original ? "common.artifact.download-original-file" : "common.artifact.download-text")}</a>${fileHandlersSlot}</p>`;
   let sourceLink = "";
   if (typeof payload.source_url === "string" && payload.source_url) {
     try {
       const url = new URL(payload.source_url);
       if (url.protocol === "http:" || url.protocol === "https:") {
-        sourceLink = `<a href="${p.escape(url.href)}" target="_blank" rel="noopener noreferrer">${uiText("workbench.browser-ui.open-source-document")}</a>`;
+        sourceLink = `<a href="${p.escape(url.href)}" target="_blank" rel="noopener noreferrer">${uiText("common.artifact.open-source-document")}</a>`;
       }
     } catch { /* Imported metadata must never become an executable link. */ }
   }
   const warnings = model.importedDocumentWarnings?.(artifact) ?? [];
   const warningRows = warnings.filter(warning => !languagePreview || "key" in warning)
     .map(warning => `<li${"literal" in warning ? ' translate="no"' : ""}>${say(warning)}</li>`).join("");
-  return `<section class="artifact-document-preview" aria-label="${uiText("workbench.browser-ui.document-body")}"${fileHandlerAttrs}>
+  return `<section class="artifact-document-preview" aria-label="${uiText("common.artifact.document-body")}"${fileHandlerAttrs}>
     ${sourceLink ? `<p class="artifact-document-source">${sourceLink}</p>` : ""}
-    ${warnings.length ? `<aside class="artifact-document-warnings"><h2>${uiText("workbench.browser-ui.import-notes")}</h2>${warningRows ? `<ul>${warningRows}</ul>` : ""}</aside>` : ""}
-    ${actions}${model.presentation ? "" : `${image}${payload.content ? `<h2>${uiText("workbench.browser-ui.document-body")}</h2>${languagePreview ? "" : `<div class="artifact-document-body" translate="no">${p.escape(payload.content)}</div>`}` : ""}`}
+    ${warnings.length ? `<aside class="artifact-document-warnings"><h2>${uiText("common.artifact.import-notes")}</h2>${warningRows ? `<ul>${warningRows}</ul>` : ""}</aside>` : ""}
+    ${actions}${model.presentation ? "" : `${image}${payload.content ? `<h2>${uiText("common.artifact.document-body")}</h2>${languagePreview ? "" : `<div class="artifact-document-body" translate="no">${p.escape(payload.content)}</div>`}` : ""}`}
   </section>`;
 }
 
@@ -133,10 +124,10 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
   const { view, routePrefix, primitives: p, languagePreview } = model;
   const artifact = view.selected;
   if (embedded && !artifact && view.requested) return `<article class="artifact-embed artifact-missing" role="status">
-    <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${uiText("workbench.browser-ui.artifact-version-not-found")}</a></h3>
-    <p>${uiText("workbench.browser-ui.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
+    <h3><a href="${p.escape(routePrefix + artifactVersionPath(view.requested))}">${uiText("common.artifact.artifact-version-not-found")}</a></h3>
+    <p>${uiText("common.artifact.linked-version-unavailable-missing-its-reference-retained-latest")}</p></article>`;
   if (!artifact) return `<section class="artifact-empty"${view.requested ? ' role="status"' : ""}>
-    <h1>${uiText(view.requested ? "workbench.browser-ui.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</h1>
+    <h1>${uiText(view.requested ? "common.artifact.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</h1>
     ${view.requested ? `<p>${uiText("workbench.browser-ui.may-belong-another-project-version-has-not-been")}</p><a href="${p.escape(routePrefix + "/artifacts")}">${uiText("workbench.browser-ui.back-artifact-list")}</a>` : ""}</section>`;
   const href = routePrefix + artifactVersionPath(artifact);
   const title = languagePreview ? "" : artifact.title;
@@ -154,7 +145,7 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
             : "workbench.browser-ui.no-compatible-plugin-can-inspect-version-information-content"
           : "workbench.browser-ui.pinned-version-later-changes-original-do-not-change");
   const reference = JSON.stringify({ version_uuid: artifact.version_uuid });
-  const versionLabel = `v${artifact.version}${model.relationship ? ` · ${uiText.text(model.relationship === "input" ? "workbench.browser-ui.inputs" : "workbench.browser-ui.deliverable")}` : ""}`;
+  const versionLabel = `${p.escape(versionName(artifact.version))}${model.relationship ? ` · ${uiText.text(model.relationship === "input" ? "workbench.browser-ui.inputs" : "common.artifact.deliverable")}` : ""}`;
   const heading = embedded
     ? `<header><h3 translate="no"><a href="${p.escape(href)}">${p.escape(title)}</a></h3><span>${versionLabel}</span></header>`
     : `<header class="plugin-stage-detail-bar"><button class="plugin-stage-back" type="button" data-artifact-collapse aria-label="${uiText("workbench.browser-ui.back-artifact-list")}" title="${uiText("workbench.browser-ui.back-artifact-list")}">${languagePreview ? "" : icon("chevron-right")}</button><h1 translate="no">${p.escape(title)}</h1><span>${versionLabel}</span>${renderHelpButton({ topic: "workbench-artifacts", label: uiText.text("common.help.title"), size: "sm" })}</header>`;
@@ -172,17 +163,16 @@ function detail(model: ArtifactBrowserUiModel, embedded: boolean): string {
     ${!embedded && model.links ? linksSection(model.links, routePrefix, p, artifact, model.attachTarget !== false, languagePreview) : ""}
     ${!embedded && model.pluginInputs?.length ? renderArtifactPortInputs(model.pluginInputs, { version_uuid: artifact.version_uuid }, p) : ""}
     <dl class="artifact-facts">
-      <div><dt>${uiText("workbench.browser-ui.result-type")}</dt><dd>${p.escape(model.typeTitle?.(artifact) ?? typeIdLabel(artifact.artifact_type_id))} · ${p.escape(artifact.artifact_type_id)} · Schema ${artifact.schema_version}</dd></div>
-      <div><dt>${uiText("workbench.browser-ui.source-plugin")}</dt><dd>${p.escape(artifact.producer_plugin_id)}</dd></div>
-      <div><dt>${uiText("workbench.browser-ui.scope")}</dt><dd>${uiText(artifact.scope === "personal" ? "workbench.browser-ui.personal" : "workbench.browser-ui.shared-team-project")}</dd></div>
-      <div><dt>${uiText("workbench.browser-ui.published")}</dt><dd>${p.escape(p.formatDate(artifact.created_at))}</dd></div>
+      <div><dt>${uiText("common.artifact.result-type")}</dt><dd>${p.escape(typeName(artifact, model.typeTitle))}</dd></div>
+      <div><dt>${uiText("common.artifact.scope")}</dt><dd>${uiText(artifact.scope === "personal" ? "common.artifact.personal" : "common.artifact.shared-team-project")}</dd></div>
+      <div><dt>${uiText("common.artifact.published")}</dt><dd>${p.escape(p.formatDate(artifact.created_at))}</dd></div>
     </dl>
-    ${embedded ? `<a href="${p.escape(href)}">${uiText("workbench.browser-ui.view-version")}</a>` : `
-      <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.cite-version")}</summary><label class="artifact-reference-label">${uiText("workbench.browser-ui.exact-version-reference")}<input readonly value="${p.escape(reference)}" aria-label="${uiText("workbench.browser-ui.exact-version-reference")}"></label></details>
+    ${embedded ? `<a href="${p.escape(href)}">${uiText("common.artifact.view-version")}</a>` : `
+      <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.cite-version")}</summary><label class="artifact-reference-label">${uiText("workbench.browser-ui.exact-version-reference")}<input readonly value="${p.escape(reference)}" aria-label="${uiText("workbench.browser-ui.exact-version-reference")}"></label><button type="button" class="mw-btn mw-btn--secondary mw-btn--sm" data-copy-value="${p.escape(reference)}">${uiText("common.control.copy")}</button></details>
       ${artifact.content_kind === "inline" && artifact.availability === "available" ? `<details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-json-not-application-preview")}</summary>${rawJson(artifact.payload)}</details>` : artifact.content_ref && !isOwnerKeptVersion(artifact) ? `<section class="artifact-content-reference"${languagePreview ? "" : ` data-artifact-file-name="${p.escape(artifact.title)}" data-artifact-file-path="${p.escape(artifact.content_ref)}"`}><h2>${uiText("workbench.browser-ui.content-reference")}</h2><p>${uiText("workbench.browser-ui.locator-only-current-file-may-no-longer-match")}</p><input readonly aria-label="${uiText("workbench.browser-ui.content-reference")}" value="${languagePreview ? "" : p.escape(artifact.content_ref)}">${languagePreview ? "" : `<p class="artifact-document-actions"><span class="artifact-file-handlers" data-artifact-file-handlers hidden></span></p>`}</section>` : ""}
       <details class="artifact-raw mw-disclosure"><summary>${uiText("workbench.browser-ui.view-raw-metadata")}</summary>${rawJson(artifact.metadata)}</details>`}
     ${embedded ? "" : `</div>
-      <div class="artifact-actions"><a class="artifact-export" href="${p.escape(routePrefix + "/api" + artifactVersionPath(artifact) + "/export")}" download>${uiText("workbench.browser-ui.export-version")}</a><span>${uiText("workbench.browser-ui.downloads-local-copy-only-nothing-published-shared")}</span></div>`}
+      <div class="artifact-actions"><a class="mw-btn mw-btn--secondary" href="${p.escape(routePrefix + "/api" + artifactVersionPath(artifact) + "/export")}" download data-artifact-download>${uiText("workbench.browser-ui.export-version")}</a><span>${uiText("workbench.browser-ui.downloads-local-copy-only-nothing-published-shared")}</span></div>`}
   </article>`;
 }
 
@@ -204,7 +194,7 @@ function handoffActions(artifact: NonNullable<ArtifactBrowserView["selected"]>, 
   return `<p class="artifact-continue-actions" data-artifact-handoff ${data}><button class="mw-btn" type="button" data-artifact-hand="assistant">${uiText("workbench.browser-ui.hand-assistant")}</button>${executorButtons}</p>`;
 }
 
-const LINK_ROLES = { input: "workbench.browser-ui.inputs", output: "workbench.browser-ui.deliverable", proposed_input: "workbench.browser-ui.proposed-input", proposed_output: "workbench.browser-ui.proposed-deliverable" } as const;
+const LINK_ROLES = { input: "workbench.browser-ui.inputs", output: "common.artifact.deliverable", proposed_input: "workbench.browser-ui.proposed-input", proposed_output: "workbench.browser-ui.proposed-deliverable" } as const;
 /** Shared by the initial detail and a retry of one authorized source. */
 export function referenceSources(sources: readonly ArtifactReferenceSource[], p: ArtifactBrowserUiModel["primitives"], languagePreview = false): string {
   const open = (target: { surface: string; id: string }, title: string) => languagePreview ? "" : `<a href="#" data-workbench-item-plugin="${p.escape(target.surface)}" data-workbench-item-id="${p.escape(target.id)}" data-workbench-item-title="${p.escape(title)}" translate="no">${p.escape(title)}</a>`;
@@ -245,13 +235,13 @@ function renderArtifactFrameBlock(model: ArtifactBrowserUiModel): string {
   const { view, primitives: p } = model;
   const artifact = view.selected;
   if (!artifact) {
-    return `<article class="frame-reading" data-frame-reading="artifact"><p>${uiText(view.requested ? "workbench.browser-ui.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</p></article>`;
+    return `<article class="frame-reading" data-frame-reading="artifact"><p>${uiText(view.requested ? "common.artifact.artifact-version-not-found" : view.versions.length ? "workbench.browser-ui.choose-result-version" : "workbench.browser-ui.no-project-results-yet")}</p></article>`;
   }
   return `<article class="frame-reading" data-frame-reading="artifact" data-artifact-id="${p.escape(artifact.artifact_id)}" data-artifact-version="${artifact.version}">
-    <p class="frame-reading-meta">v${artifact.version} · ${p.escape(artifact.artifact_type_id)}</p>
+    <p class="frame-reading-meta">${p.escape(versionName(artifact.version))} · ${p.escape(typeName(artifact, model.typeTitle))}</p>
     ${documentPreview(artifact, { ...model, presentation: undefined })}
     <div class="artifact-facts">
-      <p>${p.escape(artifact.artifact_type_id)} · Schema ${artifact.schema_version} · ${p.escape(artifact.producer_plugin_id)} · ${p.escape(p.formatDate(artifact.created_at))}</p>
+      <p>${p.escape(p.formatDate(artifact.created_at))}</p>
     </div>
   </article>`;
 }
@@ -265,7 +255,7 @@ export const artifactBrowserUiContribution: UiContribution<ArtifactBrowserUiMode
     },
     slots: [],
     surfaces: [
-      { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
+      { surface_id: "directory", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "detail", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "embed", target_slot_id: "workbench.main", format: "declarative-html" },
       { surface_id: "frame-block", target_slot_id: "workbench.main", format: "declarative-html" },

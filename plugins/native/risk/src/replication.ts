@@ -21,7 +21,7 @@ export const riskSync: PluginSyncDeclaration = { protocol_version: 1, collection
 ] };
 
 function requireValue(value: unknown): asserts value {
-  if (!value) throw riskErrors.invalid("风险同步内容不合法");
+  if (!value) throw riskErrors.invalid("Synced risk content is not valid", { key: "common.error.invalid" });
 }
 function shape(value: unknown, keys: readonly string[]): Record<string, unknown> {
   requireValue(value && typeof value === "object" && !Array.isArray(value));
@@ -34,7 +34,7 @@ const stamp = (value: unknown) => typeof value === "string" && value.length <= 4
 
 function json(value: unknown): unknown {
   requireValue(typeof value === "string");
-  try { return JSON.parse(value); } catch { throw riskErrors.invalid("风险同步 JSON 不合法"); }
+  try { return JSON.parse(value); } catch { throw riskErrors.invalid("Synced risk content is not JSON", { key: "common.error.invalid" }); }
 }
 
 function eventDetail(kind: unknown, value: unknown, riskId: string): void {

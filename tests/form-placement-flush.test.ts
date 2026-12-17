@@ -1,8 +1,9 @@
+import { pageRequest } from "./fixtures/page-request.js";
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 
-import { FORM_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-form";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { chinesePagePacks, installPageClientText, pageTextForPacks } from "./fixtures/page-text-packs.js";
 
 // LOGIC-08: the placement bar asks the open form to store editor edits before it moves the form.
@@ -91,15 +92,16 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
         return { items: [form], next_cursor: boundary, ai_available: false };
       },
     });
-    const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: { scope: { signal: AbortSignal; own(fn: () => void): void }; onRefresh(fn: typeof refresh): () => void; translate: (text: string) => string; projectId: () => string; pluginId: string; route: (path: string) => string; pluginRoute: (path: string) => string }) => void;
-    factory({ scope: { signal: lifetime.signal, own: fn => lifetime.signal.addEventListener("abort", fn) },
-      onRefresh(fn) { refresh = fn; return () => {}; }, translate: pageTextForPacks("zh", packs), projectId: () => "p", pluginId: "320281a5-951e-4d88-8059-982a0578e75e", route: path => path, pluginRoute: path => path });
+    const factory = Function(`return (${pageClientScript("form")})`)() as (host: { root: Node; scope: { signal: AbortSignal; own(fn: () => void): void }; onRefresh(fn: typeof refresh): () => void; translate: (text: string) => string; projectId: () => string; pluginId: string; route: (path: string) => string; pluginRoute: (path: string) => string }) => void;
+    factory({ root: bench, scope: { signal: lifetime.signal, own: fn => lifetime.signal.addEventListener("abort", fn) },
+      onRefresh(fn) { refresh = fn; return () => {}; }, translate: pageTextForPacks("zh", packs), projectId: () => "p", pluginId: "320281a5-951e-4d88-8059-982a0578e75e", route: path => "/shell" + path, pluginRoute: path => "/plugin" + path });
     for (let i = 0; i < 8; i += 1) await new Promise(resolve => setImmediate(resolve));
     const more = parts.get("[data-form-more]")!;
     assert.equal(more.hidden, false);
     more.closest = selector => selector === "button" || selector === "[data-form-more]" ? more : null;
     bench.listeners.click?.({ target: more });
     await refresh({ signal: lifetime.signal, trigger: "manual" });
+    assert.ok(calls.length && calls.every(call => call.url.startsWith("/plugin/forms")));
     const listReads = calls.map(call => new URL(call.url, "http://localhost").searchParams);
     assert.ok(listReads.some(query => query.get("cursor") === boundary), "the button continues at the returned cursor");
     assert.ok(Number(listReads.at(-1)?.get("page_size")) > Number(listReads[0]?.get("page_size")), "manual refresh keeps both expanded pages");
@@ -117,7 +119,7 @@ test("LOGIC-08 moving the open form stores its unsaved editor edits first", asyn
     bench.listeners.input?.({ target: title });
     calls.length = 0;
     await refresh({ signal: lifetime.signal, trigger: "invalidated", target: { subjects: [{ kind: "form", id: "f1" }] } });
-    assert.deepEqual(calls.map(call => new URL(call.url, "http://localhost").pathname), ["/forms/f1"]);
+    assert.deepEqual(calls.map(call => new URL(call.url, "http://localhost").pathname), ["/plugin/forms/f1"]);
     assert.equal(title.value, "改过的问卷", "a peer refresh keeps the unsaved title");
     const beforeAbort = parts.get("[data-form-rows]")!.children[0];
     abortWhileReading = new AbortController();
@@ -205,18 +207,18 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         removeEventListener() {},
       },
       window: { addEventListener() {}, dispatchEvent() {} },
-      molisWorkRequest: async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
+      molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; body?: Record<string, unknown> }) => {
         const method = init?.method ?? "GET";
         calls.push({ method, url, body: init?.body });
         if (url.includes("/forms/f1/draft-questions")) {
           draftStage += 1;
-          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", html: "<div>ask</div>" } };
+          if (draftStage === 1) return { status: "needs_input", interaction: { interaction_id: "i1", view: { id: "q-i1", kicker: "", title: "Which?", fields: [], footer: { note: "", actions: [] } } } };
           return holdDraft ? await holdDraft.promise : { status: "done", form: { ...formA, title: "AI 生成表单", version: version + 5 } };
         }
         if (url.includes("/forms/f1/delete")) return { deleted: true };
         if (url.includes("/forms/f1")) {
           if (method === "POST") {
-            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large" });
+            if (failSave) throw Object.assign(new Error("Payload too large"), { status: 413, code: "http.too_large", callId: "form-save-refusal" });
             if (holdSave) return await holdSave.promise;
             version += 1;
             return { form: { ...formA, title: String(init?.body?.title ?? formA.title), version } };
@@ -225,10 +227,14 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
         }
         if (url.includes("/forms/f2")) return { form: formB };
         return { items: [formA, formB], next_cursor: null, ai_available: true };
-      },
+      }, pageRequest({
+        origin: "http://localhost", token: () => "", newKey: () => "test", fetch: async () => { throw new Error("Unexpected request"); },
+        readText: pageTextForPacks("zh", packs),
+      }, trackedElement)),
     });
-    const factory = Function(`return (${FORM_CLIENT_FACTORY_SCRIPT})`)() as (host: Record<string, unknown>) => void;
+    const factory = Function(`return (${pageClientScript("form")})`)() as (host: Record<string, unknown>) => void;
     factory({
+      root: bench,
       scope: { signal: lifetime.signal, own: (fn: () => void) => lifetime.signal.addEventListener("abort", fn) },
       onRefresh: () => () => {},
       translate: pageTextForPacks("zh", packs),
@@ -267,6 +273,9 @@ test("P1-21 & P2 Form client recovers from saveError on edit, unblocks back/dele
     flushTimers();
     await settleMicro();
     assert.equal(attrsByPart.get(kept)?.has("data-draft-kept"), false, "saveError clears data-draft-kept");
+    const note = parts.get("[data-form-note]")!;
+    assert.equal(note.textContent.trim(), "Payload too large");
+    assert.ok(note.children.some(child => attrsByPart.get(child)?.get("data-molis-call-id") === "form-save-refusal"), "the save refusal carries its diagnostic ID");
 
     failSave = false;
     title.value = "缩短后的草稿";

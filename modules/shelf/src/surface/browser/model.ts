@@ -20,15 +20,6 @@ export const clockLabel = (stamp: string | undefined): string => {
   return when.getHours() + ":" + String(when.getMinutes()).padStart(2, "0");
 };
 
-export const tone = (kind: string, group: string): string => {
-  if (group === "clipboard") return kind === "url" ? "blue" : "slate";
-  if (kind === "pdf") return "clay";
-  if (kind === "image") return "plum";
-  if (kind === "url" || kind === "website") return "blue";
-  if (kind === "markdown" || kind === "text") return "slate";
-  return "ochre";
-};
-
 export const items = (page: ShelfPage): Item[] => [...(page.snapshot.materials || []), ...(page.snapshot.results || [])];
 export const itemById = (page: ShelfPage, id: string | null | undefined): Item | undefined => items(page).find((item) => item.item_id === id);
 export const clipById = (page: ShelfPage, id: string): Clip | undefined => (page.snapshot.clipboard || []).find((clip) => clip.clip_id === id);

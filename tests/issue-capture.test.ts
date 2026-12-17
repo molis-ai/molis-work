@@ -43,7 +43,7 @@ test("ISSUE-15 cancelling while confirmation waits or restarting an activation r
   const waiting = Promise.withResolvers<void>(), entered = Promise.withResolvers<void>();
   const capture = { draft_id, title: "建议标题", type: "experience" as const };
   const pending = drafts.capture(capture, { ...caller, beforeEffect: async () => { entered.resolve(); await waiting.promise; } });
-  const rejected = assert.rejects(pending, { code: "actions.conflict" });
+  const rejected = assert.rejects(pending, { code: "actions.conflict", text_key: "issues.error.capture-expired" });
   await entered.promise; await drafts.cancel(draft_id, caller); waiting.resolve(); await rejected;
   assert.equal(store.list({}).items.length, 0);
   await drafts.prepare({ draft_id: crypto.randomUUID(), description: "重新输入" }, caller);
@@ -91,12 +91,12 @@ test("ISSUE-38 discard takes back only a record nobody changed since it was made
   const fresh = await store.create({ title: "刚记录", type: "bug", description: "原文" }, caller);
   assert.equal(typeof fresh.creation_token, "string");
   assert.ok(fresh.creation_token!.length >= 32);
-  await assert.rejects(store.discard({ id: fresh.id, creation_token: "forged-token" }, caller), { code: "actions.missing" });
+  await assert.rejects(store.discard({ id: fresh.id, creation_token: "forged-token" }, caller), { code: "actions.missing", text_key: "issues.error.undo-token-invalid" });
   assert.deepEqual(await store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { id: fresh.id, discarded: true });
   await assert.rejects(store.discard({ id: fresh.id, creation_token: fresh.creation_token! }, caller), { code: "actions.missing" });
   const edited = await store.create({ title: "后来改过", type: "bug", description: "原文" }, caller);
   const changed = await store.update({ id: edited.id, title: "改过的标题" }, caller);
-  await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }, caller), { code: "actions.conflict" });
+  await assert.rejects(store.discard({ id: edited.id, creation_token: edited.creation_token! }, caller), { code: "actions.conflict", text_key: "issues.error.undo-edited" });
   assert.deepEqual(store.read(edited.id), changed);
   const blocked = await store.create({ title: "撤权后", type: "bug", description: "原文" }, caller);
   await assert.rejects(store.discard({ id: blocked.id, creation_token: blocked.creation_token! }, { ...caller, beforeEffect: async () => { throw new Error("revoked"); } }), /revoked/);
@@ -121,8 +121,10 @@ test("RAC-1663 decision 91: a page draft's words are prepared and saved whole, h
   assert.equal(saved.title, "很长的原话 " + wide(500), "the title is saved whole");
   assert.deepEqual(saved.context.page, { ...page, provenance: "client_reported" }, "the page is saved as the draft reported it");
   const refused = { draft_id: crypto.randomUUID(), description: "原话", page: { url: "/", title: wide(201) } };
-  await assert.rejects(drafts.prepare(refused, caller), { code: "actions.input_invalid", text_key: "issues.error.page-invalid" }, "the browser-reported page title keeps its bound");
-  await assert.rejects(drafts.capture({ draft_id: refused.draft_id, title: "不该保存", type: "bug" }, caller), { code: "actions.conflict" }, "a refused draft is not held");
+  await assert.rejects(drafts.prepare(refused, caller), { code: "actions.input_invalid", text_key: "common.error.invalid" }, "the browser-reported page title keeps its bound");
+  await assert.rejects(drafts.capture({ draft_id: refused.draft_id, title: "不该保存", type: "bug" }, caller), { code: "actions.conflict", text_key: "issues.error.capture-expired" }, "a refused draft is not held");
+  assert.deepEqual(await drafts.prepare({ ...refused, page: { ...refused.page, title: wide(200) } }, caller),
+    { draft_id: refused.draft_id }, "changing only the reported title to the limit admits the same draft");
   assert.equal(store.list({}).items.length, 1);
 });
 

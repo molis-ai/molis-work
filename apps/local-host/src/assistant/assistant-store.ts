@@ -1,3 +1,4 @@
+import type { SavedFailure } from "./assistant-saved-text.js";
 import { finishCursorPage, pageSize, type PageRequest, type Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageCursor } from "@molis-ai/molis-work-plugin-sdk";
 import { workReference } from "./assistant-service-shared.js";
@@ -83,10 +84,12 @@ export function changeIdentity(view: Omit<ActionView, "availability">) {
   };
 }
 
-type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference };
+/** `failure` is the words the person reads; `failure_code` what the next round is told. */
+type StoredUnsettled = AssistantUnsettledChange & { action: ExactActionReference; failure?: SavedFailure; failure_code?: string };
 
 /** A change that can be taken back: the public view plus the exact undo to run. */
 interface StoredUndo extends AssistantUndoable {
+  failure?: SavedFailure;
   work_id: string;
   action: ExactActionReference;
   reference: ExactActionReference;
@@ -96,7 +99,10 @@ interface StoredUndo extends AssistantUndoable {
 }
 
 /** A notice as stored: the public facts plus whether the person still has to see it. */
-interface StoredNotice extends Omit<AssistantNotice, "held"> { state: "new" | "seen" | "dismissed" | "resolved" }
+export interface StoredNotice extends Omit<AssistantNotice, "held"> {
+  text: AssistantNotice["text"] & { failure?: SavedFailure };
+  state: "new" | "seen" | "dismissed" | "resolved";
+}
 
 /** Reads original notice receipts regardless of whether the person has already handled them. */
 function assistantNoticeReceipts(db: DatabaseSync) {
@@ -288,7 +294,7 @@ export class AssistantStore {
   create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
-    if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("工作分区与项目引用不一致");
+    if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
       ...(input.character ? { character: structuredClone(input.character) } : {}),
       ...(input.ask_each_step ? { ask_each_step: true as const } : {}),
@@ -316,7 +322,7 @@ export class AssistantStore {
 
   get(actorId: string, workId: string): StoredWork {
     const row = this.db.prepare("SELECT body FROM assistant_works WHERE work_id=? AND actor_id=?").get(workId, actorId);
-    if (!row) throw assistantErrors.not_found("找不到这项工作，可能已被删除");
+    if (!row) throw assistantErrors.not_found("Assistant work not found", { key: "workbench.assistant-followup.missing" });
     const work = readStoredWork(row.body);
     return work.executor ? work : { ...work, executor: { kind: "assistant" } };
   }
@@ -343,16 +349,16 @@ export class AssistantStore {
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
   update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
-    if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
+    if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {
       if (typeof patch.session_id !== "string" || !patch.session_id.trim() || current.session_id !== null && current.session_id !== patch.session_id)
-        throw assistantErrors.conflict("原助理执行会话已经固定，不能改绑或清空");
+        throw assistantErrors.conflict("Cannot replace a bound session", { key: "common.error.conflict" });
       if (current.session_id === patch.session_id && Object.keys(patch).length === 1) return current;
     }
     const next: StoredWork = { ...current, ...patch, draft_revision: current.draft_revision + (Object.hasOwn(patch, "draft") ? 1 : 0), revision: current.revision + 1, updated_at: touch ? this.now().toISOString() : current.updated_at };
     const changed = this.db.prepare("UPDATE assistant_works SET revision=?, updated_at=?, archived=?, body=? WHERE work_id=? AND actor_id=? AND revision=?")
       .run(next.revision, next.updated_at, next.archived ? 1 : 0, JSON.stringify(next), workId, actorId, current.revision).changes;
-    if (!changed) throw assistantErrors.conflict("这项工作已在别处更新，请刷新后再改");
+    if (!changed) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     this.#changed(workId);
     return next;
   }
@@ -383,7 +389,7 @@ export class AssistantStore {
 
   card(workId: string, cardId: string): StoredCard {
     const row = this.db.prepare("SELECT body FROM assistant_cards WHERE work_id=? AND card_id=?").get(workId, cardId);
-    if (!row) throw assistantErrors.not_found("找不到这个建议，可能已被移除");
+    if (!row) throw assistantErrors.not_found("Suggestion no longer available", { key: "workbench.assistant.error.suggestion-gone" });
     return JSON.parse(String(row.body)) as StoredCard;
   }
 
@@ -392,7 +398,7 @@ export class AssistantStore {
     const next: StoredCard = { ...card, ...patch, revision: expected + 1, updated_at: this.now().toISOString() };
     const changed = this.db.prepare("UPDATE assistant_cards SET revision=?, status=?, body=? WHERE card_id=? AND revision=?")
       .run(next.revision, next.status, JSON.stringify(next), card.card_id, expected).changes;
-    if (!changed) throw assistantErrors.conflict("这个建议已在别处处理，已刷新为最新状态");
+    if (!changed) throw assistantErrors.conflict("Suggestion already handled", { key: "workbench.assistant.error.suggestion-handled" });
     this.#changed(card.work_id);
     return next;
   }

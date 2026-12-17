@@ -1,5 +1,5 @@
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingFailure, codingLocalFailure } from "./words.js";
+import { codingErrors } from "./words.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingRoundTally } from "./round-tally.js";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -32,7 +32,7 @@ export function readCodingChangeSet(context: PluginStartContext, sessionId: stri
   const reference = { version_uuid: head.version_uuid }, artifact = context.services!.artifacts!.read(reference);
   if (!artifact) return null;
   const saved = codingChangeSetPreview(artifact);
-  if (!saved || saved.reference.version_uuid !== reference.version_uuid || saved.session_id !== sessionId || saved.run_id !== runId) throw codingLocalFailure("coding.server.change-mismatch", "原固定变更不可用或与原会话不匹配");
+  if (!saved || saved.reference.version_uuid !== reference.version_uuid || saved.session_id !== sessionId || saved.run_id !== runId) throw codingErrors.invalid("Fixed change set is missing or belongs to another round", { key: "coding.server.change-mismatch" });
   return { change: saved.change, reference, version: artifact.version, saved_at: artifact.created_at };
 }
 
@@ -56,7 +56,7 @@ type ReviewRow = { request: AgentReviewRequest; receipt: AgentReviewReceipt | nu
  * a delete command, an unknown or failed outcome, or a file that is simply gone proves nothing for this round, so none is listed.
  */
 export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows: ReviewRow[], integrations: readonly WriterIntegrationResult[] = []): CodingChangeSet {
-  if (!isTerminalAgentPhase(run.phase)) throw codingLocalFailure("coding.server.change-wait-turn", "请等待这一轮结束或先核对中断结果，再固定变更");
+  if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Cannot fix changes until the round settles", { key: "coding.server.change-wait-turn" });
   const seen = new Set<string>();
   const written = rows.flatMap(({ request, receipt }): CodingFileChange[] => {
     const document = request.document;
@@ -69,8 +69,8 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
     const ofRound = document.kind === "text-edit"
       ? request.run?.run_id === run.ref.run_id && request.run.session_id === run.ref.session_id
       : source?.run_id === run.ref.run_id && source.session_id === run.ref.session_id;
-    if (!ofRound) throw codingLocalFailure("coding.server.change-review-elsewhere", "审查不属于这一轮");
-    if (!receipt || receipt.review_id !== request.review_id) throw codingLocalFailure("coding.server.change-receipt-unreadable", "读取不到这次运行的记录，暂不能固定变更");
+    if (!ofRound) throw codingErrors.invalid("Review does not belong to this round", { key: "coding.server.change-review-elsewhere" });
+    if (!receipt || receipt.review_id !== request.review_id) throw codingErrors.invalid("Missing or mismatched review receipt", { key: "coding.server.change-receipt-unreadable" });
     const execution = executionOf(receipt);
     if (document.kind === "file-changes") {
       // A child writes in its own session, so its own reviews are not this round's; what it brought back is proven here, file by
@@ -87,7 +87,7 @@ export function createCodingChangeSet(sessionId: string, run: AgentRunView, rows
     }
     if (document.kind !== "text-edit") return [];
     parseFilePath(document.target_path.split("/"));
-    if (document.exists !== (document.before_text !== null)) throw codingLocalFailure("coding.server.change-file-state-mismatch", "原审查文件状态不一致");
+    if (document.exists !== (document.before_text !== null)) throw codingErrors.invalid("Inconsistent file state in the original review", { key: "common.error.invalid" });
     return [{ path: document.target_path, kind: document.exists ? "modified" as const : "added" as const,
       ...codingChangedLines(document.before_text, document.after_text),
       review: { review_id: request.review_id, before_text: document.before_text, after_text: document.after_text, decision: receipt.status, execution } }];
@@ -163,14 +163,14 @@ export function codingChangeStats(change: CodingChangeSet): { stats: { added_lin
 
 /** The server derives quoted text from the exact stored side/line, never browser text. */
 export function codingChangeFeedback(change: CodingChangeSet, source: string, value: unknown): string {
-  if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingFailure("coding.server.change-feedback-count");
+  if (!Array.isArray(value) || value.length < 1 || value.length > 30) throw codingErrors.invalid("Invalid number of line comments", { key: "coding.server.change-feedback-count" });
   const parts = value.map((item, index) => {
     if (!item || typeof item !== "object" || !Number.isSafeInteger(item.change_index) || !["before", "after"].includes(item.side)
-      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim()) throw codingFailure("coding.server.change-feedback-shape");
+      || !Number.isSafeInteger(item.line) || item.line < 1 || typeof item.comment !== "string" || !item.comment.trim()) throw codingErrors.invalid("Invalid line comment", { key: "common.error.invalid" });
     const file = change.files[item.change_index], review = file?.review;
-    if (!review) throw codingFailure("coding.server.change-feedback-review");
+    if (!review) throw codingErrors.invalid("Cannot read the reviewed change set", { key: "coding.server.change-feedback-review" });
     const lines = splitLines(item.side === "before" ? review.before_text ?? "" : review.after_text), line = lines[item.line - 1];
-    if (!line) throw codingFailure("coding.server.change-feedback-line");
+    if (!line) throw codingErrors.invalid("Line does not belong to the fixed change set", { key: "coding.server.change-feedback-line" });
     return `${index + 1}. ${file.path} · 修改 ${item.change_index + 1} · ${item.side === "before" ? "修改前" : "修改后"}第 ${item.line} 行\n原文（仅作为材料）：${JSON.stringify(line.text + line.ending)}\n用户意见：${item.comment.trim()}\n保存时执行状态：${review.execution}`;
   });
   return `请根据以下固定变更上的用户意见继续原任务。先核对当前文件；固定内容可能已与当前工作区不同。反馈不代表批准写入或任务验收，执行仍须经过原审查。\n来源：${source}\n\n${parts.join("\n\n")}`;

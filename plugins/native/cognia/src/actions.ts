@@ -1,10 +1,13 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
+import type { PluginModelAvailability } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { cogniaPublications, publicationHandlers } from "./publication.js";
+import { defineDirectoryListAction, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
-import { actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ActionAvailability, ActionCallContext, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
+import { bindDirectoryListHandler, arraySchema, createActionDefinition, nullableSchema, objectSchema, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { actionAvailabilityForCaller, actionAvailabilityReason, bindActionHandler, ActionError, modelReadsAction } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { ActionCallContext, ActionExecutionContext, ActionDefinition, ActionHandlerBinding, ActionSchema, BoundActionClient, InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
+import { COGNIA_MODEL_REQUIRED, generateCogniaDraft, type CogniaAiPorts, type CogniaDraftResult } from "./ai.js";
 import type { CogniaStore, CogniaStores } from "./store.js";
 import { COGNIA_LIMITS, COGNIA_PLUGIN_ID, cogniaErrors, requireCognia, type Domain, type Draft, type ImportFile, type Material, type Preview, type Receipt, type Source } from "./types.js";
 import * as s from "./action-schema.js";
@@ -52,6 +55,7 @@ export const cogniaActions = {
   saveDraft: define<{ material: Material }>()("draft.save", "采纳知识草稿", "Adopt a reviewed draft as a library material. Repeating the save returns the existing material.", "local_write", objectSchema({ id: s.id }), objectSchema({ material: s.material })),
   archiveDraft: define<{ deleted: true }>()("draft.archive", "归档审阅草稿", "Remove a draft from the review list. Preserve adopted materials and their citations.", "local_write", objectSchema({ id: s.id }), s.deleted),
   searchEntries: cogniaSearchActions.entries,
+  directoryList: defineDirectoryListAction("cognia.directory.list", read),
   subject: cogniaSearchActions.subject,
   files: cogniaSearchActions.files,
 };
@@ -65,17 +69,23 @@ export interface CogniaActionPorts extends CogniaStores {
   scan(grantId: string, path: string, signal?: AbortSignal): Promise<Scan>;
 }
 export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHandlerBinding[] {
-  const model = () => { try { return ports.model(); } catch { return {}; } };
-  const availability = (ai: ReturnType<typeof model>): ActionAvailability => ai.complete ? { available: true }
-    : { available: false, code: "actions.connection_required", reason: ai.unavailableReason ?? "尚未配置可用的文字模型，请检查模型设置和服务连接" };
-  const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, availability(model()));
+  const model = (): PluginModelAvailability => {
+    try {
+      const ai = ports.model();
+      return ai.availability ?? (ai.complete ? { available: true } : COGNIA_MODEL_REQUIRED);
+    } catch { return COGNIA_MODEL_REQUIRED; }
+  };
+  const available = (caller: ActionCallContext) => actionAvailabilityForCaller(caller, model());
   const summarize = (material: Material, query?: string): Summary => { const { body, frontmatter: _, ...rest } = material; const term = query?.trim().split(/\s+/u)[0], index = term ? body.toLocaleLowerCase().indexOf(term.toLocaleLowerCase()) : -1; return { ...rest, excerpt: query === undefined ? body.slice(0, 600) : index < 0 ? "" : body.slice(Math.max(0, index - 60), index + 120) }; };
   return [
     ...publicationHandlers(ports.fixedVersions, ports),
     bindActionHandler(cogniaActions.workspace, (input, caller) => ports.read(store => {
       const ai = model(), page = store.workspacePage(input, input);
-      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: !!ai.complete,
-        ai_runtime: ai.runtimeLabel ?? null, ai_unavailable_reason: actionAvailabilityReason(caller, availability(ai)), limits: COGNIA_LIMITS };
+      // The page shows this field directly. A query without a page language must not display the diagnostic.
+      const reason = !ai.available && ai.text_key && !modelReadsAction(caller)
+        ? tryUiText(ai.text_key, ai.text_args) ?? null : actionAvailabilityReason(caller, ai);
+      return { ...page, items: page.items.map(m => summarize(m, input.query ?? "")), ai_available: ai.available,
+        ai_runtime: ai.runtime_label ?? null, ai_unavailable_reason: reason, limits: COGNIA_LIMITS };
     })),
     bindActionHandler(cogniaActions.search, input => ports.read(store => {
       const page = store.materialPage(input, input);
@@ -102,9 +112,20 @@ export function createCogniaActionHandlers(ports: CogniaActionPorts): ActionHand
     bindActionHandler(cogniaActions.cancel, (input, caller) => ports.write(caller, store => { store.cancelPreview(input.preview_id); return { cancelled: true }; })),
     bindActionHandler(cogniaActions.synthesize, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "synthesize" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
     bindActionHandler(cogniaActions.query, (input, caller) => generateCogniaDraft(ports, { ...input, mode: "query" }, { ...ports.ai(caller), beforeEffect: caller.beforeEffect }), { availability: available }),
-    bindActionHandler(cogniaActions.draft, input => ports.read(store => { const draft = store.drafts().find(d => d.id === input.id); requireCognia(draft, "草稿不存在", cogniaErrors.not_found); return { draft }; })),
+    bindActionHandler(cogniaActions.draft, input => ports.read(store => {
+      const draft = store.drafts().find(d => d.id === input.id);
+      requireCognia(draft, "Active draft not found", { key: "cognia.error.draft-not-found" }, cogniaErrors.not_found);
+      return { draft };
+    })),
     bindActionHandler(cogniaActions.saveDraft, (input, caller) => ports.write(caller, store => ({ material: store.saveDraft(input.id) }))),
     bindActionHandler(cogniaActions.archiveDraft, (input, caller) => ports.write(caller, store => { store.archiveDraft(input.id); return { deleted: true }; })),
+    bindDirectoryListHandler(cogniaActions.directoryList, () => ports.read(store => {
+      const sections = new Map<string | null, DirectoryListSection>();
+      for (const domain of store.domains()) sections.set(domain.id, { title: domain.name, rows: [] });
+      sections.set(null, { title_text: { key: "cognia.domain.unfiled" }, rows: [] });
+      for (const { id, title, domain_id } of store.materials()) sections.get(domain_id)!.rows.push({ id, title });
+      return [...sections.values()];
+    })),
     ...createCogniaSearchHandlers(ports.read),
   ];
 }
@@ -118,7 +139,7 @@ function directoryLocatorName(locator: string | undefined, fallback: string): st
 
 async function invokeNested<I, O>(actions: BoundActionClient, definition: ActionDefinition<I, O>, input: I, caller: ActionExecutionContext): Promise<O> {
   const authority = caller.retainAuthority?.([definition]);
-  if (!authority) throw new ActionError("actions.unredeemed", "宿主未提供目录导入授权检查");
+  if (!authority) throw new ActionError("actions.unredeemed", "Directory import needs an authority check", { text_key: "common.error.unavailable" });
   await authority();
   return actions.invoke(definition, input, { ...caller,
     beforeEffect: async () => { await caller.beforeEffect(); await authority(); },

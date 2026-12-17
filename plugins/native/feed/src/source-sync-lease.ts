@@ -12,7 +12,7 @@ export function createFeedSourceSyncLease(): FeedSourceSyncLease {
   const active = new Map<string, symbol>();
   return (projectId, sourceId) => {
     const key = JSON.stringify([projectId, sourceId]);
-    if (active.has(key)) throw feedErrors.source_sync_interrupted("该来源正在拉取，请稍后重试");
+    if (active.has(key)) throw feedErrors.source_sync_interrupted("Source pull is already running", { key: "feed.error.pull-busy" });
     const claim = Symbol(key);
     active.set(key, claim);
     // Only the claim that made the entry removes it: a release that runs twice cannot free the next pull's claim.

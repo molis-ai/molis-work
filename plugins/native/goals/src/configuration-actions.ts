@@ -16,7 +16,7 @@ function requireUser(caller: ActionCallContext): void {
   const p = caller.user_action;
   if (!isDirectGoalHuman(caller) || !caller.actor_id.trim()
     || !p?.conversation_ref.trim() || !p.message_ref.trim() || !["web", "management"].includes(p.source)) {
-    throw new ActionError("goals.configuration_user_required", "直接修改目标关系需要受保护的用户操作；执行工具应提交结构提案");
+    throw new ActionError("goals.configuration_user_required", "Direct relation edits require a verified user action", { text_key: "goals.error.edit-relations-person-only" });
   }
 }
 function protectedHandler<I, O>(definition: ActionDefinition<I, O>, run: (input: I, caller: ActionCallContext) => O): ActionHandlerBinding {
@@ -25,7 +25,7 @@ function protectedHandler<I, O>(definition: ActionDefinition<I, O>, run: (input:
     return run(input, caller);
   }, { availability(caller) {
     try { requireUser(caller); return { available: true }; }
-    catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message }; throw error; }
+    catch (error) { if (error instanceof ActionError) return { available: false, code: error.code, reason: error.message, text_key: error.text_key, text_args: error.text_args }; throw error; }
   } });
 }
 /** A Goal's rule is the user's acceptance at closure; quality checks belong to Coding (specs/coding-quality-assurance). */

@@ -177,12 +177,12 @@ function assertOwnPartitionTarget(scope: PartitionPluginScope, realHome: string 
   scope.assertOwnPath(dirname(file));
   scope.assertOwnPath(file);
   if (realHome !== null && !isPathInsideRoot(realHome, scope.root)) {
-    throw new ActionError("actions.forbidden", "插件库只能放在它所在的目录内", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Plugin database is outside its directory", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   for (const suffix of ["", "-wal", "-shm"]) {
     const stat = lstatSync(file + suffix, { throwIfNoEntry: false });
     if (stat?.isSymbolicLink()) {
-      throw new ActionError("actions.forbidden", "插件库文件不能是链接", { kind: "forbidden" });
+      throw new ActionError("actions.forbidden", "Plugin database file is a symbolic link", { kind: "forbidden", text_key: "common.error.forbidden" });
     }
   }
 }
@@ -191,7 +191,7 @@ function openScopedPartitionLibrary(realHome: string | null, scope: PartitionPlu
   assertOwnPartitionTarget(scope, realHome, file);
   // C-09: always verify the partition directory exists on disk even when an active lease is still held in the pool.
   if (!statSync(scope.root, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new ActionError("actions.forbidden", "分区不存在，不能打开它的库", { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", "Cannot open a database for a missing partition", { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const openDirect = () => openPartitionLibrary({
     homeDirectory: realHome,
@@ -314,7 +314,7 @@ export function openPartitionPluginDatabase(scope: PartitionPluginScope, home: s
   instance: PluginInstance, borrow?: (path: string, open: () => PartitionLibrary) =>
     { db: PartitionLibrary; release(): void }, actorId = "", projectDb?: SqliteDatabase): OpenedPluginDatabase {
   const business = manifest.databases?.partition;
-  if (!business) throw new Error(`插件 ${manifest.plugin_uuid} 没有申报分区独立库`);
+  if (!business) throw new Error(`Plugin ${manifest.plugin_uuid} has no partition database declaration`);
   authorize("storage:private");
   const realHome = home === null ? null : realpathSync(home);
   const declaration = pluginSyncDatabaseDeclaration(manifest, business);
@@ -377,7 +377,7 @@ function libraryServices(options: {
     const decisions = hasApprovalTables ? projectReviewDecisions(projectDb!, partitionId!) : undefined;
     const ruleOwner = manifest ? ({ kind: "plugin", plugin_id: manifest.plugin_uuid } as const) : undefined;
     const checkRead = () => {
-      if (closed) throw new ActionError("actions.plugin_unavailable", "插件数据库已关闭");
+      if (closed) throw new ActionError("actions.plugin_unavailable", "Plugin database is closed", { text_key: "common.error.unavailable" });
       authorize("storage:private"); authorize(declaration.read_permission); assertPluginReadCurrent(instance);
     };
     const approvalRules = rules && ruleOwner ? Object.freeze({

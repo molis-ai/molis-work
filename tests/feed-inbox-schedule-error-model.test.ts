@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { FEED_API, handleFeedTestHttp } from "./fixtures/feed-http.js";
 import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
 import { handleInboxTestHttp } from "./fixtures/inbox-http.js";
@@ -16,9 +17,9 @@ import { SCHEDULE_JOBS_SCHEMA_SQL as SCHEDULER_SCHEMA_SQL } from "@molis-ai/moli
 
 import * as attentionContracts from "@molis-ai/molis-work-contracts/modules/attention-resumption";
 import * as feedContracts from "@molis-ai/molis-work-plugin-feed/contract";
-import { ActionError, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ACTION_ERROR_TEXT_KEYS, ActionError, platformErrorRecovery, type ActionErrorText, type ActionExecutionContext, type ActionHandlerBinding, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { schedulerErrors } from "@molis-ai/molis-work-contracts/services/scheduler";
-import { actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
+import { actionErrorKind, actionErrorResponse, actionHttpStatus } from "@molis-ai/molis-work-plugin-sdk";
 import * as feedPlugin from "@molis-ai/molis-work-plugin-feed";
 import * as inboxPlugin from "@molis-ai/molis-work-plugin-inbox";
 import * as schedulePlugin from "@molis-ai/molis-work-plugin-schedule";
@@ -47,7 +48,7 @@ interface OwnerCodes {
   /** The status each owner code answered through its own mapper on the merge-base, by reason. */
   readonly status: Readonly<Record<string, number>>;
 }
-type Raiser = (message: string, details?: Record<string, unknown>) => ActionError;
+type Raiser = (message: string, text?: ActionErrorText, details?: Record<string, unknown>) => ActionError;
 type Declarations = Readonly<Record<string, Raiser>>;
 
 const FEED: OwnerCodes = { prefix: "feed", status: {
@@ -121,7 +122,7 @@ test("each owner declares its codes, every one <owner>.<reason> with the kind it
     assert.ok(declared, `${owner}Errors is exported (Feed's from the plugin's ./contract, Inbox's from contracts modules/attention-resumption, Schedule's from the plugin)`);
     assert.deepEqual(Object.keys(declared).sort(), Object.keys(spec.status).sort(), `${owner}Errors declares exactly the codes ${owner} raises`);
     for (const [reason, status] of Object.entries(spec.status)) {
-      const error = declared[reason]!(`${owner} ${reason}`, { n: 1 });
+      const error = declared[reason]!(`${owner} ${reason}`, undefined, { n: 1 });
       assert.ok(error instanceof ActionError, `${owner}Errors.${reason} raises an ActionError`);
       assert.deepEqual([error.code, error.message, error.details, actionHttpStatus(error)], [`${spec.prefix}.${reason}`, `${owner} ${reason}`, { n: 1 }, status], `${owner}.${reason}`);
     }
@@ -136,8 +137,11 @@ test("every owner code answers, through the Host's real edge, the status its del
     const edge = await failingEdge(owner);
     try {
       for (const [reason, status] of Object.entries(spec.status)) {
-        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`));
-        assert.deepEqual([answer.status, answer.body], [status, { error: `${owner} ${reason}`, code: `${spec.prefix}.${reason}` }], `${owner}.${reason}`);
+        // The exit shows dictionary words, never the raise's message: the words of the kind this code declares, in the person's language.
+        const text_key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(declared[reason]!(`${owner} ${reason}`, { key: "common.error.invalid" }))];
+        const answer = await edge.fail(declared[reason]!(`${owner} ${reason}`, { key: text_key }));
+        const recovery = owner === "feed" && reason === "connector_needs_auth" ? { recovery: "reconnect" } : {};
+        assert.deepEqual([answer.status, answer.body], [status, { error: pageText("zh")(text_key), code: `${spec.prefix}.${reason}`, text_key, ...recovery }], `${owner}.${reason}`);
       }
     } finally { await edge.close(); }
   }
@@ -149,8 +153,10 @@ test("a platform code answers one status at Feed, Inbox and Schedule, with the o
     const edge = await failingEdge(owner);
     try {
       for (const [code, status] of platformErrors()) {
-        const answer = await edge.fail(new ActionError(code, "测试消息"));
-        assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: "测试消息", code }]);
+        const text_key = ACTION_ERROR_TEXT_KEYS[actionErrorKind(new ActionError(code, "Test message", { text_key: "common.error.invalid" }))];
+        const answer = await edge.fail(new ActionError(code, "Test message", { text_key }));
+        const recovery = platformErrorRecovery(code);
+        assert.deepEqual([owner, code, answer.status, answer.body], [owner, code, status, { error: pageText("zh")(text_key), code, text_key, ...(recovery ? { recovery } : {}) }]);
       }
     } finally { await edge.close(); }
   }
@@ -161,13 +167,13 @@ test("a failure with no code of ours is a bug or an outage: 500 actions.executio
   for (const owner of ["feed", "inbox", "schedule"] as const) {
     const edge = await failingEdge(owner);
     // Feed's routes are the Runtime's like the others' (FI-7), so its uncoded failures are hidden behind the same sentence.
-    const hidden = "这次没能完成，请稍后再试。";
+    const hidden = { error: pageText("zh")("common.error.internal"), code: "actions.execution_failed", text_key: "common.error.internal" };
     try {
-      assert.deepEqual(await edge.fail(new Error("boom")), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: a plain Error`);
-      assert.deepEqual(await edge.fail(Object.assign(new Error("没有这个文件"), { code: "ENOENT" })), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: a system error code`);
+      assert.deepEqual(await edge.fail(new Error("boom")), { status: 500, body: hidden }, `${owner}: a plain Error`);
+      assert.deepEqual(await edge.fail(Object.assign(new Error("没有这个文件"), { code: "ENOENT" })), { status: 500, body: hidden }, `${owner}: a system error code`);
       // The names the three owners used before are not codes of ours any more: a stray one is a bug, not a caller's mistake.
-      assert.deepEqual(await edge.fail(Object.assign(new Error("找不到"), { code: "feed_item_not_found" })), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: an old snake code`);
-      assert.deepEqual(await edge.fail("a thrown string"), { status: 500, body: { error: hidden, code: "actions.execution_failed" } }, `${owner}: not an Error`);
+      assert.deepEqual(await edge.fail(Object.assign(new Error("找不到"), { code: "feed_item_not_found" })), { status: 500, body: hidden }, `${owner}: an old snake code`);
+      assert.deepEqual(await edge.fail("a thrown string"), { status: 500, body: hidden }, `${owner}: not an Error`);
     } finally { await edge.close(); }
   }
 });
@@ -181,7 +187,7 @@ test("a request body that is too large answers 413 and one that is not JSON answ
       const large = await edge.body(JSON.stringify({ padding: " ".repeat(356_000) }));
       assert.deepEqual([owner, large.status, large.body.code, large.body.details], [owner, 413, "actions.input_too_large", { max_bytes: 256 * 1024 }]);
       const broken = await edge.body("{not json");
-      assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: "请求不是有效 JSON", code: "actions.input_invalid" }]);
+      assert.deepEqual([owner, broken.status, broken.body], [owner, 400, { error: pageText("zh")("common.error.invalid"), code: "actions.input_invalid", text_key: "common.error.invalid" }]);
     } finally { await edge.close(); }
   }
 });
@@ -191,8 +197,10 @@ test("owner details travel in details and nowhere else", async () => {
   try {
     const declared = declarationsOf("feed");
     assert.ok(declared, "feedErrors is exported");
-    const answer = await edge.fail(declared.connector_failed!("授权已失效", { error_code: "connector.needs_auth" }));
-    assert.deepEqual(answer, { status: 400, body: { error: "授权已失效", code: "feed.connector_failed", details: { error_code: "connector.needs_auth" } } });
+    const { messages } = JSON.parse(readFileSync(join(REPOSITORY, "apps/workbench/resources/locales/zh.json"), "utf8"));
+    const answer = await edge.fail(declared.connector_failed!("Source authorization expired", { key: "common.error.connection-required" }, { error_code: "connector.needs_auth" }));
+    assert.deepEqual(answer, { status: 400, body: { error: messages["common.error.connection-required"], code: "feed.connector_failed",
+      text_key: "common.error.connection-required", details: { error_code: "connector.needs_auth" } } });
   } finally { await edge.close(); }
 });
 
@@ -207,20 +215,20 @@ test("the Feed classifies a thrown failure by its new code, and a connector fail
   assert.deepEqual(publicError(feed.source_configuration_changed!("来源配置已变化")), { code: "feed.source_configuration_changed", category: "configuration", retryable: false, user_action: "fix_configuration" });
   assert.deepEqual(publicError(feed.source_sync_interrupted!("同步没有终态")), { code: "feed.source_sync_interrupted", category: "interrupted", retryable: true, user_action: "retry" });
   // The failure a provider reported keeps the provider's own code: that code is what a run and a source fault have always stored.
-  assert.deepEqual(publicError(feed.connector_failed!("授权失效", { error_code: "connector.needs_auth" })), { code: "connector.needs_auth", category: "auth", retryable: false, user_action: "reconnect" });
-  assert.deepEqual(publicError(feed.connector_failed!("稍后再试", { error_code: "connector.rate_limited" })), { code: "connector.rate_limited", category: "rate_limit", retryable: true, user_action: "retry" });
+  assert.deepEqual(publicError(feed.connector_failed!("授权失效", undefined, { error_code: "connector.needs_auth" })), { code: "connector.needs_auth", category: "auth", retryable: false, user_action: "reconnect" });
+  assert.deepEqual(publicError(feed.connector_failed!("稍后再试", undefined, { error_code: "connector.rate_limited" })), { code: "connector.rate_limited", category: "rate_limit", retryable: true, user_action: "retry" });
   // Stored codes are still read as they were written.
   assert.equal(feedPlugin.toFeedPublicError({ code: "connector.rate_limited", message: "Retry later" }).category, "rate_limit");
 });
 
 test("FAS-01: Attention maps only its current declared refusals at the Feed edge", () => {
   const cases = [
-    [attentionContracts.attentionErrors.revision_conflict("版本已变化"), "feed.revision_conflict", 409],
-    [attentionContracts.attentionErrors.invalid_reference("无效引用"), "feed.invalid_transition", 400],
-    [attentionContracts.attentionErrors.invalid_transition("无效状态"), "feed.invalid_transition", 400],
+    [attentionContracts.attentionErrors.revision_conflict("版本已变化"), "feed.revision_conflict", "common.error.conflict", 409],
+    [attentionContracts.attentionErrors.invalid_reference("无效引用"), "feed.invalid_transition", "common.error.invalid", 400],
+    [attentionContracts.attentionErrors.invalid_transition("无效状态"), "feed.invalid_transition", "common.error.invalid", 400],
   ] as const;
-  for (const [failure, code, status] of cases) assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) =>
-    error instanceof ActionError && error.code === code && error.message === failure.message && actionHttpStatus(error) === status);
+  for (const [failure, code, key, status] of cases) assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) =>
+    error instanceof ActionError && error.code === code && error.text_key === key && error.message !== failure.message && actionHttpStatus(error) === status);
   for (const failure of [new ActionError("attention.unlisted", "外部原因"), new ActionError("actions.forbidden", "外部拒绝")]) {
     assert.throws(() => feedPlugin.callAttention(() => { throw failure; }), (error: unknown) => error === failure);
   }
@@ -289,23 +297,23 @@ const bindingOf = (handlers: readonly ActionHandlerBinding[], definition: { capa
   assert.ok(found, `${definition.capability_id} is bound`);
   return found;
 };
-/** What a caller of the action sees: the status the Host's edge answers and the code and message in the body. */
-async function refusalOf(run: () => unknown): Promise<{ status: number; code: string | undefined; message: string }> {
+/** Check the status, code and words separately from the diagnostic passed through the wrapper. */
+async function refusalOf(run: () => unknown) {
   try { await run(); } catch (error) {
     const { status, body } = actionErrorResponse(error);
-    return { status, code: body.code, message: body.error };
+    return { status, code: body.code, text_key: body.text_key, text_args: body.text_args, message: body.error };
   }
   return assert.fail("the action was expected to refuse");
 }
 
-const SCHEDULER_REFUSALS: ReadonlyArray<readonly [`scheduler.${keyof typeof schedulerErrors}`, string, string, number]> = [
-  ["scheduler.job_not_found", "定时任务不存在", "schedule.job_not_found", 404],
-  ["scheduler.job_invalid", "时间无效", "schedule.job_invalid", 400],
+const SCHEDULER_REFUSALS: ReadonlyArray<readonly [`scheduler.${keyof typeof schedulerErrors}`, string, string, number, string]> = [
+  ["scheduler.job_not_found", "Missing fixture job", "schedule.job_not_found", 404, "schedule.error.task-missing"],
+  ["scheduler.job_invalid", "Invalid fixture job", "schedule.job_invalid", 400, "common.error.invalid"],
 ];
 
 test("the scheduler's refusals leave the Schedule, reminder and timed-operation actions as Schedule's own codes with the scheduler's message, at every wrapper", async () => {
-  for (const [schedulerCode, message, code, status] of SCHEDULER_REFUSALS) {
-    const refuse = (): never => { throw schedulerErrors[schedulerCode.slice("scheduler.".length) as keyof typeof schedulerErrors](message); };
+  for (const [schedulerCode, message, code, status, text_key] of SCHEDULER_REFUSALS) {
+    const refuse = (): never => { throw schedulerErrors[schedulerCode.slice("scheduler.".length) as keyof typeof schedulerErrors](message, { key: "common.error.invalid" }); };
     const jobs = schedulePlugin.createScheduleActionHandlers(SCHEDULE_PROJECT, schedulePorts({ setEnabled: refuse }));
     const reminders = schedulePlugin.createReminderActionHandlers(SCHEDULE_PROJECT, { pluginId: id => id === "install-1" ? SCHEDULE_PLUGIN : null, add: refuse, cancel: refuse });
     const operations = schedulePlugin.createScheduledOperationActionHandlers(SCHEDULE_PROJECT, { pluginId: id => id === "install-1" ? SCHEDULE_PLUGIN : null, add: refuse, cancel: refuse });
@@ -317,7 +325,7 @@ test("the scheduler's refusals leave the Schedule, reminder and timed-operation 
       ["schedules.cancel", bindingOf(operations, schedulePlugin.scheduledOperationActions.cancel), pluginContext(), { scheduleId: "schedule-1" }],
     ];
     for (const [site, binding, context, input] of sites) {
-      assert.deepEqual(await refusalOf(() => binding.handle(context, input)), { status, code, message }, `${site}: the scheduler's ${schedulerCode} answers ${code} (${status})`);
+      assert.deepEqual(await refusalOf(() => binding.handle(context, input)), { status, code, message, text_key, text_args: undefined }, `${site}: the scheduler's ${schedulerCode} answers ${code} (${status})`);
     }
   }
 });
@@ -329,11 +337,12 @@ test("what is not the scheduler's refusal passes the wrapper untouched: another 
   assert.equal(failure.status, 500);
   assert.equal(failure.code, "actions.execution_failed");
   // A failure that is already an ActionError (a platform or an owner code) is not relabelled.
-  const owned = schedulePlugin.createScheduleActionHandlers(SCHEDULE_PROJECT, schedulePorts({ setEnabled: () => { throw schedulePlugin.scheduleErrors.task_invalid("不是调度器的拒绝"); } }));
+  const refusal = schedulePlugin.scheduleErrors.task_invalid("Fixture task refusal", { key: "schedule.error.conversation-task-switch" });
+  const owned = schedulePlugin.createScheduleActionHandlers(SCHEDULE_PROJECT, schedulePorts({ setEnabled: () => { throw refusal; } }));
   assert.deepEqual(await refusalOf(() => bindingOf(owned, schedulePlugin.scheduleActions.setJobEnabled).handle(userContext(), { job_id: "job-1", enabled: true })),
-    { status: 400, code: "schedule.task_invalid", message: "不是调度器的拒绝" });
-  assert.deepEqual(await refusalOf(() => toggle.handle(userContext({ project_id: "another-project" }), { job_id: "job-1", enabled: true })),
-    { status: 403, code: "actions.scope_mismatch", message: "请求项目与定时任务所在项目不一致" });
+    { status: 400, code: "schedule.task_invalid", message: refusal.message, text_key: "schedule.error.conversation-task-switch", text_args: undefined });
+  const other = await refusalOf(() => toggle.handle(userContext({ project_id: "another-project" }), { job_id: "job-1", enabled: true }));
+  assert.deepEqual([other.status, other.code, other.text_key], [403, "actions.scope_mismatch", "common.error.forbidden"]);
   // Without the Host's readiness check the action says so as the platform's own code.
   const readiness = bindingOf(jobs, schedulePlugin.scheduleActions.readiness);
   assert.equal((await refusalOf(() => readiness.handle(userContext(), {}))).code, "actions.unredeemed");
@@ -360,21 +369,25 @@ test("with the real scheduler: a toggle of a job that is gone is schedule.job_no
     assert.deepEqual([toggled.job.job_id, toggled.job.enabled], [live.job_id, false]);
 
     schedule.cancel(live.job_id, SCHEDULE_PLUGIN);
-    assert.deepEqual(await refusalOf(() => toggle.handle(userContext(), { job_id: live.job_id, enabled: true })), { status: 404, code: "schedule.job_not_found", message: "定时任务不存在" });
+    const gone = await refusalOf(() => toggle.handle(userContext(), { job_id: live.job_id, enabled: true }));
+    assert.deepEqual([gone.status, gone.code, gone.text_key], [404, "schedule.job_not_found", "schedule.error.task-missing"]);
     assert.equal((await refusalOf(() => toggle.handle(userContext(), { job_id: "never-existed", enabled: true }))).code, "schedule.job_not_found");
 
-    const refused: ReadonlyArray<readonly [string, Parameters<typeof schedule.register>[0], RegExp]> = [
-      ["an interval below the minimum", { ...registration, recurrence: { kind: "interval", interval_ms: 1 } }, /5 秒/u],
-      ["an object key that is a path", { ...registration, object_ref: "/etc/passwd" }, /文件路径/u],
-      ["a capability nobody serves", { ...registration, capability_id: "absent.wakeup" }, /执行接口/u],
-      ["a time that is not one", { ...registration, due_at: "someday" }, /时间无效/u],
+    const refused: ReadonlyArray<readonly [string, Parameters<typeof schedule.register>[0], ActionErrorText]> = [
+      ["an interval below the minimum", { ...registration, recurrence: { kind: "interval", interval_ms: 1 } }, { key: "schedule.error.interval-too-short", args: { seconds: 5 } }],
+      ["an object key that is a path", { ...registration, object_ref: "/etc/passwd" }, { key: "common.error.invalid" }],
+      ["a capability nobody serves", { ...registration, capability_id: "absent.wakeup" }, { key: "common.error.invalid" }],
+      ["a time that is not one", { ...registration, due_at: "someday" }, { key: "schedule.error.time-invalid" }],
     ];
-    for (const [what, wrong, message] of refused) {
+    const diagnostics = new Set<string>();
+    for (const [what, wrong, words] of refused) {
       register = wrong;
       const failure = await refusalOf(() => list.handle(userContext(), {}));
-      assert.deepEqual([failure.status, failure.code], [400, "schedule.job_invalid"], what);
-      assert.match(failure.message, message, what);
+      assert.deepEqual([failure.status, failure.code, failure.text_key, failure.text_args], [400, "schedule.job_invalid", words.key, words.args], what);
+      assert.deepEqual(schedule.list(), [], what);
+      diagnostics.add(failure.message);
     }
+    assert.equal(diagnostics.size, refused.length, "different registration errors stay distinguishable even when the person reads the same words");
   } finally { db.close(); }
 });
 
@@ -411,7 +424,11 @@ test("with the real reminder and timed-operation services: the caller's mistakes
 
     // Timed operations: the same, plus an operation the plugin does not have and a plugin that is not installed.
     assert.deepEqual(invalid(await refusalOf(() => addOperation.handle(pluginContext(), { operation: "daily", at: "2026-10-10T00:00:00Z" }))), [400, "schedule.job_invalid"]);
-    assert.deepEqual(invalid(await refusalOf(() => addOperation.handle(pluginContext(), { operation: "nope", at: future }))), [400, "schedule.job_invalid"]);
+    const operationName = "No such  operation\n別の操作";
+    const missing = await refusalOf(() => addOperation.handle(pluginContext(), { operation: operationName, at: future }));
+    assert.deepEqual([missing.status, missing.code, missing.text_key, missing.text_args],
+      [400, "schedule.job_invalid", "schedule.error.operation-not-own", { operation: operationName }]);
+    assert.ok(!missing.message.includes(operationName));
     assert.deepEqual(invalid(await refusalOf(() => addOperation.handle(pluginContext({ plugin_install_id: "install-gone" }), { operation: "daily", at: future }))), [403, "actions.forbidden"]);
     const operation = await addOperation.handle(pluginContext(), { operation: "daily", at: future }) as { scheduleId: string };
     assert.deepEqual(await cancelOperation.handle(pluginContext(), { scheduleId: operation.scheduleId }), { cancelled: true });

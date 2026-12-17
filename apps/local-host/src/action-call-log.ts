@@ -22,7 +22,7 @@ export interface ActionCallRecord {
   project_id: string | null;
   ok: boolean;
   code?: string;
-  /** Only a command that ran and failed keeps a line of what went wrong. A refused call or a failed read keeps the error code and nothing that was said. */
+  /** S-12 developer diagnostic only for a command that ran and failed. Pages use the code, never this line. */
   message?: string;
   /** Turned away before its handler began (shown as 「未执行」): nothing was done, and the row only says who asked for what, that it ended so, and the error code. */
   refused?: true;
@@ -51,15 +51,15 @@ const OPERATIONS: readonly string[] = ["command", "query", "unknown"];
 const unknownId = (row: ActionCallRecord) => row.refused === true && row.code === "actions.missing";
 const sameCall = (a: ActionCallRecord, b: ActionCallRecord) => a.actor_id === b.actor_id && a.audience === b.audience && a.project_id === b.project_id
   && a.ok === b.ok && a.code === b.code && a.refused === b.refused && a.delegated_by === b.delegated_by
-  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation && a.message === b.message);
+  && (unknownId(a) && unknownId(b) || a.capability_id === b.capability_id && a.provider_id === b.provider_id && a.operation === b.operation);
 /**
  * What the log keeps of the text a failed command gave (the only row that keeps one; a refused call and a failed read keep their code alone).
  * A contract failure lists the fields that did not fit (`/客户 type`), and for a record keyed by what a person typed those names are the input's
  * or the result's, which is never kept: only that the contract was not met stays. This holds for every message with these codes, whoever wrote it.
  */
 const reasonOf = (outcome: Extract<CallOutcome, { ok: false }>): string =>
-  outcome.code?.startsWith("actions.input_invalid") ? "输入不符合约定"
-    : outcome.code?.startsWith("actions.output_invalid") ? "输出不符合约定" : redactSecrets(outcome.message);
+  outcome.code?.startsWith("actions.input_invalid") ? "Action input failed validation"
+    : outcome.code?.startsWith("actions.output_invalid") ? "Action output failed validation" : redactSecrets(outcome.message);
 /** Which kind of row a call leaves, if any: every command, a read that failed or had an output mismatch, or a call to an unknown id. */
 function recordedOperation(operation: string, outcome: CallOutcome): ActionCallRecord["operation"] | undefined {
   if (operation === "command") return "command";

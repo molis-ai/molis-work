@@ -103,7 +103,7 @@ export function createAssistant(host: Host) {
     if (!choices.executorsHere() && targeting.nextExec !== "assistant") targeting.nextExec = "assistant";
     const hint = !work && targeting.nextExec === "assistant" && host.placeholder ? host.placeholder(session.project) : "";
     input.placeholder = work?.reply_target ? readText("workbench.assistant-island.return-original-comment-continue") : session.curEvent ? info.eventPlaceholder() : work ? readText("workbench.assistant-island.add-answer-correct") : targeting.nextExec !== "assistant" && choices.executorOffer(targeting.nextExec) ? readText("workbench.assistant-island.ask-name-do-something", { name: choices.executorOffer(targeting.nextExec)!.title })
-      : hint ? hint : readText("workbench.assistant-island.say-to-place", { name: session.project ? session.project.title || readText("workbench.assistant-island.project") : readText("workbench.assistant-island.personal") });
+      : hint || readText(keyless?.matches ? "workbench.assistant-island.say-touch" : "workbench.assistant-island.say");
     if (sync) composer.syncComposer();
   };
 
@@ -353,7 +353,13 @@ export function createAssistant(host: Host) {
       if (object) conversation.showObject(object);
       else if (id === "check") stripPanel.jumpTo(".assistant-problem");
       else if (id.startsWith("work:")) switchTo(id.slice(5));
-      else if (id === "retry" && last) { starters.setWords(last.text); input.focus(); }
+      else if (id === "retry" && last) {
+        // What the person typed since stays: only an empty box takes the round's words back. Its materials that name an object go
+        // back on the tray; nothing is sent until the person sends.
+        if (!String(input.value || "").trim()) starters.setWords(last.text);
+        messages.bringRound(last);
+        input.focus();
+      }
     } });
   display.presentation = createPresentation({island,panel});
   /* ─── Head controls ────────────────────────────────────────────────────── */
@@ -391,7 +397,7 @@ export function createAssistant(host: Host) {
   const bar = island.closest<HTMLElement>(".workbench-bar");
   if (bar && "ResizeObserver" in window) {
     const titlebar = bar.closest<HTMLElement>(".immersive-workspace")?.querySelector<HTMLElement>(".immersive-titlebar");
-    const watcher = new ResizeObserver(() => measureDock(bar, island, titlebar));
+    const watcher = new ResizeObserver(() => measureDock(bar, titlebar));
     watcher.observe(bar);
     watcher.observe(island);
     if (titlebar) watcher.observe(titlebar);
@@ -410,6 +416,9 @@ export function createAssistant(host: Host) {
   if (panel && "MutationObserver" in window) new MutationObserver(() => {
     if (!panel.hidden && !layout.spacious()) display.drawerOpen = false;
     layout.paintLayout();
+    // What goes with the next message stands over the input while the conversation is open: drawn as it opens, not at the next
+    // focus, or the first press in the conversation would push its head out from under the pointer.
+    materials.paintMats();
     if (panel.hidden) { renderer.clearObjects(); setWorks(false); info.setDetails(false); restIfStale(); }
     else { void choices.ensureExecutors(); renderer.updateObjects(); heading.updateEventCard(); heading.drawHead(); heading.paintJump(); }
   }).observe(panel, { attributes: true, attributeFilter: ["hidden"] });

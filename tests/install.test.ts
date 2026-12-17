@@ -571,6 +571,7 @@ test("home install rejects a source missing the plugin-dev skill", async () => {
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) &&
         error.code === "installer.source.asset_missing" &&
+        error.text_key === "workbench.installer.error.source-incomplete" &&
         /skills\/molis-plugin-dev\/SKILL\.md/.test(error.message),
     );
   });
@@ -777,7 +778,8 @@ test("repository sources require a current build fingerprint and local install a
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code))
         && error.code === "installer.source.build_stale"
-        && /pnpm install:local/.test(error.message),
+        && error.text_key === "workbench.installer.error.build-stale"
+        && error.text_args?.command === "pnpm install:local",
     );
     assert.ok((await stat(join(installed.release_directory, "dist", "cli", "main.js"))).isFile());
 
@@ -996,7 +998,8 @@ test("home install rejects dependency links that would escape the installed rele
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) &&
         error.code === "installer.source.invalid" &&
-        /指向安装 release 外部/.test(error.message),
+        error.text_key === "workbench.installer.error.external-link" &&
+        String(error.text_args?.path).endsWith("/external-dependency"),
     );
   });
 });
@@ -1118,6 +1121,7 @@ test("home install rejects a declared production dependency that cannot be resol
       (error: unknown) =>
         (error instanceof ActionError && ["installer.home.not_directory","installer.source.invalid","installer.source.asset_missing","installer.source.build_stale","installer.version.invalid","installer.home.unknown_file","installer.release.conflict"].includes(error.code)) &&
         error.code === "installer.source.asset_missing" &&
+        error.text_key === "workbench.installer.error.source-incomplete" &&
         /missing-fixture-dependency/.test(error.message),
     );
   });
@@ -1157,7 +1161,8 @@ test("N33 IMETA-04 real generated Node launchers reject unsupported metadata bef
         await assert.rejects(execFileAsync(process.execPath, [launcher], { cwd: directory }), (error: unknown) => {
           assert.ok(error instanceof Error && "code" in error && "stdout" in error && "stderr" in error);
           assert.equal(error.code, 1); assert.equal(error.stdout, "");
-          assert.match(String(error.stderr), /安装元数据不受支持/);
+          assert.match(String(error.stderr), /installer\.release\.conflict/);
+          assert.match(String(error.stderr), /common\.error\.invalid/);
           assert.doesNotMatch(String(error.stderr), /ReferenceError|SyntaxError/);
           return true;
         });
@@ -1169,7 +1174,8 @@ test("N33 IMETA-04 real generated Node launchers reject unsupported metadata bef
     await writeFile(installPath, JSON.stringify({ ...installation, release_path: "../outside" }));
     await assert.rejects(execFileAsync(process.execPath, [installed.launchers.mcp]), (error: unknown) => {
       assert.ok(error instanceof Error && "stdout" in error && "stderr" in error);
-      assert.equal(error.stdout, ""); assert.match(String(error.stderr), /安装元数据不受支持/); return true;
+      assert.equal(error.stdout, ""); assert.match(String(error.stderr), /installer\.release\.conflict/);
+      assert.match(String(error.stderr), /common\.error\.invalid/); return true;
     });
     await writeFile(installPath, JSON.stringify(installation)); await writeFile(releasePath, JSON.stringify(release));
     for (const [name, launcher] of Object.entries(installed.launchers)) {

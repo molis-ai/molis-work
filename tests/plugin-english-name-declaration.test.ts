@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import { pluginNameWords, projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import assert from "node:assert/strict";
 import test from "node:test";
@@ -37,12 +38,12 @@ test("FSS-36 RAC-1720 only fixed owner-bound display references replace the old 
     [{ key: "ledger.directory.name", fallback: "Some different source" }, true],
     [{ literal: " " }, false], [{ literal: " Ledger" }, false], [{ literal: "Line\nbreak" }, false],
     ["Not a reference", true],
-  ] as const) assert.throws(() => parsePluginManifest(withName(word, locales)), /name_text/u);
+  ] as const) assert.throws(() => parsePluginManifest(withName(word, locales)), declarationRefusal(/name_text/u));
   assert.doesNotThrow(() => parsePluginManifest(withName({ key: "common.control.open" }, false)));
   assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { name_en: "Ledger" })), /name_en/u);
   for (const slot of ["navigator", "side", "stage"]) assert.throws(() =>
-    parsePluginManifest(manifestOf(LEDGER, "账本", [view(LEDGER, "nav", slot, "记账", { title_en: "Ledger" })])), /title_en/u);
-  assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { summary_text: { literal: "Summary" } })), /summary/u);
+    parsePluginManifest(manifestOf(LEDGER, "账本", [view(LEDGER, "nav", slot, "记账", { title_en: "Ledger" })])), declarationRefusal(/title_en/u));
+  assert.throws(() => parsePluginManifest(manifestOf(LEDGER, "账本", [], { summary_text: { literal: "Summary" } })), declarationRefusal(/summary/u));
 });
 
 test("W1-c2 a list that names a plugin reads its name and summary by the prefix its Manifest declares, as its directory entry does", () => {
@@ -121,7 +122,7 @@ test("FSS-36 RAC-1725 RAC-1728 the built-in names, market summaries and tab name
     }
     assert.equal(pluginMarketCards(directory).find(entry => entry.id === builtinPluginUuid("todo"))?.copy, locale === "en"
       ? "Write down what needs doing, what’s for today, and who you’re waiting on." : "记下要做的事，分清今天、在等谁。");
-    assert.equal(t.text("workbench.documents-state.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
+    assert.equal(t.text("workbench.settings-navigation.expand-directory"), locale === "en" ? "Expand directory" : "展开目录");
   });
 });
 

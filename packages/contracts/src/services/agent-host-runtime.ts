@@ -10,12 +10,17 @@ import type { AgentOriginalInput, AgentOriginalInputRef } from "./agent-inputs.j
 
 /**
  * What kind of end a Run's `stop_reason` describes. The Host sets it where it learned the end (an SDK code or event), so
- * no reader has to parse the reason's words to tell a guardrail from a timeout.
+ * no reader has to parse the reason's words to tell a guardrail from a timeout. A model call the provider failed is
+ * `model-failed`, with the provider's reason in the run's `model_failure`: the same reason, words and next step a single
+ * call gets. `model-error` is the runtime failing for a reason that is not the provider's.
  */
 export const AGENT_STOP_CATEGORIES = [
-  "memory-permission", "turn-limit", "budget", "time-limit", "model-idle", "auth", "rate-limit", "service-unavailable", "request-refused", "network", "context-overflow",
-  "refused", "output-truncated", "interrupted", "compaction-failed", "compaction-cancelled", "guardrail", "guardrail-error", "cancelled",
-  "stopped", "outcome-unknown", "path-protected", "storage-unavailable", "room-full", "model-error",
+  "memory-permission", "turn-limit", "budget", "time-limit", "model-idle", "model-failed", "interrupted", "compaction-failed",
+  "compaction-cancelled", "guardrail", "guardrail-error", "cancelled", "stopped", "outcome-unknown", "path-protected",
+  "storage-unavailable", "room-full", "model-error",
+  // The Host stopped the round itself: a question or a suggestion for the person came malformed twice, or an instruction or method
+  // a supplement named is gone.
+  "question-unreadable", "suggestion-unreadable", "supplement-unavailable",
 ] as const;
 export type AgentStopCategory = (typeof AGENT_STOP_CATEGORIES)[number];
 

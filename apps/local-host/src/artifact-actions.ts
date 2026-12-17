@@ -95,7 +95,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
   const home = options.homeDirectory ?? resolveConfiguredHome();
   const sources = () => artifactProducerSources(runtime.project_id, options.homeDirectory);
   // The platform's own provider (PG-077): no plugin id, so no plugin's enablement gates it; the id is the one it was called by as a plugin.
-  const provider: ActionProviderRegistration["provider"] = { provider_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, title_text: { owner: "workbench", key: "workbench.provider.artifacts" }, kind: "system", project_id: runtime.project_id };
+  const provider: ActionProviderRegistration["provider"] = { provider_id: ARTIFACTS_PROVIDER_ID, title: ARTIFACTS_PROVIDER_TITLE, title_text: { owner: "workbench", key: "common.provider.artifacts" }, kind: "system", project_id: runtime.project_id };
   return {
     provider,
     definitions: ARTIFACT_ACTIONS,
@@ -141,7 +141,7 @@ export function artifactActionProvider(runtime: MolisWorkProjectRuntime, options
         const workspace = await options.workspaceFor?.(runtime.project_id);
         // A default location not made yet holds no file to open; nothing makes it (§3 「碰磁盘的调用方」).
         if (workspace && options.prepareDirectory && !(await options.prepareDirectory(runtime.project_id, workspace.workspace_id, "read")).exists) {
-          throw hostErrors.project_reference_not_found("项目内引用文件不存在");
+          throw hostErrors.project_reference_not_found("Referenced project file missing", { key: "workbench.artifacts.error.project-file-missing" });
         }
         const effectiveCaller = caller ?? { principal: { kind: "system" as const }, project_id: runtime.project_id };
         const authorizePath = workspace ? workspacePathAuthorizer(options.checkWorkspacePath, runtime.project_id, [workspace], effectiveCaller) : undefined;

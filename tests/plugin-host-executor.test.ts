@@ -238,8 +238,8 @@ test("a confirmed replacement keeps the installation's private data and Artifact
     for (const code of ["plugin.executor_failed", "plugin.executor_failed", "plugin.quarantined"])
       await assert.rejects(runtime.recover(installed.install_id), { code });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
-    await assert.rejects(runtime.recover(installed.install_id), /只有 crashed/);
-    await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), /已隔离/);
+    await assert.rejects(runtime.recover(installed.install_id), { code: "plugin.state_invalid", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
+    await assert.rejects(runtime.recover(installed.install_id, { release_quarantine: true }), { code: "plugin.quarantined", kind: "invalid", text_key: "workbench.project-plugin-stages.quarantined" });
     assert.equal(runtime.get(installed.install_id).state, "quarantined");
     assert.throws(() => contexts.at(-1)!.requireGrant("storage:private"), (error: unknown) => (error instanceof ActionError && ["plugin.manifest_invalid","plugin.definition_missing","plugin.definition_conflict","plugin.entrypoint_missing","plugin.grant_denied","plugin.state_invalid","plugin.install_replaced","plugin.executor_failed","plugin.contribution_unredeemed","plugin.quarantined","plugin.upgrade_required","plugin.kept_data_incompatible","plugin.upgrade_validation_missing"].includes(error.code) && error.kind === "invalid"));
     failStart = false;

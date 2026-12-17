@@ -17,7 +17,7 @@ export async function preparePagesFileImport(files: readonly PagesImportFile[], 
     options.signal?.throwIfAborted();
     // The extractor's own failures are read by their code, as the plugin's `prepareImport` does.
     const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(error.message);
+    if (error instanceof Error && typeof code === "string" && code.startsWith("material.")) throw pagesErrors.invalid(`Document reader refused the import (${code})`, { key: "pages.import.failed" });
     throw error;
   }
 }
@@ -40,7 +40,7 @@ export function pagesTestPorts(store: PagesStore, projectId: string, options: Pa
   service.registerProvider({ provider: { provider_id: pagesManifest.plugin_uuid, title: "Pages", kind: "plugin", project_id: projectId },
     definitions: pagesManifest.actions!, handlers: [...createPagesActionHandlers({ ...stores, prepareImport: (files, caller) => preparePagesFileImport(files, { signal: caller.signal }),
       ...(complete ? { complete } : {}),
-      modelAvailability: () => complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置文字模型" },
+      modelAvailability: () => complete ? { available: true } : { available: false, code: "actions.model_required", reason: "No text model", text_key: "common.error.model-required" },
     }), ...createPagesContentHandlers(actions)] });
   return { projectId, actions };
 }

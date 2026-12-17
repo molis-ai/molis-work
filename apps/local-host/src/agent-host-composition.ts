@@ -31,7 +31,7 @@ import type { ProjectDirectories, ProjectWorkspaceRef } from "@molis-ai/molis-wo
 import type { PrepareProjectDirectory } from "./project-capabilities.js";
 import { projectPrompts } from "./project-guidance-actions.js";
 import { capability, type CallPrincipal, type UnifiedPermissionService } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { ActionError, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, actionErrorFromAvailability, LOCAL_PERSON_ACTOR_ID, exactActionView, type ActionCallContext, type ActionClient, type ActionReference, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 
 import type { MolisWorkLocalHost, MolisWorkProjectRuntime } from "./project-host.js";
 import { readDerivedDirectories } from "./plugin-vcs-derived.js";
@@ -135,7 +135,7 @@ export interface AgentHostComposition {
  */
 export function composeAgentHost(options: AgentHostCompositionOptions): AgentHostComposition {
   const permissions = options.localHost.permissions?.service;
-  if (!permissions) throw new ActionError("actions.unavailable", "权限服务尚未装配，无法启动 Agent Host");
+  if (!permissions) throw new ActionError("actions.unavailable", "Agent Host requires the permissions service", { text_key: "common.error.unavailable" });
   const agentHost = new AgentHost({
     prompts: options.prompts,
     permissions,
@@ -157,7 +157,7 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   // listeners it keeps for its whole life hold no call's async context (and no plugin's caller after that plugin stops, BL-359).
   const inHostContext = AsyncLocalStorage.snapshot();
   const initialize = (): Promise<void> => {
-    if (disposed) return Promise.reject(new ActionError("actions.host_closed", "Agent 服务已关闭"));
+    if (disposed) return Promise.reject(new ActionError("actions.host_closed", "Agent Host closed", { text_key: "common.error.unavailable" }));
     return ready ??= inHostContext(async () => {
       if (options.prologue === undefined) return;
       const codeServers = codeIntelligenceConfig(options.homeDirectory);
@@ -208,9 +208,9 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
   );
   // Drafts borrow the same owner as Agent runs; only the ephemeral model Session is scoped to the request.
   const unregisterDraft = options.localHost.registerAction(agentHostCapabilities.draftText, async (_project, input, invocation) => {
-    if (!options.prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草");
+    if (!options.prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" });
     return draftText({ homeDirectory: options.homeDirectory ?? resolveConfiguredHome(), resolveInference: async () => {
-      await initialize(); if (!prologue) throw new ActionError("actions.connection_required", "模型执行方尚未接通，不能起草"); return prologue.inference;
+      await initialize(); if (!prologue) throw new ActionError("actions.model_required", "Drafting requires a text model", { text_key: "common.error.model-required" }); return prologue.inference;
     } }, input, { signal: invocation.signal, beforeDispatch: () => invocation.beforeEffect(), plugin: invocation.plugin });
   });
   const inference = inferenceClient(initialize, () => prologue);
@@ -240,11 +240,11 @@ export function composeAgentHost(options: AgentHostCompositionOptions): AgentHos
     }
   });
   const refreshExternalMcp = async (owner: AgentSkillOwner) => {
-    if (!options.projectReference) throw hostErrors.project_connection_unavailable("项目连接目录尚未装配");
+    if (!options.projectReference) throw hostErrors.project_connection_unavailable("Project connection catalog not configured", { key: "common.error.unavailable" });
     const reference = await options.projectReference(owner.project_id); await initialize();
     if (prologue?.mcpLibrary) await externalMcp.refresh(reference, "prologue", prologue.mcpLibrary, owner);
   };
-  return { preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("会话历史服务尚未装配");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
+  return { preparePlugin: (caller, reads, report) => preparePluginAgent(options, caller, reads, report), charactersCatalog: runtime => charactersCatalog(options, agentHost, initialize, runtime), agentHost, pluginReviews, inference, savedHistory:{async read(id,owner,authorize){authorize();await initialize();authorize();if(!prologue)throw new Error("Session history service not configured");return prologue.savedHistory.read(id,owner,authorize);}},  restoreExternalMcp, refreshExternalMcp, holdExternalMcpTool: externalMcp.holdTool, decideSurfaceSite, activeRunCount: () => prologue?.activeRunCount() ?? 0, mcpLibrary: async () => { await initialize(); return prologue?.mcpLibrary; }, get ready() { return initialize(); }, started, dispose() {
     if (disposal) return disposal;
     disposed = true;
     offSiteRevoked?.();
@@ -273,7 +273,7 @@ function charactersCatalog(options: AgentHostCompositionOptions, agentHost: Agen
 
 /** Where the runtime keeps the person's after-write checkers; the call that asks has started it. */
 function keptWriteCheckers(prologue: { writeCheckers: AgentWriteCheckerStore } | undefined): AgentWriteCheckerStore {
-  if (!prologue) throw hostErrors.agent_runtime_unavailable("Agent 运行时没有启动，读不到写后检查器");
+  if (!prologue) throw hostErrors.agent_runtime_unavailable("Agent runtime not started for write checks", { key: "common.error.unavailable" });
   return prologue.writeCheckers;
 }
 
@@ -351,8 +351,8 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
   const authorize = (signal?: AbortSignal) => authorizeMcpAction(source, { ...actor, signal }, ref, project, report.beforeEffect, report.assertCurrent);
   const { service, context } = await authorize();
   const view = await service.discoverOne(context, ref);
-  if (!view) throw new ActionError("actions.forbidden", "报告动作必须是本安装在本项目内获准的本地写入命令");
-  if (!view.availability.available) throw new ActionError(view.availability.code, view.availability.reason);
+  if (!view) throw new ActionError("actions.forbidden", "Report action is not an authorized project write", { text_key: "common.error.forbidden" });
+  if (!view.availability.available) throw actionErrorFromAvailability(view.availability);
   return { view, async submit(input: unknown, signal: AbortSignal) {
     await report.beforeEffect();
     const live = await authorize(signal);
@@ -365,12 +365,12 @@ async function bindRoundReport(host: RoundHost, owner: HostPluginCaller, project
 
 async function preparePluginAgent(options: AgentHostCompositionOptions, caller: HostPluginCaller, reads?: boolean, report?: PluginRoundReport) {
   caller.assertActive();
-  if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent 需要项目连接目录");
+  if (!caller.project_id || !options.projectReference) throw new ActionError("actions.connection_required", "Agent requires a project connection catalog", { text_key: "common.error.unavailable" });
   if (report) {
     const manifest = caller.declaration.manifest;
     const declared = manifest.actions?.find(action => action.capability_id === report.reference.capability_id);
     if (!declared || !isLocalReport(declared) || manifest.local_access?.files || manifest.local_access?.network) {
-      throw new ActionError("actions.forbidden", "报告动作必须是本安装声明的、只写本插件数据的项目命令");
+      throw new ActionError("actions.forbidden", "Invalid plugin report command scope", { text_key: "common.error.forbidden" });
     }
   }
   const reference = await options.projectReference(caller.project_id);
@@ -453,7 +453,7 @@ async function startAuthority(
     reply_language: replyLanguage(locale),
     assertBeforeDispatch: () => {
       caller?.assertActive();
-      if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
+      if (localHost.lifecycle && localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
     },
     ...(caller?.signal ? { revocationSignal: revokedUnlessHostClosing(caller.signal, localHost) } : {}),
     ...(original ? { original_input: original } : {}),
@@ -506,7 +506,7 @@ async function startAuthority(
       const checkBefore = async () => { caller?.assertActive(); await validate?.(); caller?.assertActive(); };
       const checkSync = (signal?: AbortSignal, memorySelection?: { assert_current(): void }) => () => {
         caller?.assertActive(); signal?.throwIfAborted(); memorySelection?.assert_current();
-        if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
+        if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
       };
       const current = async (signal?: AbortSignal, action?: ExactActionReference, memorySelection?: { assert_current(): void }) => {
         const authorized = await authorizeMcpActions(source, baseCaller(signal, memorySelection), reference, checkBefore, checkSync(signal, memorySelection));
@@ -526,7 +526,7 @@ async function startAuthority(
         prepareReview: (view, input) => prepareMcpActionReview(localHost, { actor_id: `agent:${runtimeId}`, call_id: callId,
           project_id: runtime.project_id, audience: "agent", principal: roundPrincipal, permissions: [], locale, ...(session ? { runtime_session_id: session.session_id, audit_actor_id: `agent:${runtimeId}:${session.session_id}` } : {}) }, view, input, reference,
           checkBefore, () => {
-            caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "能力所在运行环境已关闭");
+            caller?.assertActive(); if (localHost.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Action runtime has closed", { text_key: "common.error.unavailable" });
           }),
         invoke: async (action, input, signal, memorySelection, review, holdRead) => {
           memorySelection?.assert_current();
@@ -555,7 +555,7 @@ async function startAuthority(
 /** An input checked as dispatch will check it, against the action as this grant discovers it now; runs nothing. */
 async function checkActionInput(authorized: { context: ActionCallContext; service: Pick<ActionClient, "discover"> & Partial<Pick<ActionClient, "discoverOne">> }, reference: ExactActionReference, input: unknown): Promise<void> {
   const view = await exactActionView(authorized.service, authorized.context, reference);
-  if (!view) throw new ActionError("actions.missing", "The original Agent action is no longer accessible");
+  if (!view) throw new ActionError("actions.missing", "The original Agent action is no longer accessible", { text_key: "workbench.agent-review.operation-missing" });
   assertActionInput(view.action.input_schema, input);
 }
 
@@ -585,7 +585,7 @@ export function workspaceRefFor(
 }
 
 function inferenceClient(initialize: () => Promise<void>, current: () => Awaited<ReturnType<typeof createPrologueNodeAdapter>> | undefined): PrologueInferenceClient {
-  const get = async () => { await initialize(); const adapter = current(); if (!adapter) throw hostErrors.inference_unavailable("Prologue 推理服务未装配"); return adapter.inference; };
+  const get = async () => { await initialize(); const adapter = current(); if (!adapter) throw hostErrors.inference_unavailable("Prologue inference service not configured", { key: "common.error.unavailable" }); return adapter.inference; };
   return {
     completeText: async input => (await get()).completeText(input),
     completeTextResult: async input => (await get()).completeTextResult(input),
@@ -642,23 +642,23 @@ async function holdCommandWorkspace(host: MolisWorkLocalHost, project: string, i
   });
   if (floorCheck?.verdict === "deny" && floorCheck.floorId === "C-03") return undefined;
   const verifyDirectory = () => {
-    if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "原命令目录的真实路径已变化");
+    if (realpathSync.native(directory) !== directory) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
     const state = statSync(directory);
-    if (!state.isDirectory()) throw new ActionError("actions.conflict", "原命令目录已不可用");
+    if (!state.isDirectory()) throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
   };
   verifyDirectory();
   const assertCurrent = () => {
     projectCurrent();
     const current = host.readAuthorizationFolder(project, id)?.folder;
     if (current?.workspace_id !== id || current.canonical_path !== output || !current.realpath_verified) {
-      throw new ActionError("actions.conflict", "原命令目录或项目权限已变化");
+      throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
     }
     verifyDirectory();
   };
   const beforeEffect = async () => {
     assertCurrent();
     if (worktree && !derivedWorktrees(host, project, output).some(row => row.worktree_id === worktree && row.canonical_path === directory)) {
-      throw new ActionError("actions.conflict", "原命令的工作树已不可用");
+      throw new ActionError("actions.conflict", "Command directory, worktree or access changed", { text_key: "workbench.agent-review.error.command-location-changed" });
     }
     assertCurrent();
   };

@@ -26,17 +26,19 @@ export function frameEnvironment(port: MessagePort, scope: FrameScope, root: HTM
     visible,
     reset() { sentRevision = undefined; },
     publishState(shown: boolean) {
-      const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme"]
+      const theme = Object.fromEntries(["theme", "resolvedTheme", "density", "terminalTheme", "resolvedTerminalTheme", "windowActive"]
         .map(key => [key, document.documentElement.dataset[key] ?? ""]));
       port.postMessage({ type: "state", visible: shown, theme });
       publish(shown);
     },
     observeState(state: () => void) {
-      scope.observe(new MutationObserver(state), document.documentElement, { attributes: true,
-        attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme"] });
+      const changes = scope.observe(new MutationObserver(state), frame, { attributes: true, attributeFilter: ["hidden"] });
+      changes.observe(root, { attributes: true, attributeFilter: ["hidden"] });
+      changes.observe(document.documentElement, { attributes: true,
+        attributeFilter: ["data-theme", "data-resolved-theme", "data-density", "data-terminal-theme", "data-resolved-terminal-theme", "data-window-active"] });
       const workspace = document.querySelector("[data-tab-workspace]");
-      if (workspace) scope.observe(new MutationObserver(state), workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
-      scope.observe(new MutationObserver(state), frame, { attributes: true, attributeFilter: ["hidden"] });
+      if (workspace) changes.observe(workspace, { attributes: true, attributeFilter: ["data-exclusive", "data-solo", "data-split-narrow"] });
+      return changes;
     },
   };
 }

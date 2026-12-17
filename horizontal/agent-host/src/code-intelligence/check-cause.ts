@@ -2,12 +2,14 @@ import type { AgentWriteCheckCause } from "@molis-ai/molis-work-contracts/servic
 
 /**
  * Why code intelligence cannot check a write, said where it is known: no server is configured for the file type (`no-server`),
- * the server's program is not here and cannot be fetched (`missing`), or the server gave no diagnostics (`silent`). The message
- * is only for the person; the write check reads the cause, never the words.
+ * the server's program is not here and cannot be fetched (`missing`), or the server gave no diagnostics (`silent`). The review card
+ * translates the cause. Only an explicit tool report belongs in the source detail on the card.
  */
 export class CheckCauseError extends Error {
-  constructor(readonly check_cause: AgentWriteCheckCause, message: string) {
-    super(message);
+  readonly report: string;
+  constructor(readonly check_cause: AgentWriteCheckCause, message: string, options?: ErrorOptions & { report?: string }) {
+    super(message, options);
+    this.report = options?.report ?? "";
     this.name = "CheckCauseError";
   }
 }

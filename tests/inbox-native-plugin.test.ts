@@ -93,13 +93,6 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
     (error) => error instanceof ActionError && error.code === "ui_host.contribution_conflict",
   );
 
-  const directory = host.render({
-    contribution_id: INBOX_UI_CONTRIBUTION_ID,
-    surface: "directory",
-    model: model(),
-  });
-  assert.equal(directory, "");
-  assert.doesNotMatch(directory, new RegExp(String.raw`data-directory-panel="${builtinPluginUuid("inbox")}"`));
   const workbench = host.render({
     contribution_id: INBOX_UI_CONTRIBUTION_ID,
     surface: "workbench",
@@ -116,7 +109,7 @@ test("Workbench registers the Inbox UI Contribution through the generic UI Host"
   assert.doesNotMatch(workbench, /选择一条需要处理的事项/);
 });
 
-test("Inbox directory lists Attention reason, related object, and next step without copying a body", () => {
+test("Inbox lists Attention reason, related object, and next step without copying a body", () => {
   const host = new UiHost();
   host.register(ownedInboxUiContribution);
   const done = entry({
@@ -156,11 +149,6 @@ test("Inbox directory lists Attention reason, related object, and next step with
   });
   const open = entry();
   const rendered = {
-    directory: host.render({
-      contribution_id: INBOX_UI_CONTRIBUTION_ID,
-      surface: "directory",
-      model: model({ entries: [open, done, goal, source] }),
-    }),
     workbench: host.render({
       contribution_id: INBOX_UI_CONTRIBUTION_ID,
       surface: "workbench",
@@ -181,7 +169,7 @@ test("Inbox directory lists Attention reason, related object, and next step with
   assert.match(rendered.workbench, /你手工加入/);
   assert.match(rendered.workbench, /mw-status--done/);
   assert.match(rendered.workbench, /data-inbox-status="done"/);
-  assert.doesNotMatch(rendered.directory, /这条消息的完整正文不应该出现/);
+  assert.doesNotMatch(rendered.workbench, /这条消息的完整正文不应该出现/);
   assert.match(rendered.workbench, /data-inbox-detail="entry-open"/);
   assert.match(rendered.workbench, /data-inbox-open-feed="item-1"/);
   assert.match(rendered.workbench, /data-feed-task-config-open="source-1"/);

@@ -212,16 +212,20 @@ export const paintModel = (page: FormPage, available: boolean, reasonText?: stri
 };
 
 // A list that cannot be read says so where the list is, with a way to try again (the note lives in the editor).
-export const listFailed = (page: FormPage, error: Error | undefined) => {
+export const listFailed = (page: FormPage, error: unknown) => {
   if (page.empty) page.empty.hidden = true;
   const box = make("div", "mw-empty mw-empty--error");
   box.setAttribute("role", "alert");
-  box.innerHTML = '<span class="mw-empty__mark">' + icon("icon-circle-alert") + '</span><strong></strong><p></p><button class="mw-btn mw-btn--secondary" type="button"></button>';
+  box.innerHTML = '<span class="mw-empty__mark">' + icon("icon-circle-alert") + '</span><strong></strong><p></p>';
   box.querySelector("strong")!.textContent = uiText.text("form.list.failed-title");
   const text = box.querySelector("p")!;
-  text.textContent = error?.message || uiText.text("form.list.failed-hint");
-  const retry = box.querySelector("button")!;
-  retry.textContent = uiText.text("form.list.retry");
-  retry.addEventListener("click", () => { retry.disabled = true; void loadList(page).then(() => box.remove(), (next: Error | undefined) => { retry.disabled = false; text.textContent = next?.message || uiText.text("form.list.failed-hint"); }); });
+  const show = (failure: unknown) => molisWorkRequest.show(text, failure, uiText.text("form.list.failed-hint"), { retry });
+  const retry = () => {
+    if (!box.isConnected) return;
+    const button = text.querySelector("button");
+    if (button) button.disabled = true;
+    void loadList(page).then(() => box.remove(), next => { if (box.isConnected) show(next); });
+  };
+  show(error);
   page.rowsEl.replaceChildren(box);
 };

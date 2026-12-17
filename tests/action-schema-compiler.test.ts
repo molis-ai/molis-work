@@ -1,13 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { ActionCallContext, ActionDefinition, ActionExecutionContext, ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext, type ActionDefinition, type ActionExecutionContext, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { actionSchemaAccepts, assertActionInput, compileActionSchema, createActionSchemaCompiler, freezeActionDeclaration } from "../packages/kernel/dist/action-schema.js";
 import { ActionService, checkCatalogActionSchemas, freezeCatalogActions } from "@molis-ai/molis-work-kernel";
 
 const dialects = ["http://json-schema.org/draft-07/schema#", "https://json-schema.org/draft/2020-12/schema"];
 const rootId = "https://schema.test/record";
 const valueId = "https://schema.test/value";
-const invalidSchema = { code: "actions.schema_invalid" };
+const invalidSchema = { code: "actions.schema_invalid", text_key: "common.error.invalid" };
 
 test("BFP-04 scene compatibility reads a mutable property of a shallow-frozen schema", () => {
   const item = { type: "string" };
@@ -224,12 +224,21 @@ test("a registration check refuses exactly what a full compile refuses, with the
     { $schema: dialects[0], type: "array", prefixItems: [{ type: "string" }] },
     { $schema: dialects[1], type: "object", properties: { a: { $id: "https://schema.test/a" }, b: { $id: "https://schema.test/a" } } },
   ];
-  const message = (run: () => unknown) => { try { run(); } catch (error) { return (error as { code: string; message: string }); } return undefined; };
+  const refusal = (run: () => unknown) => {
+    try { run(); } catch (error) {
+      assert.ok(error instanceof ActionError);
+      assert.equal(error.code, invalidSchema.code);
+      assert.equal(error.text_key, invalidSchema.text_key);
+      return error;
+    }
+    assert.fail("Expected a schema refusal");
+  };
   for (const schema of refused) {
-    const checked = message(() => createActionSchemaCompiler()(schema)), compiled = message(() => compileActionSchema(schema));
-    assert.ok(compiled, `${JSON.stringify(schema)} is refused by a full compile`);
+    const checked = refusal(() => createActionSchemaCompiler()(schema)), compiled = refusal(() => compileActionSchema(schema));
     assert.deepEqual({ ...checked }, { ...compiled }, JSON.stringify(schema));
-    assert.equal(checked?.message, compiled.message);
+    assert.equal(checked.message, compiled.message);
+    assert.ok(checked.cause instanceof Error && compiled.cause instanceof Error);
+    assert.equal(checked.cause.message, compiled.cause.message);
   }
 });
 

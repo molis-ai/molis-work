@@ -9,6 +9,6 @@ import { agentErrors } from "./errors.js";
  */
 export function checkOrigin(inputId: string, turns: readonly AgentTurnView[]): void {
   const steer = turns.find(turn => turn.steer?.id === inputId)?.steer;
-  if (!steer) throw agentErrors.input_not_origin("这条补充不是这一轮的输入，不能作为新步骤的来源");
-  if (steer.state === "withdrawn") throw agentErrors.input_not_origin("这条补充已经撤回，不能作为新步骤的来源");
+  if (!steer) throw agentErrors.input_not_origin("Step origin is not an input to this run", { key: "workbench.agent-host.error.supplement-missing" });
+  if (steer.state === "withdrawn") throw agentErrors.input_not_origin("Step origin was withdrawn", { key: "workbench.agent-host.error.supplement-withdrawn" });
 }

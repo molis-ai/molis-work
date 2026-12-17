@@ -14,7 +14,7 @@ export interface ApprovalOutcome {
 type Reader = { prepare(sql: string): { all(...params: string[]): unknown[] } };
 type Facts = Readonly<Record<string, ProjectReplicaRows>>;
 
-const invalid = () => new ActionError("actions.conflict", "同步的插件结果与原平台决定不一致");
+const invalid = () => new ActionError("actions.conflict", "Synced outcome does not match the original decision", { text_key: "common.error.conflict" });
 const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
 const compareText = (left: string, right: string) => left < right ? -1 : Number(left > right);
 

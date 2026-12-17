@@ -137,7 +137,7 @@ test("执行者拒绝答案时保留原问题，不把发送动作投影为已�
   // The real answer port is the SDK's; an expired question is refused there with PENDING_EXPIRED.
   const item=await adapterFor(async()=>{throw createPrologueError('PENDING_EXPIRED','pending expired');});
   item.emit({...question,pendingRef:{id:'q1',revision:1}});
-  await assert.rejects(()=>item.adapter.control(item.ref,{kind:'answer',pending_id:'q1',pending_revision:1,text:'回答'}),/已过期/);
+  await assert.rejects(()=>item.adapter.control(item.ref,{kind:'answer',pending_id:'q1',pending_revision:1,text:'回答'}),{ code: "agent.pending_not_open", text_key: "workbench.agent-host.error.question-expired" });
   assert.equal((await item.adapter.read(item.ref)).awaiting_input.length,1);
 });
 

@@ -117,7 +117,7 @@ test("W2-18-WF-STOP-02: an externally accepted result remains traceable and stop
   try {
     const retained = reopened.instance(instance.instance_id);
     assert.equal(retained.status, "stopped"); assert.ok(retained.steps[0]!.pending?.attempted_at);
-    assert.match(retained.stopped!.reason, /结果尚未确认/);
+    assert.equal(retained.stopped!.reason, "unconfirmed");
   } finally { reopened.close(); }
   await assert.rejects(f.actions.invoke(w.continue, { id: instance.instance_id, retry_action: true }), { code: "workflows.invalid" }); assert.equal(calls, 1);
 });

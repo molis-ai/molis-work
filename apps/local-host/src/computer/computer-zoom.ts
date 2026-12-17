@@ -4,7 +4,6 @@
  * dense control is readable instead of a whole window at 1x. Password fields refuse the capture as usual.
  */
 import type { HostSurfaceAction } from "@molis-ai/molis-work-contracts/services/ui-surfaces";
-import { refused } from "./computer-errors.js";
 import { refuseCapture } from "./computer-policy.js";
 import type { AppState, DeskContext } from "./computer-driver.js";
 
@@ -38,7 +37,7 @@ async function zoomCapture(ctx: Capture, state: AppState, action: HostSurfaceAct
   const shot = await ctx.helper.call<{ png: string; included_pids?: number[]; password_fields?: number; masked?: number }>("observe.screenshot",
     { pid: state.pid, rect: zoomRect(state.window.frame, point), scale: ZOOM_SCALE });
   const why = refuseCapture({ targetPid: state.pid, includedPids: shot.included_pids, passwordFields: shot.password_fields, coveredFields: shot.masked });
-  if (why) throw refused("outside-target", why);
+  if (why) throw why;
   const png = Buffer.from(shot.png, "base64");
   ctx.rememberProduced(png);
   return png;

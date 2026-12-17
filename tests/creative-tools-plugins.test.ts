@@ -1,6 +1,6 @@
+import { readFileSync } from "node:fs";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { pagePack } from "./fixtures/page-text.js";
-import { pluginDocuments } from "./fixtures/plugin-documents.js";
 import { pptTestPorts } from "./fixtures/ppt-actions.js";
 import { formTestPorts } from "./fixtures/form-actions.js";
 import { datasetTestPorts } from "./fixtures/dataset-actions.js";
@@ -15,7 +15,7 @@ import {
 } from "@molis-ai/molis-work-app-workbench";
 import { datasetActions, mergeDatasetDraftRows, parseCsv, toCsv } from "@molis-ai/molis-work-plugin-dataset";
 import { openDatasetStore } from "./fixtures/plugin-home-stores.js";
-import { FORM_CLIENT_FACTORY_SCRIPT, FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
+import { FORM_STYLES, formActions } from "@molis-ai/molis-work-plugin-form";
 import { openFormStore } from "./fixtures/plugin-home-stores.js";
 import { pptActions } from "@molis-ai/molis-work-plugin-ppt";
 import { openPptStore } from "./fixtures/plugin-home-stores.js";
@@ -94,55 +94,12 @@ test("Forms / Dataset / PPT 由项目按分区启用，不再是常开的个人�
   assert.equal(market.find((card) => card.id === builtinPluginUuid("form"))?.copy, "建问卷，收答卷，看逐题汇总。");
 });
 
-test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label 里", () => {
-  const owner = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
-  const html = owner + pluginDocuments(owner).join("\n");
+test("工作台提供三个创作插件入口与共用样式", () => {
+  const html = renderMolisWorkWeb(withHostPluginFacts({ ...emptyView(), plugin_directory: undefined }));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("form")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("dataset")}"`));
   assert.match(html, new RegExp(String.raw`data-work-surface-open="${builtinPluginUuid("ppt")}"`));
-  assert.match(html, /data-form="workbench"/);
-  assert.match(html, /data-dataset="workbench"/);
-  assert.match(html, /data-ppt="workbench"/);
-  assert.match(html, /data-ppt-swatch/);
-  assert.doesNotMatch(html, /type="color"/);
   assert.match(html, /data-project-id="project-creative-tools"/);
-  assert.match(html, /data-form-confirm/);
-  assert.match(html, /data-dataset-confirm/);
-  assert.match(html, /data-ppt-confirm/);
-  assert.match(html, /data-form-result-list/);
-  assert.match(html, /class="mw-textarea"/);
-  assert.match(html, /class="mw-select"/);
-  // An empty table shows the shape of a table (ghost grid) and the two ways to fill it, not a sentence (plugin-e2e-review §3.5).
-  assert.match(html, /data-dataset-table-empty[\s\S]*class="dataset-ghost"[\s\S]*data-dataset-add-column[\s\S]*data-dataset-import-file[\s\S]*data-dataset-paste-open/);
-  assert.doesNotMatch(html, /data-dataset-column-name|data-dataset-column-type/);
-  assert.match(html, /data-dataset-filter-empty/);
-  // The filter is a passing query, not text the page keeps: a reload or a language switch never asks about it.
-  assert.match(html, /<input(?=[^>]*\stype="search")(?=[^>]*\sdata-dataset-filter[\s=>])[^>]*>/, "the filter box is a search field, whatever order its attributes are in");
-  assert.match(html, /没有匹配的格子/);
-  assert.match(html, /placeholder="可选"/);
-  assert.match(html, /讲者备注/);
-  assert.match(html, /class="form-prompt"/);
-  assert.match(html, /class="dataset-prompt"/);
-  // Importing replaces the table; the button says so before anyone clicks it.
-  assert.match(html, /导入 CSV（会覆盖当前表）/);
-  assert.match(html, /<div class="form-prompt">[\s\S]*data-form-ai-prompt[\s\S]*<\/label>[\s\S]*data-form-generate/);
-  assert.match(html, /<div class="dataset-prompt">[\s\S]*data-dataset-ai-prompt[\s\S]*<\/label>[\s\S]*data-dataset-generate/);
-  assert.doesNotMatch(html, /data-form-ai-prompt"[^>]*>\s*<button[^>]*data-form-generate/);
-  assert.doesNotMatch(html, /data-dataset-ai-prompt"[^>]*>\s*<button[^>]*data-dataset-generate/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-form="directory"/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-dataset="directory"/);
-  assert.match(html, /plugin-stage-list mw-stage-list mw-stage-tree" data-ppt="directory"/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-form-new/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-dataset-new/);
-  assert.match(html, /class="mw-btn mw-btn--ghost tree-create"[^>]*data-ppt-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-form-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-dataset-new/);
-  assert.doesNotMatch(html, /mw-btn--secondary"[^>]*data-ppt-new/);
-  assert.match(html, /class="form-identity"/);
-  assert.match(html, /class="dataset-identity"/);
-  assert.match(html, /class="ppt-meta"/);
-  assert.match(html, /role="tab"/);
-  assert.match(html, /data-ppt-editor-status/);
   assert.match(renderMolisWorkWorkbenchWithPluginStylesheets(), /--tab-tone: var\(--ink-soft\)/);
   // A form pane arrives with the product's one rise on the state clock; the plugin writes no keyframes of its own.
   assert.match(renderMolisWorkWorkbenchStylesheet(), /@keyframes craft-rise \{/);
@@ -154,15 +111,16 @@ test("工作台 HTML 挂上三个创作入口，确认与工具条不在 label �
 test("工作台客户端脚本在挂上三个创作插件后仍能解析", () => {
   const script = renderMolisWorkWorkbenchClientScript();
   assert.doesNotThrow(() => new Function(script));
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-question-move/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /mw-check/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form-preview-rating/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-option-remove/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /data-form-result-list/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form\.fill\.missing-required/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /form\.result\.loading/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /mw-stage-entry directory-list-row/);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /is-arriving/);
+  const bundle = readFileSync("plugins/native/form/dist/client.mjs", "utf8");
+  assert.match(bundle, /data-question-move/);
+  assert.match(bundle, /mw-check/);
+  assert.match(bundle, /form-preview-rating/);
+  assert.match(bundle, /data-option-remove/);
+  assert.match(bundle, /data-form-result-list/);
+  assert.match(bundle, /form\.fill\.missing-required/);
+  assert.match(bundle, /form\.result\.loading/);
+  assert.match(bundle, /mw-stage-entry directory-list-row/);
+  assert.match(bundle, /is-arriving/);
 });
 
 test("Dataset：画出来又删掉的行丢掉，没画出来的行（筛掉的、长表还没画到的）原样留下", () => {
@@ -209,6 +167,8 @@ test("Forms：建题、预览提交、结果计数，重开还在；出题是本
     const created = await actions.invoke(formActions.create, { title: "周报" });
     const id = created.form.id;
     assert.equal(created.form.project_id, PROJECT);
+    await assert.rejects(actions.invoke(formActions.draft, { id, prompt: "团队使用的工具" }),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     await actions.invoke(formActions.update, { id,
       questions: [{ id: "q1", type: "singleChoice", title: "用得最多的工具", required: true, order: 1, options: [{ id: "a", label: "编辑器" }, { id: "b", label: "终端" }] }] });
     const generatedForm = (await actions.invoke(formActions.generate, { id, prompt: "你最常用的工具是什么" })).form;
@@ -217,7 +177,7 @@ test("Forms：建题、预览提交、结果计数，重开还在；出题是本
     await actions.invoke(formActions.publish, { id });
     await assert.rejects(
       () => actions.invoke(formActions.submit, { id, answers: {} }),
-      (error: Error) => error.message.includes("请回答"),
+      { code: "form.invalid", text_key: "form.fill.missing-required-title", text_args: { title: "用得最多的工具" } },
     );
     await actions.invoke(formActions.submit, { id, answers: { q1: "编辑器" } });
     const results = await actions.invoke(formActions.results, { id });
@@ -281,6 +241,8 @@ test("PPT：多页编辑、主题色、JSON 导出字段，重开还在", async 
     const { actions } = pptTestPorts(store, PROJECT);
     const created = await actions.invoke(pptActions.create, { title: "季度回顾" });
     const id = created.presentation.id;
+    await assert.rejects(actions.invoke(pptActions.outlineAi, { id, text: "季度回顾" }),
+      { code: "actions.model_required", text_key: "common.error.model-required", recovery: "open_model_settings" });
     const updated = await actions.invoke(pptActions.update, {
       id,
       color_primary: "#5e6ad2",

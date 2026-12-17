@@ -30,7 +30,7 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
   const prefix = "/api/plugin-trust";
   if (!matchesNativePluginPrefix(url.pathname, prefix)) return false;
   const controller = new AbortController();
-  const cancel = () => controller.abort(new ActionError("actions.cancelled", "插件管理请求已经结束"));
+  const cancel = () => controller.abort(new ActionError("actions.cancelled", "Plugin management request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel);
   response.once("close", disconnected);
@@ -51,13 +51,13 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
       }
       if (method !== "POST") return null;
       if (route === "skills/import/preview" || route === "skills/import/confirm" || route === "skills/import/directory") {
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人导入技能");
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot import skills for the person", { text_key: "workbench.skill-catalog.error.personal" });
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, route.endsWith("/directory") ? skillImportActions.selectDirectory : route.endsWith("/preview") ? skillImportActions.preview : skillImportActions.confirm, body) };
       }
       // Writing and saving a Skill of one's own (batch 41): the person's page alone, as importing is. Removing asks the settings door's entry, since
       // taking the last one away takes the package off (S-94).
       if (route === "skills/authored/save" || route === "skills/authored/draft" || route === "skills/authored/remove") {
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人写或删技能");
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot edit or remove skills for the person", { text_key: "workbench.skill-catalog.error.personal" });
         if (route.endsWith("/remove")) {
           const { capability_id } = skillAuthoringActions.remove, entered = await personContext();
           return { status: 200, body: await pluginPermissionSettingsDoor.enter(entered, null, entry =>
@@ -75,14 +75,14 @@ export async function handlePluginTrustHttp(request: IncomingMessage, response: 
         }
       }
       if (route === "install/confirm") {
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人确认安装");
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot confirm an installation", { text_key: "workbench.plugin-install.error.person-required" });
         return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginInstallActions.confirm, body) };
       }
       if (route === "installed/disable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.disable, body) };
       if (route === "installed/enable") return { status: 200, body: await call(PLUGIN_INSTALL_PROVIDER_ID, pluginControlActions.enable, body) };
       if (route === "installed/uninstall" || route === "installed/repair") {
         // Taking a plugin off is the project settings door's (S-94, BL-915): a plugin's own page cannot.
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人恢复或卸载插件");
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot repair or uninstall plugins", { text_key: "workbench.plugin-trust.error.manage-in-settings" });
         const caller = await installCaller();
         const { capability_id } = route.endsWith("/repair") ? pluginControlActions.repair : pluginControlActions.uninstall;
         return { status: 200, body: await pluginPermissionSettingsDoor.enter(caller, null, entry =>

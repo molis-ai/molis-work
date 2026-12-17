@@ -30,7 +30,7 @@ import {
 import { createPluginUiClient } from "@molis-ai/molis-work-ui-host";
 import { commandFromPluginPage, pluginHostActions } from "./plugin-actions-client.js";
 import { heldPermissions, issuePluginCaller } from "./plugin-callers.js";
-import { outsidePluginAction, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { outsidePluginAction, platformClient, pluginActivationOpen, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { openPartitionPluginDatabase, type OpenedPluginDatabase } from "./plugin-home-database-client.js";
 import { pluginAttentionFor, pluginContextLedgerFor } from "./plugin-attention-service.js";
 import { homePermissionServiceNow, pluginAgentRuntime } from "./home-side.js";
@@ -129,7 +129,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
       }
     }
   };
-  const assertActive = () => { if (!active) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开"); };
+  const assertActive = () => { if (!active) throw new ActionError("actions.forbidden", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" }); };
   try {
     // What a plugin is given follows only from its Manifest and what the person granted, never from where its code runs or where it came from (§7.1).
     const manifest = definition.manifest, readRecord = () => options.record?.(context.install_id);
@@ -147,7 +147,7 @@ export async function openHostSession(options: PluginHostExecutorOptions, defini
     library = openDeclaredLibrary(options, definition, context, assertActive);
     const ownerFiles = pluginOwnerFilesFor(options, definition, context, assertActive);
     // A plugin that declares files and is given none does not start without them (RAC-308).
-    givenService(definition, manifest.owner_files, ownerFiles, "主人文件");
+    givenService(definition, manifest.owner_files, ownerFiles, "owner_files");
     predecessor = options.home
       ? pluginPredecessorFor({
           home: options.home.directory,
@@ -248,14 +248,14 @@ export function pluginTextFor(options: Pick<PluginHostExecutorOptions, "localePa
   const reader = options.localePacks?.(definition) ?? installedLocalePacks(definition);
   if (reader === null) return undefined;
   installHostUiText();
-  if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("语言文件的主人与运行的插件声明不符");
+  if (reader.owner !== definition.manifest.plugin_uuid) throw new Error("Locale owner does not match the running plugin");
   return registerPluginText(reader, { activation, t: !declaresOnly(definition.manifest) });
 }
 
-const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiContribution, PluginInstance>();
+const producingView = new WeakMap<import("@molis-ai/molis-work-contracts/platform/ui").UiPageContribution, PluginInstance>();
 
 /** A platform page drawing one of these views uses the very same activation as render. */
-export function pluginViewText(view: import("@molis-ai/molis-work-contracts/platform/ui").UiContribution) {
+export function pluginViewText(view: import("@molis-ai/molis-work-contracts/platform/ui").UiPageContribution) {
   const activation = producingView.get(view);
   return activation && pluginActivationOpen(activation) ? pluginTextReader(activation) : null;
 }
@@ -264,9 +264,10 @@ export function pluginViewText(view: import("@molis-ai/molis-work-contracts/plat
 export function pluginTextViews(contribution: PluginContribution, activation: PluginInstance): PluginContribution {
   if (!contribution.views?.length) return contribution;
   return { ...contribution, views: contribution.views.map(view => {
-    const bound = { ...view, render(request: Parameters<typeof view.render>[0]) {
-      if (!pluginActivationOpen(activation)) throw new ActionError("actions.forbidden", "此插件实例已停止，请重新打开");
-      return runWithPluginText(activation, () => view.render(request));
+    const render = view.render;
+    const bound = !render ? { descriptor: view.descriptor } : { ...view, render(request: Parameters<typeof render>[0]) {
+      if (!pluginActivationOpen(activation)) throw new ActionError("actions.forbidden", "Plugin instance stopped", { text_key: "common.error.plugin-unavailable" });
+      return runWithPluginText(activation, () => render.call(view, request));
     } };
     producingView.set(bound, activation);
     return bound;
@@ -284,7 +285,7 @@ function openDeclaredLibrary(options: PluginHostExecutorOptions, definition: Plu
   // (§4.2 第 2 条): the partition is the one the assembly's scope names, never a value from the plugin, and a project platform refuses it.
   const scope = options.partitionScope;
   if (!scope || scope.plugin_id !== definition.manifest.plugin_uuid || scope.install_id !== context.install_id || scope.partition_id !== options.project_id) {
-    throw pluginErrors.declaration_invalid(`插件 ${definition.manifest.plugin_uuid} 在每个分区有自己的库，只能由分区装配按分区启动`);
+    throw pluginErrors.declaration_invalid(`Plugin ${definition.manifest.plugin_uuid} requires per-partition startup`, { key: "common.error.invalid" });
   }
   const authorize = (permission: string) => {
     assertActive();
@@ -325,7 +326,7 @@ function hostPluginCaller(options: PluginHostExecutorOptions, definition: Plugin
     signal,
     assertActive: () => {
       assertActive();
-      if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_uuid) throw new ActionError("actions.forbidden", "插件安装身份已变化");
+      if (options.record && options.record(context.install_id)?.plugin_id !== manifest.plugin_uuid) throw new ActionError("actions.forbidden", "Plugin installation identity changed", { text_key: "workbench.plugins.error.installation-changed" });
     },
   });
 }
@@ -380,7 +381,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
   const actions = pluginHostActions(context, manifest, { ...options.actions, actor_id: options.actor_id, assertActive, pluginCaller,
     ...(options.dependencyCheck ? { dependencyCheck: options.dependencyCheck } : {}) });
   const wiring = options.wiring;
-  const artifacts = artifactService.client;
+  const artifacts = platformClient(artifactService.client);
   return Object.freeze({ ...context,
     ...(options.home?.startedAt ? { host_started_at: options.home.startedAt } : {}),
     project_id: options.project_id,
@@ -395,8 +396,8 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
         validate(json:string) { assertActive(); return {sessionId:readSavedAgentHistory(json).sessionId}; },
         async read(runtimeId:string,id:string) {
           const check=()=>{assertActive();context.requireGrant("storage:private");};check();
-          if(runtimeId!==PROLOGUE_RUNTIME_ID)throw new ActionError("actions.unavailable","当前 Runtime 不支持可携带历史");
-          if(!options.home?.directory)throw new ActionError("actions.unavailable","会话历史 Home 未装配");
+          if(runtimeId!==PROLOGUE_RUNTIME_ID)throw new ActionError("actions.unavailable","Runtime does not support portable history", { text_key: "common.error.unavailable" });
+          if(!options.home?.directory)throw new ActionError("actions.unavailable","Session history has no Home", { text_key: "common.error.unavailable" });
           const result=await savedHistoryFor(options.home.directory).read(id,{project_id:options.project_id,plugin_id:manifest.plugin_uuid,actor_id:options.actor_id},check);
           check();return result;
         }
@@ -408,7 +409,7 @@ function hostedContext(options: PluginHostExecutorOptions, manifest: PluginManif
       ...sceneServices(options, manifest, context, assertActive),
       storage: options.privateStorageFor(context, manifest),
       artifacts,
-      ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: artifactService.process } : {}),
+      ...((manifest.process_items?.produces ?? []).length > 0 ? { processItems: platformClient(artifactService.process) } : {}),
       ...(parts.fixedVersions === undefined ? {} : { fixedVersions: parts.fixedVersions }),
       ui: ui.client,
       interaction: pluginInteraction,
@@ -452,7 +453,7 @@ function projectImageGenerationFor(options: PluginHostExecutorOptions, definitio
 /** The page's check of a permission, the Host's permission service's (batch 113 P3): a refusal is the page's authority gone (`actions.forbidden`), not a bad request. */
 function pageGrant(context: PluginStartContext, permission: string): void {
   try { context.requireGrant(permission); } catch (error) {
-    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "插件安装已变化或授权已撤销") : error;
+    throw (error as { code?: unknown }).code === "plugin.grant_denied" ? new ActionError("actions.forbidden", "Plugin installation changed or lost its grant", { text_key: "workbench.plugins.error.access-lost" }) : error;
   }
 }
 

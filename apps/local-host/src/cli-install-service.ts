@@ -67,9 +67,6 @@ export async function runLocalInstallCli(args: string[], defaultSourceDirectory:
     sourceDirectory: flag(args, "--source") ?? defaultSourceDirectory(),
     version: flag(args, "--version"),
     ifInstalled: args.includes("--if-installed") ? flag(args, "--if-installed") ?? "" : undefined,
-  }).catch((error: unknown) => {
-    if (error instanceof ActionError && error.text_key) throw new Error(cliText(error.text_key, error.text_args), { cause: error });
-    throw error;
   });
   if (args.includes("--json")) printCliJson(result);
   else printInstallResult(result);
@@ -95,7 +92,7 @@ export async function runLocalServiceCli(args: string[]): Promise<number> {
   }
   const action = args[1] as MolisWorkWebServiceAction;
   if (!["install", "start", "stop", "restart", "remove"].includes(action)) {
-    throw new Error(cliText("workbench.cli.unknown-op", { group: "service", operation: String(args[1] ?? "") }));
+    throw new ActionError("actions.input_invalid", "Unknown service command", { text_key: "workbench.cli.unknown-op", text_args: { group: "service", operation: String(args[1] ?? "") } });
   }
   const plan = await manager.prepare(action);
   const installationChange = action === "install" || action === "remove";

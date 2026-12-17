@@ -4,6 +4,16 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { settingsEntries } from "../dist/browser/settings/assets.js";
 import { UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT, UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
+import {
+  CONTEXT_TOOLBAR_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, CRAFT_FINISH_CLIENT_SCRIPT,
+  FEEDBACK_CLIENT_SCRIPT, MICRO_INTERACTION_CLIENT_SCRIPT, ON_DEMAND_HELP_CLIENT_SCRIPT,
+  REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT, SHOW_MORE_CLIENT_SCRIPT,
+  STREAM_TEXT_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT, COMPOSER_LOADER_CLIENT_SCRIPT,
+  FIELD_FIT_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, INPUT_RECEIPTS_CLIENT_SCRIPT,
+  INTERACTION_CLIENT_SCRIPT_TYPED_DATES, MEDIA_ZOOM_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT,
+  ROVING_FOCUS_CLIENT_SCRIPT, SELECT_MENU_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
+  TIP_CLIENT_SCRIPT,
+} from "@molis-ai/molis-work-design-system";
 
 const compactor = fileURLToPath(new URL("../../../scripts/client-literals.mjs", import.meta.url));
 const compactClientScript = (source) => execFileSync(process.execPath, [compactor], {
@@ -149,7 +159,7 @@ const BROWSER_BUNDLES = [
   factory("browser/language-pack", "installPack", "dist/language-pack-client.js"),
   factory("browser/appearance-head", "applyScopes", "dist/appearance-head-client.js"),
   factory("browser/plugin-frame/register", "register", "dist/plugin-register.js"),
-  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/navigation-frame.ts"], outfile: "dist-board/board-navigation-frame.js" },
+  { ...DEFAULT_BROWSER, entryPoints: ["src/board/browser/work-line-frame.ts"], outfile: "dist-board/board-work-line-frame.js" },
   { ...DEFAULT_BROWSER, entryPoints: ["src/browser/account.ts"], outfile: "dist/account-client.js" },
   {
     ...DEFAULT_BROWSER,
@@ -188,7 +198,10 @@ const BROWSER_BUNDLES = [
 const [, frameResult, homeResult, subtaskResult] = await Promise.all([
   Promise.all(BROWSER_BUNDLES.map((options) => build(options))),
   build({
-    ...factory("browser/plugin-frame/entry", "startFrame", "dist/plugin-frame-client.js"),
+    ...DEFAULT_BROWSER,
+    entryPoints: ["src/browser/plugin-frame/entry.ts"],
+    globalName: "page",
+    outfile: "dist/plugin-frame-client.js",
     write: false,
   }),
   build({
@@ -207,10 +220,6 @@ const [, frameResult, homeResult, subtaskResult] = await Promise.all([
   }),
 ]);
 
-// renderPluginFrameClientScript calls this expression with the host's UI factories.
-const [frame] = frameResult.outputFiles;
-writeFileSync(frame.path, compactClientScript(frame.text).replace(/;\s*$/, ""));
-
 // Phase 2: import compiled dist modules AFTER all browser bundles exist on disk (`readFileSync` dependencies).
 const [
   { workbenchClientSource },
@@ -223,6 +232,26 @@ const [
   import("../dist/scripts/account.js"),
   import("../dist/scripts/capabilities-client.js"),
 ]);
+
+// The bridge and its shared controls execute in one frame. Pool their literals together at build time.
+const [frame] = frameResult.outputFiles;
+const frameControls = [
+  MICRO_INTERACTION_CLIENT_SCRIPT, COPY_FEEDBACK_CLIENT_SCRIPT, FEEDBACK_CLIENT_SCRIPT,
+  CRAFT_FINISH_CLIENT_SCRIPT, REFLOW_CLIENT_SCRIPT, SCROLL_FOLLOW_CLIENT_SCRIPT,
+  SHOW_MORE_CLIENT_SCRIPT, STREAM_TEXT_CLIENT_SCRIPT, STATE_RING_CLIENT_SCRIPT,
+  SELECT_MENU_CLIENT_SCRIPT, MEDIA_ZOOM_CLIENT_SCRIPT, DROP_ZONE_CLIENT_SCRIPT,
+  COMPOSER_LOADER_CLIENT_SCRIPT, OVERFLOW_FADE_CLIENT_SCRIPT, FIELD_FIT_CLIENT_SCRIPT,
+  ROVING_FOCUS_CLIENT_SCRIPT, FLOATING_DETAILS_CLIENT_SCRIPT, TIP_CLIENT_SCRIPT,
+  ON_DEMAND_HELP_CLIENT_SCRIPT,
+].join("");
+writeFileSync(frame.path, compactClientScript(`(() => {
+  ${frame.text}
+  page.startFrame({
+    reviews: (${AGENT_REVIEW_CLIENT_FACTORY_SCRIPT}), lifecycle: (${UI_CLIENT_LIFECYCLE_FACTORY_SCRIPT}),
+    toolbar: (${CONTEXT_TOOLBAR_CLIENT_SCRIPT}), interaction: (${INTERACTION_CLIENT_SCRIPT_TYPED_DATES}), receipts: (${INPUT_RECEIPTS_CLIENT_SCRIPT}),
+    installControls() { ${frameControls} }
+  });
+})();`));
 
 // Phase 3: compact client scripts and assemble dist/workbench-client.js keeping UI_REQUEST_CLIENT_SCRIPT byte-for-byte first.
 const kit = new URL("../dist/kit-client.js", import.meta.url);

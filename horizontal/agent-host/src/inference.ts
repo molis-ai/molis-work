@@ -1,6 +1,7 @@
 import type { PromptPageSelection } from "@molis-ai/molis-work-service-prompts";
-import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
-import { asActionError, type ActionErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
+import { MODEL_FAILURE_TEXT_KEYS, MODEL_PROVIDER_REASONS, modelFailureRecovery, type ImageModelApiFormat, type ModelProviderCheckReason } from "@molis-ai/molis-work-contracts/modules/model-providers";
+import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { asActionError, type ActionErrorKind, type ActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { TextRange } from "@molis-ai/molis-work-contracts/text-range";
 import { checkLocalStructure, listBuiltInProtocols, type ExactRef, type JsonSchema, type ModelAttemptReceipt, type ModelEvent, type TerminalRunState, type UsageReceipt } from "@prologue/sdk";
@@ -14,7 +15,13 @@ export function checkPrologueLocalStructure(text: string, schema: JsonSchema, ac
 
 export type PrologueUsageReceipt = UsageReceipt;
 /** One request Prologue actually sent for a call (104-1), keyed by its handle: outcome, the model that answered and its usage. */
-export type PrologueAttemptReceipt = ModelAttemptReceipt & { readonly callId: string; readonly usage: PrologueUsageReceipt };
+export type PrologueAttemptReceipt = ModelAttemptReceipt & {
+  readonly run_ref: PrologueRunRef;
+  readonly callId: string;
+  /** From the dispatch for this handle. Identical visible routes cannot identify one of two configurations. */
+  readonly target: "primary" | "fallback" | "indeterminate";
+  readonly usage: PrologueUsageReceipt;
+};
 /** A backup the Host allowed for one call. Prologue moves to it only after a send that was not made or may safely be made again. */
 export interface PrologueFallbackTarget {
   protocol: string; endpoint: string; model: string; credential_ref: string;
@@ -135,6 +142,8 @@ export interface ModelFailureFacts {
   readonly status?: number;
   /** The runtime's closed label for why a provider refused (`providerReason`). */
   readonly provider_reason?: string;
+  /** The runtime sent a key and the provider refused it for this request (`bodyRejected`). */
+  readonly body_rejected?: boolean;
   /** The Host stopped a model that went quiet. */
   readonly stop_category?: "model-idle";
 }
@@ -149,11 +158,15 @@ export function modelFailureReason(code: string, facts: ModelFailureFacts = {}):
   switch (code) {
     case "MODEL_HTTP_ERROR":
       // The provider's own label says more than the status does.
-      if (said === "auth-invalid") return "key_rejected";
-      if (said === "quota-exceeded") return "rate_limited";
+      if (said === "context-overflow") return "context_overflow";
+      if (said === "quota-exceeded") return "quota_exhausted";
       if (said === "model-not-found" || said === "param-unsupported") return "request_refused";
-      if (status === 401 || status === 403) return "key_rejected";
-      if (status === 429 || status === 402) return "rate_limited";
+      // 403 is a key the provider knows but does not let use this model or feature; the runtime files that under its auth label too.
+      if (status === 403) return "permission_denied";
+      if (said === "auth-invalid" || facts.body_rejected) return "key_rejected";
+      if (status === 401) return "key_rejected";
+      if (status === 402) return "quota_exhausted";
+      if (status === 429) return "rate_limited";
       if (status === 408) return "timed_out";
       if (status === 413) return "context_overflow";
       // Without a status (an error frame in a stream) only the provider fails: its `retryable` mark does not say it throttled.
@@ -182,12 +195,15 @@ export class PrologueInferenceError extends Error {
   declare readonly reason?: ModelProviderCheckReason;
   declare readonly kind?: ActionErrorKind;
   declare readonly text_key?: string;
+  declare readonly recovery?: ActionRecovery;
   constructor(sdk_code: string, message: string, readonly status?: number, readonly execution?: PrologueExecutionReceipt,
     readonly stop_category?: "model-idle", reason = modelFailureReason(sdk_code, { status, stop_category })) {
     super(message); this.name = "PrologueInferenceError";
     this.sdk_code = sdk_code; this.code = reason ? `model_provider.${reason}` : sdk_code;
     if (!reason) return;
     this.reason = reason; this.kind = MODEL_PROVIDER_REASONS[reason]; this.text_key = MODEL_FAILURE_TEXT_KEYS[reason];
+    const recovery = modelFailureRecovery(reason);
+    if (recovery) this.recovery = recovery;
     asActionError(this);
   }
   /** The same failure, said in other words. */
@@ -248,7 +264,7 @@ export function isDispatchRefusal(error: unknown): error is Error { return error
  */
 export function inferenceServiceUnavailableReason(error: unknown): string | undefined {
   const code = typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : "";
-  if (code === "agent.storage_busy") return "这台电脑上另一个 Molis Work 进程正在使用 AI 执行服务，请在那个窗口操作，或关闭它后重试";
-  if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return "AI 执行服务尚未就绪或已停止，请稍后重试";
+  if (code === "agent.storage_busy") return tryUiText("workbench.agent-host.error.storage-busy") ?? code;
+  if (code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") return tryUiText("workbench.agent-host.error.service-unavailable") ?? code;
   return undefined;
 }

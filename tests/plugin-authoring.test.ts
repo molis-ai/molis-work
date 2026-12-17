@@ -169,15 +169,19 @@ test("standalone Plugin CLI refuses dev and install with plugin.host_required an
     const state = join(directory, "state");
     for (const run of [invoke("dev", directory, "--state", state), invoke("dev", directory, "--state", state, "--locale", "en")]) {
       assert.equal(run.status, 1, run.stderr);
-      const refusal = JSON.parse(run.stderr) as { code: string; message: string };
+      const refusal = JSON.parse(run.stderr);
       assert.equal(refusal.code, "plugin.host_required");
-      assert.match(refusal.message, /molis-work plugin dev/);
+      assert.equal(refusal.text_key, "workbench.plugin-cli.error.app-command");
+      assert.deepEqual(refusal.text_args, { command: "molis-work plugin dev" });
       assert.equal(run.stdout, "");
     }
     assert.equal(existsSync(state), false, "the refusal comes before any state directory is made");
     const install = invoke("install", join(directory, "manifest.json"), "project-1");
     assert.equal(install.status, 1);
-    assert.equal(JSON.parse(install.stderr).code, "plugin.host_required");
+    const refused = JSON.parse(install.stderr);
+    assert.equal(refused.code, "plugin.host_required");
+    assert.equal(refused.text_key, "workbench.plugin-cli.error.app-command");
+    assert.deepEqual(refused.text_args, { command: "molis-work plugin install" });
     const help = invoke("--help");
     assert.equal(help.status, 0);
     assert.match(help.stdout, /^  molis-work-plugin pack /m);
@@ -281,7 +285,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
   writeFileSync(join(pluginDir, "index.mjs"), 'import "@molis-ai/molis-work-storage"; export default {};\n');
   await assert.rejects(
     () => packPluginProject(pluginDir, join(work, "private-pkg.bundle.json")),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /禁止引入非公开平台包|@molis-ai\/molis-work-storage/.test(error.message),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.private-package" && error.text_args?.name === "@molis-ai/molis-work-storage",
   );
 
   // 2. Transitive relative import escaping plugin root is rejected.
@@ -289,7 +293,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
   writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "./helper.mjs"; export default { secret };\n');
   await assert.rejects(
     () => packPluginProject(pluginDir, join(work, "transitive-escape.bundle.json")),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.outside-project" && error.text_args?.file === "../../outside.mjs",
   );
 
   // 3. Symlink inside plugin dir pointing outside plugin root is rejected.
@@ -297,7 +301,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
   writeFileSync(join(pluginDir, "index.mjs"), 'import { secret } from "./linked.mjs"; export default { secret };\n');
   await assert.rejects(
     () => packPluginProject(pluginDir, join(work, "symlink-escape.bundle.json")),
-    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && /超出插件目录|插件目录之外/.test(error.message),
+    (error: unknown) => error instanceof ActionError && error.code === "plugin.package_invalid" && error.text_key === "workbench.plugin-cli.error.outside-project" && error.text_args?.file === "./linked.mjs",
   );
 
   // 3b. Symlinked subpath planted under plugin node_modules/@molis-ai/molis-work-plugin-sdk pointing outside plugin root is rejected.
@@ -355,7 +359,7 @@ test("P1-14 plugin-cli declares esbuild dependency, blocks private @molis-ai/* &
         health: { ok: true, status: "healthy", checked_at: new Date(0).toISOString() },
         poll: { ok: true, emitted_artifacts: 0, polled_at: new Date(0).toISOString() },
         artifacts: [],
-        rendered_ui: [],
+        locale: null, pages: [],
       }),
       install: async () => ({}),
     },

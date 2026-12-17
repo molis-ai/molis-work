@@ -1,3 +1,4 @@
+import type { SavedRefusal } from "./prologue-refusals.js";
 import { prepareToolClauses, type ActionLabels } from "./prologue-tool-clauses.js";
 import { modelReceipts } from "./prologue-model-receipts.js";
 import type { ChildPromptDispatch } from "../model-dispatch.js";
@@ -19,7 +20,7 @@ import { conversationBoardPort } from "./prologue-board-view.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
-import { subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
+import { SUBTASK_AUTHORITY_KEYS, subagentAuthorityProblem } from "./prologue-subagent-conversation.js";
 import { answerPending, readPendingQuestion, childQuestionScope } from "./prologue-question-port.js";
 import { readOriginalInput, resolveOriginalInput, originalInputIdByKey, sessionNotifier } from "./prologue-original-inputs.js";
 import { createHash } from "node:crypto";
@@ -47,7 +48,7 @@ import type { PrologueRuntimePort } from "./prologue.js";
 import { PROLOGUE_RUNTIME_ID } from "./prologue-adapter-capabilities.js";
 import { RUN_MATERIAL_BYTES } from "./prologue-frozen.js";
 import { agentErrors } from "../errors.js";
-import { requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, requireSynchronous } from "@molis-ai/molis-work-contracts/platform/actions";
 import { QUESTIONNAIRE_OVERRIDES } from "./prologue-questions.js";
 import { readResource, sameRef, stageTextResource, unexecutedApprovalCallOf, type DispatchControl, type DispatchGuard, type NodeHost, type PrologueNodeAdapterOptions, type RoundState } from "./prologue-node-kit.js";
 import { SESSION_INDEX_SCHEMA, sameSessionOwner, type ChildAttemptOpening, type SessionIndex, type SessionIndexStore } from "./prologue-session-index.js";
@@ -99,7 +100,7 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     conditionCheckers,
     // Screenshots leave only after the driver covered password, card and one-time-code fields (spec D10).
     ...(options.surfaces ? { surfaces: { screenshots: "redact" as const,
-      redactScreenshot: (bytes: Uint8Array) => { const bound = surfaceHost(); return bound ? bound.redact(bytes) : Promise.reject(new Error("界面控制尚未就绪")); } } } : {}),
+      redactScreenshot: (bytes: Uint8Array) => { const bound = surfaceHost(); return bound ? bound.redact(bytes) : Promise.reject(new Error("Surface control is not ready")); } } } : {}),
     preset: "local-agent",
     onQueuedWork: runScheduled,
     // Each request a round's loop sends, as the runtime handed it to the Host, for the round's work record (observation, batch 28).
@@ -138,10 +139,10 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
 export function createNodePluginOperations(options: PrologueNodeAdapterOptions, host: NodeHost, runtime: Runtime, decisions: ReviewDecisionStore) {
   if (!options.reviewQueue) return undefined;
   const kind = `molis-plugin-operation-${createHash("sha256").update(options.app.appId).digest("hex").slice(0, 24)}`;
-  const update = async (id: string, patch: { failure_reason?: string; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> | undefined; reconciliation_undone?: { actor_id: string; at: string } | undefined },
+  const update = async (id: string, patch: { failure?: SavedRefusal; reconciliation?: NonNullable<AgentReviewReceipt["reconciliation"]> | undefined; reconciliation_undone?: { actor_id: string; at: string } | undefined },
     decided?: Pick<AgentReviewReceipt, "status" | "decided_by" | "decided_at" | "note">) => {
     const record = await host.storage.get({ kind, id });
-    if (record?.tombstoned || !record && !decided) throw new Error("原插件操作的审查记录不可读取");
+    if (record?.tombstoned || !record && !decided) throw agentErrors.review_unreadable("Original plugin review record unavailable", { key: "common.error.unavailable" });
     // An explicit reconciliation uses the already restored decision, including
     // when the optional old projection never committed. No source is inferred here.
     const original = decided ? undefined : await host.storage.readSecure({ kind, id });
@@ -159,8 +160,8 @@ export function createNodePluginOperations(options: PrologueNodeAdapterOptions, 
       try { await host.storage.commit({ kind, id, expectedVersion: 0, metadata: { schema: 1 }, secureBody: bytes }); }
       finally { bytes.fill(0); }
     },
-    async saveFailure(id, reason) {
-      await update(id, { failure_reason: reason });
+    async saveFailure(id, failure) {
+      await update(id, { failure });
     },
     saveReconciliation: (id, reconciliation, decided) => update(id, { reconciliation, reconciliation_undone: undefined }, decided),
     undoReconciliation: (id, reconciliation_undone, decided) => update(id, { reconciliation: undefined, reconciliation_undone }, decided),
@@ -189,7 +190,7 @@ function prioritize(deps: PortDeps): NonNullable<PrologueRuntimePort["messages"]
   return async (project, sessionId, actorId) => {
     const { conversationBoards: boards, state } = deps;
     const index = await deps.index.read(sessionId).catch(() => undefined);
-    if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("会话不属于这个项目");
+    if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("Session belongs to a different project", { key: "common.error.invalid" });
     // Its work under way (or waiting): the files it names, against the other work under way in its directory.
     const mine = (await boards.project.read(project)).items.find(item => item.session_id === sessionId && item.state !== "idle");
     if (!mine) return { notified: [], paths: [] };
@@ -222,7 +223,7 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
     read: (project, probe) => boards.project.read(project, probe && { ...(probe.session_id ? { session_id: probe.session_id } : {}), directory: probe.directory, paths: workPaths(probe.text) }),
     async queue(project, input, actorId) {
       const index = await deps.index.read(input.session.session_id);
-      if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("会话不属于这个项目");
+      if (!index || index.owner.project_id !== project) throw agentErrors.session_unknown("Session belongs to a different project", { key: "common.error.invalid" });
       const queued = await boards.project.queueCell(index.ref.id, { after: input.after, task: input.task, directory: input.directory, paths: workPaths(input.task), person: actorId });
       const giveUp = (note: string) => boards.project.release(project, { session: index.ref.id, cell: queued.cell }, actorId, note).catch(() => undefined);
       let armed: { waitId: string; already: boolean };
@@ -232,15 +233,15 @@ function projectBoardPort(deps: PortDeps): NonNullable<PrologueRuntimePort["proj
       } catch (error) {
         // That conversation is already waiting on this one: they would wait on each other for ever.
         await giveUp("没有排上：会互相等待");
-        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw agentErrors.collaboration_conflict(`不能这样等：「${queued.target.title}」那边已经在等这段对话，两边会一直互相等。先让其中一边继续，或者不等直接开始。`);
+        if ((error as { code?: unknown }).code === "WAIT_CYCLE") throw agentErrors.collaboration_conflict("Waiting would create a session cycle", { key: "workbench.prologue.error.wait-cycle", args: { title: queued.target.title } });
         throw error;
       }
       if (armed.already) {
         await giveUp("要等待的那段对话手上的事已经办完");
-        throw agentErrors.collaboration_conflict("要等待的那段对话手上的事已经办完，可以直接开始");
+        throw agentErrors.collaboration_conflict("The target conversation has finished", { key: "workbench.prologue.error.wait-done" });
       }
       const view = await boards.project.armed(index.ref.id, armed.waitId);
-      if (!view) throw new Error("排队没有记下");
+      if (!view) throw new Error("Queued wait was not recorded");
       return view;
     },
     release: (project, waitId, actorId, note) => boards.project.release(project, { wait_id: waitId }, actorId, note),
@@ -252,7 +253,7 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
   return {
     async readCommandOutput(sessionId, ref) {
       const match = (await matchCommandReceipts(deps, sessionId, ref.run_id, new Set([ref.call_id]))).get(ref.call_id);
-      if (!match) throw match === null ? new Error("命令引用对应多次执行") : agentErrors.command_receipt_unknown("没有这次命令的持久回执；结果未知，不能当作成功或自动重跑");
+      if (!match) throw match === null ? new Error("Command reference resolves to multiple runs") : agentErrors.command_receipt_unknown("No durable command receipt", { key: "workbench.prologue.error.command-unknown" });
       return readCommandReceipt(deps.runtime, ref.run_id, match);
     },
     async readWriteChecks(sessionId, runId, writeIds) {
@@ -275,15 +276,15 @@ export function commandReceipts(deps: Pick<RunDeps, "runtime" | "index" | "state
 /** Sessions: created with their Host index, restored with their runs, read for their status only. */
 function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   const open = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
-    if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("执行会话不属于当前运行时");
+    if (ref.runtime_id !== PROLOGUE_RUNTIME_ID) throw agentErrors.session_unknown("Execution session belongs to another runtime", { key: "common.error.invalid" });
     const index = await deps.index.read(ref.session_id);
     const session = index && await deps.runtime.sessions.open(index.ref);
-    if (!index?.owner || !session || !["active", "archived"].includes(session.state)) throw agentErrors.session_unknown("原执行会话已不存在或已永久结束");
+    if (!index?.owner || !session || !["active", "archived"].includes(session.state)) throw agentErrors.session_unknown("Execution session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { index, session };
   };
   const read: NonNullable<PrologueRuntimePort["sessions"]["lifecycle"]>["read"] = async ref => {
     const { index, session } = await open(ref);
-    if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("原执行会话已永久结束");
+    if (session.state !== "active" && session.state !== "archived") throw agentErrors.session_unknown("Execution session permanently closed", { key: "workbench.prologue.error.session-ended" });
     return { owner: { ...index.owner }, view: { session: { ...ref }, state: session.state } };
   };
   /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
@@ -301,22 +302,22 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         // The SDK owns the chain and the quiescence check. No previous task board is a clean handoff fact.
         const { sessionSuccessor: next } = await deps.runtime.handoffSession({ from: index.ref, idempotencyKey: key, boards: [] });
         const saved = await deps.index.read(next.id);
-        if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed");
+        if (saved && !sameSessionOwner(index.owner, saved.owner)) throw agentErrors.session_unknown("Session successor owner changed", { key: "common.error.invalid" });
         if (!saved) await deps.index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title, owner: index.owner, attempts: [] });
         deps.state.sessions.set(next.id, next);
         return { runtime_id: PROLOGUE_RUNTIME_ID, session_id: next.id };
       },
       async readOwner(ref) {
         if (ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id)
-          throw agentErrors.session_unknown("原会话引用不属于当前运行时");
+          throw agentErrors.session_unknown("Original session reference belongs to another runtime", { key: "common.error.invalid" });
         const saved = await deps.index.read(ref.session_id);
         if (!saved) return undefined;
-        if (!saved.owner) throw agentErrors.session_unknown("原会话索引缺少可核验主人");
+        if (!saved.owner) throw agentErrors.session_unknown("Session index has no verifiable owner", { key: "common.error.invalid" });
         return { ...saved.owner };
       },
       observeWrites(refs) {
         if (refs.some(ref => ref.runtime_id !== PROLOGUE_RUNTIME_ID || typeof ref.session_id !== "string" || !ref.session_id))
-          throw agentErrors.session_unknown("来源会话引用不属于当前运行时");
+          throw agentErrors.session_unknown("Source session reference belongs to another runtime", { key: "common.error.invalid" });
         return deps.effects.observeSessionWrites([...new Set(refs.map(ref => ref.session_id))]);
       },
       read,
@@ -356,7 +357,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
         try {
           // Only this unpublished Session is eligible: a durable owner index is the Session acceptance point.
           if (!await deps.index.read(session.ref.id)) await deps.effects.detach(async () => session.purge(await session.previewPurge()));
-        } catch (cleanup) { throw new AggregateError([error, cleanup], "新会话没有被接受，清理未完成"); }
+        } catch (cleanup) { throw new AggregateError([error, cleanup], "Session rejected and cleanup incomplete"); }
         throw error;
       }
       deps.state.sessions.set(session.ref.id, session.ref);
@@ -390,9 +391,9 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
 }
 
 /** The runtime's session behind one of ours, or the reason it cannot be read. */
-async function openSessionOf(deps: PortDeps, sessionId: string, unreadable: string) {
+async function openSessionOf(deps: PortDeps, sessionId: string) {
   const index = await deps.index.read(sessionId), session = index && await deps.runtime.sessions.open(index.ref);
-  if (!session) throw agentErrors.session_unknown(unreadable);
+  if (!session) throw agentErrors.session_unknown("Cannot open the session for queued input", { key: "workbench.prologue.error.queue-unavailable" });
   return session;
 }
 
@@ -407,13 +408,13 @@ function continuationDirectory(child: SubagentHandle, parent: SessionIndex["atte
   } else if (parent.root_ref && parent.frozen.directory?.realpath_verified && (!atDispatch || sameRef(child.root, parent.root_ref))) {
     return parent.frozen.directory.canonical_path;
   }
-  throw agentErrors.directory_unauthorized("原子任务的目录授权不可核验");
+  throw agentErrors.directory_unauthorized("Cannot verify the subtask directory grant", { key: "workbench.prologue.error.subtask-folder" });
 }
 
 async function assertContinuationDirectory(deps: PortDeps, owner: SessionIndex["owner"], directory: string): Promise<void> {
   const authorized = deps.options.checks?.directoryAuthorized;
   if (await realpath(directory).catch(() => undefined) !== directory || (authorized && !await authorized(owner.project_id, directory))) {
-    throw agentErrors.directory_unauthorized("子任务的原目录已变更或不再授权");
+    throw agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
   }
 }
 
@@ -423,7 +424,7 @@ async function renewContinuationDirectory(deps: PortDeps, directory: string, pos
     return await deps.runtime.workspace.adopt(grant, { posture });
   } catch (error) {
     if (error instanceof Error && "code" in error && (error.code === "ROOT_PATH_DENIED" || error.code === "ROOT_NOT_FOUND")) {
-      throw agentErrors.directory_unauthorized("子任务的原目录已变更或不再授权");
+      throw agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
     }
     throw error;
   }
@@ -433,7 +434,7 @@ async function renewContinuationDirectory(deps: PortDeps, directory: string, pos
 function continuationGrantGuard(deps: PortDeps, parentRun: AgentRunRef, owner: SessionIndex["owner"], parentAttempt: SessionIndex["attempts"][number], directory: string | undefined, directoryProof?: ReviewDecisionControl): DispatchGuard {
   return async () => {
     const latestParent = await deps.index.read(parentRun.session_id);
-    if (!latestParent || !sameSessionOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("原父会话已不可用，不能继续子任务");
+    if (!latestParent || !sameSessionOwner(latestParent.owner, owner)) throw agentErrors.session_unknown("Cannot continue a subtask without its parent session", { key: "workbench.prologue.error.parent-missing" });
     if (directoryProof) await directoryProof.beforeEffect();
     else if (directory) await assertContinuationDirectory(deps, owner, directory);
     await deps.mcpLibrary.validate(owner, parentAttempt.frozen.mcp_tools ?? []);
@@ -453,7 +454,7 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
     return exact.values();
   };
   const assertCurrent = () => {
-    if (stopped) throw agentErrors.capability_unavailable("原子任务执行已结束");
+    if (stopped) throw agentErrors.capability_unavailable("Original subtask run ended", { key: "workbench.prologue.error.round-ended" });
     work?.assertCurrent();
     for (const check of policies.values()) check();
     for (const held of activeExact()) held.control.assertCurrent();
@@ -484,7 +485,7 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
     usePolicy: (id: string, check: () => void) => { policies.set(id, check); },
     useExact: (id: string, control: ReviewDecisionControl) => {
       const ref = state.reviewEffects.get(`prologue:${id}`);
-      if (!ref) throw agentErrors.review_not_permitted("原授权操作不可读");
+      if (!ref) throw agentErrors.review_not_permitted("Original authorized operation unavailable", { key: "workbench.agent-review.owner-unreadable" });
       exact.set(id, { ref, control });
     },
   };
@@ -493,7 +494,7 @@ function continuationAuthority(deps: PortDeps, input: Pick<Parameters<NonNullabl
 type ChildContinuation = Parameters<NonNullable<PrologueSubagentHooks["continueChild"]>>[0];
 
 async function holdRenewalDirectory(deps: PortDeps, projectId: string, directory: string, worktreeId?: string): Promise<ReviewDecisionControl> {
-  const refuse = () => agentErrors.directory_unauthorized("子任务的原目录已变更或不再授权");
+  const refuse = () => agentErrors.directory_unauthorized("Subtask directory changed or access expired", { key: "workbench.prologue.error.subtask-folder" });
   const proof = await deps.options.checks?.holdWorkspaceDirectory?.(projectId, directory, worktreeId).catch(() => undefined);
   if (!proof) throw refuse();
   return {
@@ -510,11 +511,11 @@ async function prepareContinuationWorkspace(deps: PortDeps, { child, parentRun, 
   if (childIndex && (!sameRef(childIndex.ref, child.session) || !sameSessionOwner(childIndex.owner, parent.owner)
       || childIndex.parent_run?.session_id !== parentRun.session_id || childIndex.parent_run.run_id !== parentRun.run_id
       || directory !== baseFrozen?.directory?.canonical_path)) {
-    throw agentErrors.directory_unauthorized("原子任务归属或工作区不可核验");
+    throw agentErrors.directory_unauthorized("Cannot verify subtask ownership or workspace", { key: "common.error.invalid" });
   }
   const currentRoot = child.root && deps.runtime.workspace.get(child.root);
   const renew = child.root !== undefined && !sameRef(currentRoot?.ref, child.root);
-  if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("当前用户不能更新原子任务的目录授权");
+  if (renew && (!directory || actorId !== parent.owner.actor_id)) throw agentErrors.directory_unauthorized("Caller cannot renew the subtask directory grant", { key: "workbench.prologue.error.folder-renewal" });
   const directoryProof = renew ? await holdRenewalDirectory(deps, parent.owner.project_id, directory!, child.workspace?.id) : undefined;
   if (directory && !directoryProof) await assertContinuationDirectory(deps, parent.owner, directory);
   const writes = role.execution === "operate" || role.execution === "text-edit";
@@ -565,13 +566,13 @@ async function continueSubagentAttempt(
   const { runtime, state } = deps;
   const parentIndex = await deps.index.read(parentRun.session_id);
   const parentAttempt = parentIndex?.attempts.find(item => item.run_id === parentRun.run_id);
-  if (!parentIndex || !parentAttempt) throw agentErrors.run_unknown("父任务执行记录不可用，不能重试子任务");
+  if (!parentIndex || !parentAttempt) throw agentErrors.run_unknown("Missing parent run for subtask retry", { key: "workbench.prologue.error.parent-run-missing" });
   const role = childGrant(new Map(parentAttempt.subagent_roles), child.character);
-  if (!role) throw agentErrors.role_not_declared("原子角色不可核验");
+  if (!role) throw agentErrors.role_not_declared("Cannot verify original subagent role", { key: "common.error.invalid" });
   const model = parentAttempt.model_selection
     ? await deps.options.modelConfiguration(parentAttempt.model_selection)
     : parentAttempt.frozen_model ?? await deps.options.modelConfiguration();
-  if (!model) throw agentErrors.model_not_configured("当前未配置可用模型，不能重试子任务");
+  if (!model) throw new ActionError("actions.model_required", "No model configured for subtask retry", { text_key: "common.error.model-required" });
   const credentialRef = await deps.credentials.modelRefFor(model.credential_ref);
   const { budget, reasoning_effort, model_context } = parentAttempt.frozen;
   const params = runModelParams(model, budget, reasoning_effort, model_context?.window_tokens);
@@ -597,7 +598,7 @@ async function continueSubagentAttempt(
   const reader = delivery.materials.length ? rolePromptReader(delivery.originals, child.session.id, assertCurrent,
     parentAttempt.frozen.model_context?.window_tokens, deps.options.budgets, dispatch?.deferInstructions(delivery.originals.keys()), dispatch?.select) : undefined;
   if (gatewayParent) {
-    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("子任务接续需要当前宿主动作授权");
+    if (!execution?.subagentGateway || !execution.beforeDispatch) throw agentErrors.capability_unavailable("Subtask continuation lacks gateway authority", { key: "common.error.invalid" });
     const gateway = await execution.subagentGateway(role, { runtime_id: PROLOGUE_RUNTIME_ID, session_id: child.session.id }).catch(error => { work?.release(); throw error; });
     const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
@@ -667,7 +668,7 @@ async function continueSubagentAttempt(
   }
   if (rootRef) state.runRoots.set(newRunId, rootRef);
   const bridgeFailed = async () => {
-    const failReason = "子任务的宿主审查或归属记录失败，已停止执行；请核对原工具结果后继续";
+    const failReason = "Host review or ownership record of the subtask failed; it was stopped";
     const errors = state.subagentBridgeErrors.get(parentRun.run_id) ?? {};
     errors[newRunId] = failReason;
     state.subagentBridgeErrors.set(parentRun.run_id, errors);
@@ -678,7 +679,7 @@ async function continueSubagentAttempt(
         if (attempt) attempt.subagent_errors = { ...attempt.subagent_errors, [newRunId]: failReason };
       });
     } catch {
-      errors[newRunId] = failReason + "；失败原因未能持久保存，请保留当前记录";
+      errors[newRunId] = failReason + " (this record could not be saved)";
     }
   };
   let continuedDone = false;
@@ -736,7 +737,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
   const restoreRole = childRoleRestorer(deps.runtime, deps.options.budgets);
   const port = createPrologueSubagents(deps.runtime, async run => {
       const index = await deps.index.read(run.session_id), attempts = index?.attempts.filter(attempt => attempt.run_id === run.run_id) ?? [], attempt = attempts[0];
-      if (!attempt || !attempt.frozen.directory && !attempt.frozen.action_gateway) throw agentErrors.directory_unauthorized("原父任务没有工作区或能力网关");
+      if (!attempt || !attempt.frozen.directory && !attempt.frozen.action_gateway) throw agentErrors.directory_unauthorized("Parent lacks a directory or action gateway", { key: "common.error.invalid" });
       return {
         child_openings: attempts.length === 1 && !attempt.refused ? attempt.child_openings : undefined,
         path: attempt.frozen.directory?.canonical_path ?? null,
@@ -756,7 +757,7 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
       async extendBudget(parentRun, subagentId, addAttempts) {
         await deps.index.update(parentRun.session_id, saved => {
           const attempt = saved.attempts.find(item => item.run_id === parentRun.run_id);
-          if (!attempt) throw agentErrors.run_unknown("父任务执行记录不可用，不能调整子任务预算");
+          if (!attempt) throw agentErrors.run_unknown("Missing parent run for subtask budget change", { key: "workbench.prologue.error.parent-run-missing" });
           const budgets = attempt.subagent_budgets ??= {};
           const current = budgets[subagentId]?.max_attempts ?? SUBAGENT_DEFAULT_MAX_ATTEMPTS;
           budgets[subagentId] = { max_attempts: current + addAttempts };
@@ -777,18 +778,18 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
     },
     command: async (run, id, input, control) => {
       const child = deps.runtime.subagents.list().find(one => one.ref.id === id && one.parentRun.id === run.run_id && one.parentSession.id === run.session_id);
-      if (!child) throw agentErrors.collaboration_unknown("Subtask does not belong to this parent run");
+      if (!child) throw agentErrors.collaboration_unknown("Subtask does not belong to this parent run", { key: "common.error.invalid" });
       const parent = await deps.index.read(run.session_id);
       const role = childGrant(new Map(parent?.attempts.find(one => one.run_id === run.run_id)?.subagent_roles), child.character);
-      if (!role) throw agentErrors.role_not_declared("原子角色不可核验");
+      if (!role) throw agentErrors.role_not_declared("Cannot verify original subagent role", { key: "common.error.invalid" });
       const execution = { ...control.execution, assertBeforeStart: () => {
         control.execution.assertBeforeStart?.(); control.execution.assertSubagent?.(role);
         if (input.kind !== "answer") return;
         const current = deps.runtime.subagents.list().find(one => one.ref.id === id);
         if (!current || current.parentSession.id !== run.session_id || current.parentRun.id !== run.run_id
-          || current.run.id !== input.child_run.run_id || current.session.id !== input.child_run.session_id) throw agentErrors.collaboration_conflict("原子任务执行已改变");
+          || current.run.id !== input.child_run.run_id || current.session.id !== input.child_run.session_id) throw agentErrors.collaboration_conflict("Original subtask run changed", { key: "workbench.prologue.error.subtask-changed" });
         const problem = subagentAuthorityProblem(deps.runtime, current);
-        if (problem) throw agentErrors.collaboration_conflict(problem);
+        if (problem) throw agentErrors.collaboration_conflict("Subtask authority changed", { key: SUBTASK_AUTHORITY_KEYS[problem] });
       } };
       try { return await deps.effects.start(execution, () => port.command!(run, id, input, { ...control, execution })); }
       finally { for (const changed of deps.state.subagentListeners) changed(run.run_id); }
@@ -799,7 +800,6 @@ function nodeSubagentsPort(deps: PortDeps): NonNullable<PrologueRuntimePort["sub
 /** The port the adapter drives: every capability the Node composition offers, each from its own part. */
 export function createNodePort(deps: PortDeps): PrologueRuntimePort {
   const { runtime, state, stepBoards, messages, mcpLibrary } = deps;
-  const openSession = (sessionId: string, unreadable: string) => openSessionOf(deps, sessionId, unreadable);
   const ownerOfSession = async (sessionId: string): Promise<SessionIndex["owner"] | undefined> => {
     const saved = await deps.index.read(sessionId).catch(() => undefined);
     if (saved) return saved.owner;
@@ -813,10 +813,10 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
   };
   const assertEnvelopeSameOwner = async (project: string, id: string) => {
     const envelope = readEnvelope(id);
-    if (!envelope) throw agentErrors.session_unknown("这封信不属于这个项目");
+    if (!envelope) throw agentErrors.session_unknown("Message belongs to another project", { key: "common.error.invalid" });
     const from = await ownerOfSession(envelope.from.id);
     const to = await ownerOfSession(envelope.to.id);
-    if (!from || !to || from.project_id !== project || !sameSessionOwner(from, to)) throw agentErrors.session_unknown("这封信不属于这个项目");
+    if (!from || !to || from.project_id !== project || !sameSessionOwner(from, to)) throw agentErrors.session_unknown("Message belongs to another project", { key: "common.error.invalid" });
   };
   return {
     budgets: deps.options.budgets,
@@ -870,14 +870,14 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
         const from = await deps.index.read(input.from_session).catch(() => undefined);
         const to = await deps.index.read(input.to_session).catch(() => undefined);
         if (!from || !to || from.owner.project_id !== project || from.parent_run || to.parent_run || !sameSessionOwner(from.owner, to.owner)) {
-          throw agentErrors.message_refused("只能在这个项目的两个会话之间发信");
+          throw agentErrors.message_refused("Session messages require two sessions in the same project", { key: "workbench.prologue.error.message-project" });
         }
         if (input.in_reply_to) {
           const parent = readEnvelope(input.in_reply_to);
           const parentFrom = parent && await ownerOfSession(parent.from.id);
           const parentTo = parent && await ownerOfSession(parent.to.id);
           if (!parent || !parentFrom || !parentTo || !sameSessionOwner(from.owner, parentFrom) || !sameSessionOwner(from.owner, parentTo)) {
-            throw agentErrors.session_unknown("这封信不属于当前会话归属");
+            throw agentErrors.session_unknown("Message owner does not match the session", { key: "common.error.invalid" });
           }
         }
         return messages.sendForPeople(project, input, actorId);
@@ -891,8 +891,8 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     collaboration: { ...deps.waitsPort.collaboration, serveStarts: starter => deps.starts.serve(starter), revise: (run, amendment, actor, ledger) => stepBoards.amend(run, amendment, actor, ledger), boards: deps.workGraphs.port },
     // A supplement that is to wait for the next round, or whose round has ended: the session keeps it, under its key, and gives it back while it still waits.
     queue: {
-      add: async (sessionId, input) => (await openSession(sessionId, "这条会话读不到，补充留不到下一轮")).queueInput(input),
-      withdraw: async (sessionId, inputId) => (await openSession(sessionId, "这条会话读不到，撤不回排着的补充")).withdrawQueuedInput(inputId),
+      add: async (sessionId, input) => (await openSessionOf(deps, sessionId)).queueInput(input),
+      withdraw: async (sessionId, inputId) => (await openSessionOf(deps, sessionId)).withdrawQueuedInput(inputId),
     },
     background: {
       read: async (project, sessionId) => {
@@ -921,7 +921,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     async saveRunTiming(run, timing, stopCategory) {
       await deps.index.update(run.session_id, index => {
         const attempt = index.attempts.find(item => item.run_id === run.run_id);
-        if (!attempt) throw new Error("这轮执行不属于宿主会话索引，不能保存显示时间");
+        if (!attempt) throw new Error("Cannot save display time for an unindexed run");
         attempt.timing = structuredClone(timing);
         if (stopCategory === "model-idle") attempt.stop_category = stopCategory;
       });
@@ -950,16 +950,16 @@ export function directoriesIdle(runtime: Runtime, index: SessionIndexStore) {
     const textRuns = new Map(live);
     tracking.add(textRuns);
     const open = await runtime.listOpenWork().finally(() => tracking.delete(textRuns));
-    if (open.unavailable.length) throw agentErrors.directory_busy("未能查清未结束执行，暂不能整合工作区");
+    if (open.unavailable.length) throw agentErrors.directory_busy("Open work could not be checked before consolidation", { key: "workbench.prologue.error.work-unreadable" });
     for (const item of open.items) {
       const session = item.origin.session;
       if (!session && item.kind !== "run" && !item.origin.run) continue; // Manual Git operations are guarded by the existing review queue.
       if (item.kind === "run" && session && textRuns.has(session) && await textRuns.get(session) === item.id) continue;
       const saved = session && await index.read(session);
-      if (!saved) throw agentErrors.directory_busy("未结束执行缺少目录归属，暂不能整合");
+      if (!saved) throw agentErrors.directory_busy("Open run lacks a directory owner", { key: "workbench.prologue.error.folder-unknown" });
       const attempts = saved.attempts.filter(attempt => !item.origin.run || attempt.run_id === item.origin.run);
       if (!attempts.length || attempts.some(attempt => attempt.frozen.execution !== "read-only" && attempt.frozen.directory && paths.includes(attempt.frozen.directory.canonical_path)
-        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy(`“${saved.title}”仍有涉及此目录的写入执行、待审或未知结果，请先核对原任务`);
+        || attempt.subagent_roots?.some(root => paths.includes(root.path)))) throw agentErrors.directory_busy("Directory still has pending writes or unverified effects", { key: "workbench.prologue.error.folder-busy", args: { title: saved.title } });
     }
   };
   return { assertDirectoriesIdle, trackTextRun };

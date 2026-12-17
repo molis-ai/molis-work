@@ -11,7 +11,7 @@ import type { StoredWork } from "./assistant-store.js";
 export function holdRoundFolder(read: (project: string, selected: string) => (import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder & { canonical_path?: string; directories?: import("@molis-ai/molis-work-service-agent-host").AgentStartAuthority["directories"] })[], project: string, id: string) {
   const current = () => {
     const row = typeof id === "string" && id && read(project, id).find(item => item.workspace_id === id);
-    if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", undefined, { key: "workbench.composer.folder-unavailable" });
+    if (!row || !row.access || !row.canonical_path) throw assistantErrors.scope("Folder unavailable for this project", { key: "workbench.composer.folder-unavailable" });
     return { ...row, canonical_path: row.canonical_path };
   };
   const { canonical_path, directories, ...folder } = current();
@@ -20,7 +20,7 @@ export function holdRoundFolder(read: (project: string, selected: string) => (im
     authority: readOnly ? { readFolder: { canonical_path, workspace_id: id } } : { authorizedDirectories: [canonical_path], directories },
     assertCurrent() {
       const latest = current();
-      if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed");
+      if (latest.canonical_path !== canonical_path || latest.access !== folder.access) throw assistantErrors.stale("Project folder changed", { key: "workbench.composer.folder-unavailable" });
     } };
 }
 
@@ -32,7 +32,7 @@ export const ownerOf = (work: StoredWork) => workPartition(work);
 export function sentOriginal(input: AssistantSendInput, offered: Omit<HostOfferedOriginalInput, "action"> | undefined, writtenBy?: string) {
   if (!offered || writtenBy || input.written_by || input.reask !== undefined) return undefined;
   if (offered.install_id !== ASSISTANT_INSTALL_ID || offered.input_id !== input.request_id || offered.text !== input.text || offered.written_by !== "person")
-    throw assistantErrors.invalid("发送原件与受理的本人输入不一致");
+    throw assistantErrors.invalid("Original input differs from accepted send", { key: "common.error.invalid" });
   return Object.freeze({ ...offered });
 }
 

@@ -39,7 +39,7 @@ export class ProjectPluginMembershipService {
     const ids = normalized.map(change => change.plugin_id);
     if (!changes.length || new Set(ids).size !== ids.length
       || normalized.some(change => !change.plugin_id || typeof change.enabled !== "boolean")) {
-      throw new ActionError("actions.input_invalid", "请提供至少一个插件，每个插件只列一次");
+      throw new ActionError("actions.input_invalid", "Project membership requires a nonempty list of unique plugins", { text_key: "workbench.projects.error.plugins-required" });
     }
     return this.repository.db.transaction(() => {
       const id = partitionId.trim();

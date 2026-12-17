@@ -173,7 +173,11 @@ export interface RunView {
   readonly round?: import("../../rounds.js").CodingRound;
   readonly original_input?: { readonly text: string; readonly written_by: string };
   readonly phase: string;
+  /** For developers; the person reads `stop_category` and `model_failure` (`explainFailure`). */
   readonly stop_reason?: string;
+  readonly error_code?: string;
+  readonly stop_category?: import("../../timeline-words.js").FailureFacts["stop_category"];
+  readonly model_failure?: import("../../timeline-words.js").FailureFacts["model_failure"];
   readonly turns: TurnView[];
   readonly activity: ActivityView[];
   readonly awaiting_input?: readonly PendingQuestion[];

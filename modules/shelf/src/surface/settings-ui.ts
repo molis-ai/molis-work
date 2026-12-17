@@ -51,10 +51,10 @@ export const shelfSettingsUiContribution: UiContribution<SettingsPageModel<Shelf
   descriptor: shelfSettingsUiDescriptor,
   render(request: UiRenderRequest<SettingsPageModel<ShelfSnapshot>>): string {
     if (request.surface !== "settings") {
-      throw new Error(`Shelf settings surface ${request.surface} 不存在`);
+      throw new Error(`Unknown Shelf settings surface ${request.surface}`);
     }
     const { data, primitives } = request.model;
-    if (!data) throw new Error("Shelf 设置页缺少 settings_data 的结果");
+    if (!data) throw new Error("Shelf settings_data result is missing");
     return renderShelfSettings({ settings: data.settings, ai: data.ai, storage_path: data.root, primitives });
   },
 };
@@ -160,8 +160,8 @@ function shortcutForm(): string {
       <label class="shelf-field"><span>${uiText("shelf.settings-ui.instruction")}</span><textarea data-shelf-shortcut-prompt rows="3" placeholder="${uiText("shelf.settings-ui.list-every-contact-material-table")}"></textarea></label>
       <fieldset class="shelf-kinds"><legend>${uiText("shelf.settings-ui.works")}</legend>${(Object.keys(KIND_LABELS) as ShelfItemKind[]).map((kind) => `<label class="shelf-kind"><input type="checkbox" data-shelf-shortcut-kind="${kind}"${DEFAULT_SHORTCUT_KINDS.includes(kind) ? " checked" : ""}><span>${uiText(KIND_LABELS[kind])}</span></label>`).join("")}</fieldset>
       <div class="shelf-form-actions">
-        <button class="shelf-primary" type="submit" data-shelf-shortcut-save>${uiText("shelf.settings-ui.save-action")}</button>
         <button class="shelf-paper" type="button" data-shelf-shortcut-reset>${uiText("shelf.settings-ui.clear")}</button>
+        <button class="shelf-primary" type="submit" data-shelf-shortcut-save>${uiText("shelf.settings-ui.save-action")}</button>
       </div>
     </form>`;
 }
@@ -202,7 +202,7 @@ function guidePane(): string {
     [uiText("shelf.settings-ui.guide-offline"), uiText("shelf.settings-ui.guide-offline-detail")],
   ];
   return `<div class="shelf-settings-block mw-settings-section__block">
-      <button class="shelf-primary" type="button" data-shelf-try-sample>${uiText("shelf.settings-ui.try-sample-pdf-again")}</button>
+      <button class="shelf-paper" type="button" data-shelf-try-sample>${uiText("shelf.settings-ui.try-sample-pdf-again")}</button>
       <p class="settings-hint">${uiText("shelf.settings-ui.puts-text-bearing-sample-pdf-materials-no-agent")}</p>
     </div>
     <div class="shelf-settings-block mw-settings-section__block">
@@ -220,7 +220,7 @@ function machinePane(model: ShelfSettingsUiModel): string {
     ? `<option value="${p.escape(encode(selection))}" selected>${uiText("shelf.settings-ui.selected-model-unavailable")}</option>` : "";
   return `<div class="shelf-settings-block mw-settings-section__block">
       <h3>${uiText("shelf.settings-ui.ai-model-automatic-actions")}</h3>
-      <label>${uiText("shelf.settings-ui.model")} <select data-shelf-model><option value=""${!selection ? " selected" : ""}>${uiText("shelf.settings-ui.choose-available-model-automatically")}</option>${missingModel}${modelOptions}</select></label>
+      <label>${uiText("shelf.settings-ui.model")} <select class="mw-select" data-shelf-model><option value=""${!selection ? " selected" : ""}>${uiText("shelf.settings-ui.choose-available-model-automatically")}</option>${missingModel}${modelOptions}</select></label>
       <p class="settings-hint">${uiText("shelf.settings-ui.summaries-translations-shortcuts-use-selected-model-through-prol")}</p>
       ${model.ai?.reason ? `<p class="settings-hint">${p.escape(model.ai.reason)}</p>` : ""}
       <a class="shelf-paper quiet" href="/settings/models">${uiText("shelf.settings-ui.configure-ai-models")}</a>
@@ -257,8 +257,8 @@ function hotkeyRow(
           <span data-shelf-hotkey-caption data-caption="${p.escape(uiText(caption))}">${uiText(caption)}</span>
         </div>
         <div class="shelf-hotkey-keys">
-          <span class="shelf-paper shelf-hotkey-record" role="button" tabindex="0" data-shelf-hotkey-record data-key-code="${chord.key_code}" data-carbon-modifiers="${chord.carbon_modifiers}" aria-pressed="false">${p.escape(label)}</span>
-          <span class="shelf-paper quiet" role="button" tabindex="0" data-shelf-hotkey-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</span>
+          <button type="button" class="shelf-paper shelf-hotkey-record" data-shelf-hotkey-record data-key-code="${chord.key_code}" data-carbon-modifiers="${chord.carbon_modifiers}" aria-pressed="false">${p.escape(label)}</button>
+          <button type="button" class="shelf-paper quiet" data-shelf-hotkey-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</button>
         </div>
       </section>`;
 }
@@ -277,8 +277,8 @@ function panelKeyRow(
           <span data-shelf-panel-caption>${uiText(caption)}</span>
         </div>
         <div class="shelf-hotkey-keys">
-          <span class="shelf-paper shelf-hotkey-record" role="button" tabindex="0" data-shelf-panel-record data-code="${p.escape(chord.code)}" data-meta="${chord.meta}" data-ctrl="${chord.ctrl}" data-alt="${chord.alt}" data-shift="${chord.shift}" aria-pressed="false">${p.escape(panelKeyLabel(chord))}</span>
-          <span class="shelf-paper quiet" role="button" tabindex="0" data-shelf-panel-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</span>
+          <button type="button" class="shelf-paper shelf-hotkey-record" data-shelf-panel-record data-code="${p.escape(chord.code)}" data-meta="${chord.meta}" data-ctrl="${chord.ctrl}" data-alt="${chord.alt}" data-shift="${chord.shift}" aria-pressed="false">${p.escape(panelKeyLabel(chord))}</button>
+          <button type="button" class="shelf-paper quiet" data-shelf-panel-reset${resetHidden}>${uiText("shelf.settings-ui.restore-default-shortcut")}</button>
         </div>
       </section>`;
 }

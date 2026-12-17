@@ -12,6 +12,7 @@ import { wirePopover } from "./pop-events.js";
 import { wireRoot } from "./root-events.js";
 import { restoreDrafts } from "./save.js";
 import { toast, wireToast } from "./toast.js";
+import { mountWorkflowsWorkbench } from "./workbench.js";
 import type { WorkflowsHost } from "./types.js";
 
 const uiText = globalThis.t;
@@ -51,8 +52,8 @@ async function start(page: WorkflowsPage) {
 
 /** The Workflows page: chains of plugins, handed over by a rule, an AI, a judgment or a person. */
 export function workflowsClient(host: WorkflowsHost) {
-  const root = document.querySelector<HTMLElement>("[data-workflows=workbench]");
-  if (!root) return;
+  const { root } = host;
+  mountWorkflowsWorkbench(root);
   const page = createPage(host, root);
   wireToast(page);
   restoreDrafts(page);

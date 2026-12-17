@@ -89,7 +89,7 @@ export function defineRunDecisionAction(capabilityId: string, title: string, per
 export function assertRunsWindow(window: RunsWindow): void {
   const [now, until] = [window.now, window.upcoming_until].map(Date.parse);
   const after = window.expired_after === null ? null : Date.parse(window.expired_after);
-  if (!Number.isFinite(now) || !Number.isFinite(until) || now! > until! || (after !== null && !Number.isFinite(after))) throw new ActionError("actions.input_invalid", "运行时间窗口无效");
+  if (!Number.isFinite(now) || !Number.isFinite(until) || now! > until! || (after !== null && !Number.isFinite(after))) throw new ActionError("actions.input_invalid", "Invalid scheduled run time window", { text_key: "common.error.invalid" });
 }
 export function withinRunsWindow(value: string, window: RunsWindow): boolean {
   const instant = Date.parse(value); return instant >= Date.parse(window.now) && instant < Date.parse(window.upcoming_until);

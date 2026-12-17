@@ -1,16 +1,15 @@
-import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview } from "@molis-ai/molis-work-plugin-sdk";
-import { format, listArg, t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { pageCaller, subjectContextPage, pageByKey, defineErrorCodes, definePlugin, pollingSource, defineAction, bindActionHandler, bindOwnerPluginAction, bindArtifactPreview, directoryList } from "@molis-ai/molis-work-plugin-sdk";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { defineStateMachine } from "@molis-ai/molis-work-plugin-sdk/state-machine";
 import manifest from "./manifest.json" with { type: "json" };
 
+const GREETING_LIMIT = 80;
 const noteErrors = defineErrorCodes("notes", {
   not_found: "not_found",
   result_missing: "not_found",
   setting_invalid: "invalid",
 });
 
-/** Where the sample says its results come from. */
-const SAMPLE_SOURCES = ["Tom's R&D notes", "Team digest"];
 const resultMachine = defineStateMachine({
   ...manifest.state_machines[0],
   transitions: { save: { from: ["empty", "saved"], to: "saved" } },
@@ -36,7 +35,7 @@ export default definePlugin({
     function resultAt(version_uuid) {
       const result = services.artifacts.read({ version_uuid });
       // A refusal a person may see names its words; the message is English, for developers to debug.
-      if (!result) throw noteErrors.result_missing("Published result could not be read", undefined, { key: "notes.error.result-missing" });
+      if (!result) throw noteErrors.result_missing("Published result could not be read", { key: "notes.error.result-missing" });
       return { version_uuid, version: result.version, payload: result.payload };
     }
     function publishResult() {
@@ -54,21 +53,6 @@ export default definePlugin({
       storage.set("saved-count", String(version));
       return resultAt(artifact.version_uuid);
     }
-    // The standalone "plugin dev" preview. The workbench mounts the declared views returned below.
-    services.ui.register({
-      descriptor: {
-        contribution_id: manifest.ui.contributions[0],
-        kind: "primary-page", label: manifest.name, slots: [],
-        surfaces: [{ surface_id: "main", target_slot_id: "plugin.main", format: "html" }],
-      },
-      render() {
-        // The words are in locales/<language>.json; `t` takes the language from the page. A name may hold ' and &: `t` escapes it for HTML.
-        const count = savedCount();
-        return "<section><h2>" + t("notes.main.title") + "</h2><p>" + t("notes.main.saved", { count }) + "</p><p>" + t("notes.main.saved-count", { count })
-          + "</p><p>" + t("notes.main.source", { names: listArg(SAMPLE_SOURCES) })
-          + "</p><p>" + format.list(manifest.ui.locales.available) + "</p></section>";
-      },
-    });
     const health = async () => ({ ok: true, status: "connected", message: "Local sample is ready" });
     // The declarations every plugin can make, the same as the built-in ones (batch 44 PEQ-05): a blank starting point, 「挂到…」 on its own
     // notes, a resume summary for outside Agents, a write the person confirms in the platform's decision, and a settings section.
@@ -77,7 +61,7 @@ export default definePlugin({
     return {
       views: [{
         descriptor: {
-          contribution_id: manifest.ui.contributions[1],
+          contribution_id: manifest.ui.contributions[0],
           kind: "primary-page", label: manifest.name, slots: [],
           surfaces: [
             { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
@@ -85,8 +69,6 @@ export default definePlugin({
             { surface_id: "detail", target_slot_id: "workbench.side", format: "declarative-html" },
           ],
         },
-        // An installed code package draws its controls in client.mjs.
-        render: () => "",
       }],
       sources: {
         "sample-results": pollingSource({ manifest, createProvider: () => ({
@@ -154,7 +136,7 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   };
   const find = (state, id) => {
     const note = state.notes.find(item => item.id === id);
-    if (!note) throw noteErrors.not_found("No such sample note");
+    if (!note) throw noteErrors.not_found("Sample note not found", { key: "notes.error.note-missing" });
     return note;
   };
   const item = note => ({ subject: { kind: NOTE, id: note.id }, title: note.title, next_hint: "", status_label: note.bindings.length ? "attached" : "blank",
@@ -169,6 +151,8 @@ function sampleNotes(storage, projectDatabase, pluginId) {
   return {
     "notes.list": (caller, input) => pageByKey(read().notes.map(({ id, title }) => ({ id, title })),
       input, 50, note => note.id, pageCaller(caller), ["sample-notes"]),
+    // What the workbench's one directory lists while this plugin's page is in front: names only, in the plugin's own order.
+    "directory.list": (_caller, input) => directoryList([{ rows: read().notes.map(({ id, title }) => ({ id, title })) }], input.limit),
     "notes.read": (caller, input) => {
       const state = read(), note = find(state, input.subject_id);
       return subjectContextPage({ subject: { kind: NOTE, id: note.id }, revision: String(state.revision), title: note.title, content: "", open: { surface: pluginId, id: note.id } }, input, caller);
@@ -240,9 +224,9 @@ function sampleNotes(storage, projectDatabase, pluginId) {
     },
     "settings.read": () => values(),
     "settings.write": async (context, input) => {
-      if (input.key !== "greeting") throw noteErrors.setting_invalid("No such setting");
-      if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > 80)) {
-        throw noteErrors.setting_invalid("A greeting is text of at most 80");
+      if (input.key !== "greeting") throw noteErrors.setting_invalid("Unknown sample setting", { key: "common.error.invalid" });
+      if ("set" in input.change && (typeof input.change.set !== "string" || input.change.set.length > GREETING_LIMIT)) {
+        throw noteErrors.setting_invalid("Invalid greeting type or length", { key: "notes.error.greeting-invalid", args: { limit: GREETING_LIMIT } });
       }
       await context?.beforeEffect?.();
       const prior = setting(input.layer);

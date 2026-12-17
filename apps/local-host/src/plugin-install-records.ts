@@ -76,7 +76,7 @@ function homeRowsFor(home: string): PluginRuntimeRepository {
   return {
     get: installId => read(rows => rows.get(installId), null),
     list: plugin => read(rows => rows.list(plugin), []),
-    save: () => { throw new Error("没有运行的分区不改 Home 的安装记录"); },
+    save: () => { throw new Error("Cannot change installation records without a running partition"); },
   };
 }
 
@@ -101,7 +101,7 @@ export function notePartitionInstalls(partition: PluginRuntimeDatabase, installs
   running: (pluginId: string) => PluginRuntimeRepository | undefined): void {
   partitionInstalls.set(partition, { installs: () => {
     const db = installs();
-    if (db === partition) throw new Error("分区的安装记录要从 Home 的安装表读");
+    if (db === partition) throw new Error("Partition installations must use the Home installation table");
     return db;
   }, running });
 }
@@ -117,7 +117,7 @@ const homeless = new WeakMap<PluginRuntimeDatabase, PluginRuntimeDatabase>();
  * partition never gets one; its installations are the Home's one table.
  */
 export function homelessInstallDatabase(db: PluginRuntimeDatabase): PluginRuntimeDatabase {
-  if (isPartitionConnection(db) || partitionHomeOf(db) !== undefined) throw new Error("分区的安装记录在 Home 的安装表里");
+  if (isPartitionConnection(db) || partitionHomeOf(db) !== undefined) throw new Error("Partition installations must use the Home installation table");
   let installs = homeless.get(db);
   if (!installs) {
     const file = (db as { readonly name?: unknown }).name;

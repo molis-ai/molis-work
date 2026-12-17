@@ -94,5 +94,5 @@ test("RAC-778 Goals scripts read owner keys; the platform Artifact text remains 
     assert.match(script, /goals\./u);
     assert.doesNotMatch(script, /\b(?:LF|LFor|MOLIS_WORK_PLUGIN_WORDS)\b/u);
   }
-  assert.equal(browser("en").text("workbench.reference-ui.copy-reference"), "Copy reference");
+  assert.equal(browser("en").text("common.artifact.copy-reference"), "Copy reference");
 });

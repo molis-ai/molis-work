@@ -28,19 +28,15 @@ test("RAC-2519 a registration outside the builtin catalog mounts its declared su
   const manifest = { ...BUILTIN_PLUGIN_CATALOG[0]!.manifest, plugin_uuid: id, name: "External owner", ui: { contributions: [contribution_id], views: [{ view_id: "main", title: "External owner", slot: "stage" as const, contribution_id }] } };
   const contribution: UiContribution = { descriptor: { contribution_id, kind: "primary-page", label: "External owner", slots: [], surfaces: [
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
-  ] }, render: request => request.surface === "overlays" ? "" : request.surface === "directory" ? `<aside data-directory-panel="${id}"><button>Own directory</button></aside>` : `<main data-work-surface="${id}">Own workbench</main>` };
+  ] }, render: request => request.surface === "overlays" ? "" : `<main data-work-surface="${id}">Own workbench</main>` };
   const mounted = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true, clientMounts: "surfaces" } });
   assert.match(mounted.html, /data-plugin-owner="2c468bb5-40a1-4081-8b8b-a58af00cffaa".*data-plugin-contribution="2c468bb5-40a1-4081-8b8b-a58af00cffaa\.stage".*data-plugin-surface="workbench".*data-plugin-slot="workbench.main"/);
-  assert.match(mounted.panels, /data-plugin-surface="directory".*data-plugin-slot="workbench.directory"/);
-  assert.doesNotMatch(mounted.panels.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "the outer plugin section owns directory visibility");
   assert.match(mounted.html.match(/^<section[^>]*>/)![0], /\shidden(?:\s|>)/, "main surfaces retain their existing deferred visibility");
   assert.equal(mounted.overlays, "", "empty optional surfaces never mount a second frame");
-  assert.match(mounted.html, /data-plugin-document/); assert.match(mounted.panels, /data-plugin-document/);
+  assert.match(mounted.html, /data-plugin-document/);
   const old = renderStagePage(contribution, {}, id, false, undefined, { manifest, client: { hasClient: true } });
   assert.match(old.html, /data-plugin-document/, "every main plugin stage renders inside an opaque plugin frame");
-  assert.equal(old.panels.includes("data-plugin-document"), false, "a preexisting factory is still main-only");
   const runtimeNoClient = renderStagePage(contribution, {}, id, false, undefined, { manifest, producer: "inst-1" });
   assert.match(runtimeNoClient.html, /data-plugin-document/, "runtime stage without clientMounts still renders framed instead of injecting direct DOM HTML");
   assert.match(runtimeNoClient.html, /data-plugin-producer="inst-1".*data-plugin-integrated/);
@@ -77,37 +73,6 @@ function emptyView(): MolisWorkWebView {
     feed: { sources: [], feed_items: [], attention_entries: [], runs: [], out_rules: [] },
   } as MolisWorkWebView;
 }
-
-test("T405-FULL-15: the first paint reserves only the active, enabled and actually rendered declared directory", () => {
-  const id = "9de27d0d-c101-4813-bd08-7d49c3c9d1d5";
-  const directory = [{ plugin_id: id, name: "Initial directory",
-    ui: { views: [{ view_id: "directory", slot: "navigator" as const, title: "Initial directory", order: 1 }] } }];
-  const page = { owner: id, html: `<section data-work-surface="${id}">Runtime stage</section>`, parts: { open_stage: true }, before_global_search: "", after_global_search: "" };
-  const panel = { [id]: "<div data-initial-directory-probe>Runtime directory</div>" };
-  for (const [name, overrides, expected] of [
-    ["declared runtime directory", {}, id],
-    ["no actual panel", { plugin_panels: {} }, "root"],
-    ["alias-only panel", { plugin_panels: { [id]: '<div data-directory-panel="another-directory">Alias contents</div>' } }, "root"],
-    ["explicit owner panel", { plugin_panels: { [id]: `<div data-directory-panel="${id}">Owner directory</div>` } }, id],
-    ["no directory declaration", { plugin_directory: [] }, "root"],
-    ["disabled plugin", { shown_plugins: [] }, "root"],
-    ["root page", { page_stage: undefined }, "root"],
-  ] as const) {
-    const html = renderMolisWorkWeb({ ...emptyView(), shown_plugins: [directory[0]!.plugin_id], plugin_directory: directory, plugin_panels: panel, page_stage: page, ...overrides });
-    const workspace = html.match(/<main class="immersive-workspace[^>]*>/u)![0];
-    assert.equal(workspace.includes("is-plugin-directory-empty"), expected === "root", `${name}: initial column width`);
-    assert.ok(html.includes(`id="shell-directory-pane" data-desktop-directory="${expected}"`), `${name}: initial aside selection`);
-    const section = html.match(new RegExp(`<section[^>]*data-plugin-section="${id}"[^>]*>`, "u"));
-    assert.equal(Boolean(section && !/\shidden(?:\s|>)/u.test(section[0])), expected === id, `${name}: the same directory starts active`);
-  }
-});
-
-test("MEM-V0-A4-L the noncurrent Feed directory frame stays inside its hidden owner section", () => {
-  const html = draw({ ...emptyView(), enabled_plugins: ["goals", "feed", "inbox"].map(builtinPluginUuid) } as MolisWorkWebView);
-  const section = html.match(new RegExp(String.raw`<section[^>]*data-plugin-section="${builtinPluginUuid("feed")}"[^>]*>`, "u"));
-  assert.ok(section, "Feed has its original owner section");
-  assert.match(section[0], /\shidden(?:\s|>)/, "a noncurrent outer owner remains hidden and deferred clients do not load below hidden ancestors");
-});
 
 test("T405-FULL-15: the shell applies the same project's saved directory width before CSS, with collection isolation", () => {
   const key = "molis-work-ui:" + PROJECT;

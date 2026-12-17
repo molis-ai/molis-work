@@ -3,13 +3,12 @@ import { platformPrompt, promptRequest } from "./agent-definitions/instructions.
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 import { MAX_TIMER_MS } from "@molis-ai/molis-work-contracts/platform/timer";
 import type { AgentOnDemandTextMaterial } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { textArgs } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { readWorkbenchText } from "./ui-error-words.js";
 import { createFileSecretStore, runWithMolisWorkHome } from "@molis-ai/molis-work-storage";
 import { resolveConfiguredHome } from "./product-home.js";
 import { DEFAULT_PROMPT_CACHE_MODE, MODEL_FAILURE_TEXT_KEYS, TEXT_MODEL_API_FORMATS, modelProviderCheckErrors, modelRequestShape, type ModelApiFormat, type ModelPromptCacheMode } from "@molis-ai/molis-work-contracts/modules/model-providers";
 import { resolvePrologueInference } from "./prologue-inference-host.js";
-import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, inferenceServiceUnavailableReason, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
+import { checkPrologueLocalStructure, prologueProtocolFor, promptIncludesCache, fitsModelInput, isDispatchRefusal, modelFailureReason, PrologueInferenceError, UNMARKED_IMAGES, READ_MATERIALS, type PrologueExecutionReceipt, type PrologueTextResult, type PrologueInputImage, type PrologueTextProgress, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
 import { ActionError, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { allowsEnvironmentModelCredentials } from "./active-release-profile.js";
 import { modelProviderTemplate } from "./model-provider-templates.js";
@@ -66,36 +65,44 @@ export type HostTextCommitResult = Pick<HostTextGenerationResult, "value" | "str
 export type HostTextForCommit = (prompt: string, options?: HostTextRequestOptions) => Promise<HostTextCommitResult>;
 export interface HostTextOptions { homeDirectory?: string; selection?: TextModelSelection; resolveInference?: typeof resolvePrologueInference; env?: NodeJS.ProcessEnv }
 interface TextConfiguration { base_url: string; api_format: ModelApiFormat; model_id: string; prompt_cache?: ModelPromptCacheMode; context_tokens?: number; max_output_tokens?: number }
-const unavailable = () => new ActionError("actions.connection_required", "所选文字模型或连接已不可用，请检查模型设置和服务连接");
+const unavailable = () => new ActionError("actions.model_required", "The chosen text model or its connection is no longer available", { text_key: "common.error.model-required" });
 
 // No text model yet: what is missing and where the person adds one, by the name the settings navigation shows. The page name is the
 // navigation row's own word (platform-settings-registry.ts), passed in, so the two cannot drift apart.
 // The only place that names it; the person, the panel and the model all read this reason (handbook 13.4).
-const TEXT_MODEL_MISSING = "workbench.host-complete-text.connect-text-model-settings-models-first";
 const TEXT_MODEL_MISSING_FOR = "workbench.host-complete-text.connect-text-model-settings-models-first-then-purpose";
 const MODEL_SETTINGS_PAGE = "workbench.settings-sections.models";
 
-/** Why the work cannot start without a text model, in the person's language; `purpose` is what it was for, already translated. */
-export function textModelMissing(purpose?: string): string {
-  const page = readWorkbenchText(MODEL_SETTINGS_PAGE);
-  return purpose
-    ? readWorkbenchText(TEXT_MODEL_MISSING_FOR, undefined, textArgs({ page, purpose }))
-    : readWorkbenchText(TEXT_MODEL_MISSING, undefined, textArgs({ page }));
+/**
+ * The words for a call with no usable text model, read at the exit in the person's language. Without a purpose they are the shared
+ * sentence, which a plugin passing the refusal on may name too; a platform caller adds what it was for, already in words.
+ */
+function textModelMissingWords(purpose?: string): { text_key: string; text_args?: Record<string, string> } {
+  if (!purpose) return { text_key: "common.error.model-required" };
+  return { text_key: TEXT_MODEL_MISSING_FOR, text_args: { page: readWorkbenchText(MODEL_SETTINGS_PAGE), purpose } };
 }
 
-/** The same, thrown when the work starts anyway (the model went away after the action was offered). */
+/** No usable text model now (none set up, or it went away after the action was offered): the platform's `actions.model_required`. */
+export function textModelUnavailable(purpose?: string): Extract<ActionAvailability, { available: false }> {
+  return { available: false, code: "actions.model_required", reason: "No usable text model", ...textModelMissingWords(purpose) };
+}
+
+/** The same, thrown when the work starts anyway. */
 export function textModelRequired(purpose?: string): ActionError {
-  return new ActionError("actions.connection_required", textModelMissing(purpose));
+  return new ActionError("actions.model_required", "No usable text model", textModelMissingWords(purpose));
 }
 
 /**
- * Whether an action that needs the text model can run now. No model is `actions.connection_required` with the reason above,
- * so the person knows where to set one up. Model settings that cannot be read are another fact, with the failure's own code
- * (`actions.configuration_unavailable` when it has none), so nobody is sent to set up a model they already have.
+ * Whether an action that needs the text model can run now. No model is `actions.model_required`, which offers the model settings.
+ * Model settings that cannot be read are another fact, with the failure's own code (`actions.configuration_unavailable` when it has
+ * none), so nobody is sent to set up a model they already have.
  */
 export function textModelAvailability(model: () => unknown, purpose?: string): ActionAvailability {
-  try { return model() ? { available: true } : { available: false, code: "actions.connection_required", reason: textModelMissing(purpose) }; }
-  catch (error) { return { available: false, code: error instanceof ActionError ? error.code : "actions.configuration_unavailable", reason: "文字模型的设置读不了，请检查模型设置" }; }
+  try { return model() ? { available: true } : textModelUnavailable(purpose); }
+  catch (error) {
+    return { available: false, code: error instanceof ActionError ? error.code : "actions.configuration_unavailable", reason: "Text model settings are unreadable",
+      text_key: "common.error.unavailable" };
+  }
 }
 
 /** Discovery uses metadata; a returned completion rechecks its fixed selection before every request. */
@@ -152,13 +159,21 @@ function readHostTextGeneration(options: HostTextOptions): HostTextGeneration | 
           // A call that names its model keeps it; one that does not may go on to the person's confirmed backup (104-1), read as it is now.
           const backup = options.selection ? undefined : personBackup(home, selection);
           const fallback = backup && backupTarget(home, catalog.read, backup, request);
-          // Once Prologue moved to the backup it never comes back: a switch means the answer, if any, is the backup's.
-          let switched = false;
-          return await guardedGeneration(async () => {
-            const result = await completeTextRequest(primary.config, primary.credentialRef, primary.credential, prompt, home, sent, options.resolveInference, primary.changed, fallback);
-            switched = result.attempts.some(attempt => attempt.kind === "fallback");
-            return result;
-          }, () => switched ? fallback!.changed() : primary.changed());
+          // A tool call and its follow-up may have different recipients. Keep the final dispatch's
+          // snapshot with the answer, including through a later retry of a failed save.
+          let changed = primary.changed;
+          const validateTarget = () => changed();
+          const onReceipt = (receipt: HostTextReceipt) => {
+            const last = receipt.attempts.at(-1);
+            if (fallback && last) {
+              if (last.target === "primary") changed = primary.changed;
+              else if (last.target === "fallback") changed = fallback.changed;
+              else changed = () => primary.changed() || fallback.changed();
+            }
+            sent?.onReceipt?.(receipt);
+          };
+          return await guardedGeneration(() => completeTextRequest(primary.config, primary.credentialRef, primary.credential,
+            prompt, home, { ...sent, onReceipt }, options.resolveInference, validateTarget, fallback), validateTarget);
         } finally { catalog.close(); }
       };
     }
@@ -284,7 +299,7 @@ function backupTarget(home: string, read: CatalogRead, backup: ModelFallbackSele
 /** This closure retains the dispatched snapshot, including for failures with execution facts. */
 async function guardedGeneration(run: () => Promise<PrologueTextResult>, changed: () => boolean): Promise<HostTextGenerationResult> {
   const validateResult = () => {
-    if (changed()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
+    if (changed()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
   };
   try {
     const result = await run();
@@ -320,13 +335,16 @@ function environmentModel(env: NodeJS.ProcessEnv): { config: TextConfiguration; 
   if (!base_url || !model_id) return undefined;
   // R8 (development preset): generic text connections default to the Anthropic messages protocol.
   const api_format = (env.MOLIS_WORK_TEXT_API_FORMAT?.trim() || preset?.api_format || "anthropic-messages") as ModelApiFormat;
-  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("模型接口格式无效");
+  if (!TEXT_MODEL_API_FORMATS.includes(api_format)) throw new Error("Invalid text model API format in the environment");
   return { config: { base_url: validateTextModelUrl(base_url), api_format, model_id }, key };
 }
 
 /** One rule with an Agent round's (decision 51 ③): only a model marked as not seeing images is refused; an unmarked one is sent the pictures. */
 function assertVisionInput(request: HostTextRequestOptions | undefined, vision: boolean | undefined): void {
-  if (request?.images?.length && vision === false) throw new ActionError("actions.connection_required", "当前模型在模型设置里标为不能看图，原图未发送；请换一个能看图的模型");
+  if (request?.images?.length && vision === false) {
+    throw new ActionError("actions.model_required", "The chosen model is marked as unable to read images; the images were not sent",
+      { text_key: "workbench.host-complete-text.model-cannot-read-images" });
+  }
 }
 
 /** An unmarked model sent pictures is told, as an Agent round's is, to say so if it cannot see them rather than guess. */
@@ -361,7 +379,7 @@ function referencedInput(prompt: string, others: TextInput["text_materials"]) {
 }
 
 function validatePrompt(prompt: string): void {
-  if (!prompt.trim()) throw new ActionError("actions.input_invalid", "写作输入为空");
+  if (!prompt.trim()) throw new ActionError("actions.input_invalid", "Empty text prompt", { text_key: "workbench.host-complete-text.error.prompt-required" });
 }
 
 /** The longest a JavaScript timer waits (signed 32-bit milliseconds). */
@@ -378,7 +396,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   const { maxOutputTokens: budget = "model-window" } = request;
   const maxOutputTokens = budget === "model-window" ? config.max_output_tokens : budget;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs <= 0 || timeoutMs > MAX_TIMER_MS
-    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new Error("模型调用限制无效");
+    || (maxOutputTokens !== undefined && (!Number.isSafeInteger(maxOutputTokens) || maxOutputTokens <= 0))) throw new ActionError("actions.input_invalid", "Invalid text generation limits", { text_key: "common.error.invalid" });
   signal?.throwIfAborted();
   // Before dispatch a revoked source keeps its own reason; once sent, a failure after a change is that change.
   let dispatched = false, answered = false, readStarted = false;
@@ -391,7 +409,7 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
   // Prologue moves to the backup only after a send that was not made or that the service said may be made again (104-1).
   const recovery = backup ? { fallback: [{ protocol: prologueProtocolFor(backup.config.api_format), endpoint: modelRequestShape(backup.config, "").url,
     model: backup.config.model_id, credential_ref: backup.credentialRef,
-    assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "备用模型或它的连接已改变，没有发出"); } }] } : {};
+    assertCurrent: () => { if (!backup.offered()) throw new ActionError("actions.configuration_changed", "Backup model or connection changed before dispatch", { text_key: "workbench.host-complete-text.error.backup-changed" }); } }] } : {};
   // The backup is sent this same request, sized for the default: it is offered only when its model settings take it, the output
   // asked for and the assembled request inside its window. A limit it does not state is not held against it, as with pictures.
   const backupTakes = (parts: string[]) => backup !== undefined
@@ -480,32 +498,38 @@ async function completeTextRequest(config: TextConfiguration, credentialRef: str
     })(), signal, deadline, () => answered, request.keepPartialOnCancel === true);
   } catch (error) {
     if (!request.keepPartialOnCancel || !answered) signal?.throwIfAborted();
-    if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "生成期间模型或连接已变化，结果未提交，请重试");
-    // A credential refused at the dispatch guard keeps its code and says the material never left.
+    if (dispatched && changed?.()) throw new ActionError("actions.configuration_changed", "Text model or connection changed before commit", { text_key: "workbench.host-complete-text.error.configuration-changed" });
+    // A credential refused by the dispatch guard keeps its code and says the material never left.
     if (error instanceof ActionError && isDispatchRefusal(error) && error.code.startsWith("agent.model_credential_")) {
-      throw new ActionError(error.code, `${error.message}；没有发给模型，材料已保留`, { kind: error.kind, cause: error });
+      throw new ActionError(error.code, "Model credential refused before dispatch", { kind: error.kind, cause: error,
+        text_key: error.code === "agent.model_credential_changed" ? "workbench.host-complete-text.error.credential-changed" : "workbench.host-complete-text.error.credential-unavailable" });
     }
     if (error instanceof ActionError && !(error instanceof PrologueInferenceError)) throw error;
     if (authorityFailure && error === authorityFailure.cause) throw error;
-    if (isDispatchRefusal(error)) throw new Error(`${error.message}；没有发给模型，材料已保留`);
-    // The clock ran out before the model answered: said as that, not as a failure of the model.
-    if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "模型在时限内没有答完，材料已保留，可重试");
-    const unavailable = inferenceServiceUnavailableReason(error);
-    if (unavailable) throw new ActionError("actions.service_unavailable", `${unavailable}；材料已保留`);
+    if (isDispatchRefusal(error)) throw new ActionError("actions.execution_failed", "Text dispatch refused", { text_key: "workbench.host-complete-text.error.not-sent", cause: error });
+    if (!answered && deadline?.aborted) throw new ActionError("actions.timeout", "Text generation timed out before the first response", { text_key: "common.error.model-timed-out" });
+    const code = typeof error === "object" && error !== null && "code" in error ? error.code : undefined;
+    if (code === "agent.storage_busy" || code === "agent.inference.unbound" || code === "agent.inference.closed" || code === "agent.inference.home_in_use") {
+      throw new ActionError("actions.service_unavailable", `Inference service unavailable: ${code}`,
+        { text_key: code === "agent.storage_busy" ? "workbench.host-complete-text.error.service-busy" : "common.error.unavailable" });
+    }
     const status = typeof error === "object" && error !== null && "status" in error ? error.status : undefined;
     const message = typeof status === "number" && Number.isInteger(status) && status >= 400 && status <= 599
-      ? `模型返回 ${status}，请检查模型配置后重试` : "模型请求失败，材料已保留，可重试";
+      ? `Text model returned HTTP ${status}` : "Text model request failed";
     if (error instanceof PrologueInferenceError) {
       if (error.sdk_code.startsWith("agent.inference.image_")) throw error;
-      // The provider's reason in its words, so a plugin that shows the message says what the web exit says.
-      throw error.saying(error.reason ? readWorkbenchText(MODEL_FAILURE_TEXT_KEYS[error.reason]) : message);
+      // Keep the adapter's SDK code and execution receipt. Only provider failures carry a provider reason.
+      if (error.reason) throw error.saying(message);
+      throw Object.assign(error.saying(message), { text_key: error.code === "agent.inference.empty" ? "workbench.host-complete-text.error.empty-answer" : "common.error.model-failed" });
     }
     // A client outside the runtime's adapter that gives only a status is read as the runtime's own HTTP refusals are.
     const reason = modelFailureReason("MODEL_HTTP_ERROR", typeof status === "number" ? { status } : {}) ?? "provider_failed";
-    throw Object.assign(modelProviderCheckErrors[reason](message), typeof status === "number" ? { status } : {});
+    throw Object.assign(modelProviderCheckErrors[reason](message, { key: MODEL_FAILURE_TEXT_KEYS[reason] }), typeof status === "number" ? { status } : {});
   }
   if (!(request.keepPartialOnCancel && result.kept === "cancelled")) signal?.throwIfAborted();
-  if (typeof result.value !== "string" || !result.value.trim()) throw new PrologueInferenceError("agent.inference.empty", "模型没有返回正文，材料已保留，可重试", undefined, { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts });
+  if (typeof result.value !== "string" || !result.value.trim()) throw Object.assign(new PrologueInferenceError("agent.inference.empty", "Text model returned an empty answer", undefined,
+    { run_ref: result.run_ref, state: result.state, configuredModel: result.configuredModel, reportedModels: result.reportedModels, usage: result.usage, attempts: result.attempts }),
+    { text_key: "workbench.host-complete-text.error.empty-answer" });
   // A structured request that could only keep the model's text returns it verbatim (decision 70).
   const value = request.structured && result.structured === undefined ? result.value : result.value.trim();
   return { ...result, value, prompt_includes_cache };

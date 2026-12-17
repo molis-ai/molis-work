@@ -37,7 +37,7 @@ export function completePrefs(scope: MemoryScope, ...layers: Array<MemoryPrefsCh
   for (const layer of layers) {
     if (!layer) continue;
     if (Object.hasOwn(layer, "class_restrictions")) {
-      if (!isMemoryClassRestrictions(layer.class_restrictions)) throw memoryErrors.invalid("记忆分类限制含未知字段、取值或重复选择条件");
+      if (!isMemoryClassRestrictions(layer.class_restrictions)) throw memoryErrors.invalid("Invalid or duplicate memory class restriction", { key: "workbench.memory.error.class-rule" });
       out.class_restrictions = structuredClone(layer.class_restrictions);
     }
     for (const key of ["enabled", "task_recall", "form", "auto", "auto_merge", "learn_from_work", "learn_from_ui"] as const) if (typeof layer[key] === "boolean") out[key] = layer[key]!;

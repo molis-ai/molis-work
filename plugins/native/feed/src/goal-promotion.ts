@@ -84,7 +84,7 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
   const check = () => {
     const stored = feed.getItem(input.projectId, itemId);
     if (stored.disposition === "archived") {
-      throw feedErrors.invalid_transition("请先恢复这条已忽略的 Feed Item");
+      throw feedErrors.invalid_transition("Cannot promote an ignored Feed item", { key: "feed.error.item-ignored" });
     }
     return stored;
   };
@@ -131,7 +131,7 @@ export async function promoteFeedItemToGoal(ports: FeedGoalPromotionPorts, input
 export function feedGoalsThroughDirectory(directory: PluginActionDirectory): FeedGoalPromotionGoals {
   const refs = async (): Promise<GoalPromotionRefs> => {
     const found = findGoalPromotionProvider(await directory.discover());
-    if (!found) throw new ActionError("actions.connection_required", "此项目尚未接通目标服务");
+    if (!found) throw new ActionError("actions.connection_required", "No goal promotion provider is available in the project", { text_key: "feed.error.goals-unavailable" });
     return found;
   };
   return {

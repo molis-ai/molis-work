@@ -42,7 +42,7 @@ export const goalsAttachActions = {
 
 const asGoal = (goalId: string): ActionSubject => ({ kind: GOAL, id: goalId });
 const goalOf = (target: ActionSubject) => {
-  if (target.kind !== GOAL) throw new ActionError("actions.input_invalid", "只能挂到目标上");
+  if (target.kind !== GOAL) throw new ActionError("actions.input_invalid", "Attachment target must be a goal", { text_key: "goals.error.attach-to-goal" });
   return target.id;
 };
 
@@ -54,7 +54,7 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
   // Looked up when a part asks: a part over a handler that is not there is refused, the others still answer.
   const of = <I>(definition: ActionDefinition<I>) => (caller: ActionExecutionContext, input: I) => {
     const found = windowed.find(handler => handler.capability_id === definition.capability_id);
-    if (!found) throw new ActionError("actions.definition_invalid", `Goals 缺少 ${definition.capability_id} 的处理`);
+    if (!found) throw new ActionError("actions.definition_invalid", `Missing Goals handler for ${definition.capability_id}`, { text_key: "common.error.invalid" });
     return found.handle(caller, input);
   };
   const list = of(goalsInputActions.list), bind = of(goalsInputActions.bind), release = of(goalsInputActions.release);
@@ -87,7 +87,7 @@ export function createGoalsAttachActionHandlers(windowed: readonly ActionHandler
       }
       if (input.subject.kind === "artifact") {
         const reference = parseArtifactSubjectId(input.subject.id);
-        if (!reference) throw new ActionError("actions.input_invalid", "成果引用格式不对");
+        if (!reference) throw new ActionError("actions.input_invalid", "Invalid artifact reference", { text_key: "common.error.invalid" });
         await artifactAdd(caller, { goal_id: goalId, reference });
         return { targets: [asGoal(goalId)] };
       }

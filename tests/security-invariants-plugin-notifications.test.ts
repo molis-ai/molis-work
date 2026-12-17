@@ -125,7 +125,7 @@ test("SYS-15-N1: rollback, async writes and cancellation leave neither notificat
     }), /rollback/);
     await assert.rejects(a.database.transaction(caller.beforeEffect, async tx => {
       tx.run("INSERT INTO notifier_notes VALUES ('async')");
-    }), /同步/);
+    }), { code: "actions.async_required", message: "Plugin database transactions must be synchronous" });
   });
   const controller = new AbortController();
   await assert.rejects(a.invoke(async caller => {

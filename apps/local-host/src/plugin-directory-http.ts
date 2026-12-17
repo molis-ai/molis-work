@@ -16,12 +16,12 @@ export async function handleDirectoryGrantHttp(context: WebRequestContext, proje
   // Settings › 本机目录 is the platform's page, on the Home's own address: no plugin page and no project page lists or takes back grants.
   if (!project && (url.pathname === GRANTS && request.method === "GET" || url.pathname.startsWith(GRANTS + "/") && request.method === "DELETE")) {
     try {
-      if (!context.serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "这个 Host 没有 Home，没有目录授权");
-      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能查看或撤回目录授权");
+      if (!context.serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Directory grant management requires a Home", { text_key: "common.error.unavailable" });
+      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot inspect or revoke directory grants", { text_key: "common.error.forbidden" });
       const service = directoryForHome(context.serverOptions.homeDirectory);
       if (request.method === "GET") { sendLocalWebJson(response, 200, { grants: await listGrants(context, await service.list()) }); return true; }
       const [kind, id] = url.pathname.slice(GRANTS.length + 1).split("/").map(decodeURIComponent);
-      if (!id || !["grant", "plugin"].includes(kind!)) throw new ActionError("actions.input_invalid", "请指定要撤回的授权或插件");
+      if (!id || !["grant", "plugin"].includes(kind!)) throw new ActionError("actions.input_invalid", "Invalid directory grant revocation target", { text_key: "common.error.invalid" });
       sendLocalWebJson(response, 200, { revoked: service.revoke(kind === "grant" ? { grant_id: id } : { plugin_id: id },
         { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: null, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }) });
     } catch (error) {
@@ -47,16 +47,16 @@ async function listGrants(context: WebRequestContext, grants: Awaited<ReturnType
 
 async function selectDirectory(context: WebRequestContext, project?: LocalHostProjectReference): Promise<void> {
   const { request, response, serverOptions, localHost } = context;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "目录选择已取消"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Directory selection was cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
-    if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "这个 Host 没有 Home，不能授权目录");
+    if (!serverOptions.homeDirectory) throw new ActionError("actions.unavailable", "Directory authorization requires a Home", { text_key: "common.error.unavailable" });
     const body = await readLocalWebBody(request);
     if (!body || Object.keys(body).some(key => key !== "plugin_id") || !isPluginUuid(body.plugin_id))
-      throw new ActionError("actions.input_invalid", "请指定请求目录的插件，目录由系统选择器选择");
+      throw new ActionError("actions.input_invalid", "Invalid plugin directory picker request", { text_key: "common.error.invalid" });
     const page = pluginPageRequest(request);
-    if (page && (page.plugin_id !== body.plugin_id || page.project_id !== (project?.project_id ?? null))) throw new ActionError("actions.forbidden", "页面不能为其他插件或项目请求目录");
+    if (page && (page.plugin_id !== body.plugin_id || page.project_id !== (project?.project_id ?? null))) throw new ActionError("actions.forbidden", "Page requested a directory for another plugin or project", { text_key: "common.error.forbidden" });
     await localHost.shelf?.ready();
     if (project) await localHost.withProject(project, async () => {});
     const grant = await directoryForHome(serverOptions.homeDirectory).select({ plugin_id: body.plugin_id,

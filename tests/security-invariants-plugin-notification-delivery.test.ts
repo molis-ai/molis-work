@@ -12,6 +12,7 @@ import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import { SCHEDULE_PLUGIN_ID, scheduleManifest, scheduledOperationActions } from "@molis-ai/molis-work-plugin-schedule";
 import { scheduleRuntimeFixture } from "./fixtures/schedule-runtime.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
+import { declarationIssues } from "./fixtures/declaration-manifest.js";
 
 /**
  * D6-2 (FI-6 step 4a): a plugin's notification is the platform's queue row; the platform hands it to the receiver a Manifest declares
@@ -26,13 +27,15 @@ test("RAC-1010: a notification receiver is one action's intake { accepts: [notif
   const parse = (change: (manifest: PluginManifest) => void) => {
     const manifest = structuredClone(feedManifest) as PluginManifest;
     change(manifest);
-    try { parsePluginManifest(manifest); return null; } catch (error) { return (error as ActionError).message; }
+    try { parsePluginManifest(manifest); return null; } catch (error) { return declarationIssues(error as ActionError); }
   };
   const receiving = (manifest: PluginManifest) => manifest.actions!.find(action => action.capability_id === "feed.notifications.receive")!;
   const intake = (manifest: PluginManifest) => receiving(manifest).action.intake as unknown as Record<string, unknown>;
   assert.equal(parse(() => {}), null);
   assert.deepEqual(intakeMaterial(receiving(feedManifest).action.intake, "notification"), { kind: "notification" });
-  assert.match(parse(manifest => Object.assign(manifest, { notifications: { receive: { capability_id: "feed.notifications.receive" } } }))!, /"notifications"/u);
+  const retired = structuredClone(feedManifest) as PluginManifest;
+  assert.throws(() => parsePluginManifest(Object.assign(retired, { notifications: { receive: { capability_id: "feed.notifications.receive" } } })),
+    { code: "plugin.manifest_invalid", details: { reason: "unknown_field", field: "notifications" } });
   const onto = (id: string) => (manifest: PluginManifest) => {
     const declared = intake(manifest);
     delete (receiving(manifest).action as unknown as Record<string, unknown>).intake;
@@ -65,8 +68,8 @@ test("RAC-1011: the queue keeps a notification until a receiver takes it, once, 
       const delivery = input as PluginNotificationDelivery;
       assert.equal(call.actor_id, PLUGIN_NOTIFICATION_DELIVERY_ACTOR); assert.equal(call.audience, "workflow"); assert.equal(call.project_id, "p");
       assert.deepEqual(call.permissions, ["feed:write"]);
-      if (mode === "unavailable") throw new ActionError("actions.plugin_disabled", "此项目未启用该插件");
-      if (mode === "broken") throw new ActionError("feed.rule_store_down", "down");
+      if (mode === "unavailable") throw new ActionError("actions.plugin_disabled", "Plugin disabled in this project", { text_key: "common.error.plugin-disabled" });
+      if (mode === "broken") throw new ActionError("feed.rule_store_down", "Rule store down", { kind: "unavailable", text_key: "common.error.unavailable" });
       received.push(delivery.key); return { item_id: "item-" + delivery.key, created: true };
     } };
     const receiver = { plugin_id: "5b0fe0f1-76b9-4ee5-b620-7a996229f020", reference: { capability_id: "receiver.take" }, permissions: ["feed:write"] };
@@ -134,7 +137,7 @@ test("D0206 bounded queue drains all pages once, keeps failed rows, and retries 
     const received = new Set<string>(); let failing = true;
     const client: ActionClient = { discoverOne: async () => undefined, discover: () => [], invoke: async (_caller, _ref, value) => {
       const delivery = value as PluginNotificationDelivery;
-      if (delivery.key === "1" && failing) throw new ActionError("feed.invalid", "retry");
+      if (delivery.key === "1" && failing) throw new ActionError("feed.invalid", "Retry later", { kind: "invalid", text_key: "common.error.invalid" });
       assert.ok(!received.has(delivery.key)); received.add(delivery.key);
       return { item_id: delivery.key, created: true };
     } };

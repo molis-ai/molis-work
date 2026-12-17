@@ -22,7 +22,7 @@ interface DecisionDispatch {
 }
 const pending = new AsyncLocalStorage<DecisionDispatch>();
 const executing = new WeakMap<ActionExecutionContext, DecisionDispatch>();
-const refused = () => new ActionError("actions.forbidden", "这项操作需要在本人决定入口批准原请求");
+const refused = () => new ActionError("actions.forbidden", "Original request lacks a trusted decision", { text_key: "workbench.kernel.error.approval-required" });
 
 function freezeInput(value: unknown): unknown {
   if (value !== null && typeof value === "object" && !Object.isFrozen(value)) {
@@ -40,7 +40,7 @@ export async function withTrustedDecision<T>(authority: Authority, dispatch: (su
   if (pending.getStore()) throw refused();
   const { entry, actor_id, project_id } = authority;
   if (!actor_id || !project_id || (entry.source !== "web" && entry.source !== "management")) throw refused();
-  requireSynchronous(authority.assertCurrent());
+  requireSynchronous(authority.assertCurrent(), "Decision authority check must be synchronous");
   const claim = { authority: { ...authority, action: { ...authority.action }, input: structuredClone(authority.input) },
     entryHandler: runningHandlerContext(), used: false, submitted: false };
   try { return await pending.run(claim, dispatch, () => claim.submitted); }
@@ -56,12 +56,12 @@ export function consumeTrustedDecision(context: ActionCallContext, originalActio
     || originalAction.capability_id !== authority.action.capability_id
     || originalAction.provider_id !== authority.action.provider_id || !isDeepStrictEqual(input, authority.input)) throw refused();
   held.used = true;
-  const check = () => { requireSynchronous(authority.assertCurrent()); };
+  const check = () => { requireSynchronous(authority.assertCurrent(), "Decision authority check must be synchronous"); };
   check();
   return { input: freezeInput(structuredClone(authority.input)), check, beforeEffect: authority.beforeEffect,
     attach(execution: ActionExecutionContext) {
       executing.set(execution, held);
-      requireSynchronous(authority.attachExecution?.(execution));
+      requireSynchronous(authority.attachExecution?.(execution), "Decision attachment must be synchronous");
     } };
 }
 

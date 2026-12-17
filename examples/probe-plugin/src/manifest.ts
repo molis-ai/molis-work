@@ -56,7 +56,7 @@ export const probeManifest: PluginManifest = {
   },
   ui: { contributions: [PAGE], locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "probe" }, views: [
     { view_id: "directory", slot: "navigator", contribution_id: PAGE, title: "Probe", icon: "book" },
-    { view_id: "notes", slot: "stage", contribution_id: PAGE, title: "Probe" },
+    { view_id: "notes", slot: "stage", stage_data: { action: probeActions.list.capability_id }, contribution_id: PAGE, title: "Probe" },
     { view_id: "aside", slot: "side", contribution_id: PAGE, title: "Probe" },
   ] },
 };

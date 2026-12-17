@@ -13,8 +13,8 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
   let window: ComputerWindowTarget | null = null;
   const assertCurrent = () => {
     alive(); requireSynchronous(context.assertCurrent()); desk.assertCurrent(context);
-    if (desk.target() !== target || desk.takeovers() !== takeover) throw refused("outside-target", "原桌面目标或交还状态已变化，请重新观察。");
-    if (target && desk.settings.forbiddenIds().includes(target.bundle_id)) throw refused("outside-target", "用户已禁止操作原应用。");
+    if (desk.target() !== target || desk.takeovers() !== takeover) throw refused("outside-target", "Desktop observation expired", { key: "workbench.computer.error.observation-expired" });
+    if (target && desk.settings.forbiddenIds().includes(target.bundle_id)) throw refused("outside-target", "User blocked application", { key: "workbench.computer.error.blocked" });
   };
   const use = <T>(read: () => T): T => { assertCurrent(); return read(); };
   const noteCompleted = () => { acknowledged = true; };
@@ -24,7 +24,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
       assertCurrent();
       const guard = () => {
         assertCurrent(); desk.assertReady(context);
-        if (op === "app.open" && (typeof params.bundle_id !== "string" || tierOf({ bundle_id: params.bundle_id, name: params.bundle_id }, desk.settings.forbiddenIds()).tier === "forbidden")) throw refused("outside-target", "用户已禁止打开这个应用。");
+        if (op === "app.open" && (typeof params.bundle_id !== "string" || tierOf({ bundle_id: params.bundle_id, name: params.bundle_id }, desk.settings.forbiddenIds()).tier === "forbidden")) throw refused("outside-target", "User blocked application", { key: "workbench.computer.error.blocked" });
         requireSynchronous(beforeSend?.()); assertCurrent();
       };
       let sent = false;
@@ -47,7 +47,7 @@ export function scopedDeskContext(desk: DeskContext, context: HostSurfaceContext
       if (sent) {
         if (typeof result !== "object" || result === null || !(op === "app.open" ? "bundle_id" in result && result.bundle_id === params.bundle_id
           : op === "file.give" ? "accepted" in result && result.accepted === true : "done" in result && result.done === true)) {
-          throw refused("driver-unavailable", "原电脑助手没有确认这次输入的结果", true);
+          throw refused("driver-unavailable", "Desktop action outcome unknown", { key: "workbench.computer.error.check-result" }, true);
         }
         // The exact request already finished. Its acknowledgment is a receipt, not authority to read or write again.
         if (op === "app.open") dispatches--;

@@ -15,7 +15,6 @@ import { AGENT_RUNTIME_CAPABILITIES, type AgentRuntimeDescriptor } from "@molis-
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { UiContributionDescriptor } from "@molis-ai/molis-work-contracts/platform/ui";
 import {
-  HOTKEY_MODIFIER_REQUIRED,
   chordFromKeyboardEvent,
   chordLabel,
   defaultShelfDeviceSettings,
@@ -172,14 +171,15 @@ test("FIX-4 a page that declares runtimes queries once and renders the returned 
   assert.equal(fixture.runtimeQuery.mock.callCount(), 1);
 });
 
-// A Host refusal without words keeps its sentence until batch 104-2 gives it a key; its diagnostic is logged under the answered id.
+// A Host refusal without words of its own reads the shared sentence for its kind, never its message; its diagnostic is logged under the answered id.
 async function assertSettingsFailure(t: TestContext, get: () => Promise<Response>, message: string) {
   const entries: HostLogEntry[] = [];
   t.after(captureHostLog(entries));
   const response = await get();
   assert.equal(response.status, 500);
   const body = await response.json() as { error: string; code: string; diagnostic_id: string };
-  assert.deepEqual({ error: body.error, code: body.code }, { error: message, code: "actions.execution_failed" });
+  assert.deepEqual({ error: body.error, code: body.code }, { error: pageText("zh")("common.error.internal"), code: "actions.execution_failed" });
+  assert.ok(!body.error.includes(message), "the message stays a diagnostic");
   assert.ok(body.diagnostic_id, "the existing HTTP error chain supplies a diagnostic id");
   const diagnostic = entries.find(item => item.call_id === body.diagnostic_id && item.area === "web" && item.event === "request_failed");
   assert.deepEqual(diagnostic?.error, { name: "ActionError", code: body.code });
@@ -354,7 +354,7 @@ test("Shelf settings page has the drop wheel and Molis appearance does not", () 
     primitives,
   });
   assert.match(mounted, /data-shelf-settings/);
-  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { message: /缺少 settings_data/ });
+  assert.throws(() => renderPluginSettingsContribution(SHELF_SETTINGS_UI_CONTRIBUTION_ID, {}), { name: "Error", message: /settings_data.*missing/ });
   const host = createWorkbenchUiHost();
   assert.throws(
     () => host.mount({
@@ -602,7 +602,9 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
     change: { set: { ...hotkeys.value, toggle } } });
   const bare = await remap({ key_code: 2, carbon_modifiers: 0 });
   assert.equal(bare.status, 400);
-  assert.equal(((await bare.json()) as { error: string }).error, "$.toggle.carbon_modifiers: below minimum");
+  const bareBody = await bare.json() as { error: string; code: string };
+  assert.equal(bareBody.code, "shelf.invalid", "a value outside the setting's schema is refused by the setting's owner");
+  assert.ok(!bareBody.error.includes("$.toggle"), "the schema path stays a diagnostic");
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.toggle.key_code, 2);
   const remapped = await remap(remappedChord);
   assert.equal(remapped.status, 200);
@@ -613,8 +615,8 @@ test("Shelf drop-wheel preference persists through the store and HTTP settings p
   assert.equal(openTestShelfStore(homeDirectory).settings().hotkeys.capture.key_code, 13);
   const remappedPage = await (await fetch(`${origin}/settings/${SHELF_PLUGIN_ID}`)).text();
   const remappedDoc = framedSettingsDocument(remappedPage);
-  assert.match(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
-  assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);
+  assert.match(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset>/);
+  assert.doesNotMatch(remappedDoc, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset hidden/);
 });
 
 test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare global chords", () => {
@@ -651,9 +653,11 @@ test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare 
   });
   assert.deepEqual(bare, { key_code: 2, carbon_modifiers: 0 });
   const emptyWrite = parseSettingsWriteBody({});
-  assert.equal("error" in emptyWrite ? emptyWrite.error : null, "请提供要保存的设置");
+  assert.ok("error" in emptyWrite);
+  assert.deepEqual([emptyWrite.error.code, emptyWrite.error.text_key], ["shelf.invalid", "workbench.shelf.error.settings-empty"]);
   const bareWrite = parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 2, carbon_modifiers: 0 } } });
-  assert.equal("error" in bareWrite ? bareWrite.error : null, HOTKEY_MODIFIER_REQUIRED);
+  assert.ok("error" in bareWrite);
+  assert.deepEqual([bareWrite.error.code, bareWrite.error.text_key], ["shelf.invalid", "shelf.settings-ui.global-shortcut-guide"]);
   const parsed = parseSettingsWriteBody({ hotkeys: { toggle: { key_code: 14, carbon_modifiers: 6144 } } });
   assert.equal("ok" in parsed ? parsed.ok.hotkeys?.toggle?.key_code : null, 14);
   assert.match(SHELF_CLIENT_FACTORY_SCRIPT, /molisShelfSettingsBridge/);
@@ -670,8 +674,8 @@ test("Shelf hotkey recording maps KeyboardEvent.code to Carbon and rejects bare 
     primitives,
   });
   assert.match(remapped, /⌃⌥E/);
-  assert.match(remapped, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset>/);
-  assert.doesNotMatch(remapped, /data-key-code="14"[^>]*>[^<]*<\/span>\s*<span[^>]*data-shelf-hotkey-reset hidden/);
+  assert.match(remapped, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset>/);
+  assert.doesNotMatch(remapped, /data-key-code="14"[^>]*>[^<]*<\/button>\s*<button[^>]*data-shelf-hotkey-reset hidden/);
 });
 
 test("Shelf store keeps the wheel when only a hotkey is patched and repairs a bare chord", async () => {
@@ -1168,11 +1172,10 @@ test("P2-13: settings plugin-entries refusal (L549) and ambiguous settings slug 
       body: { plugin_id: pluginId, project_id: project.project_id, scope: "project", key: "k", layer: "project", change: { set: "x" }, expected_revision: "1", request_id: `refuse-${locale}` },
     });
     assert.equal(writeRefusal.status, 403);
-    const writeBody = await writeRefusal.json() as { code?: string; error?: string };
+    const writeBody = await writeRefusal.json() as { code?: string; error?: string; text_key?: string };
     assert.equal(writeBody.code, "actions.forbidden", `${locale}: plugin-page transport refusal returns structured error code`);
-    if (locale !== "zh") {
-      assert.equal(writeBody.error, messages["common.error.forbidden"], `${locale}: transport refusal localized from dictionary`);
-    }
+    assert.equal(writeBody.text_key, "workbench.plugin-page.error.access", `${locale}: the refusal names the plugin page's own words`);
+    assert.equal(writeBody.error, messages["workbench.plugin-page.error.access"], `${locale}: transport refusal localized from dictionary`);
 
     // L549 defense-in-depth route guard: a request already bound as a plugin page reaches refuseLocalWebRequest -> 403 host.request_refused localized across zh/en/ja.
     const req = new IncomingMessage(new Socket());

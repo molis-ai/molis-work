@@ -56,6 +56,7 @@ function refused(run: () => unknown): PluginDeclarationProblem[] {
   try { run(); } catch (error) {
     assert.ok(error instanceof ActionError, String(error));
     assert.equal(error.code, "plugin.declaration_invalid", error.message);
+    assert.equal(error.text_key, "common.error.invalid");
     const problems = error.details?.problems as PluginDeclarationProblem[] | undefined;
     assert.ok(Array.isArray(problems) && problems.length > 0, "the refusal lists its problems");
     assert.equal(error.message.length > 0, true);
@@ -225,7 +226,8 @@ test("SKC-03: a package path is quoted in the message and cut short in details.p
     assert.ok(error instanceof ActionError && error.code === "plugin.declaration_invalid", String(error));
     const cut = `${"d".repeat(200)}…`;
     assert.deepEqual(error.details?.problems, [{ path: cut, reason: "路径不能含 ..、. 或空段，不能逃出包根" }]);
-    assert.equal(error.message, `${JSON.stringify(cut)}：路径不能含 ..、. 或空段，不能逃出包根`);
+    assert.equal(error.text_key, "common.error.invalid");
+    assert.ok(error.message.endsWith(JSON.stringify(cut)) && !error.message.includes(long));
   }
 });
 

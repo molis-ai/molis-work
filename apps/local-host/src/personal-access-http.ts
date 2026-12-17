@@ -9,8 +9,7 @@ import { mcpErrors } from "./mcp-errors.js";
 import { recordGrantChanges } from "./observation-grants.js";
 import type { PersonalAccessRequest } from "./personal-access-requests.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { readErrorWord } from "./ui-error-words.js";
-import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
+import { readLocalWebBody as readBody, sendLocalWebJson as sendJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 
 /** The person's three answers on the personal-space card (user 12-10): allow (lasting), this conversation only, don't allow (remembered). */
 export const PERSONAL_ACCESS_ANSWERS = ["allow", "conversation", "deny"] as const;
@@ -42,12 +41,12 @@ export function personalAccessAttention(host: Pick<MolisWorkLocalHost, "permissi
 export async function answerPersonalAccess(home: string, host: MolisWorkLocalHost, clientId: string, answer: PersonalAccessAnswer,
   conversationId: string | null, control: { beforeEffect(): void | Promise<void>; assertCurrent(): void }) {
   const service = host.permissions?.service, requests = host.permissions?.personalRequests;
-  if (!service || !requests) throw new ActionError("actions.service_unavailable", readErrorWord("common.error.unavailable"));
+  if (!service || !requests) throw new ActionError("actions.service_unavailable", "Personal access service unavailable", { text_key: "common.error.unavailable" });
   const person = settingsPerson(PERSONAL_SPACE_PROJECT_ID), subjectKey = clientSubjectKey(clientId);
   await control.beforeEffect();
   control.assertCurrent();
   const request = requests.take(clientId, answer === "conversation" ? conversationId ?? "" : undefined);
-  if (!request) throw mcpErrors.grant_invalid(readErrorWord("common.error.conflict"));
+  if (!request) throw mcpErrors.grant_invalid("Personal access request no longer pending", { key: "workbench.personal.error.request-expired" });
   try {
     if (answer === "allow") await service.patchToggle(person, { scope: PERSONAL, subjectKey, capability: capability.clientUse, enabled: true });
     else if (answer === "conversation") {
@@ -69,8 +68,8 @@ export async function answerPersonalAccess(home: string, host: MolisWorkLocalHos
 export async function handlePersonalAccessHttp(request: IncomingMessage, response: ServerResponse, url: URL, homeDirectory: string | undefined,
   host: MolisWorkLocalHost, accountCurrent?: () => void): Promise<boolean> {
   if (url.pathname !== "/api/settings/mcp/personal-access") return false;
-  if (!homeDirectory) { sendJson(response, 400, { error: readErrorWord("common.error.invalid") }); return true; }
-  if (request.method !== "POST") { sendJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") }); return true; }
+  if (!homeDirectory) { sendLocalWebRefusal(response, new ActionError("actions.input_invalid", "Personal access requires Home", { text_key: "common.error.invalid" })); return true; }
+  if (request.method !== "POST") { writeLocalJson(response, 405, { error: "Method not allowed" }); return true; }
   const control = authorizationSettingsControl(request, response, host, accountCurrent);
   try {
     control.assertCurrent();
@@ -80,7 +79,7 @@ export async function handlePersonalAccessHttp(request: IncomingMessage, respons
       || !isExternalRuntimeClient(clientId) || !PERSONAL_ACCESS_ANSWERS.includes(answer as PersonalAccessAnswer)
       || (conversationId !== undefined && conversationId !== null && (typeof conversationId !== "string" || !conversationId.trim()))
       || (answer === "conversation" && typeof conversationId !== "string")) {
-      throw mcpErrors.grant_invalid(readErrorWord("common.error.invalid"));
+      throw mcpErrors.grant_invalid("Invalid personal access decision", { key: "common.error.invalid" });
     }
     sendJson(response, 200, await answerPersonalAccess(homeDirectory, host, clientId, answer as PersonalAccessAnswer,
       typeof conversationId === "string" ? conversationId : null, control));

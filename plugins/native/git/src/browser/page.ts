@@ -1,8 +1,8 @@
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import type { DraftEntry, DraftStore } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { WorkspaceForm, ConflictDraft } from "./editing.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { sayUpstream } from "../say.js";
+import type { readChangeId } from "../changes.js";
 import { required } from "./dom.js";
 import type { GitHost, GitLifetime, HistoryPage, ListItem, ResultRow, Selected, SourceSummary, Translate, Upstream } from "./types.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
@@ -62,6 +62,7 @@ export interface GitPage {
   resultRows: ResultRow[];
   resultCursor: string | null;
   changeRows: ListItem[];
+  directoryItem?: ReturnType<typeof readChangeId>;
   changesCursor: string | null;
   operationsCursor: string | null;
   operationsTicket: number;
@@ -78,7 +79,7 @@ export interface GitPage {
 
 /** Finds Git's two panels in the root and mounts the client on them; null when the page has no Git panels. */
 export function createPage(host: GitHost): GitPage | null {
-  const scope = host.root ?? document;
+  const scope = host.root;
   const directory = scope.querySelector<HTMLElement>("[data-git-browser]"), result = scope.querySelector<HTMLElement>("[data-git-results]");
   if (!directory || !result) return null;
   const lifetime = host.mountPluginClient(directory);
@@ -159,7 +160,7 @@ export function reveal(page: GitPage, source: HTMLElement | null): void {
  */
 export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, workspaceId: string, again: () => void): void {
   const said = document.createElement("span");
-  said.textContent = (messageOf(error));
+  molisWorkRequest.show(said, error, uiText.text("git.error.command-failed"));
   target.replaceChildren(said);
   const workspaces = page.host.workspaces;
   if ((error as { code?: unknown } | null)?.code !== "projects.directory_read_only" || !workspaces || !workspaceId) return;
@@ -168,7 +169,7 @@ export function sayRefusal(page: GitPage, target: HTMLElement, error: unknown, w
   page.lifetime.listen(button, "click", () => {
     button.disabled = true;
     void workspaces.setReadWrite(workspaceId).then(() => { if (page.lifetime.alive) again(); },
-      (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; said.textContent = (messageOf(failure)); });
+      (failure: unknown) => { if (!page.lifetime.alive) return; button.disabled = false; molisWorkRequest.show(said, failure, uiText.text("git.error.command-failed")); });
   });
   target.append(" ", button);
 }
@@ -182,5 +183,3 @@ export function reading(page: GitPage, on: boolean): void {
   if (spinner) spinner.hidden = !on;
   list.setAttribute("aria-busy", String(on));
 }
-
-export const rowOf = (item: ListItem, side: string): string => JSON.stringify([item.path, side]);

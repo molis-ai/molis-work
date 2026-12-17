@@ -16,15 +16,14 @@ import {
   createCodingPlugin,
   createCodingTimeline,
 } from "@molis-ai/molis-work-plugin-coding";
-import { COGNIA_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-cognia";
 import {
-  WORKFLOWS_CLIENT_FACTORY_SCRIPT,
   WORKFLOWS_DATABASE,
   WorkflowsStore,
   createWorkflowsActionHandlers,
   ownWorkflowsStores,
   workflowsActions,
 } from "@molis-ai/molis-work-plugin-workflows";
+import { noWorkflowModel } from "./fixtures/workflows-actions.js";
 import { openTestSqlite } from "@molis-ai/molis-work-test-kit/sqlite";
 import { chinesePagePacks, installPageClientText, pageTextForPacks, withPagePacks } from "./fixtures/page-text-packs.js";
 
@@ -415,8 +414,9 @@ test("Cognia P2: switching domain, source, or clearing filters immediately clear
   };
   g.molisWorkRequest = async (url: string) => api(url);
 
-  const factory = Function(`return (${COGNIA_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
+  const { default: factory } = await import("../plugins/native/cognia/dist/client.mjs");
   factory({
+    root,
     scope: { alive: true, signal: new AbortController().signal, own() {}, assertCurrent() {} },
     pluginRoute: (tail: string) => `/api/plugins/cognia${tail}`,
     route: (tail: string) => tail,
@@ -591,8 +591,9 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
   });
 
   const flush = async () => { for (let i = 0; i < 10; i += 1) await new Promise(resolve => setImmediate(resolve)); };
-  const factory = Function(`return (${WORKFLOWS_CLIENT_FACTORY_SCRIPT})`)() as (host: unknown) => void;
+  const { default: factory } = await import("../plugins/native/workflows/dist/client.mjs");
   factory({
+    root,
     route: (tail: string) => `/api/plugins/workflows${tail}`,
     pluginRoute: (tail: string) => `/api/plugins/workflows${tail}`,
     pluginId: "workflows-uuid",
@@ -678,7 +679,7 @@ test("Workflows P0-10: undoStep coalescer survives leader abort when a surviving
     ...ownWorkflowsStores(run => run(store)),
     fixedVersions: {} as never,
     content: () => ({} as never),
-    textModel: () => ({ available: false, code: "actions.connection_required", reason: "none" }),
+    textModel: () => noWorkflowModel,
     actions: (caller) => ({
       discover: async () => [{
         capability_id: undoRef.capability_id,
@@ -766,7 +767,7 @@ test("Workflows P1-03: undoStep activeUndoCaller fails over to surviving peer on
     ...ownWorkflowsStores(run => run(store)),
     fixedVersions: {} as never,
     content: () => ({} as never),
-    textModel: () => ({ available: false, code: "actions.connection_required", reason: "none" }),
+    textModel: () => noWorkflowModel,
     actions: () => ({
       discover: async () => [{
         capability_id: undoRef.capability_id,

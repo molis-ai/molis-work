@@ -56,12 +56,12 @@ function fieldEvidence(key: string, next: string, row: {value?: unknown; typed_f
   }
   return Object.keys(kept).length ? JSON.stringify(kept) : null;
 }
-const invalid = () => new ActionError('actions.input_invalid', '草稿无效');
+const invalid = () => new ActionError('actions.input_invalid', 'Invalid team page draft', { text_key: 'common.error.invalid' });
 const permitted = (value: unknown): value is string | null => value === null || typeof value === 'string' && Buffer.byteLength(value) <= limit;
 
 export function teamPageDraft(home: string, owner: Owner, body: Record<string, unknown>) {
   if (owner.actor_id !== LOCAL_PERSON_ACTOR_ID || readStorageSpace(home)?.kind !== 'team')
-    throw new ActionError('actions.forbidden', '需要当前团队页面');
+    throw new ActionError('actions.forbidden', 'Current team page required', { text_key: 'common.error.forbidden' });
   if (typeof body.key !== 'string' || !body.key || body.key.length > 256
       || ('value' in body && !permitted(body.value))) throw invalid();
   if (body.room === true) {

@@ -13,8 +13,8 @@ function porcelain(...records: string[]): string {
   return records.join(NUL) + NUL;
 }
 
-function refusedWith(code: string) {
-  return (error: unknown) => error instanceof ActionError && error.code === code && error.kind === "invalid";
+function refusedWith(code: string, key: string) {
+  return (error: unknown) => error instanceof ActionError && error.code === code && error.kind === "invalid" && error.text_key === key;
 }
 
 test("重命名是两条记录，读错就会把后面所有条目都错开", () => {
@@ -63,15 +63,15 @@ test("分支行读出 HEAD 与领先/落后", () => {
 });
 
 test("越界或含控制字符的路径被拒，而不是照单全收", () => {
-  assert.throws(() => parsePorcelainStatus({ stdout: porcelain("## main", "M  ../outside.ts") }), refusedWith("git.path_unsafe"));
+  assert.throws(() => parsePorcelainStatus({ stdout: porcelain("## main", "M  ../outside.ts") }), refusedWith("git.path_unsafe", "common.error.invalid"));
   assert.throws(
     () => parsePorcelainStatus({ stdout: porcelain("## main", `M  a${String.fromCharCode(7)}b.ts`) }),
-    refusedWith("git.path_unsafe"),
+    refusedWith("git.path_unsafe", "git.error.path-control-character"),
   );
 });
 
 test("重命名缺了原路径时报错，而不是安静地少一条", () => {
-  assert.throws(() => parsePorcelainStatus({ stdout: "## main" + NUL + "R  new.ts" + NUL }), refusedWith("git.status_unreadable"));
+  assert.throws(() => parsePorcelainStatus({ stdout: "## main" + NUL + "R  new.ts" + NUL }), refusedWith("git.status_unreadable", "common.error.invalid"));
 });
 
 test("只读到一半的状态照实标出来", () => {

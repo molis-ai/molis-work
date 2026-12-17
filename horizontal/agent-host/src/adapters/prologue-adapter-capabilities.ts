@@ -59,7 +59,7 @@ export function prologueDescriptor(options: PrologueAdapterOptions): AgentRuntim
 /** A round's children, read only after the round itself is read (and so held to its session). */
 export function guardedSubagents(subagents: NonNullable<PrologueRuntimePort["subagents"]>, read: (run: AgentRunRef) => Promise<unknown>, store: PrologueRunStore): AgentSubagentsCapability {
   const hold = async <T>(sessionId: string, work: () => Promise<T>) => {
-    if (store.startingSessions.has(sessionId)) throw agentErrors.session_busy("子任务正在准备执行，请核对原请求");
+    if (store.startingSessions.has(sessionId)) throw agentErrors.session_busy("The subtask session is starting", { key: "workbench.agent-host.error.subtask-starting" });
     return store.withSessionHeld(sessionId, work);
   };
   return {
@@ -89,12 +89,12 @@ export function guardedRecovery(store: PrologueRunStore, runtime: PrologueRuntim
       // One of this session's rounds, or a subtask's interrupted round that this session's recovery lists as its own.
       if (!held.runs.some(run => run.run_id === runId)
         && !(await recovery.inspect(session)).runs.some(run => run.run_id === runId && run.subagent)) {
-        throw agentErrors.run_unknown("这轮执行不属于当前会话");
+        throw agentErrors.run_unknown("Run does not belong to this session", { key: "workbench.agent-host.error.round-wrong-session" });
       }
       const latest = held.runs.at(-1);
       const phase = latest && store.requireRun(latest.run_id).view.phase;
       if (store.startingSessions.has(session.session_id) || runtime.checkpoints?.busy?.(session)
-        || phase && !isTerminalOrReconcilingAgentPhase(phase)) throw agentErrors.session_busy("会话仍在执行或回退，不能关闭中断轮次");
+        || phase && !isTerminalOrReconcilingAgentPhase(phase)) throw agentErrors.session_busy("Cannot close an interrupted run while the session is busy", { key: "workbench.agent-host.error.round-still-busy" });
       return store.withSessionHeld(session.session_id, async () => {
         const report = await recovery.close(session, runId, expectedVersion);
         await store.reloadSession(session.session_id);
@@ -112,7 +112,7 @@ export function guardedCheckpoints(store: PrologueRunStore, checkpoints: AgentCh
     prepareRewind: async (session, checkpointId) => {
       const held = await store.loadSession(session.session_id);
       if (held.recovery || store.startingSessions.has(session.session_id) || checkpoints.busy?.(session)
-        || !store.latestEnded(held)) throw agentErrors.session_busy("会话仍有执行、回退或待核对结果，不能回退文件");
+        || !store.latestEnded(held)) throw agentErrors.session_busy("Rewind blocked by an active or unreconciled operation", { key: "workbench.agent-host.error.rewind-busy" });
       return store.withSessionHeld(session.session_id, () => checkpoints.prepareRewind(session, checkpointId));
     },
   };

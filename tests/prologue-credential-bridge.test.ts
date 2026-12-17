@@ -80,21 +80,23 @@ test("交接完成后，递过去的字节被清零", async () => {
     "buffer 用完要抹掉——JS 里字符串抹不掉，能抹的这份就该抹");
 });
 
-test("没配凭据解析时，报的是「两边密钥库分开」而不是一个含糊的失败", async () => {
+test("没有配置凭据解析时，按服务不可用拒绝", async () => {
   const { host } = hostDouble();
   const bridge = new PrologueCredentialBridge({ host, resolve: undefined });
   await assert.rejects(
     () => bridge.prologueRefFor("model-provider:minimax"),
-    (error: unknown) => error instanceof Error && /两边的密钥库是分开的/.test(error.message),
+    { code: "agent.model_credential_unavailable", kind: "unavailable", text_key: "common.error.unavailable" },
   );
 });
 
 /** The person is told to reconnect; which internal reference it was stays in the cause, out of the words and `details` they receive (C-02). */
 function refusedWithout(reference: string) {
   return (error: unknown) => {
-    const failure = error as { code?: unknown; message: string; details?: unknown; cause?: { message?: string } };
+    const failure = error as { code?: unknown; message: string; text_key?: string; text_args?: unknown; details?: unknown; cause?: { message?: string } };
     assert.equal(failure.code, "agent.model_credential_unavailable");
-    assert.equal(failure.message, "凭据不可用，请重新连接");
+    assert.equal(failure.text_key, "workbench.agent-host.error.credential-missing");
+    assert.equal(failure.text_args, undefined);
+    assert.equal(failure.message.includes(reference), false);
     assert.equal(failure.details, undefined);
     assert.ok(failure.cause?.message?.includes(reference), "the local cause still says which reference");
     return true;

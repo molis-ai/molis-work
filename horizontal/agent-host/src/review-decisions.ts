@@ -31,7 +31,7 @@ export type ReviewDecisionSave =
 /** Only frozen execution facts belong here. Callers project out labels, clocks and mutable SDK state. */
 export function reviewProposalVersion(proposal: unknown): string {
   const canonical = canonicalJsonText(proposal);
-  if (canonical === undefined) throw agentErrors.review_unreadable("原执行提案不可读取，不能生成审查版本");
+  if (canonical === undefined) throw agentErrors.review_unreadable("Cannot read the proposal to compute its version", { key: "common.error.unavailable" });
   return createHash("sha256").update(canonical).digest("hex");
 }
 
@@ -90,14 +90,14 @@ export class ReviewDecisionStore {
     if (value === undefined) return undefined;
     if (!object(value) || value.schema !== REVIEW_DECISION_SCHEMA_VERSION || !text(value.submission_id) || !text(value.write_id) || !decision(value.record)
       || reviewDecisionKey(value.record.reference) !== key || !isDeepStrictEqual(value.record.reference.owner, owner.owner)
-      || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("批准决定记录不可读，不能当作尚未决定");
+      || value.record.reference.id !== owner.id || !presentation(value.request, value.record)) throw agentErrors.review_unreadable("Stored review decision is unreadable", { key: "workbench.agent-review.error.decision-unreadable" });
     return { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: value.submission_id, write_id: value.write_id, record: structuredClone(value.record), request: structuredClone(value.request) };
   }
 
   async read(owner: Pick<ReviewReference, "owner" | "id"> & Partial<Pick<ReviewReference, "version">>, submissionId?: string): Promise<StoredReviewDecision | undefined> {
     const saved = await this.#read(reviewDecisionKey(owner), owner);
     if (submissionId !== undefined && saved?.submission_id !== submissionId) return undefined;
-    if (saved && owner.version !== undefined && saved.record.reference.version !== owner.version) throw agentErrors.review_version_changed("已保存的决定与原执行提案版本不符，需核对原记录");
+    if (saved && owner.version !== undefined && saved.record.reference.version !== owner.version) throw agentErrors.review_version_changed("Stored decision does not match the proposal version", { key: "workbench.agent-review.error.decision-mismatch" });
     return saved && { record: saved.record, request: saved.request };
   }
 
@@ -112,7 +112,7 @@ export class ReviewDecisionStore {
     const writeId = randomUUID(), results: ReviewDecisionSave[] = [];
     let pending = entries.flatMap(({ record, request, control }, index) => {
       if (!decision(record) || !presentation(request, record)) {
-        results[index] = { state: "not-saved", error: agentErrors.review_unreadable("批准决定缺少可信归属或来源") };
+        results[index] = { state: "not-saved", error: agentErrors.review_unreadable("Review decision lacks a trusted owner or source", { key: "common.error.unavailable" }) };
         return [];
       }
       const value: SavedDecision = { schema: REVIEW_DECISION_SCHEMA_VERSION, submission_id: submissionId ?? writeId, write_id: writeId,
@@ -141,7 +141,7 @@ export class ReviewDecisionStore {
       try {
         if (pending.length === 1) await this.storage.create(pending[0]!.id, pending[0]!.value, control);
         else if (this.storage.createMany) await this.storage.createMany(pending.map(({ id, value }) => ({ id, value })), control);
-        else throw agentErrors.capability_unavailable("Decision storage cannot commit multiple records atomically");
+        else throw agentErrors.capability_unavailable("Decision storage cannot commit multiple records atomically", { key: "common.error.invalid" });
         for (const { index, value } of pending) results[index] = { state: "committed", record: value.record, request: value.request };
         break;
       } catch (error) {

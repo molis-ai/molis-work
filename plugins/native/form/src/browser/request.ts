@@ -9,11 +9,10 @@ export function formRequest(host: FormClientHost): FormRequest {
   const request = pluginRequest(host, {
     project: { id: () => host.projectId(), missing: () => uiText.text("form.error.no-project"), includeInRequest: true },
     fallback: () => uiText.text("form.error.request"),
-    codes: { "form.conflict": () => uiText.text("form.error.conflict") },
   });
-  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal) => {
+  return async <T>(method: "GET" | "POST", path: string, body?: Record<string, unknown>, signal?: AbortSignal, key?: string) => {
     try {
-      return await request<T>(method, "/forms" + path, body, signal);
+      return await request<T>(method, "/forms" + path, body, signal, key);
     } catch (error) {
       const failure = error as UiRequestFailure & FormFailure;
       const answer = failure?.body;

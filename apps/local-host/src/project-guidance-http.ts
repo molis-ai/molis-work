@@ -31,7 +31,7 @@ export async function handleProjectGuidanceHttp(request: IncomingMessage, respon
       try {
         guidanceId = decodeURIComponent(rest.slice(1));
       } catch {
-        throw new ActionError("actions.input_invalid", "项目说明编号格式无效");
+        throw new ActionError("actions.input_invalid", "Malformed project guidance id", { text_key: "common.error.invalid" });
       }
     }
     if (rest && (!guidanceId || guidanceId.includes("/"))) return null;
@@ -39,7 +39,7 @@ export async function handleProjectGuidanceHttp(request: IncomingMessage, respon
     const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS,
       { user_action: () => entryUserAction("web", reference.project_id, webEntryMessage(request)) });
     if (method === "GET") return rest ? null : { status: 200, body: await actions.invoke(a.read, {}) };
-    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人修改项目长期说明");
+    if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Plugin pages cannot edit project guidance", { text_key: "workbench.project.error.guidance-owner" });
     if (proposal) {
       const decided = await actions.invoke(a.decide, { proposal_id: guidanceId, decision: String(body.decision ?? "") as DecideProjectGuidanceProposalInput["decision"] });
       return { status: 200, body: { ...decided, ...await afterWrite(actions) } };

@@ -76,7 +76,7 @@ export function createSurfaceCorrections(database: SurfaceCorrectionsDatabase, c
       };
     },
     async correct(input: SurfaceCorrectionInput, control: CorrectionControl, now: () => string): Promise<SurfaceCorrectionResult> {
-      if (!directHuman) throw new ActionError("actions.forbidden", "Only the person may change their surface corrections");
+      if (!directHuman) throw new ActionError("actions.forbidden", "Only the person may change their surface corrections", { text_key: "common.error.forbidden" });
       const key = slotKey(input.slot);
       await control.beforeEffect();
       requireSynchronous(control.current());

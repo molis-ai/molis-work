@@ -1,4 +1,7 @@
-import { compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { excerpt, noteName } from "./note-name.js";
+import { bindDirectoryListHandler, compareCodeUnits, pageCaller, pageCursor, subjectContextPage } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, bindActionHandler, defineSearchEntriesAction, defineSubjectContextAction, searchRevisionOf, searchText, type ActionHandlerBinding, type SearchEntry } from "@molis-ai/molis-work-contracts/platform/actions";
 import { JELLY_PLUGIN_ID, type JellyItem, type JellyNote, type JellySeries } from "./contract.js";
 import type { JellyStore } from "./store.js";
@@ -15,6 +18,7 @@ const itemReader = defineSubjectContextAction("jelly.item.subject.read", JELLY_I
 const noteReader = defineSubjectContextAction("jelly.note.subject.read", JELLY_NOTE_SUBJECT_KIND, "Jelly note", ["jelly:read"]);
 const searchEntries = defineSearchEntriesAction("jelly.search.entries", kinds, "Jelly calendar entries and notes", ["jelly:read"]);
 export const jellySearchActions = {
+  directoryList: defineDirectoryListAction("jelly.directory.list", ["jelly:read"]),
   entries: { ...searchEntries, action: { ...searchEntries.action, search_source: { kinds, refresh: { revalidate_on_visible: true } } } },
   item: { ...itemReader, action: { ...itemReader.action, execution: { cost: "none" as const } } },
   note: { ...noteReader, action: { ...noteReader.action, execution: { cost: "none" as const } } },
@@ -28,16 +32,20 @@ const open = (id: string) => ({ surface: JELLY_PLUGIN_ID, id });
 export function createJellySearchHandlers(withStore: <T>(run: (store: JellyStore) => T) => T): ActionHandlerBinding[] {
   const missing = (kind: "item" | "note") => {
     const key = kind === "item" ? "jelly.error.item-deleted" : "jelly.error.note-deleted";
-    return jellyErrors.not_found(key, undefined, { key });
+    return jellyErrors.not_found(`Jelly ${kind} not found`, { key });
   };
   return [
+    bindDirectoryListHandler(jellySearchActions.directoryList, () => withStore(store => [{
+      title_text: { key: "jelly.tab.notes" },
+      rows: store.notes().map(note => ({ id: note.id, title: noteName({ title: note.title, excerpt: excerpt(note.body) }) || t.text("jelly.note.untitled") })),
+    }])),
     bindActionHandler(jellySearchActions.entries, (input, caller) => withStore(store => {
       const keys = store.searchKeys().map(row => {
         const subject = { kind: row.kind === "note" ? JELLY_NOTE_SUBJECT_KIND : JELLY_ITEM_SUBJECT_KIND, id: row.id };
         return { ...row, subject, key: subject.kind + "\u0000" + row.id };
       }).sort((a, b) => compareCodeUnits(a.key, b.key));
       // A series and a one-off share the same searchable kind (and the same open-by-id reader).
-      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "Duplicate search entry identity");
+      if (keys.some((row, i) => row.key === keys[i - 1]?.key)) throw new ActionError("search.entry_duplicate", "Duplicate search entry identity", { text_key: "common.error.invalid" });
       const collection_revision = searchRevisionOf(keys.map(row => [row.key, row.revision, row.updated_at].join("\u0000")));
       // The same position as the SDK's search pages: only this reader can continue it.
       const cursor = pageCursor(["text"], pageCaller(caller), ["search"]);

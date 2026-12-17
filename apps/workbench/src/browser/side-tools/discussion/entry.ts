@@ -1,4 +1,4 @@
-import { createState, errorText, projectId } from "./model.js";
+import { createState, projectId } from "./model.js";
 import { createDrafts } from "./drafts.js";
 import { createView, type DiscussionObjects } from "./view.js";
 import { createRoom } from "./room.js";
@@ -15,7 +15,6 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
   const drafts = createDrafts(state);
   const view = createView(state, drafts, {
     refreshRoom: () => room.refreshRoom(),
-    reloadAfterSend: () => room.reloadAfterSend(),
     selectTarget: (id) => room.selectTarget(id),
   }, discussionObjects);
   const room = createRoom(state, drafts, view, () => sender.clearSubmissions());
@@ -49,7 +48,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
         if (await ensureReady()) await refreshMessages();
         else paintAll();
       } catch (error) {
-        setError(errorText(error));
+        setError({ cause: error }, room.retryRead);
         paintAll();
       }
     },
@@ -60,7 +59,7 @@ function createDiscussion(discussionObjects?: DiscussionObjects) {
         if (await ensureReady()) await refreshMessages();
         else paintAll();
       } catch (error) {
-        setError(errorText(error));
+        setError({ cause: error }, room.retryRead);
         paintAll();
       }
     },

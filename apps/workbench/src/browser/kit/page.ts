@@ -1,3 +1,4 @@
+import { stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { KitEntry } from "@molis-ai/molis-work-contracts/platform/kit-report";
 import type { KitCatalog } from "@molis-ai/molis-work-contracts/services/kit";
 import { renderAlert, renderEmpty, renderSkeleton, type AttrValue } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -27,7 +28,15 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
 
   const say = (text: string, tone: "success" | "danger" = "success", next?: { label: string; attrs: Record<string, AttrValue> }) => notify(notice, text, tone, next);
 
-  const writing = skillWriting({ root, project, view, kit: () => kit, load: () => load(), draw: focus => draw(focus), say,
+  const fail = (cause: unknown, title?: string, retry?: () => void) => {
+    const fallback = readText("workbench.kit.host-did-not-respond");
+    notice.hidden = false;
+    notice.innerHTML = renderAlert({ title: title ?? fallback, body: title ? fallback : undefined, tone: "danger", role: "alert" });
+    molisWorkRequest.show(notice.querySelector(title ? "p" : "strong")!, cause, fallback, { retry });
+    if (retry) notice.scrollIntoView({ block: "nearest" });
+  };
+
+  const writing = skillWriting({ root, project, view, fail, kit: () => kit, load: () => load(), draw: focus => draw(focus), say,
     show(entry) { view.query = ""; search.value = ""; view.kind = "all"; kindSelect.value = "all"; view.group = "all"; groupSelect.value = "all"; open(entry.pack, entry.key); } });
   page?.retain({
     dispose() {
@@ -56,12 +65,15 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     if (mine === turn) draw();
   }
 
+  function reload() { kit = undefined; failure = undefined; draw(); return load(); }
+
   // ---------- drawing ----------
   function draw(focus?: "detail" | "list" | "from" | "import" | WritingFocus): void {
     if (disposed) return;
     if (failure) {
-      body.innerHTML = renderEmpty({ icon: "alert", title: readText("workbench.kit.read-failed"), body: (failure as Error)?.message || readText("workbench.kit.host-did-not-respond"), className: "mw-empty--error",
-        action: `<div class="kit-chips">${button(readText("common.control.retry"), { icon: "refresh", attrs: act("retry") })}</div>` });
+      body.innerHTML = renderEmpty({ icon: "alert", title: readText("workbench.kit.read-failed"), body: readText("workbench.kit.host-did-not-respond"), className: "mw-empty--error",
+        action: stepOf(failure) ? undefined : `<div class="kit-chips">${button(readText("common.control.retry"), { icon: "refresh", attrs: act("retry") })}</div>` });
+      molisWorkRequest.show(body.querySelector(".mw-empty p")!, failure, readText("workbench.kit.host-did-not-respond"), { retry: reload });
       return;
     }
     if (!kit) {
@@ -124,7 +136,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     if (name === "clear-q") { view.query = ""; search.value = ""; search.focus(); return draw(); }
     if (name === "clear-k") { view.kind = "all"; kindSelect.value = "all"; return draw(); }
     if (name === "clear-g") { view.group = "all"; groupSelect.value = "all"; return draw(); }
-    if (name === "retry") { kit = undefined; failure = undefined; draw(); return load(); }
+    if (name === "retry") return reload();
     if (name === "import") return $<HTMLInputElement>("file").click();
     if (name === "import-local") { const panel = $("local-import"); return skillUi()?.importPanel(panel, project, load); }
     if (name === "install") { location.href = `${pluginsHref}#plugin-trust-install-title`; return; }
@@ -159,7 +171,7 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
     const origin = (event.target as Element).closest<HTMLElement>("[data-kit-act]");
     if (!origin || !root.contains(origin) || (origin as HTMLButtonElement).disabled) return;
     const name = origin.dataset.kitAct!;
-    const go = () => { run(name, origin.dataset.kitV, origin).catch(cause => say((cause as Error)?.message || String(cause), "danger")); };
+    const go = () => { run(name, origin.dataset.kitV, origin).catch(cause => fail(cause)); };
     writing.leaving(name);
     notice.hidden = true;
     go();
@@ -167,13 +179,13 @@ export function mountKit(root: HTMLElement, page?: KitSettingsPage): void {
   search.addEventListener("input", () => { view.query = search.value; draw(); });
   kindSelect.addEventListener("change", () => { view.kind = kindSelect.value as View["kind"]; view.item = undefined; draw(); });
   groupSelect.addEventListener("change", () => { view.group = groupSelect.value as View["group"]; draw(); });
-  listenForImports(root, project, view, () => !disposed, focus => draw(focus), say);
+  listenForImports(root, project, view, () => !disposed, focus => draw(focus), fail);
   draw();
   void load();
 }
 
 /** A file chosen to import is read into the import panel; a picked part of it is kept for applying. */
-function listenForImports(root: HTMLElement, project: string, view: View, active: () => boolean, draw: (focus?: "import") => void, say: (text: string, tone: "danger") => void): void {
+function listenForImports(root: HTMLElement, project: string, view: View, active: () => boolean, draw: (focus?: "import") => void, fail: (cause: unknown) => void): void {
   let importSeq = 0;
   root.addEventListener("change", event => {
     const target = event.target as HTMLInputElement;
@@ -186,7 +198,7 @@ function listenForImports(root: HTMLElement, project: string, view: View, active
       target.value = "";
       void readKitFile(project, chosen).then(
         importing => { if (seq !== importSeq || !active()) return; view.importing = importing; draw("import"); },
-        cause => { if (seq === importSeq && active()) say((cause as Error)?.message || String(cause), "danger"); },
+        cause => { if (seq === importSeq && active()) fail(cause); },
       );
     }
   });

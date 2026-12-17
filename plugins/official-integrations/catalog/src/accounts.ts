@@ -86,7 +86,7 @@ export function catalogAccounts(service: PluginConnectionServiceDeclaration): Re
     const exchange = service.card?.credential?.exchange;
     if (exchange && !exchange.as_query) {
       const response = await accountFetch(control)(exchange.url);
-      if (!response.ok) return { ok: false as const, failure: "provider", http_status: response.status, message: "无法读取账号" };
+      if (!response.ok) return { ok: false as const, failure: "provider", http_status: response.status, message: "Account identity request failed" };
       return { ok: true as const, login: (await response.json() as { login: string }).login };
     }
     return catalogWhoami({ connectorId: id, token: "host-account", authExtras: await authExtras(id, control), fetchImpl: accountFetch(control) });

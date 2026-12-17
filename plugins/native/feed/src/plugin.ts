@@ -74,11 +74,11 @@ export function createFeedPlugin(): PluginDefinition {
     // so a pull the person has not allowed (or turned off) is refused on its own and the rest of Feed runs.
     const projectId = context.project_id, services = context.services;
     const database = services?.database, attention = services?.attention, contextLedger = services?.contextLedger, artifacts = services?.artifacts;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed 只属于一个项目");
-    if (!database || !attention || !contextLedger || !artifacts) throw new ActionError("actions.unredeemed", "Feed 需要分区库、注意力、Context Ledger 与成果库服务");
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Feed runs only inside a project", { text_key: "common.error.forbidden" });
+    if (!database || !attention || !contextLedger || !artifacts) throw new ActionError("actions.unredeemed", "Feed requires the partition database, attention, context ledger and artifacts", { text_key: "common.error.unavailable" });
     // The capture scene's judgments, Home's and the Inbox's: the platform's scene client, judgment ledger and action directory.
     const scenes = services?.scenes, judgments = services?.judgments, directory = services?.actions?.directory;
-    if (!scenes || !judgments || !directory) throw new ActionError("actions.unredeemed", "Feed 需要场景、判断账与动作目录服务");
+    if (!scenes || !judgments || !directory) throw new ActionError("actions.unredeemed", "Feed requires scenes, judgments and the action directory", { text_key: "common.error.unavailable" });
     const judgmentServices = { scenes, judgments, directory };
     const ports = createFeedRuntimePorts({ projectId, database, attention, contextLedger, artifacts });
     const evidenceBodies = services?.sourcePull?.evidence;
@@ -93,7 +93,7 @@ export function createFeedPlugin(): PluginDefinition {
     };
     // The triggers read the application they are part of, once it exists: they run only when a call judges, long after this assembly.
     let assembled: FeedApplication | undefined;
-    const application = (): FeedApplication => assembled ?? ((): never => { throw new ActionError("actions.execution_failed", "Feed 还没有装配完"); })();
+    const application = (): FeedApplication => assembled ?? ((): never => { throw new ActionError("actions.execution_failed", "Feed assembly is incomplete", { text_key: "common.error.internal" }); })();
     const staging = createRuntimeItemStaging(application, projectId);
     const feed = assembleFeedApplication({ sql: ports.sql, ledger: ports.ledger, attention: ports.attention, deferCapture: ports.deferCapture, appendEvent: ports.appendEvent,
       subscribeInboxCreated: ports.subscribeInboxCreated, outRules: new FeedOutRuleStore(ports.sql),
@@ -105,21 +105,21 @@ export function createFeedPlugin(): PluginDefinition {
     const syncDue = () => syncFeedDue(services?.due, feed, projectId);
     const commitSource = <T>(caller: ActionExecutionContext, operation: () => T) => writer.commit(caller, operation, syncDue);
     const sceneRuntime = createRuntimeSceneRuntime({ projectId, services: judgmentServices, feed, hydrate, staging, commit: (caller, body) => writer.commit(caller, body) });
-    const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `${what}还没有接到平台服务`); };
+    const later = (what: string) => (): never => { throw new ActionError("actions.dependency_missing", `Feed lacks the ${what} service`, { text_key: "common.error.unavailable" }); };
     const sourcePull = services?.sourcePull;
-    const vocabulary = sourcePull?.vocabulary, noVocabulary = later("来源展示");
+    const vocabulary = sourcePull?.vocabulary, noVocabulary = later("source presentation");
     // An account source is read with the account the person bound to it: both services come with the two optional permissions (`connections:use`, `sources:pull_connector`).
     const connections = services?.connections, connector = sourcePull?.connector, signals = new SignalsModule(ports.sql);
     const sourceCategories = async () => new Map((await connector?.catalog() ?? []).map(entry => [entry.service_id, entry.category] as const));
     // The platform's evidence ledger, with this partition and installation stamped by the Host: no body is written before it has been told.
     const evidence = services?.evidence;
     const holdBodies = async (sourceId: string, contentRefs: readonly string[]): Promise<void> => {
-      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能登记正文");
+      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed needs evidence:collect to hold bodies", { text_key: "common.error.unavailable" });
       const bodies = contentRefs.filter(isFeedBodyRef);
       if (bodies.length > 0) await evidence.hold(sourceId, bodies);
     };
     const evidenceOrRefuse = () => {
-      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed 需要 evidence:collect 才能释放正文");
+      if (!evidence) throw new ActionError("actions.dependency_missing", "Feed needs evidence:collect to release bodies", { text_key: "common.error.unavailable" });
       return evidence;
     };
     const giveBack = (outcome: { bodies_deleted: number; bodies_kept: number }): FeedContentRelease => ({ bodies_deleted: outcome.bodies_deleted, bodies_kept: outcome.bodies_kept, complete: true });
@@ -149,7 +149,7 @@ export function createFeedPlugin(): PluginDefinition {
           : releaseHistoryPages(feed, input.source_id, releasePorts);
       } }, projectId);
     const connectorSync = (caller: ActionExecutionContext) => {
-      if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Feed 没有使用账号来源的权限");
+      if (!connections || !connector) throw new ActionError("actions.dependency_missing", "Account source services are unavailable to Feed", { text_key: "feed.error.account-source-permission" });
       return createRuntimeConnectorSync({ feed, projectId, sql: ports.sql, signals: signals.commands, services: { connections, connector }, commit: operation => commitSource(caller, operation),
         acquireSync: lease, appendEvent });
     };
@@ -158,7 +158,7 @@ export function createFeedPlugin(): PluginDefinition {
     // The Goal is read as the caller before its linked material is, so the material of a Goal the caller cannot read is not given.
     const linkedContext = async (input: LinkedContextInput, caller: ActionExecutionContext) => {
       const actions = services?.actions;
-      if (!actions) throw new ActionError("actions.connection_required", "尚未接通 Goal 服务");
+      if (!actions) throw new ActionError("actions.connection_required", "Goal context requires the action service", { text_key: "feed.error.goals-unavailable" });
       await actions.invokeQuery(GOAL_CONTRACT, { goal_id: input.goal_id });
       await caller.beforeEffect();
       return readLinkedFeedContext(feed, projectId, input, hydrate);
@@ -184,7 +184,7 @@ export function createFeedPlugin(): PluginDefinition {
     const bindings: ActionHandlerBinding[] = [
       ...createFeedPresentationHandlers(projectId, presentationRecords, new SourcesModule(ports.sql).query),
       ...createFeedContentHandlers(feed, projectId, hydrate, subjects ? async (subject, caller) => (await resolveActionSubject(subjects, caller, subject)).context : undefined, sourceCategories),
-      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("连接状态"), linkedContext,
+      ...createFeedRunsHandlers(projectId, { feed: () => feed }), ...createFeedQueryHandlers(feed, projectId, { hydrate, authStatus: connector ? () => runtimeConnectorStatus(connector) : later("connection status"), linkedContext,
         stage: { sourceCatalog: connector ? () => feedSourceCatalog(connector) : noVocabulary, recommendations: sceneRuntime.selection.recommendations,
           sourcePresentations: async (sources, catalog) => Object.fromEntries(await Promise.all(sources.flatMap(source => {
             const id = feedSourcePresentationId(source, catalog);
@@ -244,7 +244,7 @@ export function createFeedPlugin(): PluginDefinition {
     // The page's requests only adapt HTTP to Feed's own actions, called as the person who made the request (their authority, not Feed's).
     const person = services?.actions;
     const routes = (feedManifest.routes ?? []).map(({ route_id }) => ({ route_id, async handle(request: PluginRouteRequest) {
-      if (!person) throw new ActionError("actions.unredeemed", "Feed 需要动作服务才能答页面的请求");
+      if (!person) throw new ActionError("actions.unredeemed", "Feed page requests require the action service", { text_key: "common.error.unavailable" });
       // The source catalog is not answered here: the vocabulary is read only inside Feed's own action or job (S-97); the page has the shell's.
       const handlers = createFeedRouteHandlers({ actions: { invoke: (definition, input) => person.invoke(definition, input, request.execution) } });
       return handlers[route_id]!({ params: request.params, request: { method: request.method, pathname: request.pathname,

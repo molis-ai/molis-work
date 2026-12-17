@@ -36,7 +36,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
   return {
     discoverOne: async () => undefined, discover: async () => [],
     invoke: (async (definition: { capability_id: string }, input: { session_key?: string; session_keys?: string[]; limit?: number; cursor?: string; from?: { before: string } }) => {
-      if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", { next_step: "open_project_ai_read" });
+      if (options.off) throw sessionsErrors.project_ai_read_off("当前项目的外部会话 AI 读取许可处于关闭状态", undefined, { next_step: "open_project_ai_read" });
       if (definition.capability_id === sessionsActions.historyAuthorize.capability_id) {
         assert.ok(input.session_keys && input.session_keys.length <= EXTERNAL_SESSION_LIST_MAX);
         return { scope_revision: options.scope?.(input.session_keys) ?? "permit-1", revision: options.authorize?.(input.session_keys) ?? "scope-1" };
@@ -47,7 +47,7 @@ function sessionsClient(sessions: readonly Session[], options: { off?: boolean; 
         return { sessions: sessions.slice(start, end).map(session => ({ session_key: session.key, tool: { entry_id: "claude-code", display_name: "Claude Code", surface: "cli", region: "global" }, seen_via: [],
           title: session.title, directory: "/work/app", last_activity_at: "2026-10-03T10:00:00.000Z", activity: "idle", forked_from: null, return_target: null,
           attribution: { state: "automatic", project: { project_id: "p", display_name: "App" }, evidence: { kind: "directory", path: "/work/app" } } })),
-          sources: [], unfiled_count: null, next_cursor: end < sessions.length ? String(end) : null, scope_revision: 1, trust: "untrusted" };
+          sources: [], unfiled_count: null, total: sessions.length, next_cursor: end < sessions.length ? String(end) : null, scope_revision: 1, trust: "untrusted" };
       }
       const session = sessions.find(one => one.key === input.session_key)!;
       if (options.stopAfter !== undefined && options.reads?.length === options.stopAfter) throw sessionsErrors.scope_changed("读取范围已经变化");
@@ -100,7 +100,7 @@ test("SRB-09 an interrupted session without available entries is accounted for",
   assert.ok(!("refused" in read));
   assert.equal(read.files.length, 1);
   assert.equal(read.files[0]!.path, "sessions/unread.md");
-  assert.match(read.files[0]!.reason!, /中断/);
+  assert.deepEqual(read.files[0]!.failure, { code: "actions.source_unavailable", text_key: "workbench.context-onboarding.error.session-interrupted" });
   assert.equal(read.files[0]!.bytes, undefined);
 });
 
@@ -307,12 +307,13 @@ test("SRB-09 with the project's AI read permit off, the sessions are not read, t
   const dir = await home(t), id = existingRound(dir);
   let modelCalls = 0;
   const refused = await readOnboardingSessions(sessionsClient([DB_SESSION], { off: true }));
-  assert.ok("refused" in refused && /许可没打开/.test(refused.refused), "the reader answers why, and reads nothing");
+  assert.ok("refused" in refused, "the reader answers why, and reads nothing");
+  assert.deepEqual(refused.refused, { code: "sessions.project_ai_read_off", text_key: "workbench.context-onboarding.error.session-permit" });
   startContextJourney(dir, id, { withCatalog: withMolisWorkProjectCatalog, sessions: async () => sessionsClient([DB_SESSION], { off: true }),
     model: async () => ({ completeText: async () => { modelCalls++; return onboardingProposal("x", "y", ["S1"]); } }) });
   const failed = await waitContextJourney(dir, id);
   assert.equal(failed.phase, "failed");
-  assert.match(failed.error!, /许可没打开.*只有你能打开它.*这一步不整理会话/);
+  assert.deepEqual(failed.failure, { code: "sessions.project_ai_read_off", text_key: "workbench.context-onboarding.error.session-permit" });
   assert.equal(failed.sources.find(source => source.kind === "sessions")?.references, undefined);
   assert.equal(modelCalls, 0, "nothing reached the model");
 });
@@ -364,7 +365,7 @@ test("B35-R2 revoking during a history page keeps the earlier page and allows a 
   const review = await waitContextJourney(dir, id);
   assert.equal(review.phase, "review", review.error ?? "");
   assert.equal(review.sources.find(source => source.kind === "sessions")?.references?.length, 1);
-  assert.match(review.sources.find(source => source.kind === "sessions")?.error ?? "", /已读材料仍在/);
+  assert.deepEqual(review.sources.find(source => source.kind === "sessions")?.failure, { code: "sessions.scope_changed", text_key: "workbench.context-onboarding.error.session-changed" });
   assert.match(prompts.join("\n"), /April launch/);
   assert.doesNotMatch(prompts.join("\n"), /Postgres|Login/);
   assert.deepEqual(review.summary?.references.map(ref => ref.session_key), [undefined]);
@@ -403,7 +404,7 @@ test("SRB-09 B35-R3 adopting the same session and summary again reuses the origi
     const id = existingRound(dir, project.project_id);
     startContextJourney(dir, id, { ...ports, sessions: async () => sessionsClient([session]) });
     assert.equal((await waitContextJourney(dir, id)).phase, "review");
-    await assert.rejects(adoptContextJourney(dir, id, { title: "App", blank: true }, ports), /只能采用整理结果/, "no blank start in an existing project");
+    await assert.rejects(adoptContextJourney(dir, id, { title: "App", blank: true }, ports), { code: "onboarding.context.invalid", text_key: "common.error.invalid" }, "no blank start in an existing project");
     const done = await adoptContextJourney(dir, id, { title: "App 的背景", body }, ports);
     assert.equal(done.phase, "complete", done.error ?? "");
     return { ref: done.summary!.references[0]!, summary_open: done.summary_open, artifacts: done.artifact_references };
@@ -559,8 +560,8 @@ test("M3: read all filed sessions through short pages, retaining the full user m
   assert.ok(!("refused" in revokedMidway));
   assert.deepEqual(revokedReads, ["sess-000", "sess-001"]);
   assert.deepEqual(revokedMidway.files.filter(file => file.bytes).map(file => file.path), revokedReads.map(key => `sessions/${key}.md`));
-  assert.equal(revokedMidway.files[2]?.reason, revokedMidway.notice);
-  assert.match(revokedMidway.notice ?? "", /外部会话的读取范围或许可已变化/);
+  assert.equal(revokedMidway.files[2]?.failure, revokedMidway.notice);
+  assert.deepEqual(revokedMidway.notice, { code: "sessions.scope_changed", text_key: "workbench.context-onboarding.error.session-changed" });
 });
 
 test("M3: AbortSignal stops immediately while listing sessions or reading histories", async () => {

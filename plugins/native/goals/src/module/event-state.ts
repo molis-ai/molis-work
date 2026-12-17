@@ -199,16 +199,16 @@ export class GoalEventState implements GoalEventStateApi {
       ...(input.source ? { source: input.source } : {}),
     });
     return mutateGoalEventState(this.writes, input, "record_goal_progress", hash, (goal, actorKind) => {
-      const summary = requiredText(input.summary, "goals.event_progress.summary_required", "进展摘要需要原文");
+      const summary = requiredText(input.summary, "goals.event_progress.summary_required", "Progress summary is empty", { key: "goals.error.event-progress.summary-required" });
       const maxCursor = this.facts.workEvents.maxGoalCursor(goal.goal_id);
       if (input.source && !parseGoalProgressSource(input.source)) {
-        throw goalErrors["goals.event_progress.invalid_source"]("成果必须引用一个明确的固定版本及其阅读入口");
+        throw goalErrors["goals.event_progress.invalid_source"]("Progress source lacks a fixed version or read target", { key: "goals.error.event-progress.invalid-source" });
       }
       if (input.based_on_cursor > maxCursor) {
-        throw goalErrors["goals.event_progress.future_cursor"]("不能引用尚未发生的事件游标");
+        throw goalErrors["goals.event_progress.future_cursor"]("Progress cursor is in the future", { key: "goals.error.event-progress.future-cursor" });
       }
       if (!this.facts.workEvents.hasGoalCursor(goal.goal_id, input.based_on_cursor)) {
-        throw goalErrors["goals.event_progress.cursor_not_on_goal"]("摘要游标必须是当前 Goal 的事件，不能用其他 Goal 的更新");
+        throw goalErrors["goals.event_progress.cursor_not_on_goal"]("Progress cursor belongs to another goal", { key: "goals.error.event-progress.cursor-not-on-goal" });
       }
       return {
         ...this.writeProgress(goal, input.actor_id, actorKind, {
@@ -261,7 +261,7 @@ export class GoalEventState implements GoalEventStateApi {
       body: input.body,
     });
     return mutateGoalEventState(this.writes, input, "record_goal_note", hash, (goal, actorKind) => {
-      const body = requiredText(input.body, "goals.event_note.body_required", "补充需要原文");
+      const body = requiredText(input.body, "goals.event_note.body_required", "Goal note is empty", { key: "goals.error.event-note.body-required" });
       // The heading is the whole note (decision 91); a list shortens it only in display.
       const event = this.insertSystem(goal, input.actor_id, actorKind, {
         operation: "observation_note",
@@ -279,7 +279,7 @@ export class GoalEventState implements GoalEventStateApi {
     const scope = normalizeScope(raw);
     for (const eventId of scope.event_ids) {
       if (!this.facts.workEvents.getWorkEvent(goal.goal_id, eventId)) {
-        throw goalErrors["goals.event_concern.cross_goal_reference"](`事件 ${eventId} 不属于当前 Goal`);
+        throw goalErrors["goals.event_concern.cross_goal_reference"]("Referenced event does not belong to goal", { key: "goals.error.event-concern.cross-goal-reference" });
       }
     }
     // A scope names the Goal's requirements as the platform lists them (the ones Goals hung and the ones the person added in the
@@ -287,12 +287,12 @@ export class GoalEventState implements GoalEventStateApi {
     const known = new Set(scope.requirement_ids.length ? this.host.requirementTerms(goal.goal_id, reading).map((item) => item.requirement_id) : []);
     for (const requirementId of scope.requirement_ids) {
       if (!known.has(requirementId)) {
-        throw goalErrors["goals.event_report.cross_goal_reference"](`要求 ${requirementId} 不属于当前 Goal`);
+        throw goalErrors["goals.event_report.cross_goal_reference"]("Requirement belongs to another goal", { key: "goals.error.event-config.cross-goal-requirement" });
       }
     }
     for (const concernId of scope.concern_ids) {
       if (!this.records.concerns.getConcern(goal.goal_id, concernId)) {
-        throw goalErrors["goals.event_concern.cross_goal_reference"](`Concern ${concernId} 不属于当前 Goal`);
+        throw goalErrors["goals.event_concern.cross_goal_reference"]("Concern belongs to another goal", { key: "goals.error.event-concern.cross-goal-reference" });
       }
     }
     return scope;

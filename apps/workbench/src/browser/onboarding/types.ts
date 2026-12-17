@@ -129,5 +129,6 @@ export interface Step {
   left?: string;
   right?: string;
   rightCls?: string;
+  modelFailure?: { error: unknown } | null;
 }
 export type Render = (focus?: string, part?: "right") => void;

@@ -31,7 +31,7 @@ export function installedStagePath(prefix: string, pluginId: string, installatio
 export function requestedStageInstallation(url: URL): SurfaceInstallationRef | undefined {
   const values = url.searchParams.getAll(STAGE_INSTALLATION);
   if (!values.length) return undefined;
-  const invalid = () => new ActionError("actions.input_invalid", "原舞台安装引用无效");
+  const invalid = () => new ActionError("actions.input_invalid", "Invalid stage installation reference", { text_key: "common.error.invalid" });
   if (values.length !== 1 || values[0]!.length > 1200 || url.searchParams.get(FRAME_PARAM) !== FRAME_VALUE) throw invalid();
   let value: unknown;
   try { value = JSON.parse(values[0]!); } catch { throw invalid(); }
@@ -46,7 +46,7 @@ const identityPart = (value: unknown): value is string => typeof value === "stri
 export function assertStageInstallation(scope: SurfaceInstallationRef["scope"], record: PluginInstanceRecord | null | undefined,
   expected?: SurfaceInstallationRef): asserts record is PluginInstanceRecord {
   if (!record || record.state !== "running" || (expected && (expected.scope !== scope || !sameInstalledRelease(expected, record)))) {
-    throw new ActionError("actions.provider_changed", "原舞台安装已变化，请重新打开");
+    throw new ActionError("actions.provider_changed", "Original plugin installation changed", { text_key: "workbench.installed.error.reopen" });
   }
 }
 

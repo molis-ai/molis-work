@@ -202,7 +202,9 @@ test("clearing a fixed preview retries its original references and never deletes
   const retried = await f.bound().clearScope(command);
   assert.deepEqual(retried.items.map(item => item.outcome), ["already-absent"]);
   assert.deepEqual((await f.bound().list(where.scope, where.owner)).map(item => item.memory_id), [later.memory_id]);
-  await assert.rejects(f.bound().clearScope({ ...command, operation_id: "replacement-clear" }), { code: "agent.capability_unavailable" });
+  await assert.rejects(f.bound().clearScope({ ...command, operation_id: "replacement-clear" }), {
+    code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.memory-clear-changed",
+  });
 });
 
 test("MEM-01 a secret anywhere in a write, or content too deep or too large, is refused before anything is stored, even when the App allows the write", async t => {

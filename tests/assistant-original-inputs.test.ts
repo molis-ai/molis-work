@@ -75,7 +75,7 @@ test("MEM-35: absent Host proof and page text still run without a personal origi
   assert.equal(actual.ref.input_id, id); assert.equal(actual.text, text); assert.ok(Date.parse(actual.occurred_at) >= now);
   await assert.rejects(current.service.send({ text, request_id: randomUUID() }, { original_input: {
     input_id: id, text, written_by: "person", occurred_at: new Date().toISOString(), install_id: ASSISTANT_INSTALL_ID,
-  } }), /原件与受理/);
+  } }), { code: "assistant.invalid", text_key: "common.error.invalid" });
 });
 
 test("one-round folder writes require approval, read-only refuses the change and a later send has no root", { timeout: 90_000 }, async t => {

@@ -72,7 +72,7 @@ export class PptStore {
 
   get(id: string): PptRecord {
     const row = this.rows("SELECT * FROM presentations WHERE id = ?", [id])[0];
-    if (!row) throw pptErrors.not_found("找不到这份演示稿");
+    if (!row) throw pptErrors.not_found("Presentation not found", { key: "ppt.error.not-found" });
     return fromRow(row, this.partition);
   }
 
@@ -152,7 +152,7 @@ export class PptStore {
         const written = { ...record, title: carried.title, description: carried.description, color_primary: carried.color_primary,
           color_background: carried.color_background, color_text: carried.color_text, slides_json: JSON.stringify(carried.slides) };
         if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
-        throw pptErrors.conflict("目标位置已经有这份演示稿，而且内容不同；没有覆盖它");
+        throw pptErrors.conflict("Destination presentation has different content", { key: "ppt.error.destination-conflict" });
       }
       this.write({ ...carried, id: targetId, project_id: this.partition }, true);
       return this.get(targetId);
@@ -164,7 +164,7 @@ export class PptStore {
     return this.atomically(() => {
       const row = this.db.get("SELECT version FROM presentations WHERE id = ?", [id]);
       if (!row) return false;
-      if (String(row.version) !== revision) throw pptErrors.conflict("演示稿刚被修改，请重新读取后再移动");
+      if (String(row.version) !== revision) throw pptErrors.conflict("Presentation changed during the move", { key: "ppt.error.move-changed" });
       const removed = this.db.run("DELETE FROM presentations WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
       if (removed) this.changed?.(id);
       return removed;
@@ -194,7 +194,7 @@ export class PptStore {
       if (!key) return create();
       const prior = this.db.get("SELECT target_id, version_uuid FROM presentation_copies WHERE request_id = ?", [key]);
       if (prior) {
-        if (prior.version_uuid !== versionUuid) throw pptErrors.conflict("这次另存请求已经用于其他版本");
+        if (prior.version_uuid !== versionUuid) throw pptErrors.conflict("Copy request already used for another presentation version", { key: "ppt.error.copy-conflict" });
         return this.get(String(prior.target_id));
       }
       const copy = create();
@@ -219,7 +219,7 @@ export class PptStore {
     const result = this.db.run("UPDATE presentations SET title = ?, description = ?, color_primary = ?, color_background = ?, color_text = ?, slides_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [record.title, record.description, record.color_primary, record.color_background,
         record.color_text, JSON.stringify(record.slides), record.updated_at, record.version, record.id, expectedVersion]);
-    if (result.changes !== 1) throw pptErrors.conflict("演示稿已改变，请重新读取后保存");
+    if (result.changes !== 1) throw pptErrors.conflict("Presentation changed before saving", { key: "ppt.error.conflict" });
     this.changed?.(record.id);
   }
 }
@@ -249,7 +249,7 @@ type FixedDeck = PptOutline & Pick<PptRecord, "description" | "color_primary" | 
 
 /** The same projection in both directions. Only slide order and authored content cross the partition boundary. */
 export function fixedDeckContent(deck: unknown): FixedDeck {
-  const invalid = () => pptErrors.invalid("这一版演示稿的内容不完整");
+  const invalid = () => pptErrors.invalid("Invalid fixed presentation content", { key: "common.error.invalid" });
   if (!isRecord(deck) || typeof deck.title !== "string" || typeof deck.description !== "string" ||
     !Array.isArray(deck.slides) || !deck.slides.length) throw invalid();
   const slides = deck.slides.map(slide => {
@@ -283,17 +283,17 @@ function blankSlide(order: number): PptSlide {
 
 
 function checkedColor(value: unknown): string {
-  if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/u.test(value)) throw pptErrors.invalid("颜色须为 #RRGGBB");
+  if (typeof value !== "string" || !/^#[0-9A-Fa-f]{6}$/u.test(value)) throw pptErrors.invalid("Presentation color must be #RRGGBB", { key: "ppt.error.color-invalid" });
   return value;
 }
 
 const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) => Number.isSafeInteger(value) && (value as number) >= 0 ? { [key]: value as number } : {};
 
 function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
-  if (!Array.isArray(value)) throw pptErrors.invalid("幻灯片须是列表");
-  if (value.length === 0) throw pptErrors.invalid("至少保留一页");
+  if (!Array.isArray(value)) throw pptErrors.invalid("Expected an array of slides", { key: "common.error.invalid" });
+  if (value.length === 0) throw pptErrors.invalid("A presentation needs at least one slide", { key: "ppt.slide.keep-one" });
   const identities = value.map((slide: PptSlideInput) => slide.id).filter(Boolean);
-  if (new Set(identities).size !== identities.length) throw pptErrors.invalid("幻灯片标识不能重复");
+  if (new Set(identities).size !== identities.length) throw pptErrors.invalid("Duplicate slide ID", { key: "common.error.invalid" });
   return value.map((slide: PptSlideInput, index) => ({
     id: slide.id || crypto.randomUUID(),
     title: String(slide.title ?? "").trim(),
@@ -308,7 +308,7 @@ function normalizeSlides(value: readonly PptSlideInput[]): PptSlide[] {
 
 function normalizeBullets(value: unknown): string[] {
   if (value === undefined || value === null) return [];
-  if (!Array.isArray(value)) throw pptErrors.invalid("要点须是列表");
+  if (!Array.isArray(value)) throw pptErrors.invalid("Expected an array of slide bullets", { key: "common.error.invalid" });
   return value.map((item) => String(item ?? "").trim()).filter((item) => item.length > 0);
 }
 
@@ -317,9 +317,9 @@ function carriedDeck(record: PlacementRecord): Omit<PptRecord, "id" | "project_i
   const { title, description, color_primary, color_background, color_text, slides_json, created_at, updated_at, version } = record;
   if (typeof title !== "string" || typeof description !== "string" || typeof color_primary !== "string" || typeof color_background !== "string"
     || typeof color_text !== "string" || typeof slides_json !== "string" || typeof created_at !== "string" || typeof updated_at !== "string"
-    || !Number.isSafeInteger(version) || (version as number) < 1) throw pptErrors.invalid("带来的演示稿内容不完整");
+    || !Number.isSafeInteger(version) || (version as number) < 1) throw pptErrors.invalid("Invalid carried presentation fields", { key: "common.error.invalid" });
   let slides: unknown;
-  try { slides = JSON.parse(slides_json); } catch { throw pptErrors.invalid("带来的演示稿内容不完整"); }
+  try { slides = JSON.parse(slides_json); } catch { throw pptErrors.invalid("Carried slides are not valid JSON", { key: "common.error.invalid" }); }
   return { title: title.trim(), description, color_primary: checkedColor(color_primary),
     color_background: checkedColor(color_background), color_text: checkedColor(color_text), slides: normalizeSlides(slides as PptSlideInput[]),
     created_at, updated_at, version: version as number };

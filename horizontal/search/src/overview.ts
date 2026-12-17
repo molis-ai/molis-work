@@ -56,7 +56,7 @@ export function overviewReaderKind(caller: OverviewCaller): "person" | "assistan
 export function overviewReach(caller: OverviewCaller,
   now: { readonly readable: readonly string[]; readonly grants: readonly OverviewGrant[] }): OverviewReach {
   const kind = overviewReaderKind(caller);
-  if (kind === null) throw new ActionError("actions.forbidden", "这个调用方不能读总览");
+  if (kind === null) throw new ActionError("actions.forbidden", "Overview read denied for this caller", { text_key: "common.error.forbidden" });
   const readable = new Set(now.readable);
   if (kind === "person") return [...readable].map(partition_id => ({ partition_id, fields: OVERVIEW_SUMMARY_FIELDS }));
   const fields = new Map<string, Set<OverviewSummaryField>>();

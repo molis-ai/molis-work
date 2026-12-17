@@ -31,7 +31,7 @@ function showSyncResult(host: FeedPage["host"], { created, deduped, run }: SyncA
   else host.showToast(uiText.text("feed.sources.pull-complete-created-new-deduped-deduplicated", { created: created || 0, deduped: deduped || 0 }));
 }
 
-const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]", SOURCE_ROW = "[data-source-entry-id]";
+const OPEN_CONFIG = "[data-feed-task-config]:not([hidden])", ADD_FORM = "[data-feed-add-form]", REGISTER = "[data-feed-source-register]";
 const SOURCE_OPERATION_BUTTONS = "[data-feed-sources-close],[data-feed-setup-back],[data-feed-config-submit],[data-feed-source-register],[data-source-schedule-save],[data-source-schedule-reset]";
 
 /** Reset a draft to the latest owner-rendered defaults, including the native select's visible adapter. */
@@ -154,7 +154,7 @@ function showSourcePanel(page: FeedPage, view: string, kind: string): HTMLElemen
 /** Source selection/configuration belongs to this mount; account choice belongs to the trusted Host. */
 export function feedSources(page: FeedPage) {
   const { host, q, all } = page;
-  let filter = "all", previous = "all";
+  let previous = "all";
   const field = (area: ParentNode, selector: string) => q<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>(selector, area)?.value || "";
   const status = (area: ParentNode | null, message: unknown) => {
     if (!area?.isConnected) return null;
@@ -178,7 +178,7 @@ export function feedSources(page: FeedPage) {
   };
   const select = (id: string, intent: string) => {
     const changed = previous !== id; previous = id;
-    all("[data-feed-task],[data-feed-task-toggle],[data-source-entry-id]").forEach(node => { const active = (node.dataset.feedTask || node.dataset.feedTaskToggle || node.dataset.sourceEntryId) === id; node.classList.toggle("is-selected", active); node.setAttribute("aria-selected", String(active)); if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current"); });
+    all("[data-feed-task],[data-feed-task-toggle]").forEach(node => { const active = (node.dataset.feedTask || node.dataset.feedTaskToggle) === id; node.classList.toggle("is-selected", active); node.setAttribute("aria-selected", String(active)); if (active) node.setAttribute("aria-current", "page"); else node.removeAttribute("aria-current"); });
     all("[data-source-detail]").forEach(node => node.hidden = node.dataset.sourceDetail !== id);
     if (host.mount?.surface === "source-workbench") { const region = q('[data-source-detail="' + CSS.escape(id) + '"] [data-plugin-record-slot]'); if (region) void loadChoice(region).catch(error => page.error(error, q("[data-feed-connection-status]", region))); }
     const chosen = all("[data-feed-task]").find(node => node.dataset.feedTask === id);
@@ -198,12 +198,6 @@ export function feedSources(page: FeedPage) {
     if (changed && page.panel === "messages") show("messages");
   };
   page.listen("toggle", event => { const menu = event.target instanceof HTMLDetailsElement && event.target.matches("[data-feed-source-menu]") ? event.target : null; if (!menu) return; (q("[data-feed-workbench]") || host.root).dataset.railOpen = String(menu.open); q("[data-feed-rail-toggle]", menu)?.setAttribute("aria-expanded", String(menu.open)); });
-  const filterSources = () => {
-    const rows = all(SOURCE_ROW); let count = 0;
-    rows.forEach(row => { const kind = row.dataset.sourceKind; row.hidden = !(filter === "all" || filter === "account" && ["github", "gmail", "connector"].includes(kind || "") || filter === "public" && kind === "subscription" || filter === "attention" && row.dataset.sourceStatus === "attention"); if (!row.hidden) count++; });
-    const countNode = q("[data-source-result-count]"); if (countNode) countNode.textContent = uiText.text("feed.sources.count-count", { count });
-    const empty = q("[data-source-empty]"); if (empty) empty.hidden = count > 0;
-  };
   const run = async (button: HTMLButtonElement, work: () => Promise<void>) => {
     const operation = beginSourceOperation(page, button); if (!operation) return;
     const check = page.guard(), { area, release } = operation;
@@ -226,33 +220,6 @@ export function feedSources(page: FeedPage) {
     if (next instanceof HTMLElement && next.dataset.feedRunPage) button.dataset.feedRunPage = next.dataset.feedRunPage;
     else button.remove();
   };
-  let activeSourceRow: HTMLElement | null = null;
-  const restoreDirectoryFocus = () => {
-    if (host.mount?.surface === "source-directory" && document.hasFocus() && document.activeElement === document.body && activeSourceRow?.isConnected) {
-      activeSourceRow.focus({ preventScroll: true });
-    }
-  };
-  if (host.mount?.surface === "source-directory") {
-    window.addEventListener("focus", restoreDirectoryFocus);
-    host.scope.own(() => window.removeEventListener("focus", restoreDirectoryFocus));
-  }
-  const openSource = (source: HTMLElement) => {
-    const id = source.dataset.sourceEntryId!;
-    activeSourceRow = source;
-    page.select(id, "open"); host.openView({ surface: "source-workbench", id, intent: "select" });
-    if (host.mount?.surface === "source-directory") host.scope.frame(restoreDirectoryFocus);
-  };
-  page.listen("keydown", event => {
-    if (event.defaultPrevented || event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-    const source = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>(SOURCE_ROW) : null;
-    const rows = all(SOURCE_ROW).filter(row => row.checkVisibility());
-    const index = source ? rows.indexOf(source) : -1;
-    if (index < 0) return;
-    const next = event.key === "Home" ? rows[0] : event.key === "End" ? rows.at(-1) : rows[(index + (event.key === "ArrowDown" ? 1 : -1) + rows.length) % rows.length];
-    if (!next) return;
-    event.preventDefault(); next.focus(); openSource(next);
-  });
   page.listen("change", event => {
     const mode = event.target instanceof HTMLSelectElement && event.target.matches("[data-source-schedule-mode]") ? event.target : null;
     if (!mode) return; const region = mode.closest("[data-feed-task-config],[data-source-detail]"); if (!region) return;
@@ -306,8 +273,6 @@ export function feedSources(page: FeedPage) {
     if (pick) { const region = pick.closest<HTMLElement>("[data-plugin-record-slot]"); if (!region) return true; await run(pick, async () => { const check = page.guard(), id = page.selection; const slot = JSON.parse(region.dataset.pluginRecordSlot!) as { slot_id: string; record_key: string }; region.dataset.feedConnectionActive = "true"; let choice: UiConnectionSlotChoice | null; try { choice = await host.connectionSlot({ ...slot, mode: "choose", anchor: pick, signal: page.signal() }); } finally { delete region.dataset.feedConnectionActive; } check(); if (id !== page.selection || !choice) return; delete region.dataset.feedChoiceLoaded; await changed(id); page.select(id, "restore", "settings"); host.showToast(uiText.text(region.hasAttribute("data-feed-source-disconnected") ? "feed.sources.account-saved-source-disconnected-choose-resume-source-before" : "feed.sources.account-saved")); }); return true; }
     const task = target.closest<HTMLElement>("[data-feed-task],[data-feed-task-toggle],[data-open-source-record]");
     if (task) { const id = task.dataset.feedTask || task.dataset.feedTaskToggle || task.dataset.openSourceRecord || "all"; page.select(id, "open"); host.openView({ surface: "workbench", id, intent: "open" }); return true; }
-    const source = target.closest<HTMLElement>(SOURCE_ROW); if (source) { openSource(source); return true; }
-    const sourceFilter = target.closest<HTMLElement>("[data-source-filter],[data-source-filter-reset]"); if (sourceFilter) { filter = sourceFilter.dataset.sourceFilter || "all"; filterSources(); return true; }
     const tab = target.closest<HTMLElement>("[data-source-detail-tab]"); if (tab) { const area = tab.closest("[data-source-detail]"); if (area) { all("[data-source-detail-tab]", area).forEach(node => { const active = node === tab; node.classList.toggle("is-active", active); node.setAttribute("aria-selected", String(active)); }); all("[data-source-detail-panel]", area).forEach(node => node.hidden = node.dataset.sourceDetailPanel !== tab.dataset.sourceDetailTab); } return true; }
     const view = target.closest<HTMLElement>("button[data-feed-view]"); if (view) { show(view.dataset.feedView!); return true; }
     if (target.closest("[data-feed-add-toggle]")) { const panel = q<HTMLFormElement>(ADD_FORM)?.dataset.createdSourceId ? "setup" : "choose"; if (host.mount?.surface !== "workbench") host.openView({ surface: "workbench", id: page.selection, panel, intent: "open" }); else show(panel); return true; }

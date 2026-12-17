@@ -1,8 +1,8 @@
 import { defineErrorCodes } from "@molis-ai/molis-work-contracts/platform/actions";
 
 /**
- * The codes of the platform's restricted version-control executor (`services.vcs`, S-git-plugin-command-scope). The Host's exits turn each
- * into the reader's language by its kind (`common.error.*`); `vcs.uncertain` reads as "the outcome is not known yet".
+ * The platform's restricted version-control executor (`services.vcs`, S-git-plugin-command-scope). Each refusal names its words.
+ * An interrupted write may already have taken effect, so the next step is to check the result.
  */
 export const vcsErrors = defineErrorCodes("vcs", {
   /** The installation is not one the executor serves now: not the Host's own build, stopped, or no longer holding `vcs:run`. */
@@ -51,4 +51,4 @@ export const vcsErrors = defineErrorCodes("vcs", {
   source_missing: "not_found",
   /** A `source_run` that has not settled: the run, a later run of the session or a child still runs or awaits reconciling. */
   source_unsettled: "conflict",
-});
+}, { uncertain: "check_result" });

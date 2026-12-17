@@ -1,3 +1,4 @@
+import { platformRefusal } from "./plugin-refusal-door.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { PermissionRevokedEvent } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ActionError, isReadOnlyEffects, requireSynchronous, type ActionDefinition, type ActionExecutionContext, type ActionCallContext, type ActionSceneDefinition, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -155,7 +156,7 @@ export function endPluginActivation(activation: PluginInstance): void {
   activationCalls.delete(activation);
   // A listener that throws is reported by the event target itself and does not stop the abort or the end.
   if (calls) {
-    const reason = new ActionError("actions.plugin_unavailable", "插件实例已停止");
+    const reason = platformRefusal(new ActionError("actions.plugin_unavailable", "The plugin instance stopped", { text_key: "common.error.plugin-unavailable" }));
     calls.current.abort(reason);
     for (const grant of calls.grants.values()) grant.abort(reason);
     for (const listener of [...calls.listeners]) try { listener(); } catch { /* Each listener isolates its own refusal. */ }
@@ -339,7 +340,7 @@ export function assertPluginActionCurrent(instance: PluginInstance, destination?
   const report = scope.caller.plugin_round_report;
   const reportStorage = destination === "private-storage" && report && "definition" in scope && scope.definition.operation === "command"
     && scope.definition.capability_id === report.capability_id && scope.caller.current_action?.provider_id === report.provider_id;
-  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "只读场景不能写入业务记录");
+  if (!reportStorage && pluginInvocationReadOnly(scope)) throw new ActionError("actions.forbidden", "A read-only scene cannot write business records", { text_key: "common.error.forbidden" });
   assertCapturedPluginActionCurrent(scope, instance);
   markPluginActionChecked(scope);
 }
@@ -388,9 +389,9 @@ export function currentTurn(): object {
  */
 export function assertCapturedPluginActionCurrent(scope: PluginInvocationScope | undefined, instance: PluginInstance): void {
   if (!scope) return;
-  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "这次写入属于另一个插件实例，不属于正在运行的动作");
+  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "The write belongs to another plugin instance", { text_key: "common.error.forbidden" });
   scope.signal?.throwIfAborted();
-  requireSynchronous(scope.caller.assert_authority_current?.(), "最终授权检查必须同步完成");
+  requireSynchronous(scope.caller.assert_authority_current?.(), "Final authority check must be synchronous");
   scope.signal?.throwIfAborted();
   assertHeldPluginResults(heldKey(scope));
 }
@@ -514,7 +515,7 @@ export function pluginActionChecked(scope: PluginActionScope): boolean {
 export function enterPluginRead(gate: PluginInstance & { assertActive(): void; requireGrant(permission: string): void; requireRead?(permission: string): void },
   permission: string, refused: (message: string) => Error): () => void {
   const scope = currentPluginInvocation();
-  if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw refused("只能在本插件自己的动作或后台作业里读");
+  if (!scope || !inPluginInstance(scope, gate) || "scene" in scope) throw refused("Read requires an action or job of this plugin");
   const current = () => { gate.assertActive(); if (gate.requireRead) gate.requireRead(permission); else gate.requireGrant(permission); assertCapturedPluginActionCurrent(scope, gate); };
   current();
   return current;

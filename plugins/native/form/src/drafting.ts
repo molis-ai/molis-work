@@ -13,13 +13,12 @@ import { formErrors } from "./error.js";
 interface RawReply { raw_reply: string; json_invalid: true; truncated?: true }
 
 /**
- * 「AI 生成题目」(specs/ai-interaction-experience S1): the model drafts a few questions from the person's request, or first
- * says what it needs to know (who fills it in, how many questions, what it is for) as a short set of choice questions. The
- * questions it asked are kept here, with the form they were asked about, until the person answers them in the shared
- * question card (contracts `InteractionRequest`; the Host draws it on the way out); the answer is checked against those exact
- * questions and goes back to the model once. This is not a durable wait: what was asked lives as long as this plugin runs (at
- * most a day). The drafted questions are paid for: a form edited meanwhile still gets them, added to its latest version. The
- * model only asks choice questions: that is what every question card draws today.
+ * For 「AI 生成题目」(specs/ai-interaction-experience S1), the model drafts questions from the person's request or first
+ * asks about the audience, number of questions and purpose through a short set of multiple-choice questions. The
+ * plugin keeps the questions with the form. The Host adds a localized view to the interaction. The form's browser frame
+ * draws the card with the SDK. The plugin checks the answer against the original questions before sending it to the model.
+ * The request lasts for this plugin run, up to one day. A form edited meanwhile still gets the paid draft, added to its
+ * latest version.
  */
 export type FormDraftResult = ({ status: "done"; form: FormRecord } & Partial<RawReply>) | { status: "needs_input"; interaction: InteractionRequest };
 
@@ -54,7 +53,7 @@ interface Asked {
   form_id: string; project_id: string; prompt: string; questions: AgentQuestion[]; at: number; earlier: Heard[];
   actor: string;
   pending?: { answers: Heard[]; result: Drafted; retry: PluginModelRetry };
-  refusal?: Pick<ActionError, "code" | "message">;
+  refusal?: Pick<ActionError, "code" | "text_key" | "text_args">;
 }
 type Heard = ReturnType<typeof heard>[number];
 
@@ -70,7 +69,7 @@ function drafted(rows: readonly DraftedRow[]): FormQuestionInput[] {
     const choices = item.type === "singleChoice" || item.type === "multiChoice" || item.type === "dropdown", choice = choices && options.length >= 2;
     return [{ type: choice || !choices ? item.type : "text", title, required: item.required === true, ...(choice ? { options } : {}) }];
   });
-  if (!questions.length) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+  if (!questions.length) throw formErrors.invalid("The model drafted no usable questions", { key: "form.error.no-questions" });
   return questions;
 }
 
@@ -81,7 +80,7 @@ function asked(rows: readonly AskedRow[]): AgentQuestion[] {
     options: item.options.map((option, at) => ({ index: at, label: option.label.trim(),
       ...(option.description?.trim() ? { description: option.description.trim() } : {}), ...(option.recommended === true ? { recommended: true } : {}) })) }));
   if (!questions.length || questions.some(question => !question.prompt || question.options.some(option => !option.label)) || questionSetFlaw(questions)) {
-    throw formErrors.invalid("模型想先问几个问题，但问题写得不完整，请把要求写得更具体后重试");
+    throw formErrors.invalid("The model returned incomplete follow-up questions", { key: "form.error.follow-up-incomplete" });
   }
   return questions;
 }
@@ -124,12 +123,14 @@ export function createFormDrafting(ports: FormDraftPorts) {
   const answered = (input: FormDraftRequest, form: FormRecord, actor: string) => {
     const row = kept.get(input.interaction!.interaction_id);
     if (!row || row.actor !== actor || row.form_id !== form.id || row.project_id !== form.project_id || row.prompt !== input.prompt.trim())
-      throw formErrors.invalid("这几个补充问题已失效，请重新生成");
-    if (row.refusal) throw new ActionError(row.refusal.code, row.refusal.message);
+      throw formErrors.invalid("Follow-up questions expired or do not match the request", { key: "form.error.follow-up-expired" });
+    if (row.refusal) throw new ActionError(row.refusal.code, "Model configuration changed while drafting questions",
+      { text_key: row.refusal.text_key ?? "form.ai.binding-changed", text_args: row.refusal.text_args });
     const answer = questionAnswer(input.interaction!.values);
     const answers = answer && "answers" in answer ? answer.answers : [];
     const problems: AgentQuestionProblem[] = questionProblems(row.questions, answers);
-    if (problems.length) throw formErrors.answer_invalid(`有 ${problems.length} 题的回答不能提交`, { problems });
+    if (problems.length) throw formErrors.answer_invalid("Invalid answers to follow-up questions",
+      { key: "form.error.follow-up-answers", args: { count: problems.length } }, { problems });
     return { row, answers };
   };
   return {
@@ -141,14 +142,14 @@ export function createFormDrafting(ports: FormDraftPorts) {
       if (!row) return;
       row.pending?.retry.release();
       delete row.pending;
-      row.refusal = { code: error.code, message: error.message };
+      row.refusal = { code: error.code, text_key: error.text_key, text_args: error.text_args };
     },
     async draft(input: FormDraftRequest, form: FormRecord, call: Pick<ActionExecutionContext, "actor_id" | "audience" | "signal" | "beforeEffect">): Promise<FormDraftResult | Drafted> {
       expire();
       const id = input.interaction?.interaction_id;
       const prior = input.interaction ? answered(input, form, call.actor_id) : null;
       const request = prior ? prior.row.prompt : input.prompt.trim();
-      if (!request) throw formErrors.invalid("请写下要生成什么样的题目");
+      if (!request) throw formErrors.invalid("Question drafting request is empty", { key: "form.error.prompt-required" });
       // The form's own questions stay on this computer: only the request and the answers go to the model.
       const answers = prior ? [...prior.row.earlier, ...heard(prior.row.questions, prior.answers)] : [];
       // A write may fail after the model has answered. Retry that write for the same answers until it succeeds.
@@ -173,11 +174,11 @@ export function createFormDrafting(ports: FormDraftPorts) {
           ...(prior ? { retain_for_retry: true } : {}) });
       try {
         call.signal?.throwIfAborted();
-        if (id && kept.get(id) !== prior?.row) throw formErrors.invalid("这几个补充问题已失效，请重新生成");
+        if (id && kept.get(id) !== prior?.row) throw formErrors.invalid("Follow-up questions expired during drafting", { key: "form.error.follow-up-expired" });
         const reply = answer.value as FormDraftReply;
         let result: Drafted;
         if (answer.json_invalid) {
-          if (!answer.text.trim()) throw formErrors.invalid("模型没有返回有效题目，请调整提示后重试");
+          if (!answer.text.trim()) throw formErrors.invalid("The model returned an empty draft", { key: "form.error.no-questions" });
           // P1-07: keep the whole answer as an editable draft even when it missed the requested structure.
           result = { status: "drafted", questions: [{ type: "text", title: answer.text, required: false }],
             raw: { raw_reply: answer.text, json_invalid: true, ...(answer.truncated ? { truncated: true } : {}) } };
@@ -193,7 +194,7 @@ export function createFormDrafting(ports: FormDraftPorts) {
           return { status: "needs_input", interaction: { interaction_id, why, questions, ...(note ? { note } : {}) } };
         } else result = { status: "drafted", questions: drafted(reply.questions) };
         if (prior) {
-          if (!answer.retry) throw new ActionError("actions.unavailable", "无法复核这份回答，未写入题目");
+          if (!answer.retry) throw new ActionError("actions.unavailable", "Cannot recheck the draft answer before saving", { text_key: "common.error.unavailable" });
           prior.row.pending = { answers, result, retry: answer.retry };
         }
         return result;

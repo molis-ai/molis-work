@@ -2,7 +2,7 @@ import { preview as previewSkills, enable as enableSkills } from "../skills/comm
 import type { Preview, Bundled } from "./types.js";
 import type { PluginPage } from "./page.js";
 
-export function bindInstall(page: PluginPage, load: () => void) {
+export function bindInstall(page: PluginPage, load: (added?: Preview) => void) {
   const readText = globalThis.t.text;
   const {
     root,
@@ -34,7 +34,7 @@ export function bindInstall(page: PluginPage, load: () => void) {
       const here = shown.already_installed_here;
       if (picked || !here) await api("/install/confirm", { preview_id: shown.preview_id, consent: false });
       close();
-      load();
+      load(here ? undefined : shown);
       toast(
         readText(here ? "workbench.settings-plugins.installed" : "workbench.settings-plugins.already-installed-join"),
       );
@@ -48,7 +48,7 @@ export function bindInstall(page: PluginPage, load: () => void) {
         ? "workbench.package-install-card.ships-with-molis-work"
         : "workbench.package-install-card.installed-from-package",
     );
-    panel.append(el("h3", "", shown.name), el("span", "settings-muted", view.plugin_id + " · " + origin));
+    panel.append(el("h3", "", shown.name), el("span", "settings-muted", origin));
     if (!fromRelease && shown.publisher.publisher_id) {
       const author = el(
         "span",
@@ -79,11 +79,12 @@ export function bindInstall(page: PluginPage, load: () => void) {
     }
     let inheritPredecessorCheckbox: HTMLInputElement | null = null;
     if (shown.predecessor) {
-      const predLabel = shown.predecessor.name || shown.predecessor.plugin_id;
       const predNotice = el(
         "p",
         "mw-alert mw-alert--info",
-        readText("workbench.plugins.install.predecessor-read-notice", { name: predLabel }),
+        shown.predecessor.name
+          ? readText("workbench.plugins.install.predecessor-read-notice", { name: shown.predecessor.name })
+          : readText("workbench.plugins.install.unnamed-predecessor"),
       );
       predNotice.dataset.predecessorNotice = shown.predecessor.plugin_id;
       panel.append(predNotice);
@@ -221,7 +222,7 @@ export function bindInstall(page: PluginPage, load: () => void) {
           ...(inheritPredecessor ? { inherit_predecessor_grants: true } : {}),
         });
         toast(readText("workbench.settings-plugins.installed"));
-        load();
+        load(shown);
         await enableSkills(preview, root.dataset.project!, view.plugin_id, close);
       } catch (failure) {
         close();
@@ -279,7 +280,12 @@ export function bindInstall(page: PluginPage, load: () => void) {
         });
         box.append(pick);
       }
-      for (const item of data.refused) box.append(el("p", "settings-form-error", item.file + " · " + item.message));
+      for (const item of data.refused) {
+        const reason = el("p", "settings-form-error");
+        molisWorkRequest.show(reason, item, readText("workbench.settings-plugins.nothing-was-installed-the-previous-installation-is-unchanged"));
+        reason.prepend(item.file + " · ");
+        box.append(reason);
+      }
     })
     .catch(fail);
   load();

@@ -5,7 +5,7 @@ export type Translate = UiClientTranslate;
 
 /** What Cognia's page takes from the workbench's client host: the fields it uses, nothing it declares for itself. */
 export type CogniaClientHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "scope" | "route" | "pluginRoute" | "pluginId" | "confirm" | "prompt" | "returns">;
+  "root" | "onRefresh" | "scope" | "route" | "pluginRoute" | "pluginId" | "confirm" | "prompt" | "returns">;
 
 /** A material as the list shows it: no body, a short excerpt around the search term. */
 export type Summary = Omit<Material, "body" | "frontmatter"> & { excerpt: string };
@@ -28,7 +28,8 @@ export interface Detail extends AnswerFlags { material: Material; outgoing: Link
 export type Flow = "" | "import" | "preview" | "receipt" | "add" | "edit" | "domain" | "ai" | "review" | "drafts";
 
 /** One request to Cognia's library routes; `path` is relative to `/library`. A body makes it a POST. */
-export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal) => Promise<T>;
+/** `key` is the write's one-time key: the same intent sent again carries the same one (`UiRequestInit.key`). */
+export type CogniaApi = <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) => Promise<T>;
 
 export type { Domain, Draft, Link, Material, Preview, Receipt, Reference, Source };
 export type { ImportEntry } from "../types.js";

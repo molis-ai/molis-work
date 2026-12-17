@@ -91,6 +91,6 @@ export async function openTeamSpaceSwitcher(select: (id: string|null) => Promise
     apply.addEventListener('click', () => { dialog.close(); void select(choices.value || null); });
     footer.append(apply);
   } catch (error) {
-    if (dialog.open) feedback.textContent = error instanceof Error ? error.message : t('workbench.spaces.unavailable');
+    if (dialog.open) molisWorkRequest.show(feedback, error, t('workbench.spaces.unavailable'));
   }
 }

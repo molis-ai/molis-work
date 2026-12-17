@@ -1,5 +1,6 @@
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import assert from "node:assert/strict";
+import { pageText } from "./fixtures/page-text.js";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
@@ -7,6 +8,8 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import test from "node:test";
 import { MolisWorkWebServiceManager, runLocalCli, type MolisWorkWebServiceManagerOptions } from "@molis-ai/molis-work-app-local-host";
+
+const zh = pageText("zh");
 
 async function fixture() {
   const directory = await mkdtemp(join(tmpdir(), "molis-work-web-service-"));
@@ -127,7 +130,7 @@ test("Web self-restart keeps the job loaded and defers its single kickstart unti
   assert.equal(pending.result.status, "restarting");
   assert.equal(item.isLoaded(), true);
   assert.equal(item.commands.some((c) => c[1] !== "print"), false);
-  await assert.rejects(item.manager.confirmFromWeb(input, 4242), /不存在或已失效/);
+  await assert.rejects(item.manager.confirmFromWeb(input, 4242), { code: "installer.service.plan_missing", text_key: "workbench.installer.error.service-plan-missing" });
   assert.ok(pending.afterResponse);
   await Promise.all([pending.afterResponse(), pending.afterResponse()]);
   assert.deepEqual(item.commands.filter((c) => c[1] !== "print"), [["/bin/launchctl", "kickstart", "-k", "gui/501/com.molis.work.web"]]);
@@ -146,7 +149,7 @@ test("Web restart still rejects stale plans and cancellation performs no service
   assert.equal(declined.result.status, "declined"); assert.equal(declined.afterResponse, undefined);
   const stale = await item.manager.prepare("restart");
   await writeFile(item.manager.plistPath, "changed externally");
-  await assert.rejects(item.manager.confirmFromWeb({ plan_id: stale.plan_id, decision: "confirmed" }, 4242), /预览后发生变化/);
+  await assert.rejects(item.manager.confirmFromWeb({ plan_id: stale.plan_id, decision: "confirmed" }, 4242), { code: "installer.service.plan_stale", text_key: "workbench.installer.error.service-plan-stale" });
   assert.equal(item.commands.some((c) => c[1] !== "print"), false);
   assert.equal(item.isLoaded(), true);
 });
@@ -202,7 +205,7 @@ test("a loaded LaunchAgent whose process crashed is not reported as running", as
     const detection = await item.manager.detect();
     assert.equal(detection.state, "stopped");
     assert.equal(detection.running, false);
-    assert.match(detection.message, /进程未运行/);
+    assert.equal(detection.message, zh("workbench.installer.error.service-not-running"));
     const start = await item.manager.prepare("start");
     const started = await item.manager.confirm({ plan_id: start.plan_id, decision: "confirmed" });
     assert.equal(started.detection.state, "running");
@@ -233,7 +236,8 @@ test("start waits for the Web health endpoint and never reports a process-only s
       () => unavailable.manager.confirm({ plan_id: install.plan_id, decision: "confirmed" }),
       (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code))
         && error.code === "installer.service.command_failed"
-        && /健康检查仍未通过/.test(error.message),
+        && error.text_key === "workbench.installer.error.service-health"
+        && error.text_args?.path === unavailable.manager.stderrLog,
     );
     assert.equal(unavailable.healthCheckCount(), 25);
     await assert.rejects(stat(unavailable.manager.plistPath), { code: "ENOENT" });
@@ -253,11 +257,13 @@ test("an occupied Web port blocks install before persistent files or launchctl m
       const plan = await item.manager.prepare("install");
 
       assert.equal(plan.status, "conflict");
-      assert.match(plan.message, /4173|端口|监听/);
+      assert.equal(plan.message, zh("workbench.installer.error.ports-busy", { ports: "4173–4199" }));
       await assert.rejects(
         () => item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }),
         (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code))
-          && error.code === "installer.service.conflict",
+          && error.code === "installer.service.conflict"
+          && error.text_key === "workbench.installer.error.ports-busy"
+          && error.text_args?.ports === "4173–4199",
       );
       assert.equal(await exists(item.manager.plistPath), false);
       assert.equal(await exists(item.manager.receiptPath), false);
@@ -361,7 +367,7 @@ test("a loaded owned service with a missing plist is never stopped by automatic 
 
     assert.equal(detection.running, true);
     assert.equal(repair.status, "conflict");
-    assert.match(repair.message, /plist|配置|回滚|运行/);
+    assert.equal(repair.message, zh("workbench.installer.error.stop-before-repair"));
     assert.equal(
       item.commands.filter((command) => ["bootstrap", "kickstart", "bootout"].includes(command[1]!)).length,
       mutationsBefore,
@@ -382,7 +388,8 @@ test("install rejects another process health response and rolls back only its ow
       () => item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }),
       (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code))
         && error.code === "installer.service.command_failed"
-        && /实例|进程|健康/.test(error.message),
+        && error.text_key === "workbench.installer.error.service-health"
+        && error.text_args?.path === item.manager.stderrLog,
     );
 
     assert.ok(item.healthCheckExpectedProcessIds.some((processId) => processId === 4242));
@@ -427,7 +434,7 @@ test("install does not report success when final owned-instance verification is 
       () => item.manager.confirm({ plan_id: plan.plan_id, decision: "confirmed" }),
       (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code))
         && error.code === "installer.service.command_failed"
-        && /实例|运行状态/.test(error.message),
+        && error.text_key === "workbench.installer.error.service-not-ready",
     );
 
     assert.equal(await exists(item.manager.plistPath), false);
@@ -453,12 +460,15 @@ test("needs_repair rejects restart and points to the configuration-writing insta
     assert.equal(restart.status, "conflict");
     assert.equal(restart.next_action, "service_install");
     assert.deepEqual(restart.changes, []);
-    assert.match(restart.message, /service install/);
-    assert.match(restart.message, /restart/);
+    const repairArgs = { action: "restart", command: "molis-work service install --confirm" };
+    assert.equal(restart.message, zh("workbench.installer.error.repair-first", repairArgs));
     await assert.rejects(
       () => item.manager.confirm({ plan_id: restart.plan_id, decision: "confirmed" }),
       (error: unknown) => (error instanceof ActionError && ["installer.service.unsupported","installer.service.conflict","installer.service.plan_missing","installer.service.plan_stale","installer.service.command_failed"].includes(error.code))
-        && error.code === "installer.service.conflict",
+        && error.code === "installer.service.conflict"
+        && error.text_key === "workbench.installer.error.repair-first"
+        && error.text_args?.action === repairArgs.action
+        && error.text_args?.command === repairArgs.command,
     );
     assert.equal(
       item.commands.filter((command) => ["bootstrap", "kickstart", "bootout"].includes(command[1]!)).length,
@@ -554,7 +564,7 @@ test("service status reports a running process with an unavailable page as unhea
     const start = await item.manager.prepare("start");
     assert.equal(start.detection.state, "unhealthy");
     assert.equal(start.status, "ready");
-    assert.match(start.detection.message, /页面暂时不可访问/);
+    assert.equal(start.detection.message, zh("workbench.installer.error.service-unhealthy"));
 
     const started = await item.manager.confirm({ plan_id: start.plan_id, decision: "confirmed" });
     assert.equal(started.status, "started");

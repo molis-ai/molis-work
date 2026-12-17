@@ -1,3 +1,4 @@
+import { ACTION_RECOVERY_SETTINGS } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AssistantWork, AssistantRecovery } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { createConversation } from "./conversation.js";
 import type { createHead } from "./head.js";
@@ -13,15 +14,19 @@ import type { ReadText, Host, Session, Round, View, Api, PositionList, Put, Prob
 export const problemOf = (error: unknown) => {
   const next = error as Problem;
   if (!next || typeof next !== "object") return next;
-  const data = next.body?.details;
-  return data && (data.action || data.action_kind) ? { ...next, name: next.name, message: next.message, action: next.action ?? data.action, action_kind: next.action_kind ?? data.action_kind } : next;
+  const data = next.body?.details, recovery = next.recovery ?? next.body?.recovery;
+  return data?.action || linkedRecovery(recovery) ? { ...next, name: next.name, message: next.message, action: next.action ?? data?.action, recovery } : next;
 };
 
-export function problemAction(box: HTMLElement, shown: Pick<Problem, "action" | "action_kind">, readText: ReadText, setPanel: (open: boolean) => void) {
-  if (shown.action_kind || shown.action) {
-    if (shown.action_kind === "open_model_settings") { const link = el("a", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.open-model-settings")); link.href = "/settings/models"; link.addEventListener("click", (event) => { if (!event.metaKey && !event.ctrlKey) setPanel(false); }); box.append(link); }
-    else if (shown.action) box.append(el("p", "assistant-muted", shown.action));
-  }
+/** A failure whose fix is elsewhere (`ACTION_RECOVERY_SETTINGS`): the model settings, or the service connections. */
+const linkedRecovery = (recovery: unknown): recovery is keyof typeof ACTION_RECOVERY_SETTINGS => recovery === "open_model_settings" || recovery === "reconnect";
+
+/**
+ * What the island adds below a failure: the step its details name, as words. The failure's own recovery (a settings link, a retry) is
+ * the shared failure view's (`molisWorkRequest.show`), drawn once with the failure's words and diagnostic ID.
+ */
+export function problemAction(box: HTMLElement, shown: Pick<Problem, "action">) {
+  if (shown.action) box.append(el("p", "assistant-muted", shown.action));
 }
 
 interface Options {
@@ -43,7 +48,6 @@ interface Options {
   adoptView: (id: string, view: View) => boolean;
   showWorkError: (id: string, error: unknown) => void;
   readText: ReadText;
-  setPanel: (open: boolean) => void;
   paintAim: (sync?: boolean) => void;
   paintList: () => void;
   info: ReturnType<typeof createInfo>;
@@ -52,6 +56,7 @@ interface Options {
   thread: HTMLElement;
   session: Session;
   heading: ReturnType<typeof createHead>;
+  setPanel: (open: boolean) => void;
 }
 
 export function createRender({
@@ -180,7 +185,11 @@ export function createRender({
     if (shown) {
       const box = el("div", "assistant-problem"); box.setAttribute("role", "alert");
       const kicker = el("span", "assistant-card-kicker is-blocked"); kicker.append(kit.spinner("failed"), document.createTextNode(readText("workbench.assistant-island.something-went-wrong")));
-      const message=el("p", "");molisWorkRequest.show(message,shown,shown.message);box.append(kicker,message);
+      const message = el("p", "");
+      molisWorkRequest.show(message, shown, readText("common.request-client.can-t-do-that-right-now-try-again"));
+      // Its settings link opens the settings in this window: the island steps aside, unless the person opens them elsewhere.
+      message.addEventListener("click", (event) => { if ((event.target as Element).closest?.("a[href]") && !event.metaKey && !event.ctrlKey) setPanel(false); });
+      box.append(kicker, message);
       if (work && work.state === "needs-check") {
         // What the interrupted round really did, then an explicit close. Nothing is re-run.
         const check = el("button", "mw-btn mw-btn--secondary mw-btn--sm", readText("workbench.assistant-island.see-what-actually-happened")); check.type = "button";
@@ -210,7 +219,7 @@ export function createRender({
         });
         box.append(check);
       }
-      problemAction(box, shown, readText, setPanel);
+      problemAction(box, shown);
       thread.append(box);
     }
     info.paintSum(); paintAim(); paintList(); heading.drawHead(); info.paintSideDot(work); heardReply(work);

@@ -16,7 +16,7 @@ export function cursorKey(request: PageRequest, length?: number): string[] | nul
     const key: unknown = JSON.parse(request.cursor);
     if (Array.isArray(key) && key.length && (length === undefined || key.length === length) && key.every(part => typeof part === "string")) return key;
   } catch { /* Report malformed cursors through the action's normal error channel. */ }
-  throw todoErrors.invalid("分页位置无效");
+  throw todoErrors.invalid("Invalid page cursor", { key: "common.error.invalid" });
 }
 
 export function finishPage<R, T>(rows: readonly R[], size: number, key: (row: R) => readonly string[], item: (row: R) => T): Page<T> {

@@ -23,20 +23,21 @@ import { bindTeamCatalogAuthority } from './team-catalog-access.js';
 import { handleTeamAiHttp } from './team-ai-http.js';
 import { handleTeamMemoryHttp } from './team-memory-http.js';
 import { controlTokenMatches, resolveWebControlToken, sendWebHealth } from './web-control-token.js';
-import { shouldNotifySync, authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
+import { shouldNotifySync, authorizeLocalWebRequest, finalizeLocalMutation, parseLocalRequestUrl, refuseForeignRequest, refuseLocalWebRequest, requestHost, writeLocalJson, sendLocalWebJson, sendLocalWebRefusal, type LocalMutationState } from './web-http.js';
 import type { WebServerOptions } from './web-types.js';
 import { serveHomeSnapshot } from './home-maintenance-gateway.js';
 import { ACTION_GATEWAY_PATH, actionGatewayHomeId } from './action-gateway.js';
 import { actionGatewayOperation, readActionGatewayBody } from './action-gateway-http.js';
 import { createPersonalSync } from './personal-sync.js';
 import type { LocalWebCatalogRunner } from './web-project-settings.js';
-import {serveSpaceSync} from './space-sync-http.js';
+import {sendTeamReadOnly, serveSpaceSync} from './space-sync-http.js';
 import { resolveConfiguredHome } from "./product-home.js";
 import { acquireHomeOwner, closeHostResourceSteps, ensureHomeStorageOwner, retainInitializationCleanup } from './home-storage-lifetime.js';
 import { trackHostListener } from './host-endpoints.js';
 import { serviceProcessId } from './web-runtime-settings.js';
 import { installHostUiText } from './ui-text-provider.js';
-import { readErrorWord } from './ui-error-words.js';
+import { hostErrors } from "./host-errors.js";
+import { localizeActionErrorResponse, readErrorWord } from './ui-error-words.js';
 import { resolveWebLocale, runWithLocale } from './web-locale.js';
 
 interface Surface {
@@ -74,14 +75,14 @@ function refuseTeamWrite(entry: Surface, request: IncomingMessage, response: Ser
     if (/^\/projects\/([^/]+)\/api\/cloud-im\/projects\/\1\/room$/u.test(url.pathname)) return false;
   }
   if (request.method === 'DELETE' && /^\/api\/host\/plugin-pages\/[^/]+$/u.test(route)) return false;
-  sendLocalWebJson(response,409,{code:'TEAM_SYNC_READ_ONLY',error:readErrorWord('common.error.sync-read-only')});
+  sendTeamReadOnly(response);
   return true;
 }
 
 function dispatchPersonalSurface(entry:Surface,request:IncomingMessage,response:ServerResponse,url:URL,valid:()=>boolean,notify:(space:string)=>void){
   entry.responses.set(response,valid);
   response.once('close',()=>entry.responses.delete(response));
-  if(!valid()){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-changed')});return;}
+  if(!valid()){writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account changed during dispatch", { text_key: "common.error.account-changed" })).body);return;}
   if(refuseTeamWrite(entry,request,response,url))return;
   if(!url.pathname.startsWith('/api/sync')&&['POST','PUT','PATCH','DELETE'].includes(request.method??'')){
     // Sync routes are dispatched before this point. Covers Web API, MCP HTTP, and action mutations.
@@ -583,7 +584,7 @@ function bindSpaceSockets(server:http.Server,sessions:WebSessions,{surface,selec
 const ACCOUNT_PAGE_CSP = "default-src 'self'; img-src 'self' data: blob: https://*.googleusercontent.com https://avatars.githubusercontent.com; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'";
 
 function respondAccountPreparation(response:ServerResponse,render?:()=>string):void {
-  if(!render){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-switching')});return;}
+  if(!render){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account switch in progress", { text_key: "common.error.account-switching" }));return;}
   response.writeHead(409,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff','referrer-policy':'no-referrer',Refresh:'1'});
   response.end(render());
 }
@@ -610,11 +611,11 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
     const requestLocale=resolveWebLocale(request.headers.cookie,request.headers['accept-language']);
     void withWebSessionRequest(request, () => runWithLocale(requestLocale, () => runWithMolisWorkHome(home,async()=>{
       try {
-        if(isStopping()){sendLocalWebJson(response,503,{error:readErrorWord('common.error.service-stopping')});return;}
+        if(isStopping()){sendLocalWebRefusal(response, new ActionError("actions.unavailable", "Service stopping", { text_key: "common.error.service-stopping" }));return;}
         const url=parseLocalRequestUrl(request.url);
         if(refuseForeignRequest(request,response))return;
         if (!url) {
-          sendLocalWebJson(response, 400, { code: 'host.request_path_invalid', error: readErrorWord('common.error.invalid') });
+          sendLocalWebRefusal(response, hostErrors.request_path_invalid("Invalid workspace route", { key: "common.error.invalid" }));
           return;
         }
         // External top-level links first enter this origin without any session or account action.
@@ -648,20 +649,20 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         if(rootGateway&&gatewayOperation==='account.connect'){
           if(!native(request)){refuseLocalWebRequest(response);return;}
           if(!authorizeLocalWebRequest(request,response,url,rootToken,mutations))return;
-          if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
-          if(account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-busy')});return;}
+          if(request.method!=='POST'){sendLocalWebJson(response,405,{error:'Method not allowed'});return;}
+          if(account.preparing()){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account busy", { text_key: "common.error.account-busy" }));return;}
           // This native attachment is an explicit retry; ordinary business traffic never retries a failed handoff.
           try{await account.restore();await settleAccount(true);}catch(error){sendLocalWebRefusal(response,error);return;}
           const session=account.current();
-          if(!session){sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});return;}
+          if(!session){writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);return;}
           const selected=selection(request),entry=surfaces.get(selected.space.spaceId);
-          if(!entry||!isAccountReady(entry.space.spaceId)){sendLocalWebJson(response,503,{error:readErrorWord('common.error.account-not-ready')});return;}
+          if(!entry||!isAccountReady(entry.space.spaceId)){sendLocalWebRefusal(response, new ActionError("actions.unavailable", "Account unavailable", { text_key: "common.error.account-not-ready" }));return;}
           sendLocalWebJson(response,200,{homeDirectory:entry.home,controlToken:entry.token});return;
         }
-        if(internal&&account.preparing()){sendLocalWebJson(response,409,{error:readErrorWord('common.error.account-switching')});return;}
+        if(internal&&account.preparing()){sendLocalWebRefusal(response, new ActionError("actions.conflict", "Account switch in progress", { text_key: "common.error.account-switching" }));return;}
         if(rootGateway){
           if(!authorizeLocalWebRequest(request,response,url,rootToken,mutations))return;
-          if(request.method!=='POST'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
+          if(request.method!=='POST'){sendLocalWebJson(response,405,{error:'Method not allowed'});return;}
           if(gatewayOperation!=='home.snapshot'){refuseLocalWebRequest(response);return;}
           const pending=serveHomeSnapshot(request,response,()=>readActionGatewayBody(request,'home.snapshot'),home,options.localHost??null);
           rootMaintenance.add(pending);
@@ -708,11 +709,11 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         if (url.pathname.startsWith('/api/sync')) {
           const expectedSpace = request.headers['x-molis-sync-space'];
           if (expectedSpace && expectedSpace !== selected.space.spaceId) {
-            sendLocalWebJson(response, 409, { error: readErrorWord('common.error.account-changed') });
+            sendLocalWebRefusal(response, spaceChangedError());
             return;
           }
           if (!webRequestAuthenticated(request, token)) {
-            sendLocalWebJson(response, 403, { error: readErrorWord('common.error.account-changed') });
+            sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Account changed", { text_key: "common.error.account-changed" }));
             return;
           }
           if (!authorizeLocalWebRequest(request, response, url, token, mutations)) return;
@@ -743,7 +744,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         }
         if(accountPath){
           if(!authorizeLocalWebRequest(request,response,url,native(request)||controlTokenMatches(rootToken,request.headers['x-molis-work-control-token'])?rootToken:protocolToken,mutations))return;
-          if(!await (installationProtocol?account.protocol.handle(request,response,url):account(request,response,url,origin,webPageToken(request),'')))sendLocalWebJson(response,404,{error:readErrorWord('common.error.endpoint-not-found')});
+          if(!await (installationProtocol?account.protocol.handle(request,response,url):account(request,response,url,origin,webPageToken(request),'')))sendLocalWebRefusal(response, new ActionError("actions.missing", "Unknown account route", { text_key: "common.error.endpoint-not-found" }));
           if (url.pathname === '/api/personal/logout' && response.statusCode === 200) revokeWebSession(request);
           sweep();await resume(request);return;
         }
@@ -754,7 +755,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
             refuseLocalWebRequest(response);return;
           }
           if(request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry){url.searchParams.delete('accountLogin');response.writeHead(200,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,url));}
-          else sendLocalWebJson(response,401,{error:readErrorWord('common.error.account-session-expired')});
+          else writeLocalJson(response, 401, localizeActionErrorResponse(new ActionError("actions.forbidden", "Account session expired", { text_key: "common.error.account-session-expired" })).body);
           return;
         }
         if(account.preparing()){respondAccountPreparation(response,request.method==='GET'&&!url.pathname.startsWith('/api/')&&accountEntry?()=>accountEntry.render(webPageToken(request),request,url,readErrorWord('common.error.account-switching')):undefined);return;}
@@ -779,7 +780,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         }
         if(url.pathname==='/api/spaces'){
           if(!authorizeLocalWebRequest(request,response,url,token,mutations))return;
-          if(request.method!=='GET'){sendLocalWebJson(response,405,{error:readErrorWord('common.error.method-not-allowed')});return;}
+          if(request.method!=='GET'){sendLocalWebJson(response,405,{error:'Method not allowed'});return;}
           if(url.searchParams.get('view')==='teams'){
             if(!selected.session||!webRequestAuthenticated(request,token)){refuseLocalWebRequest(response);return;}
             sendLocalWebJson(response,200,await teamSpaces(selected));return;
@@ -792,7 +793,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         if(supplied&&!controlTokenMatches(token,supplied)){
           // Preserve the existing forbidden-mutation contract. Stale reads get
           // an explicit conflict instead of loading another space into the UI.
-          if (['GET','HEAD'].includes(request.method??'')) sendLocalWebJson(response,409,{code:'space.changed',error:readErrorWord('common.error.account-changed')});
+          if (['GET','HEAD'].includes(request.method??'')) sendLocalWebRefusal(response, spaceChangedError());
           else refuseLocalWebRequest(response);
           return;
         }
@@ -807,7 +808,7 @@ export function createSpaceWebServer(options:WebServerOptions,createCore:(option
         if(!response.headersSent){
           const fallbackUrl = parseLocalRequestUrl(request.url);
           if(request.method==='GET'&&fallbackUrl&&!fallbackUrl.pathname.startsWith('/api/')&&accountEntry){response.writeHead(503,{'content-type':'text/html; charset=utf-8','cache-control':'no-store','x-frame-options':'DENY','content-security-policy':ACCOUNT_PAGE_CSP,'x-content-type-options':'nosniff'});response.end(accountEntry.render(webPageToken(request),request,fallbackUrl,readErrorWord('common.error.account-not-ready')));}
-          else sendLocalWebJson(response,503,{code:'space.unavailable',error:readErrorWord('common.error.account-not-ready')});
+          else sendLocalWebRefusal(response, new ActionError("space.unavailable", "Space unavailable", { kind: "unavailable", text_key: "common.error.account-not-ready" }));
         }
         else response.destroy();
       }finally{

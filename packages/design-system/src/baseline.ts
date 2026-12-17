@@ -13,7 +13,7 @@ const baselineErrors = /* @__PURE__ */ defineErrorCodes("ui", { baseline_invalid
 
 /** A broken baseline is a build defect, not a person's data: the Host cannot draw a page without it, so it says which file and which field. */
 function invalid(problems: readonly UiFileProblem[]): never {
-  throw baselineErrors.baseline_invalid(`界面基线文件有问题：${problems.map(({ file, path, reason }) => `${file} ${path}：${reason}`).join("；")}`);
+  throw baselineErrors.baseline_invalid(`Invalid UI baseline: ${problems.map(({ file, path, code }) => `${file} ${path} (${code})`).join(", ")}`, { key: "common.error.internal" });
 }
 
 function must<T>(result: UiFileResult<T>): T {

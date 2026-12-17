@@ -49,7 +49,7 @@ test("思考档：没选过是关着；打开后保存下来；没有思考字�
     assert.equal(store.upsert({ ...base, provider_id: "openai", base_url: "https://api.openai.com/v1", api_format: "openai-chat-completions", thinking: "adaptive" }).thinking, "adaptive",
       "OpenAI-compatible text formats accept thinking and degrade to reasoning_effort");
     assert.throws(() => store.upsert({ ...base, provider_id: "images", base_url: "https://api.openai.com/v1", api_format: "openai-images", thinking: "adaptive" }),
-      /没有思考档/);
+      { code: "model_provider.invalid", text_key: "workbench.model-provider-setup.error.thinking-unsupported" });
   } finally {
     db.close();
     rmSync(directory, { recursive: true, force: true });
@@ -164,7 +164,7 @@ test("packed SDK: 开着时请求带上思考档、这一轮记下它；关着�
     await assert.rejects(async () => {
       const started = await adapter.start({ ...owner, directory, session, task: "不够", role_id: "reader", role, budget: { max_output_tokens: 400 } });
       await done(started.ref as never);
-    }, /output limit must leave room for an answer after the fixed thinking budget/);
+    }, { code: "actions.input_invalid", text_key: "workbench.prologue.error.output-limit" });
     assert.equal(bodies.length, beforeRefusal);
     thinking = { type: "enabled", budget_tokens: 40_000 };
     await done((await adapter.start({ ...owner, directory, session, task: "第五句。", role_id: "reader", role })).ref as never);

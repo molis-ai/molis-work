@@ -93,8 +93,16 @@ test("RAC-2923 PMAT-18 Coding keeps fixed knowledge versions and live Page revis
     for (const material of [pick("page", "kept", "不给 Agent 用"), pick("page", "missing", "已删除的页")]) {
       const refused = await start([material]);
       assert.equal(refused.status, 400, JSON.stringify(refused.body));
-      assert.match(refused.body.error, new RegExp(`材料「${material.title}」读不到`, "u"));
+      assert.deepEqual([refused.body.code, refused.body.text_key, refused.body.text_args.title],
+        ["coding.material_unreadable", "coding.error.material-unreadable", material.title]);
     }
+    const title = "原文 {title}\n" + "資料📎".repeat(120);
+    const multiple = await start([pick("page", "kept", title), pick("page", "p1", "试用说明"), pick("page", "missing", "已删除的页")]);
+    assert.equal(multiple.status, 400);
+    assert.deepEqual([multiple.body.code, multiple.body.text_key, multiple.body.text_args.title, multiple.body.text_args.count],
+      ["coding.material_unreadable", "coding.error.materials-unreadable", title, 2]);
+    assert.deepEqual(multiple.body.details.failed_materials.map((item: { index: number; title: string }) => [item.index, item.title]),
+      [[0, title], [2, "已删除的页"]]);
     assert.deepEqual([created, starts.length], [0, 0]);
     // Malformed, duplicated or too many picks are refused as they are.
     for (const materials of [[{ kind: "page", id: "p1", title: "" }], [{ ref: { subject: { kind: "page", id: "p1" }, pin: { mode: "loose" } }, title: "" }], [pick("page", "p1"), pick("page", "p1")],

@@ -27,7 +27,7 @@ export function catalogManagementProject(home: string, databasePath: string): { 
   if(!existsSync(databasePath))return undefined;
   const target=realpathSync(databasePath);
   const matches=catalogManagementProjects(home).filter(project=>existsSync(project.database_path)&&realpathSync(project.database_path)===target);
-  if(matches.length>1)throw new ActionError("actions.scope_mismatch","这个数据库对应多个项目，不能选择管理调用范围");
+  if(matches.length>1)throw new ActionError("actions.scope_mismatch", "Multiple projects share this database", { text_key: "common.error.forbidden" });
   const project=matches[0];return project&&{project_id:project.project_id,database_path:project.database_path};
 }
 
@@ -50,8 +50,8 @@ export interface ReviewManagementActions {
 
 function requireReview(reference: ManagementActionReference, evidence: unknown): keyof typeof trustedReviewActions {
   const name = reviewOperation(reference);
-  if (!name) throw new ActionError("actions.forbidden", "管理入口只提供平台的审阅操作");
-  if (evidence !== undefined) throw new ActionError("actions.input_invalid", "本人决定的出处由当前管理入口提供");
+  if (!name) throw new ActionError("actions.forbidden", "Management exposes only system review actions", { text_key: "common.error.forbidden" });
+  if (evidence !== undefined) throw new ActionError("actions.input_invalid", "Management supplies decision evidence", { text_key: "common.error.invalid" });
   return name;
 }
 
@@ -95,14 +95,14 @@ export function residentManagementActions(options: {
         capability: { capability_id: reference.capability_id }, input, ...(evidence !== undefined ? { evidence } : {}) } });
     if (!answer) {
       options.signal?.throwIfAborted();
-      if (delivered) throw new ActionError("actions.delivery_unknown", "这次管理操作已经交给常驻服务，不能换进程继续执行");
-      if (options.ensureResident) throw new ActionError("actions.service_unavailable", "生产 MCP 的常驻管理入口不可用，请重新发现并核对原调用");
+      if (delivered) throw new ActionError("actions.delivery_unknown", "Management request already handed to the resident service", { text_key: "common.error.outcome-unknown" });
+      if (options.ensureResident) throw new ActionError("actions.service_unavailable", "Resident management endpoint unavailable", { text_key: "workbench.management.error.recheck" });
       return options.fallback().invoke<Output>(reference, input, evidence);
     }
     delivered = true;
     if (answer.body.call_id === callId && currentCallId() === callId) markCallRecorded();
     if (!answer.ok) throw actionErrorFromResponse(answer.status, answer.body);
-    if (!("result" in answer.body)) throw new ActionError("actions.delivery_unknown", "常驻服务未返回完整管理结果");
+    if (!("result" in answer.body)) throw new ActionError("actions.delivery_unknown", "Resident service returned an incomplete management result", { text_key: "common.error.outcome-unknown" });
     return answer.body.result as Output;
   } };
 }

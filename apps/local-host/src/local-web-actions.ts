@@ -26,6 +26,8 @@ export interface LocalWebStageRead {
   readonly installation_generation: string;
   readonly scope: "home" | "project";
   assertCurrent(): void;
+  /** Keep a successful read's authority check until the whole page is ready to send. */
+  onRead?(check: () => void): void;
 }
 
 /** What the Host's own entry adds to the person's call: the file the person handed it (an import), never any authority. */
@@ -46,7 +48,7 @@ function ownerReaches(provider: ActionProvider, permissions: readonly string[], 
   return permissions.every(permission => ownerCap.includes(permission) && held.includes(permission));
 }
 
-const localAuthorityRefused = () => new ActionError("actions.forbidden", "此能力的本地用户授权已失效，请检查插件权限和运行状态");
+const localAuthorityRefused = () => new ActionError("actions.forbidden", "Local action grant expired", { text_key: "workbench.installed.error.permission-expired" });
 
 function localWebCaller(reference: LocalHostProjectReference | undefined, builtinPermissions: readonly string[], signal?: AbortSignal, entry: LocalWebEntry = {}) {
   const sessionCurrent = captureWebSessionAuthority();
@@ -80,7 +82,7 @@ export const localOwnerContext = (host: MolisWorkLocalHost, project: LocalHostPr
 /** Restrict an existing person's project call to the Home directory. Both scopes must still authorize each child. */
 export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin: ActionCallContext): Promise<ActionCallContext> {
   const base = { ...origin, project_id: null, user_action: undefined };
-  const current = () => requireSynchronous(origin.assert_authority_current?.(), "个人设置授权检查必须同步完成");
+  const current = () => requireSynchronous(origin.assert_authority_current?.(), "Personal settings authority check must be synchronous");
   current();
   const metadata = await host.inspectPreparedActionMetadata(base);
   const home = localWebAuthority(host, undefined, base, current, metadata, undefined, host.shelf?.records() ?? []);
@@ -89,8 +91,8 @@ export async function restrictLocalCallerToHome(host: MolisWorkLocalHost, origin
   return { ...base, allowed_actions: allowed, validate_authority: async ref => {
     await origin.validate_authority?.(ref); await home.validate_authority?.(ref);
   }, assert_authority_current: (ref, required) => {
-    requireSynchronous(origin.assert_authority_current?.(ref, required), "采用授权检查必须同步完成");
-    requireSynchronous(home.assert_authority_current?.(ref, required), "个人设置授权检查必须同步完成");
+    requireSynchronous(origin.assert_authority_current?.(ref, required), "Adoption authority check must be synchronous");
+    requireSynchronous(home.assert_authority_current?.(ref, required), "Personal settings authority check must be synchronous");
   } };
 }
 
@@ -337,7 +339,7 @@ export async function invokeLocalWebCatalogAction<Input, Output>(host: MolisWork
   const permissions = metadata.permissions;
   const assertAuthority = (target: ActionReference = definition, required: readonly string[] = permissions) => {
     assertSession();
-    if (catalog.descriptor(definition) !== registration) throw new ActionError("actions.provider_changed", "能力已重新加载，不能继续原副作用");
+    if (catalog.descriptor(definition) !== registration) throw new ActionError("actions.provider_changed", "Action reloaded before effect", { text_key: "workbench.local.error.provider-changed" });
     if (target.capability_id !== definition.capability_id || target.provider_id !== definition.provider_id
       || !required.every(permission => permissions.includes(permission))) {
       throw localAuthorityRefused();
@@ -416,8 +418,10 @@ function boundLocalWebClient(host: MolisWorkLocalHost, reference: LocalHostProje
     invoke: async (definition, input, control, transport) => {
       const { caller } = await current();
       entry.stage_read?.assertCurrent();
-      if (entry.stage_read && !entrance(caller, definition)) throw new ActionError("actions.forbidden", "页面只能调用此次绑定的舞台入口及原提供方");
-      return invokeWithLocalWebAuthority(client, asEntry(caller), definition, input, control, transport);
+      if (entry.stage_read && !entrance(caller, definition)) throw new ActionError("actions.forbidden", "Stage entry or provider differs from page binding", { text_key: "common.error.forbidden" });
+      const result = await invokeWithLocalWebAuthority(client, asEntry(caller), definition, input, control, transport);
+      entry.stage_read?.onRead?.(() => caller.assert_authority_current?.(definition));
+      return result;
     },
   };
 }

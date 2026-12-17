@@ -1,3 +1,4 @@
+import { declarationRefusal } from "./fixtures/declaration-manifest.js";
 import assert from "node:assert/strict";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { readFileSync } from "node:fs";
@@ -166,9 +167,9 @@ test("S-52 PG-038 only a job the Manifest declares is kept, and a declaration ma
   await assert.rejects(actions.invoke(caller(), probe.keep, { id: "other", job: "undeclared" }), { code: "plugin.background_undeclared" });
   assert.equal(probe.kept.length, 0);
   const manifest = probe.definition.manifest, job = { job_id: "follow", reason: "跟到底", permissions: ["storage:private"] };
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), /未声明权限/u);
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [job, job] } }), /后台作业重复/u);
-  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, reason: " " }] } }), /用途/u);
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, permissions: ["undeclared:write"] }] } }), declarationRefusal(/未声明权限/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [job, job] } }), declarationRefusal(/后台作业重复/u));
+  assert.throws(() => parsePluginManifest({ ...manifest, background: { jobs: [{ ...job, reason: " " }] } }), declarationRefusal(/用途/u));
 });
 
 test("S-52 PG-038 stopping the plugin stops its jobs, and the platform refuses a write after that even when the job never asks", async t => {

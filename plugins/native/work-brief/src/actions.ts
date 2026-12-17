@@ -1,3 +1,4 @@
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { arraySchema as array, createActionDefinition, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ACTION_SUBJECT_SCHEMA, type ActionAudience, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import { ARTIFACT_REFERENCE_SCHEMA } from "@molis-ai/molis-work-contracts/modules/artifacts";
@@ -62,6 +63,7 @@ export interface BriefRefreshed { brief: BriefRecord; version: BriefVersion; cha
 const saved = object({ brief, version: nullableSchema(version), proposal: nullableSchema(loose) });
 
 export const workBriefActions = {
+  directoryList: defineDirectoryListAction("work-brief.directory.list", WORK_BRIEF_READ),
   list: define<Page<BriefRecord>>()("briefs.list", "简报列表",
     "List briefs and current version numbers in this partition, one page at a time. The main brief comes first, then topic briefs by most recent update.", "query", PEOPLE_AND_TOOLS, object(pageFields, []), pageOf(brief)),
   versions: define<Page<BriefVersionHead>>()("versions.list", "简报版本列表",

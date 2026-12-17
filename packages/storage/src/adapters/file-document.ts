@@ -19,7 +19,7 @@ export function createAtomicFileDocument(filename: string, authorize: () => void
   const regular = (name: string) => {
     try {
       const stat = fs.lstatSync(name);
-      if (!stat.isFile() || stat.isSymbolicLink()) throw errors.document_invalid('文件条件存储要求普通文件，原内容已保留');
+      if (!stat.isFile() || stat.isSymbolicLink()) throw errors.document_invalid('Document path is not a regular file', { key: 'common.error.invalid' });
       return true;
     } catch (error) {
       if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') return false;
@@ -30,14 +30,14 @@ export function createAtomicFileDocument(filename: string, authorize: () => void
     authorize(); if (!regular(target)) return null;
     try { return utf8.decode(fs.readFileSync(target)); }
     catch (error) {
-      if (error instanceof TypeError) throw errors.document_invalid('文件条件存储不是完整 UTF-8，原内容已保留');
+      if (error instanceof TypeError) throw errors.document_invalid('Document contains invalid UTF-8', { key: 'common.error.invalid' });
       throw error;
     }
   };
   const replace=(expected:string|null,value:string,validate?:()=>void)=>{
     authorize();
-    if ((expected !== null && typeof expected !== 'string') || typeof value !== 'string') throw errors.document_invalid('文件条件存储值无效');
-    if(utf8.decode(Buffer.from(value,'utf8'))!==value)throw errors.document_invalid('文件条件存储要求完整 Unicode，原内容已保留');
+    if ((expected !== null && typeof expected !== 'string') || typeof value !== 'string') throw errors.document_invalid('Invalid document value', { key: 'common.error.invalid' });
+    if(utf8.decode(Buffer.from(value,'utf8'))!==value)throw errors.document_invalid('Document contains invalid Unicode', { key: 'common.error.invalid' });
     regular(lock);
     return withFileLock(lock,()=>{
       authorize();if(read()!==expected)return false;validate?.();authorize();atomicWriteFileSync(target,value,options);return true;
@@ -48,7 +48,7 @@ export function createAtomicFileDocument(filename: string, authorize: () => void
       authorize();
       const st = fs.lstatSync(target, { bigint: true, throwIfNoEntry: false });
       if (!st) return 'absent';
-      if (!st.isFile()) throw errors.document_invalid('文件条件存储要求普通文件，原内容已保留');
+      if (!st.isFile()) throw errors.document_invalid('Document path is not a regular file', { key: 'common.error.invalid' });
       return [st.dev, st.ino, st.size, st.ctimeNs, st.mtimeNs].join('/');
     }, compareAndSet:(expected,value)=>replace(expected,value),
     compareAndSetChecked:(expected,value,validate)=>replace(expected,value,validate),

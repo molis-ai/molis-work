@@ -1,12 +1,13 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { sparkPublication } from "./publication.js";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, objectSchema as object, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { planPromptMaterials, type PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { PluginModelRequest, PluginModelResult } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { AGENT_TEXT_MATERIAL_CHARS } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { actionAvailabilityForCaller, ActionError, bindActionHandler, FRAGMENT_ANY_OBJECT, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionAvailability, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
-import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { createInput, id, listInput, sourceInput, sourceSchema, text, updateInput, uploadInput, type MaterialSource, type MaterialUpload } from "./action-schema.js";
 import { LINGGUANG_PLUGIN_ID, type LingguangSpark, type LingguangSparkSummary } from "./contract.js";
 import type { LingguangConversationState, LingguangStores } from "./store.js";
@@ -71,6 +72,7 @@ export const lingguangActions = {
   message: define<LingguangConversationState & { truncated?: true }>()("conversation.message", "继续灵光对话", "Use the configured text model to continue a conversation based on the selected sparks and previous messages. A failed or cancelled call leaves no partial turn.", "local_write",
     object({ id, body: { type: "string", minLength: 1, pattern: "\\S" } }), turn, [...read, ...write, "model:invoke"], { cost: "metered" }),
   searchEntries: lingguangSearchActions.entries,
+  directoryList: defineDirectoryListAction("lingguang.directory.list", read),
   subject: lingguangSearchActions.subject,
   /**
    * Where a spark lives (specs/archive/work-placement): each partition keeps its own library, so placement carries a spark across
@@ -130,7 +132,7 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
     ...publication,
     bindActionHandler(lingguangActions.placementExport, input => ports.read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(lingguangActions.placementPut, (input, caller) => {
-      if (input.kind !== "lingguang_spark") throw lingguangErrors.invalid("这里只能放灵光");
+      if (input.kind !== "lingguang_spark") throw lingguangErrors.invalid("Lingguang placement only accepts sparks", { key: "lingguang.error.sparks-only" });
       return ports.write(caller, store => {
         const spark = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: "lingguang_spark", id: spark.id }, project_id: spark.project_id, revision: store.exportRecord(spark.id).revision };
@@ -160,8 +162,8 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
     bindActionHandler(lingguangActions.getConversation, (input) => ports.read(store => store.conversation(input.id))),
     bindActionHandler(lingguangActions.message, async (input, caller) => {
       const snapshot = ports.read(store => store.conversation(input.id));
-      if (snapshot.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("关联灵光已丢弃，不能继续这场对话");
-      if (!ports.completeText) throw new ActionError("actions.connection_required", "请先配置文字模型，再继续对话");
+      if (snapshot.sparks.some(spark => spark.status !== "inbox")) throw lingguangErrors.invalid("The conversation includes a discarded spark", { key: "lingguang.error.discarded-chat" });
+      if (!ports.completeText) throw new ActionError("actions.model_required", "A Lingguang conversation needs a text model", { text_key: "common.error.model-required" });
       const { materials, text_materials } = conversationMaterials(snapshot);
       const conversationPrompt = {
         prompt_id: "lingguang.conversation",
@@ -176,18 +178,22 @@ export function createLingguangActionHandlers(ports: LingguangActionPorts): Acti
         text_materials, signal: caller.signal, beforeDispatch: caller.beforeEffect,
         ...(caller.on_progress ? { onText: (delta: string) => caller.on_progress!({ stage: "writing", progress: 0, text_delta: delta }) } : {}) });
       caller.signal?.throwIfAborted();
-      if (!reply.text.trim()) throw lingguangErrors.empty_reply("模型没有返回正文，输入已保留，可重试");
+      if (!reply.text.trim()) throw lingguangErrors.empty_reply("The model returned an empty reply", { key: "lingguang.error.empty-reply" });
       return ports.write(caller, store => {
         reply.validateResult();
         const saved = store.addReply(input.id, input.body, reply.text, reply.truncated);
         return reply.truncated ? { ...saved, truncated: true as const } : saved;
       });
     }, { availability: caller => actionAvailabilityForCaller(caller, ports.modelAvailability()) }),
+    bindDirectoryListHandler(lingguangActions.directoryList, () => ports.read(store => [{
+      rows: store.list().map(spark => ({ id: spark.id, title: spark.title || t.text("lingguang.untitled") })),
+    }])),
     ...createLingguangSearchHandlers(ports.read),
   ];
 }
 
-const reading = (port: unknown): ActionAvailability => port ? { available: true } : { available: false, code: "actions.connection_required", reason: "这里不能读取文件或链接" };
+const reading = (port: unknown): ActionAvailability => port ? { available: true }
+  : { available: false, code: "actions.service_unavailable", reason: "The material reader is unavailable", text_key: "lingguang.error.reading-unavailable" };
 /** What a spark keeps of a reading: all of it, and it says when the reading itself is not all of the source (decision 70). */
 function keptMaterial(read: LingguangHostMaterial): LingguangMaterial {
   const coverage = typeof read.coverage === "string" ? { status: read.coverage, issues: [] as string[] } : { status: read.coverage?.status, issues: read.coverage?.issues ?? [] };

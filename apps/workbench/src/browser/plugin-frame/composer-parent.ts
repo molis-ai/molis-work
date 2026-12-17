@@ -1,4 +1,5 @@
 import type { ComposerControl, ComposerDraftAdapter, ComposerFileFact, ComposerHandle, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PLUGIN_ICON_NAMES, type MwComposerAiLabels, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { BarReceiver, BridgedOutcome, ComposerCalls, ComposerDown, ComposerOp, ComposerSnapshot, ComposerUp } from "./composer-bridge.js";
 import { parentComposerReadiness } from "./composer-readiness.js";
@@ -38,9 +39,8 @@ function watch(): void {
 
 globalThis.molisBarReceivers = { front };
 
-/** The bar takes a page's AI composer only for a page shown under it: not a side view, a directory, or a pane of its own document. */
-export const barTakes = (side: boolean, slot: string | undefined): boolean =>
-  typeof globalThis.molisBarReceiverChanged === "function" && !side && slot !== "workbench.directory";
+/** The bar takes a page's AI composer only for a page shown under it: not a side view, or a pane of its own document. */
+export const barTakes = (side: boolean): boolean => typeof globalThis.molisBarReceiverChanged === "function" && !side;
 
 /* ─── One framed page's receiver ─── */
 
@@ -207,7 +207,8 @@ function outcomeOf(value: BridgedOutcome, check: (key: number) => Promise<Compos
   return !value || typeof value !== "object" ? { state: "failed", message: "" }
     : value.state === "unknown"
     ? { state: "unknown", check: () => check(value.check).then(answer => answer === "sent" || answer === "not-sent" ? answer : "unknown") }
-    : value.state === "failed" ? { state: "failed", message: plain(value.message), ...(value.feedback === "page" ? { feedback: "page" } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
+    : value.state === "failed" ? { state: "failed", message: plain(value.message), ...(value.feedback === "page" ? { feedback: "page" } : {}),
+      ...(isActionRecovery(value.recovery) ? { recovery: value.recovery } : {}), ...(Array.isArray(value.unreadable) ? { unreadable: value.unreadable
       .filter(one => one && Number.isInteger(one.index) && typeof one.reason === "string").map(one => ({ index: one.index, reason: plain(one.reason) })) } : {}) }
     : value.state === "sent" ? { state: "sent", ...(value.receipt && typeof value.receipt === "object" ? { receipt: value.receipt as never } : {}) }
     : { state: "failed", message: "" };
@@ -278,9 +279,9 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
     if (!bound || !field) return;
     const input = field.closest<HTMLElement>(".mw-composer");
     if (!input) return;
-    const at = input.getBoundingClientRect(), box = frame.getBoundingClientRect();
-    const w = Math.round(at.width), l = Math.round(at.left - box.left), key = `${w},${l}`;
-    if (w > 0 && box.width > 0 && key !== col) { col = key; post({ type: "composer-column", id, width: w, left: l }); }
+    const at = input.getBoundingClientRect(), box = frame.getBoundingClientRect(), top = (input.closest(".mw-capsule") ?? input).getBoundingClientRect().top;
+    const w = Math.round(at.width), l = Math.round(at.left - box.left), over = Math.max(0, Math.round(box.bottom - top)), key = `${w},${l},${over}`;
+    if (w > 0 && box.width > 0 && key !== col) { col = key; post({ type: "composer-column", id, width: w, left: l, over }); }
   };
   const measure = new ResizeObserver(sendColumn);
   const apply = () => {
@@ -312,7 +313,7 @@ export function pageComposer(port: MessagePort, scope: FrameScope, root: HTMLEle
         if (!handle) return;
         field?.addEventListener("input", typed);
         const input = field?.closest<HTMLElement>(".mw-composer");
-        if (input) { measure.observe(input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
+        if (input) { measure.observe(input.closest(".mw-capsule") ?? input); measure.observe(frame); window.addEventListener("resize", sendColumn, { passive: true }); sendColumn(); }
         text = field?.value ?? ""; apply();
       },
     };

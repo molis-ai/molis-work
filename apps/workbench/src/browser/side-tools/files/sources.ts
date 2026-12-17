@@ -11,7 +11,7 @@ type FirstPage = FileSource & ({ state: "ready"; page: FileEntriesPage } | { sta
 export interface FilePage {
   items: FileEntry[];
   next: string | null;
-  error: string | null;
+  error: { cause: unknown } | null;
 }
 
 /**
@@ -34,7 +34,7 @@ export async function readSideFileSources(get: (path: string) => Promise<{ sourc
       source.id,
       source.state === "ready"
         ? { items: source.page.entries, next: source.page.next_cursor, error: null }
-        : { items: [], next: null, error: source.error || "" },
+        : { items: [], next: null, error: { cause: source } },
     );
   }
   return { sources, pages };

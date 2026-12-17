@@ -114,7 +114,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     } catch (error) {
       // The local store did not take this write (it was closed under it, or could not complete it): nothing was written, and
       // the caller hears the Host's own word for it rather than the SDK's.
-      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("本机存储没有完成这次写入，会话记录没有写入");
+      if ((error as { code?: string }).code === "STORAGE_UNAVAILABLE") throw agentErrors.capability_unavailable("Local storage did not commit the session record", { key: "workbench.prologue.error.session-unsaved" });
       throw error;
     } finally { bytes.fill(0); }
   };
@@ -129,14 +129,14 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
       if (value.schema !== SESSION_INDEX_SCHEMA || value.ref?.id !== id || value.ref?.kind !== "session"
         || typeof value.title !== "string" || !Array.isArray(value.attempts)
         || ![value.owner?.project_id, value.owner?.plugin_id, value.owner?.install_id].every(v => typeof v === "string" && v.length > 0)) {
-        throw new Error("会话归属索引损坏，不能当作空会话继续");
+        throw new Error("Corrupt session ownership index");
       }
       // A root the runtime authorized is one the Host froze: a round recorded with a root but no frozen folder cannot be trusted.
       if (value.attempts.some(attempt => attempt.root_ref !== undefined && attempt.frozen.directory === undefined)) {
-        throw new Error("会话执行目录索引不一致，不能猜测执行授权");
+        throw new Error("Session index contains a root without a frozen directory");
       }
       if (value.attempts.some(attempt => attempt.timing !== undefined && !validRunTiming(attempt.timing))) {
-        throw new Error("会话显示时间索引损坏，不能猜测历史时间");
+        throw new Error("Invalid session display timestamps");
       }
       indexes.set(id, { value, version: record.version });
       return structuredClone(value);
@@ -149,7 +149,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
     const previous = indexUpdates.get(id) ?? Promise.resolve();
     const next = previous.catch(() => {}).then(async () => {
       const index = await read(id);
-      if (!index) throw new Error("会话归属索引不可用，不能改变执行记录");
+      if (!index) throw new Error("Cannot update a missing session index");
       change(index);
       await save(index);
     });
@@ -193,7 +193,7 @@ export function createSessionIndexStore(host: NodeHost, appId: string): SessionI
           // would leave its conversation behind and say it is cleared.
           const named = await projectNamedBy(record.id);
           if (named !== undefined && named !== projectId) continue;
-          throw new Error(`会话记录 ${record.id} 读不出来，不能确定它是不是这个项目的对话；修好或删掉这条记录前，这一步留着`, { cause: error });
+          throw Object.assign(agentErrors.history_invalid(`Cannot verify project for session record ${record.id}`, { key: "workbench.prologue.error.purge-unreadable" }), { cause: error });
         }
         if (index?.owner.project_id === projectId) owned.push(index);
       }

@@ -1,7 +1,8 @@
 import { withHomeDatabase, type HomeDatabaseResult, type HomeStoreDeclaration, type HomeTables, type PartitionLibrary } from "@molis-ai/molis-work-storage";
 import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
 import { isUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
-import { contextOnboardingErrors } from "./context-onboarding-errors.js";
+import { readErrorWord, resolveActionErrorText } from "./ui-error-words.js";
+import { contextOnboardingErrors, type ContextFailure } from "./context-onboarding-errors.js";
 import type { OnboardingDocumentsResult, OnboardingDraftBatch } from "@molis-ai/molis-work-contracts/platform/plugin-onboarding";
 
 /** Where one part of a material, or the summary, went: the `documents` taker's object and where it opens (contract-design §2.5). */
@@ -34,7 +35,8 @@ export interface ContextSkippedReasons {
  * One file of a source: staged in the journey by digest (an upload, a folder read), or bytes the Host itself read for this pass
  * (pasted web text, mail) that are staged before reading, or the reason it was not read. Bytes never reach the journey's row.
  */
-export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string }
+export interface ImportFile { path: string; staged?: string; bytes?: Buffer; reason?: string; failure?: ContextFailure }
+export interface ContextReadIssue { path: string; failure: ContextFailure; reason?: string }
 export interface ContextFileMetadata { path: string; size: number; modified_ms: number; identity: string }
 /** A read material: its text and its original are staged in the journey (context-onboarding-staging.ts), named here by digest. */
 export interface ContextReference {
@@ -72,7 +74,7 @@ export interface ContextSource {
     ignored_rules?: string[];
   };
   excluded?: string[];
-  references?: ContextReference[]; skipped?: number; issues?: { path: string; reason: string }[]; error?: string;
+  references?: ContextReference[]; skipped?: number; issues?: ContextReadIssue[]; failure?: ContextFailure; error?: string;
   /** A permission change stopped history reads. Keep the partial references for inspection and relist on retry. */
   sessions_interrupted?: true;
   /** Secret-like files held before model synthesis until the person chooses strip, raw, or exclude (C2). */
@@ -80,7 +82,7 @@ export interface ContextSource {
   /** Already-read references retained for unchanged files when scope expands (ONB-40, C7). */
   reused_references?: ContextReference[];
   /** Reading in progress, one file at a time: what is read so far survives a restart, and reading resumes after it. */
-  reading?: { done: number; total: number; references: ContextReference[]; issues: { path: string; reason: string }[]; held_secrets?: HeldSecretMaterial[] };
+  reading?: { done: number; total: number; references: ContextReference[]; issues: ContextReadIssue[]; held_secrets?: HeldSecretMaterial[] };
 }
 /** How long the model calls of a phase took so far, so the page can say how long the rest may take. */
 export interface CallTiming { ms: number; calls: number }
@@ -93,7 +95,7 @@ export interface ContextScopeDelta {
 }
 export interface ContextJourney {
   id: string; phase: "selecting" | "reading" | "review" | "failed" | "adopting" | "complete";
-  sources: ContextSource[]; model: string | null; error: string | null;
+  sources: ContextSource[]; model: string | null; error: string | null; failure?: ContextFailure;
   summary: { title: string; body: string; truncated: boolean; references: ContextReference[] } | null;
   project_id: string; updated_at: string;
   /** Where the work summary opens once adoption kept it (the `documents` taker's answer); none before. */
@@ -102,7 +104,7 @@ export interface ContextJourney {
   existing?: true;
   /** Monotonic generation incremented when starting or reopening so late responses from older passes never overwrite newer scope (ONB-45, C11). */
   epoch?: number;
-  /** Classified model/service failure kind for clear recovery guidance while preserving exact `error` text (ONB-41, C9). */
+  /** Classified model/service failure kind for recovery guidance independent of the displayed words (ONB-41, C9). */
   failure_kind?: ContextModelFailureKind | null;
   /** Per-file decisions (`strip` | `raw` | `exclude`) keyed by `(kind, path, sha256)` digest (C2). */
   secret_decisions?: Record<string, SecretSendDecision>;
@@ -138,7 +140,7 @@ export interface ContextJourney {
   drafts?: {
     plugin_id: string | null; surface: string | null; status: "pending" | "ready" | "failed" | "none"; key: string;
     install_id?: string | null; installation_generation?: string | null; manifest_digest?: string | null;
-    batches: { batch_id: string; snapshot: OnboardingDraftBatch | null }[]; total: number; error: string | null; added?: string[]; timing: CallTiming;
+    batches: { batch_id: string; snapshot: OnboardingDraftBatch | null }[]; total: number; error: string | null; failure?: ContextFailure; added?: string[]; timing: CallTiming;
   };
   auto_start?: boolean;
   previewed?: boolean;
@@ -159,8 +161,25 @@ export interface ContextJourney {
   /** Bytes of the chosen materials read so far and in all; a source read at the start (mail, pasted text) adds its own when read. */
   reading_bytes?: { done: number; total: number };
 }
+/** The page still receives strings. Only this projection supplies them, after the saved checkpoint was read. */
+export function presentContextJourney(journey: ContextJourney): ContextJourney {
+  const words = (failure: ContextFailure) => resolveActionErrorText(failure) ?? readErrorWord("common.error.internal");
+  const issues = (items: ContextReadIssue[]) => items.map(item => ({ ...item, reason: words(item.failure) }));
+  return { ...journey, error: journey.failure ? words(journey.failure) : null,
+    sources: journey.sources.map(source => ({ ...source,
+      ...(source.failure && { error: words(source.failure) }),
+      ...(source.files?.some(file => file.failure) && {
+        files: source.files.map(file => file.failure ? { ...file, reason: words(file.failure) } : file),
+      }),
+      ...(source.issues && { issues: issues(source.issues) }),
+      ...(source.reading && { reading: { ...source.reading, issues: issues(source.reading.issues) } }),
+    })),
+    ...(journey.drafts && { drafts: { ...journey.drafts, error: journey.drafts.failure ? words(journey.drafts.failure) : null } }),
+  };
+}
+
 export function contextJourneyId(value: unknown): string {
-  if (!isUuid(value)) throw contextOnboardingErrors.invalid("整理标识无效，请重新开始");
+  if (!isUuid(value)) throw contextOnboardingErrors.invalid("Invalid onboarding journey id", { key: "common.error.invalid" });
   return value;
 }
 /** The context onboarding journeys' table in `home.db` (113-4 ②): registered by the Host's list, opened only through `withHomeDatabase`. */
@@ -180,7 +199,7 @@ class ContextJourneyStore {
   constructor(private readonly db: PartitionLibrary["writer"]) {}
   get(id: string): ContextJourney {
     const journey = this.find(id);
-    if (!journey) throw contextOnboardingErrors.invalid("这轮整理不存在，请重新开始");
+    if (!journey) throw contextOnboardingErrors.invalid("Onboarding journey not found", { key: "workbench.context-onboarding.error.journey-missing" });
     return journey;
   }
   find(id: string): ContextJourney | null {
@@ -215,11 +234,17 @@ class ContextJourneyStore {
     } satisfies ContextJourney), new Date().toISOString());
     const journey = this.get(id);
     if (journey.existing !== (projectId ? true : undefined) || (projectId && journey.project_id !== projectId)) {
-      throw contextOnboardingErrors.invalid("这轮整理属于另一个项目");
+      throw contextOnboardingErrors.invalid("Onboarding journey belongs to another project", { key: "common.error.project-mismatch" });
     }
     return journey;
   }
   save(journey: ContextJourney): ContextJourney {
+    // The connector callback also records an expired authorization. Never persist its rendered explanation.
+    if (journey.oauth_status === "failed" && journey.phase === "selecting" && (journey.oauth_expires_at ?? Infinity) <= Date.now()) {
+      journey.failure = { code: "actions.reauthorize", text_key: "common.error.connection-required" };
+    }
+    if (journey.oauth_status === "pending" && journey.failure?.code === "actions.reauthorize") journey.failure = undefined;
+    journey.error = null;
     journey.updated_at = new Date().toISOString();
     this.db.prepare("UPDATE context_onboarding_journeys SET body=?,updated_at=? WHERE id=?").run(JSON.stringify(journey), journey.updated_at, contextJourneyId(journey.id));
     return journey;

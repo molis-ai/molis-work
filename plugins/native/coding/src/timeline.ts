@@ -1,4 +1,5 @@
 import { isTerminalOrReconcilingAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
+import type { FailureFacts } from "./timeline-words.js";
 import type { AgentToolActivity } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoundReportCheck, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 /**
@@ -7,6 +8,7 @@ import { activeUiLocale, dateArg, escapeHtml, renderRoundReportCard, type MwRoun
  *
  * Everything it shows comes from the run projection. It never infers success the projection does not state.
  */
+import { childStepLabel } from "./words.js";
 import { completedCommand, lastSuccessfulCheck } from "./rounds.js";
 import type { codingTimelineWords } from "./timeline-words.js";
 
@@ -66,8 +68,9 @@ export interface TimelineRun {
   error_code?: string;
   /** The Host's finding that the round only said what it would do and then called nothing (AgentRunView). */
   ended_without_acting?: boolean;
-  /** What kind of end `stop_reason` describes, as the Host recorded it (AgentRunView). */
-  stop_category?: string;
+  /** What kind of end the round had and, for a model call the provider failed, why, as the Host recorded them (AgentRunView). */
+  stop_category?: FailureFacts["stop_category"];
+  model_failure?: FailureFacts["model_failure"];
   step_board?: { terminal: boolean; nodes: Array<{ id?: string; parent_id?: string; state: string; skipped?: boolean; scope_removed?: boolean; unknown_outcome?: boolean }> };
   turns?: Array<{ kind: string; text: string; at?: string | null }>;
   turn_changes?: TimelineTurnChanges[];
@@ -312,6 +315,11 @@ export function createCodingTimeline(
     if (item.state === "started") return ended ? { tone: "unknown", label: uiText.text("coding.timeline.no-result") }
       : waiting ? (REVIEWED.has(item.name) ? { tone: "waiting", label: uiText.text("coding.timeline.approve") } : { tone: "held", label: uiText.text("coding.timeline.held") })
       : { tone: "running", label: uiText.text("coding.filter.running") };
+    if (item.name === "subagent") {
+      const tone = item.state === "completed" ? "ok" : item.state !== "failed" ? "unknown"
+        : item.error_code === "CANCELLED" ? "quiet" : "failed";
+      return { tone, label: childStepLabel(item) };
+    }
     if (item.name === "reasoning" && item.state === "completed") return { tone: "quiet", label: "" };
     if (item.state === "failed") {
       if (items && wasRetry(item, items)) return { tone: "retry", label: uiText.text("coding.timeline.retried") };
@@ -365,6 +373,10 @@ export function createCodingTimeline(
       const kind = kindOf(running), on = running.target ? " " + running.target : "", what = kind.verb + on;
       return waiting ? { live: false, waiting: true, text: uiText.text(REVIEWED.has(running.name) ? "coding.timeline.approve-action" : "coding.timeline.held-action", { action: what }) }
         : { live: true, waiting: false, text: kind.doing + on };
+    }
+    if (items.length === 1 && items[0]!.name === "subagent") {
+      const child = items[0]!;
+      return { live: false, waiting: false, text: kindOf(child).verb + " · " + outcome(child, ended, waiting).label };
     }
     const counts = new Map<string, { kind: ReturnType<typeof kindOf>; targets: Set<string>; calls: number }>();
     for (const item of items) {
@@ -420,11 +432,8 @@ export function createCodingTimeline(
     const seconds = Math.max(0, Math.round(((to ? Date.parse(to) : Date.now()) - Date.parse(from)) / 1000));
     return seconds < 60 ? uiText.text("coding.timeline.seconds", { seconds }) : seconds < 3600 ? uiText.text("coding.timeline.minutes", { minutes: Math.floor(seconds / 60), seconds: seconds % 60 }) : uiText.text("coding.timeline.hours", { hours: Math.floor(seconds / 3600), minutes: Math.floor(seconds / 60) % 60 });
   };
-  /**
-   * A failure explained in the user's words from its structured `error_code` and `stop_category` fields, with what to do next.
-   * The original reason stays visible below so the explanation never replaces the fact it explains.
-   */
-  const explainFailure = (input: { readonly error_code?: string; readonly stop_category?: string }) => {
+  /** A failure explained in the user's words from its structured fields, with what to do next. */
+  const explainFailure = (input: FailureFacts) => {
     const matched = explainStructuredFailure(input);
     return matched ? { title: matched.title, hint: matched.hint } : null;
   };
@@ -475,11 +484,11 @@ export function createCodingTimeline(
     const { tone, title, ringState, digestGrid, quiet } = extra;
     const editedFact = edited.size ? editedPhrase(tally(KIND.edit!, edited.size), changeTally(run.ref.run_id)) : escapeHtml(uiText.text("coding.round.no-edits"));
     const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escapeHtml)].filter(Boolean);
-    // A plain stop or cancel only restates the title, whatever words its reason has: the category says which it was.
-    const stated = (run.stop_reason ?? "").trim(), restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
-    const explained = run.phase === "failed" && !restates ? explainFailure(run) : null;
-    const reason = tone !== "done" && !restates && (explained || stated)
-      ? explained ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}${stated ? `<br><small>${escapeHtml(stated)}</small>` : ""}</p>` : `<p class="coding-run-reason">${escapeHtml(stated)}</p>`
+    // A plain stop or cancel only restates the title: the category says which it was. The run's `stop_reason` is for developers.
+    const restates = run.stop_category === "stopped" || run.stop_category === "cancelled";
+    const explained = tone !== "done" && !restates ? explainFailure(run) : null;
+    const reason = explained
+      ? `<p class="coding-run-reason"><strong>${escapeHtml(explained.title)}</strong>${escapeHtml(uiText.text("coding.timeline.colon"))}${escapeHtml(explained.hint)}</p>`
       : "";
     // Only the newest unfinished round can be picked up again; an interrupted one is checked first.
     const resume = !latest ? (planOpen && left ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.continue-plan"))}</button>` : "") : run.phase === "reconcile-required"

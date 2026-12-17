@@ -14,19 +14,19 @@ export function mcpResidentUnavailable(error: unknown): error is ActionError {
 /** Reject invalid/management/forged context calls before discovery can have a startup side effect. */
 export function assertMcpStartInput(audience: "runtime" | "management", name: string, input: Record<string, unknown>): void {
   if (typeof name !== "string" || !input || typeof input !== "object" || Array.isArray(input)) {
-    throw new ActionError("actions.input_invalid", "Invalid MCP tool name or argument shape");
+    throw new ActionError("actions.input_invalid", "Invalid MCP tool name or argument shape", { text_key: "common.error.invalid" });
   }
   if (audience === "runtime" && isPlatformMcpTool(name) && !isRuntimeContextMcpTool(name)) {
-    throw errors.authority_denied("This Runtime may not call management tools");
+    throw errors.authority_denied("This Runtime may not call management tools", { key: "common.error.forbidden" });
   }
   const definition = MCP_TOOLS.find(tool => tool.name === name);
   if (!definition && (!name.startsWith(MOLIS_WORK_ACTION_TOOL_PREFIX) || !/^[a-zA-Z0-9_.-]{1,128}$/.test(name))) {
-    throw errors.tool_unknown("Unknown MCP tool");
+    throw errors.tool_unknown("Unknown MCP tool", { key: "common.error.not-found" });
   }
   if (definition && isRuntimeContextMcpTool(name)) {
     const properties = definition.inputSchema.properties;
     const fields = properties && typeof properties === "object" ? Object.keys(properties) : [];
-    if (Object.keys(input).some(key => !fields.includes(key))) throw errors.unexpected_field("The connection tool has fields that are not allowed; the host provides identity and startup configuration");
+    if (Object.keys(input).some(key => !fields.includes(key))) throw errors.unexpected_field("The connection tool has fields that are not allowed; the host provides identity and startup configuration", { key: "common.error.invalid" });
   }
   if (definition) assertActionInput(definition.inputSchema, input);
 }

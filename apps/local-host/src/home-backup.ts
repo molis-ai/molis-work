@@ -3,13 +3,13 @@ import { isPrefixedUuid } from "@molis-ai/molis-work-contracts/platform/uuid";
 import { chmodSync, closeSync, constants, copyFileSync, fsyncSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, rmdirSync, rmSync, type Stats } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { asActionError, defineErrorCodes, PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ASSET_BLOBS_DIRECTORY, acquireStorageOwner, assertStorageOwner, atomicWriteFileSync, backupSnapshotSqlite, inspectEvidenceContentSnapshot,
   inspectSealedSecretsSnapshot, isSnapshotSqlite, readSqliteStore, readStorageSpace, releaseHeldHomeSqlite,
   snapshotFileDigest, type StorageOwner,
 } from "@molis-ai/molis-work-storage";
-import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PERSONAL_SPACE_DIRECTORY, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
+import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTITION_PATTERN, partitionOfRelativePath, PROJECTS_DIRECTORY } from "@molis-ai/molis-work-module-projects";
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
 import { homeRestored } from "./partition-plugin-host.js";
@@ -28,8 +28,8 @@ export { homeRestoreLeftovers };
  */
 export const homeSnapshotErrors = defineErrorCodes("host.home_snapshot", {
   invalid: "invalid", changed: "conflict", destination_exists: "conflict", published_unconfirmed: "internal",
-});
-export const homeRestoreErrors = defineErrorCodes("host.home_restore", { invalid: "invalid" });
+}, { published_unconfirmed: "check_result" });
+export const homeRestoreErrors = defineErrorCodes("host.home_restore", { invalid: "invalid", rollback_incomplete: "internal" }, { rollback_incomplete: "check_result" });
 
 const MANIFEST = "manifest.json", DATA = "data", KIND = "molis-work-home-snapshot", PARTIAL = ".molis-home-snapshot-";
 
@@ -142,7 +142,7 @@ export interface HomeRestoreOptions { readonly homeDirectory?: string; readonly 
 
 function existingHome(requested?: string): string {
   const path = resolve(resolveConfiguredHome(requested)), info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info?.isDirectory() || info.isSymbolicLink()) throw homeSnapshotErrors.invalid("需要已经存在的普通 Home 目录");
+  if (!info?.isDirectory() || info.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot source is not a regular directory", { key: "workbench.home-backup.error.data-directory" });
   return realpathSync(path);
 }
 const inside = (parent: string, child: string) => {
@@ -161,12 +161,12 @@ function isSidecar(home: string, path: string): boolean {
   return Boolean(info?.isFile()) && isSnapshotSqlite(join(home, base));
 }
 function snapshotDestination(home: string, requested: string): string {
-  if (!isAbsolute(requested)) throw homeSnapshotErrors.invalid("快照目的地必须是绝对路径");
+  if (!isAbsolute(requested)) throw homeSnapshotErrors.invalid("Snapshot destination is not absolute", { key: "workbench.home-backup.error.absolute-path" });
   const destination = resolve(requested), parent = lstatSync(dirname(destination), { throwIfNoEntry: false });
-  if (!parent?.isDirectory() || parent.isSymbolicLink()) throw homeSnapshotErrors.invalid("快照目的地的上级目录必须是已存在的普通目录");
+  if (!parent?.isDirectory() || parent.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot destination parent is not a regular directory", { key: "workbench.home-backup.error.parent-directory" });
   const target = join(realpathSync(dirname(destination)), destination.slice(dirname(destination).length + 1));
-  if (lstatSync(target, { throwIfNoEntry: false })) throw homeSnapshotErrors.destination_exists("快照目的地已存在，请换一个新目录");
-  if (inside(home, target) || inside(target, home)) throw homeSnapshotErrors.invalid("快照目的地不能在 Home 里面，也不能包含 Home");
+  if (lstatSync(target, { throwIfNoEntry: false })) throw homeSnapshotErrors.destination_exists("Snapshot destination already exists", { key: "workbench.home-backup.error.destination-exists" });
+  if (inside(home, target) || inside(target, home)) throw homeSnapshotErrors.invalid("Snapshot and Home directories overlap", { key: "workbench.home-backup.error.overlap" });
   return target;
 }
 function cloneUnchanged(source: string, target: string, item: string, first: Stats): void {
@@ -181,7 +181,7 @@ function cloneUnchanged(source: string, target: string, item: string, first: Sta
     if (!after?.isFile()) break;
     before = after;
   }
-  throw homeSnapshotErrors.changed(`快照期间这个文件一直在变，没有做快照：${item}`);
+  throw homeSnapshotErrors.changed("File kept changing during snapshot", { key: "workbench.home-backup.error.file-changing", args: { path: item } });
 }
 
 /**
@@ -204,9 +204,9 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
       const item = path ? path + "/" + name : name;
       if (preserved(item) || skipped(item)) continue;
       const source = join(home, item), info = lstatSync(source), target = join(data, item);
-      if (info.isSymbolicLink()) throw homeSnapshotErrors.invalid(`Home 里有链接，没有做快照：${item}`);
-      if (info.isFile() && info.nlink !== 1) throw homeSnapshotErrors.invalid(`Home 里有硬链接，没有做快照：${item}`);
-      if (!carried(item) && !(info.isFile() && isSidecar(home, item))) throw homeSnapshotErrors.invalid(`Home 里放密钥和凭据的目录下有不认识的条目，为了不把它带进快照，没有做快照：${item}`);
+      if (info.isSymbolicLink()) throw homeSnapshotErrors.invalid("Snapshot source contains a symbolic link", { key: "workbench.home-backup.error.symlink", args: { path: item } });
+      if (info.isFile() && info.nlink !== 1) throw homeSnapshotErrors.invalid("Snapshot source contains a hard link", { key: "workbench.home-backup.error.hard-link", args: { path: item } });
+      if (!carried(item) && !(info.isFile() && isSidecar(home, item))) throw homeSnapshotErrors.invalid("Unexpected snapshot source entry", { key: "workbench.home-backup.error.unknown-entry", args: { path: item } });
       if (info.isDirectory()) {
         mkdirSync(target, { mode: 0o700 });
         entries.push({ path: item, kind: "directory", mode: info.mode & 0o777 });
@@ -220,7 +220,7 @@ async function copyHome(home: string, data: string, online: boolean, signal: Abo
           cloneUnchanged(source, target, item, info);
           entries.push({ path: item, kind: "file", mode: info.mode & 0o777, ...snapshotFileDigest(target) });
         }
-      } else throw homeSnapshotErrors.invalid(`Home 里有不是普通文件或目录的条目，没有做快照：${item}`);
+      } else throw homeSnapshotErrors.invalid("Unsupported snapshot entry type", { key: "workbench.home-backup.error.special-file", args: { path: item } });
     }
   };
   await visit("");
@@ -234,7 +234,7 @@ async function snapshotUnderOwner(home: string, assertOwner: () => void, options
     const created_at = new Date().toISOString();
     mkdirSync(join(partial, DATA), { recursive: true, mode: 0o700 });
     const entries = await copyHome(home, join(partial, DATA), online, options.signal, assertOwner);
-    if (spaceId(home) !== space) throw homeSnapshotErrors.changed("快照期间 Home 的存储空间变了");
+    if (spaceId(home) !== space) throw homeSnapshotErrors.changed("Home space changed during snapshot", { key: "workbench.home-backup.error.space-changed" });
     assertPartitions(join(partial, DATA), entries, homeSnapshotErrors.invalid);
     const manifest: HomeSnapshotManifest = { kind: KIND, home_directory: home, space_id: space, created_at, entries };
     atomicWriteFileSync(join(partial, MANIFEST), JSON.stringify(manifest, null, 2) + "\n", { durable: true });
@@ -243,10 +243,10 @@ async function snapshotUnderOwner(home: string, assertOwner: () => void, options
     syncPath(partial);
     assertOwner();
     options.signal?.throwIfAborted();
-    if (lstatSync(destination, { throwIfNoEntry: false })) throw homeSnapshotErrors.destination_exists("快照目的地已存在，请换一个新目录");
+    if (lstatSync(destination, { throwIfNoEntry: false })) throw homeSnapshotErrors.destination_exists("Snapshot destination already exists", { key: "workbench.home-backup.error.destination-exists" });
     renameSync(partial, destination);
     try { syncPath(dirname(destination)); }
-    catch { throw homeSnapshotErrors.published_unconfirmed(`快照已经写好，但没能确认它已存稳；它留在：${destination}`); }
+    catch { throw homeSnapshotErrors.published_unconfirmed("Could not confirm snapshot durability after publication", { key: "workbench.home-backup.error.unconfirmed", args: { path: destination } }); }
     return { status: "created", home_directory: home, snapshot_directory: destination,
       files: entries.filter(entry => entry.kind === "file").length, databases: entries.filter(entry => entry.sqlite).length };
   } finally { rmSync(partial, { recursive: true, force: true }); }
@@ -278,16 +278,16 @@ export async function createOnlineHomeSnapshot(localHost: object, options: HomeS
 
 function readManifest(home: string, source: string): HomeSnapshotManifest {
   const info = lstatSync(source, { throwIfNoEntry: false });
-  if (!info?.isDirectory() || info.isSymbolicLink() || realpathSync(source) !== source) throw homeRestoreErrors.invalid("快照必须是已存在的普通目录");
-  if (inside(home, source) || inside(source, home)) throw homeRestoreErrors.invalid("快照不能在 Home 里面，也不能包含 Home");
+  if (!info?.isDirectory() || info.isSymbolicLink() || realpathSync(source) !== source) throw homeRestoreErrors.invalid("Restore source is not a regular directory", { key: "workbench.home-backup.error.snapshot-directory" });
+  if (inside(home, source) || inside(source, home)) throw homeRestoreErrors.invalid("Snapshot and Home directories overlap", { key: "workbench.home-backup.error.overlap" });
   let manifest: HomeSnapshotManifest;
   try { manifest = JSON.parse(readFileSync(join(source, MANIFEST), "utf8")) as HomeSnapshotManifest; }
-  catch { throw homeRestoreErrors.invalid("快照缺少可读的清单"); }
+  catch { throw homeRestoreErrors.invalid("Snapshot manifest unreadable", { key: "workbench.home-backup.error.unreadable" }); }
   if (manifest?.kind !== KIND || typeof manifest.created_at !== "string" || !Number.isFinite(Date.parse(manifest.created_at))
     || !Array.isArray(manifest.entries))
-    throw homeRestoreErrors.invalid("快照清单不是 Molis Work 的 Home 快照");
-  if (manifest.home_directory !== home) throw homeRestoreErrors.invalid("这份快照不是在这个 Home 做的，不能恢复到这里");
-  if (manifest.space_id !== spaceId(home)) throw homeRestoreErrors.invalid("这份快照属于另一个账号的存储空间，不能恢复到这里");
+    throw homeRestoreErrors.invalid("Invalid Home snapshot manifest", { key: "workbench.home-backup.error.unreadable" });
+  if (manifest.home_directory !== home) throw homeRestoreErrors.invalid("Snapshot belongs to a different Home", { key: "workbench.home-backup.error.wrong-folder" });
+  if (manifest.space_id !== spaceId(home)) throw homeRestoreErrors.invalid("Snapshot belongs to another account space", { key: "workbench.home-backup.error.wrong-account" });
   const seen = new Map<string, HomeSnapshotEntry["kind"]>();
   for (const entry of manifest.entries) {
     const path = entry?.path;
@@ -296,19 +296,19 @@ function readManifest(home: string, source: string): HomeSnapshotManifest {
       || (entry.kind !== "file" && entry.kind !== "directory") || !Number.isInteger(entry.mode) || entry.mode < 0 || entry.mode > 0o777
       || (entry.kind === "file" && (!Number.isSafeInteger(entry.size) || typeof entry.sha256 !== "string" || !/^[0-9a-f]{64}$/u.test(entry.sha256)))
       || (path.includes("/") && seen.get(fold(path.slice(0, path.lastIndexOf("/")))) !== "directory"))
-      throw homeRestoreErrors.invalid(`快照清单里有无效的路径：${String(path)}`);
-    if (!kept(path) || !carried(path)) throw homeRestoreErrors.invalid(`快照清单里有不该带走的条目：${path}`);
+      throw homeRestoreErrors.invalid("Invalid snapshot entry path", { key: "workbench.home-backup.error.invalid-path", args: { path: String(path) } });
+    if (!kept(path) || !carried(path)) throw homeRestoreErrors.invalid("Snapshot contains an excluded entry", { key: "workbench.home-backup.error.excluded-entry", args: { path } });
     seen.set(fold(path), entry.kind);
   }
   return manifest;
 }
 
-function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], refuse: (message: string) => Error): void {
+function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], refuse: typeof homeRestoreErrors.invalid): void {
   const retiredPersonal = "personal-space";
   for (const prefix of snapshotRoots(entries)) {
     const rels = entries.map(entry => entry.path).filter(path => path.startsWith(prefix) && path !== prefix.slice(0, -1)).map(path => path.slice(prefix.length));
     const forged = rels.find(path => fold(path) === retiredPersonal || fold(path).startsWith(retiredPersonal + "/"));
-    if (forged !== undefined) throw refuse(`个人空间只能在 ${PERSONAL_SPACE_DIRECTORY}/ 里，这里出现了：${prefix}${forged}`);
+    if (forged !== undefined) throw refuse("Unexpected personal space directory", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + forged } });
     const byPartition = (test: (path: string) => boolean) => rels.filter(test).map(path => [fold(partitionOfRelativePath(path)!), path] as const);
     const mains = new Map(byPartition(partitionMain)), libraries = byPartition(partitionLibrary);
     if (!mains.size && !libraries.length) continue;
@@ -319,17 +319,17 @@ function assertPartitions(data: string, entries: readonly HomeSnapshotEntry[], r
         if (!hasCatalog) throw new Error("no catalog");
         const rows = readSqliteStore(join(data, prefix, PROJECTS_DIRECTORY, "catalog.db"), listCatalogPartitions);
         listed = { all: new Set(rows.map(row => fold(row.project_id))), live: new Set(rows.filter(row => !row.recycled).map(row => fold(row.project_id))) };
-      } catch { throw refuse(`快照里有个人空间的库，却没有能读的项目目录库：${prefix}${PROJECTS_DIRECTORY}/catalog.db`); }
-      for (const id of listed.live) if (!mains.has(id)) throw refuse(`项目目录里有的分区，快照里没有它的主库：${prefix}${id}`);
-      if (mains.has(personal) && !listed.all.has(personal)) throw refuse(`快照里的个人空间不在项目目录里：${prefix}${mains.get(personal)}`);
+      } catch { throw refuse("Snapshot project catalog unreadable", { key: "workbench.home-backup.error.inconsistent", args: { path: `${prefix}${PROJECTS_DIRECTORY}/catalog.db` } }); }
+      for (const id of listed.live) if (!mains.has(id)) throw refuse("Catalog partition missing from snapshot", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + id } });
+      if (mains.has(personal) && !listed.all.has(personal)) throw refuse("Personal space absent from snapshot catalog", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + mains.get(personal) } });
     }
     for (const [id, path] of mains) {
       let roots: string[];
       try { roots = readSqliteStore(join(data, prefix, path), db => listProjectRoots(db).map(row => fold(row.project_id))); }
-      catch { throw refuse(`快照里的分区主库读不出来：${prefix}${path}`); }
-      if (roots.length !== 1 || roots[0] !== id) throw refuse(`快照里的分区主库属于别的分区：${prefix}${path}`);
+      catch { throw refuse("Unreadable partition database", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + path } }); }
+      if (roots.length !== 1 || roots[0] !== id) throw refuse("Partition database owner mismatch", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + path } });
     }
-    for (const [id, path] of libraries) if (!mains.has(id)) throw refuse(`快照里有不属于任何分区的库：${prefix}${path}`);
+    for (const [id, path] of libraries) if (!mains.has(id)) throw refuse("Orphaned partition library", { key: "workbench.home-backup.error.inconsistent", args: { path: prefix + path } });
   }
 }
 
@@ -342,24 +342,24 @@ function assertSealedContent(home: string, source: string, entries: readonly Hom
       if (vault !== undefined) inspectSealedSecretsSnapshot(target, vault);
       if (lstatSync(security, { throwIfNoEntry: false })?.isDirectory()) inspectEvidenceContentSnapshot(target, security, vault);
     } catch {
-      throw homeRestoreErrors.invalid(`快照里的加密内容用这个 Home 现在的密钥打不开（密钥从不随快照走，也不会另造），所以没有恢复，Home 里的内容一件没动：${prefix}security`);
+      throw homeRestoreErrors.invalid("Current Home keys cannot open sealed snapshot data", { key: "workbench.home-backup.error.sealed", args: { path: `${prefix}security` } });
     }
   }
 }
 
 function stageSnapshot(source: string, manifest: HomeSnapshotManifest, stage: string, control: () => void): void {
   const data = join(source, DATA), root = lstatSync(data, { throwIfNoEntry: false });
-  if (!root?.isDirectory() || root.isSymbolicLink()) throw homeRestoreErrors.invalid("快照缺少内容目录");
+  if (!root?.isDirectory() || root.isSymbolicLink()) throw homeRestoreErrors.invalid("Missing snapshot data directory", { key: "workbench.home-backup.error.unreadable" });
   mkdirSync(stage, { mode: 0o700 });
   for (const entry of manifest.entries) {
     control();
     const from = join(data, entry.path), to = join(stage, entry.path), info = lstatSync(from, { throwIfNoEntry: false });
     if (!info || info.isSymbolicLink() || (entry.kind === "directory" ? !info.isDirectory() : !info.isFile() || info.nlink !== 1))
-      throw homeRestoreErrors.invalid(`快照内容和清单对不上：${entry.path}`);
+      throw homeRestoreErrors.invalid("Snapshot entry does not match the manifest", { key: "workbench.home-backup.error.file-mismatch", args: { path: entry.path } });
     if (entry.kind === "directory") { mkdirSync(to, { mode: 0o700 }); continue; }
     copyFileSync(from, to, constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE);
     const digest = snapshotFileDigest(to);
-    if (digest.size !== entry.size || digest.sha256 !== entry.sha256) throw homeRestoreErrors.invalid(`快照文件已损坏或被改过：${entry.path}`);
+    if (digest.size !== entry.size || digest.sha256 !== entry.sha256) throw homeRestoreErrors.invalid("Snapshot file size or digest mismatch", { key: "workbench.home-backup.error.file-mismatch", args: { path: entry.path } });
     chmodSync(to, entry.mode & 0o700);
     syncPath(to);
   }
@@ -429,7 +429,12 @@ function swapIntoHome(home: string, stage: string, originals: string, manifest: 
     for (const revert of undo.reverse()) {
       try { revert(); } catch (error) { failures.push(error); }
     }
-    if (failures.length) throw new AggregateError([cause, ...failures], "恢复中断，部分原件仍在备份目录 " + originals);
+    if (failures.length) {
+      const message = "Snapshot restore rollback incomplete";
+      const { name: _name, ...refusal } = homeRestoreErrors.rollback_incomplete(message,
+        { key: "workbench.home-backup.error.rollback-incomplete", args: { path: originals } });
+      throw asActionError(Object.assign(new AggregateError([cause, ...failures], message), refusal));
+    }
     rmSync(originals, { recursive: true, force: true });
     syncPath(home);
     throw cause;
@@ -479,7 +484,7 @@ export function listRestoredOriginals(options: { readonly homeDirectory?: string
 export async function removeRestoredOriginals(options: { readonly homeDirectory?: string; readonly name: string }): Promise<HomeRestoreOriginals> {
   const home = existingHome(options.homeDirectory);
   const found = listRestoredOriginals({ homeDirectory: home }).find(item => item.name === options.name);
-  if (!found) throw homeRestoreErrors.invalid(`Home 里没有这份换下来的原内容：${options.name}`);
+  if (!found) throw homeRestoreErrors.invalid("Restore originals not found", { key: "workbench.home-backup.error.originals-missing", args: { name: options.name } });
   await rm(found.path, { recursive: true, force: true });
   return found;
 }

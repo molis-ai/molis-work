@@ -1,5 +1,6 @@
 import type { ConnectorCallControl } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { controlledConnectorFetch } from "@molis-ai/molis-work-plugin-sdk";
+import { catalogAction } from "../../fallback-text.js";
 import { gmailHealthResponse } from "./health-response.js";
 /**
  * Gmail Connector - live mode by default; deterministic fixture mode is
@@ -146,8 +147,8 @@ async function checkGmailHealth(operations: GmailProviderOperations, control: Co
       return {
         ok: false,
         status: "disconnected",
-        message: "Gmail 未绑定凭据",
-        action: "在设置中完成 Gmail OAuth 或绑定访问令牌",
+        message: "Gmail credentials missing",
+        action: catalogAction("catalog.error.connect"),
       };
     }
     return {
@@ -214,8 +215,8 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     if (!allowFixture) {
       return liveFailure(
         "needs_auth",
-        "Gmail 未绑定凭据",
-        { action: "在设置中完成 Gmail OAuth 或绑定访问令牌" },
+        "Gmail credentials missing",
+        { action: catalogAction("catalog.error.connect") },
       );
     }
     return fixtureSuccess(fixture);
@@ -250,7 +251,7 @@ async function syncGmail(operations: GmailProviderOperations, { cursor, mode }: 
     // No raw exception, stack, or HTTP body may leak.
     void e;
     return liveFailure("provider", "Gmail sync failed", {
-      action: "Retry sync later",
+      action: catalogAction("catalog.error.retry"),
     });
   }
 }

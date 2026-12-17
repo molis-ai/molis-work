@@ -1,7 +1,6 @@
-import type { ActionDefinition, BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import { projectDirectoryActions, type ProjectDirectories, type ProjectDirectoryPage } from "@molis-ai/molis-work-contracts/modules/projects";
 import type { pickLocalDirectory } from "./directory-picker.js";
-import { localizeWebErrorBody } from "./ui-error-words.js";
 import { respondLocalWebRefusal } from "./web-http.js";
 
 /** The page's half of a project's directories; the directories themselves are the project setting's actions (`project-workspace-actions.ts`). */
@@ -48,10 +47,6 @@ const CHANGES: Readonly<Record<string, ActionDefinition<never, ProjectDirectorie
   set_instructions: projectDirectoryActions.setInstructions as ActionDefinition<never, ProjectDirectories>,
 };
 
-function reportProblem(context: ProjectWorkspaceHttpContext, status: number, error: string) {
-  context.respond(status, localizeWebErrorBody(status, { error }));
-}
-
 async function pickWorkspace(context: ProjectWorkspaceHttpContext) {
   // A body that is not JSON or too large is refused like on every other route, by the Host's exit.
   await context.readBody();
@@ -59,8 +54,8 @@ async function pickWorkspace(context: ProjectWorkspaceHttpContext) {
     const picked = await context.pickDirectory();
     if (picked.status === "picked") context.respond(200, { path: picked.path });
     else if (picked.status === "cancelled") context.respond(200, { cancelled: true });
-    else if (picked.status === "busy") reportProblem(context, 409, "目录选择窗口已经打开");
-    else reportProblem(context, 503, picked.message);
+    else if (picked.status === "busy") throw new ActionError("actions.conflict", "Directory picker already open", { text_key: "workbench.project.error.picker-open" });
+    else throw new ActionError("actions.service_unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });
   } catch (error) {
     respondLocalWebRefusal(context, error);
   }
@@ -76,7 +71,7 @@ async function directories(context: ProjectWorkspaceHttpContext) {
     if (context.method === "GET") { context.respond(200, await answer(await context.actions.invoke(projectDirectoryActions.get, {}))); return; }
     const body = await context.readBody();
     const definition = typeof body.change === "string" && Object.hasOwn(CHANGES, body.change) ? CHANGES[body.change] : undefined;
-    if (!definition || Object.keys(body).some(key => key !== "change" && key !== "input")) { reportProblem(context, 400, "目录改动无效"); return; }
+    if (!definition || Object.keys(body).some(key => key !== "change" && key !== "input")) throw new ActionError("actions.input_invalid", "Invalid directory change", { text_key: "common.error.invalid" });
     context.respond(200, await answer(await context.actions.invoke(definition, body.input as never)));
   } catch (error) {
     respondLocalWebRefusal(context, error);
@@ -92,13 +87,13 @@ function workspaceRoute(method: string | undefined, pathname: string): ((context
 /**
  * The project's folders as the settings page reads and changes them, and the folder window that picks one. They are a project
  * setting kept by the Home catalog; this only adapts the form to its actions, as the person under the project setting's permission. A
- * refused action answers by its kind and with its code; the folder window's answers (cancelled, busy, unavailable) are results.
+ * refused action answers by its kind and with its code; closing the folder window without a selection is a successful cancellation.
  */
 export async function handleProjectWorkspaceHttp(context: ProjectWorkspaceHttpContext): Promise<boolean> {
   const route = workspaceRoute(context.method, context.pathname);
   if (!route) return false;
   if (!context.hasProject) {
-    reportProblem(context, 400, "请先选择 Project");
+    respondLocalWebRefusal(context, new ActionError("actions.project_required", "Directory settings require a project", { text_key: "workbench.project-navigation.choose-molis-work-project-first" }));
     return true;
   }
   await route(context);

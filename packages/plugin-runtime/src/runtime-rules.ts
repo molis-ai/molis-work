@@ -4,6 +4,7 @@ import { declaresOnly, pluginErrors } from "@molis-ai/molis-work-contracts/platf
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginDefinition, PluginDeployment, PluginInstanceRecord, PluginManifest, PluginRuntimeRepository } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { ACTION_ERROR_CODE, ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { isPluginRaised } from "./plugin-refusal-door.js";
 
 export const runtimeFailureCodes = {
   "plugin.manifest_invalid": true,
@@ -25,8 +26,9 @@ export const runtimeFailureCodes = {
 
 /** Only a structured contract failure can describe the entrypoint error to the person. */
 export function startRefusal(error: unknown): ActionError {
-  return error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code)
-    ? error : pluginErrors.executor_failed("Plugin entrypoint 启动失败，已记录为 crashed", safeVersionDetails(error));
+  // A runtime code is the Host's to raise: the same code from the plugin's own code is still the plugin's entrypoint failing.
+  return error instanceof ActionError && Object.hasOwn(runtimeFailureCodes, error.code) && !isPluginRaised(error)
+    ? error : pluginErrors.executor_failed("Plugin entrypoint failed to start and was recorded as crashed", { key: "workbench.project-plugin-stages.start-failed" }, safeVersionDetails(error));
 }
 
 const validated = new WeakSet<PluginManifest>();
@@ -42,14 +44,17 @@ export function validateManifest(manifest: PluginManifest): void {
 export function selectedEntrypoint(manifest: PluginManifest, deployment: PluginDeployment): string {
   if (declaresOnly(manifest)) return "";
   const entrypoint = manifest.entrypoints.find(candidate => candidate.deployment === deployment);
-  if (!entrypoint) throw pluginErrors.entrypoint_missing("Plugin 没有当前部署环境的 entrypoint");
+  if (!entrypoint) throw pluginErrors.entrypoint_missing("No plugin entrypoint for this deployment", { key: "common.error.invalid" });
   return entrypoint.entrypoint;
 }
 
 /** Normal recovery never releases quarantine; only the explicit lifecycle operation admits that state. */
 export function assertRecoverableState(record: PluginInstanceRecord, releaseQuarantine: boolean): void {
   if (record.state !== (releaseQuarantine ? "quarantined" : "crashed")) {
-    throw pluginErrors.state_invalid(releaseQuarantine ? "只有 quarantined Plugin 可以显式解除隔离" : "只有 crashed Plugin 可以恢复");
+    throw releaseQuarantine
+      ? pluginErrors.state_invalid("Plugin is not quarantined", { key: "workbench.plugin-runtime.error.not-quarantined" })
+      : pluginErrors.state_invalid(`Cannot recover a plugin in state ${record.state}`, record.state === "quarantined"
+        ? { key: "workbench.project-plugin-stages.quarantined" } : { key: "common.error.invalid" });
   }
 }
 
@@ -106,12 +111,12 @@ export function cloneRecord(record: PluginInstanceRecord): PluginInstanceRecord 
 /** The Runtime owns both stores; these lookups add no state and keep the same refusal at every lifecycle entry. */
 export function requireInstall(repository: Pick<PluginRuntimeRepository, "get">, installId: string): PluginInstanceRecord {
   const record = repository.get(installId);
-  if (!record) throw pluginErrors.definition_missing("Plugin installation 不存在");
+  if (!record) throw pluginErrors.definition_missing("Plugin installation not found", { key: "workbench.plugin-runtime.error.not-installed" });
   return record;
 }
 
 export function requireDefinition(definitions: ReadonlyMap<string, PluginDefinition>, record: PluginInstanceRecord): PluginDefinition {
   const definition = definitions.get(definitionKey(record));
-  if (!definition) throw pluginErrors.definition_missing("找不到与当前安装内容匹配的插件代码");
+  if (!definition) throw pluginErrors.definition_missing("Installed plugin content is missing", { key: "workbench.plugin-runtime.error.content-missing" });
   return definition;
 }

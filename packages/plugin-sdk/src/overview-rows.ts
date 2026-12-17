@@ -46,7 +46,7 @@ export function overviewRows(tx: OverviewRowsWriter | PluginDatabaseTransaction)
     /** Removes every row of a kind whose id starts with `prefix`: the occurrences of one recurring event before they are laid out again. */
     removePrefix(kind: OverviewKind, prefix: string): void {
       assertKind(kind);
-      if (!prefix) throw overviewInvalid("前缀不能为空");
+      if (!prefix) throw overviewInvalid("Overview row prefix is empty");
       tx.run(`DELETE FROM ${OVERVIEW_TABLE} WHERE kind = ? AND instr(row_id, ?) = 1`, [kind, prefix]);
     },
   };
@@ -60,15 +60,15 @@ export function overviewEventWindowEnd(now: Date, projection: Pick<PluginOvervie
 }
 
 function overviewInvalid(message: string): ActionError {
-  return new ActionError("actions.input_invalid", message);
+  return new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 }
 function assertKind(kind: unknown): asserts kind is OverviewKind {
-  if (!(OVERVIEW_KINDS as readonly unknown[]).includes(kind)) throw overviewInvalid(`${String(kind)} 不是平台的总览种类`);
+  if (!(OVERVIEW_KINDS as readonly unknown[]).includes(kind)) throw overviewInvalid("Unknown overview kind");
 }
 /** The columns of one row, checked against its kind's format (`checkOverviewRow`, which the platform runs again when it reads); a field the kind does not use is not written. */
 export function overviewColumns<K extends OverviewKind>(kind: K, row: OverviewRowByKind[K]): Record<string, PluginSqlValue> {
   const checked = checkOverviewRow(kind, row);
-  if ("problem" in checked) throw overviewInvalid(checked.problem);
+  if ("problem" in checked) throw overviewInvalid(`Invalid ${kind} overview row`);
   return { ...checked.columns };
 }
 

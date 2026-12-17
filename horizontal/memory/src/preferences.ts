@@ -13,7 +13,7 @@ export class MemoryPreferences {
     const profiles = scope === "personal" ? [this.ledger.prefs(actorId, PERSONAL_PREFS_KEY)]
       : [this.ledger.prefs(actorId, PROJECT_DEFAULT_PREFS_KEY), projectId ? this.ledger.prefs(actorId, projectPrefsKey(projectId)) : null];
     if (profiles.some(profile => profile !== null && !isCompletePrefs(profile)))
-      throw memoryErrors.unavailable("这个范围缺少完整的现行记忆设置，不会补造或转换设置");
+      throw memoryErrors.unavailable("Scope lacks complete memory settings", { key: "common.error.unavailable" });
     return completePrefs(scope, ...profiles);
   }
 
@@ -23,8 +23,8 @@ export class MemoryPreferences {
   }
 
   savePrefs(caller: MemoryCaller, scope: MemoryScope | undefined, input: MemoryPrefsChange | MemoryPreset): MemoryPrefsView {
-    personOnly(caller, "只有本人能改记忆开关");
-    if (typeof input === "string" && !["off", "manual", "reviewed", "assisted"].includes(input)) throw memoryErrors.invalid("未知的记忆预设");
+    personOnly(caller, "Only the person can change memory settings");
+    if (typeof input === "string" && !["off", "manual", "reviewed", "assisted"].includes(input)) throw memoryErrors.invalid("Unknown memory preset", { key: "common.error.invalid" });
     const target = scope ?? (caller.project_id ? "project" : "personal");
     const where = placeOf(caller, target);
     const current = this.prefsFor(caller.actor_id, target, where.project);
@@ -74,15 +74,16 @@ export class MemoryPreferences {
   assertFormation(actorId: string, where: { scope: MemoryScope; owner: string; project?: string | null }, from: MemoryCandidate["from"], gate: boolean): void {
     this.assertEnabled(actorId, where);
     const prefs = this.prefsAt(actorId, where);
-    if (!this.formAllowed(actorId, where)) throw memoryErrors.off("用户关掉了“允许记住”，不要提出记忆建议");
+    if (!this.formAllowed(actorId, where)) throw memoryErrors.off("Memory formation is disabled", { key: "workbench.memory.error.formation-off" });
     if (gate) return;
     if ((from === "work" || from === "extraction") && !prefs.learn_from_work)
-      throw memoryErrors.forbidden(where.scope === "project" ? "用户没有允许从项目工作里提出项目约定" : "用户没有允许从工作里提出个人偏好");
-    if (from === "signal" && !prefs.learn_from_ui) throw memoryErrors.forbidden("用户没有允许从界面操作里学习");
+      throw memoryErrors.forbidden("Learning from work is disabled",
+        { key: where.scope === "project" ? "workbench.memory.error.project-learning-off" : "workbench.memory.error.personal-learning-off" });
+    if (from === "signal" && !prefs.learn_from_ui) throw memoryErrors.forbidden("Learning from UI activity is disabled", { key: "workbench.memory.error.activity-learning-off" });
   }
 
   assertEnabled(actorId: string, where: { scope: MemoryScope; owner: string; project?: string | null }): void {
     const project = where.scope === "project" ? where.owner : where.project ?? null;
-    if (!this.prefsFor(actorId, where.scope, project).enabled) throw memoryErrors.off("这个范围的记忆已关闭；仍可查看和删除，启用后才能保存或恢复");
+    if (!this.prefsFor(actorId, where.scope, project).enabled) throw memoryErrors.off("Memory is disabled in this scope", { key: "workbench.memory.error.memory-off" });
   }
 }

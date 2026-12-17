@@ -49,15 +49,10 @@ export const TAB_WORKSPACE_STYLES = `
     body.immersive-workbench .tab-item:not(.is-active) .tab-item-close { opacity: 0; }
     body.immersive-workbench .tab-item:hover .tab-item-close, body.immersive-workbench .tab-item:focus-within .tab-item-close { opacity: 1; }
   }
-  body.immersive-workbench .tab-pane-close { position: absolute; top: 8px; right: 6px; z-index: 3; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: var(--nav-bg); color: var(--muted); display: grid; place-items: center; }
-  body.immersive-workbench .tab-pane-close[hidden] { display: none; }
-  body.immersive-workbench .tab-pane-close svg { width: 12px; height: 12px; }
-  body.immersive-workbench .tab-pane-close:hover { background: var(--nav-active); color: var(--ink); }
   body.immersive-workbench .tab-pane-body { flex: 1; min-width: 0; min-height: 0; position: relative; overflow: hidden; container: plugin-stage / inline-size; background: var(--paper); }
   body.immersive-workbench .tab-pane-body > * { position: absolute; inset: 0; min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
   body.immersive-workbench .tab-pane-body > .desktop-work-surface:not(.immersive-home) { background: var(--paper); padding: 0; }
   body.immersive-workbench .tab-pane-body > .immersive-artifact-surface { padding: 8px 24px 32px; }
-  body.immersive-workbench .tab-pane-empty-hint { margin: 0; padding: 12px 8px 12px; color: var(--muted); font-size: 12px; }
   body.immersive-workbench .tab-drop-edges { display: none; position: absolute; inset: 0; pointer-events: none; }
   body.immersive-workbench .tab-workspace.is-tab-dragging .tab-drop-edges { display: block; }
   body.immersive-workbench .tab-workspace[data-split] .tab-drop-edges { top: var(--tab-strip-h); }
@@ -124,9 +119,6 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench .tab-workspace:is(.is-tab-dragging, .is-resizing) iframe { pointer-events: none; }
   body.immersive-workbench .tab-workspace.is-resizing .tab-pane-body { pointer-events: none; }
   body.immersive-workbench .tab-workspace-panes[data-split-drop-preview]::after { content: ""; position: fixed; left: var(--split-preview-left); top: var(--split-preview-top); width: var(--split-preview-width); height: var(--split-preview-height); box-sizing: border-box; pointer-events: none; z-index: 2147483646; border: 2px solid var(--blue); border-radius: 8px; background: color-mix(in srgb, var(--blue) 14%, transparent); animation: craft-fade-in var(--dur-hover) var(--ease-quint); }
-  @media (max-width: 760px) {
-    html body.immersive-workbench .plugin-rail-tile > .plugin-rail-ops > .rail-beside { display: none; }
-  }
   body.immersive-workbench .tab-workspace.is-resizing { user-select: none; }
   body.immersive-workbench .tab-workspace.is-resizing[data-resizing=row] * { cursor: col-resize !important; }
   body.immersive-workbench .tab-workspace.is-resizing[data-resizing=column] * { cursor: row-resize !important; }
@@ -183,14 +175,6 @@ export const TAB_WORKSPACE_STYLES = `
   body.immersive-workbench .tab-workspace:is([data-split-narrow], [data-solo]) .tab-workspace-panes > .tab-pane.is-focused {
     grid-column: 1 / -1 !important; grid-row: 1 / -1 !important; margin: 0 !important;
   }
-  /* 独看 on the right side: the side takes the stage, the main area and the divider step aside, kept. */
-  body[data-side-solo] #side-panel { inset: var(--desktop-titlebar-height, 32px) var(--sheet-inset, 14px) var(--dock-h, 48px); width: auto; height: auto; }
-  body[data-side-solo] :is([data-plugin-stage], .side-panel-divider) { visibility: hidden; }
-  /* 601–760: the title bar is two rows (the tabs are its second, specs/work-line §6.5), so 独看 starts below both, where the
-     side's sheet does: the strip row's 8px gap, 4px block padding and 8px of air, the sheet's 8px sides and its 8px over the line. */
-  @media (min-width: 601px) and (max-width: 760px) {
-    body[data-side-solo] #side-panel { inset: calc(var(--desktop-titlebar-height) + var(--tab-strip-h) + 20px) 8px calc(var(--dock-h, 48px) + 8px); }
-  }
   @media (max-width: 760px) {
     body.immersive-workbench .tab-workspace-panes { grid-template-columns: minmax(0, 1fr) !important; grid-template-rows: minmax(0, 1fr) !important; }
     body.immersive-workbench .tab-workspace-panes > :is(.tab-pane:not(.is-focused), .tab-split) { display: none; }
@@ -207,13 +191,6 @@ export const TAB_WORKSPACE_STYLES = `
   .workspace-tab-menu-colors button { position:relative; width:var(--swatch); height:var(--swatch); min-width:var(--swatch); min-height:var(--swatch); padding:0; border:0; border-radius:50%; background:transparent; }
   .workspace-tab-menu-colors button::before { content:""; position:absolute; inset:calc((var(--swatch) - 18px) / 2); border-radius:50%; background:var(--group-color); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--ink) 12%, transparent); }
   .workspace-tab-menu-colors button[aria-current]::before { box-shadow:inset 0 0 0 2px var(--ink); }
-  /* The start page (specs/work-line §6.5, user 2026-11-15): what the tab strip's ＋ menu said, on the tiles. */
-  /* A plugin already open says where (PFG-24): at the tile's end, beside the name; the tile's buttons take its place's room, not its place. */
-  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-item:has(> .plugin-rail-where) { grid-template-columns: 16px minmax(0, 1fr) auto; }
-  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-items .plugin-rail-item[data-rail-zone] > span.plugin-rail-where { grid-column: 3; grid-row: 1 / -1; align-self: center; overflow: visible; font-size: 12px; font-weight: 400; line-height: 16px; color: var(--muted); }
-  /* What was just closed, last: rows of the same grid, the first with the key that reopens it. */
-  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-recent .plugin-rail-item[data-rail-zone] { grid-template-columns: 16px minmax(0, 1fr) auto; grid-template-rows: auto; }
-  html body.immersive-workbench .workbench-header .plugin-picker-popover .plugin-rail-recent kbd { grid-column: 3; color: var(--muted); font: inherit; font-size: 12px; }
   @media(max-width:760px),(pointer:coarse) {
     .workspace-layout-menu .mw-menu__item, .workspace-tab-menu input { min-height:44px; }
     .workspace-tab-menu-colors { --swatch: 44px; }

@@ -17,7 +17,7 @@ import { sessionTitleFor } from "./session-title.js";
 import type { CodingSessionRecord } from "./store.js";
 import type { PluginRouteBinding } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent, isTerminalAgentPhase, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
-import { codingFailure, codingText } from "./words.js";
+import { codingErrors, codingText } from "./words.js";
 import { GIT_ACTIONS, gitAnswers, type WriterIntegrationResult } from "./git-actions.js";
 
 /** The integrations Coding asked Git for, as Git records them now; none without Git (a round then wrote in the main workspace alone). */
@@ -36,14 +36,14 @@ export const roundReport = async (a: CodingActivation, record: CodingSessionReco
   const artifacts = codingArtifacts(context);
   const existing = readCodingExecutionReport(artifacts, record.session_id, runId, pinned);
   if (existing) return existing;
-  if (fixedOnly || pinned) throw codingFailure("coding.server.report-unreadable");
-  if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+  if (fixedOnly || pinned) throw codingErrors.invalid("Cannot read the original report", { key: "coding.server.report-unreadable" });
+  if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
   const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
   const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]);
   const ref = snapshot.runs.find(entry => entry.run_id === runId);
-  if (!ref) throw codingFailure("coding.server.run-elsewhere");
+  if (!ref) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
   const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
-  if (!isTerminalAgentPhase(run.phase)) throw codingFailure("coding.server.report-not-ready");
+  if (!isTerminalAgentPhase(run.phase)) throw codingErrors.invalid("Cannot save a report until the round settles", { key: "coding.server.report-not-ready" });
   const commands = await Promise.all((run.command_outputs ?? []).map(async command => {
     try {
       const output = await codingActions(context, beforeWrite).invoke(agent.readCommandOutput, [session, { run_id: runId, call_id: command.call_id }]);
@@ -67,7 +67,7 @@ const reportRoute = (a: CodingActivation, save: boolean) => a.route(save ? "codi
 const reportOutput = (a: CodingActivation, write: boolean) => a.route(write ? "coding.select-report-output" : "coding.report-output", async (request, _api, execution) => {
   const session = selected(a, request, execution);
   const saved = readCodingExecutionReport(codingArtifacts(a.context), session.session_id, text(request.params.runId, "coding.field.run"));
-  if (!saved) throw codingFailure("coding.server.report-save-first");
+  if (!saved) throw codingErrors.invalid("Selecting report output requires a fixed report", { key: "coding.server.report-save-first" });
   const outputs = a.context.services!.outputs!;
   if (write) {
     const body = bodyOf(request);
@@ -90,11 +90,11 @@ const ROUTES: RouteMaker[] = [
       const pinned = queryReference(request.query);
       const existing = readCodingChangeSet(context, record.session_id, runId, pinned);
       if (existing) return stats ? codingChangeStats(existing.change) : { ...existing, output: context.services!.outputs!.reference("changeset") };
-      if (pinned || request.query?.fixed === "1") throw codingFailure("coding.server.change-unreadable");
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (pinned || request.query?.fixed === "1") throw codingErrors.invalid("Cannot read the original change set", { key: "coding.server.change-unreadable" });
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const snapshot = await codingActions(a.context, beforeWrite).invoke(agent.readSession, [session]), ref = snapshot.runs.find(run => run.run_id === runId);
-      if (!ref) throw codingFailure("coding.server.run-elsewhere");
+      if (!ref) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       const run = await codingActions(a.context, beforeWrite).invoke(agent.readRun, [session, ref]).then(view => withRound(a.context, view));
       const change = createCodingChangeSet(record.session_id, run, await codingActions(a.context, beforeWrite).invoke(agent.readRunReviews, [session, ref]), await integrationResults(a, beforeWrite));
       if (stats) return codingChangeStats(change);
@@ -112,7 +112,7 @@ const ROUTES: RouteMaker[] = [
     const { context, route } = a;
     return route("coding.changeset-output", async (request, _api, execution) => {
       const record = selected(a, request, execution), saved = readCodingChangeSet(context, record.session_id, text(request.params.runId, "coding.field.run"));
-      if (!saved) throw codingFailure("coding.server.change-save-first");
+      if (!saved) throw codingErrors.invalid("No fixed change set", { key: "coding.server.change-save-first" });
       const body = bodyOf(request), expected = body.expected_reference === null ? null : artifactReferenceOf(body.expected_reference);
       context.services!.outputs!.select({ port: "changeset", reference: saved.reference, expected_reference: expected });
       return { ...saved, output: context.services!.outputs!.reference("changeset") };
@@ -123,7 +123,7 @@ const ROUTES: RouteMaker[] = [
     return route("coding.changeset-feedback", async (request, _api, execution) => {
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run");
       const saved = readCodingChangeSet(context, record.session_id, runId);
-      if (!saved) throw codingFailure("coding.server.change-save-for-notes");
+      if (!saved) throw codingErrors.invalid("Line comments require a fixed change set", { key: "coding.server.change-save-for-notes" });
       const source = `${sessionTitleFor(record)} · 固定变更 v${saved.version} · ${saved.saved_at}`;
       return { task: codingChangeFeedback(saved.change, source, bodyOf(request).comments), reference: saved.reference };
     });
@@ -161,12 +161,12 @@ const ROUTES: RouteMaker[] = [
     const { projectId, route } = a;
     return route("coding.commit-draft", async (request, _api, execution, beforeWrite) => {
       const record = selected(a, request, execution), runId = text(request.params.runId, "coding.field.run"), body = bodyOf(request);
-      if (!record.runtime_session_id) throw codingFailure("coding.server.session-no-run");
+      if (!record.runtime_session_id) throw codingErrors.invalid("Session has no execution", { key: "coding.server.session-no-run" });
       const session = { runtime_id: record.runtime_id, session_id: record.runtime_session_id };
       const agents = codingActions(a.context, beforeWrite);
       const snapshot = await agents.invoke(agent.readSession, [session]);
       const at = snapshot.runs.findIndex(run => run.run_id === runId);
-      if (at < 0) throw codingFailure("coding.server.run-elsewhere");
+      if (at < 0) throw codingErrors.invalid("Run does not belong to the session", { key: "coding.server.run-elsewhere" });
       const rounds: Array<{ number: number; run: AgentRunView; change: ReturnType<typeof createCodingChangeSet> }> = [];
       const integrations = await integrationResults(a, beforeWrite);
       // A session can move between repositories. Only the selected round's execution directory contributes to its commit.
@@ -183,7 +183,7 @@ const ROUTES: RouteMaker[] = [
         try { change = createCodingChangeSet(record.session_id, run, await agents.invoke(agent.readRunReviews, [session, ref]), integrations); } catch { continue; }
         if (change.files.some(file => file.review.execution === "applied")) rounds.unshift({ number: index + 1, run, change });
       }
-      if (!rounds.length) throw codingFailure("coding.server.no-saved-edits");
+      if (!rounds.length) throw codingErrors.invalid("No saved changes to draft from", { key: "coding.server.no-saved-edits" });
       const plan = execution.sessions.plan(projectId, record.session_id);
       const selection = typeof body.provider_id === "string" && typeof body.model_id === "string" ? { provider_id: body.provider_id, model_id: body.model_id } : undefined;
       const input = commitDraftMaterial({ ...(plan?.confirmed ? { planTitle: plan.content.title } : {}), rounds });

@@ -16,8 +16,6 @@ import { decideProjectReview, readProjectReview, type ProtectedReviewEntry } fro
 import { projectReviewPerson } from "./project-review-entry.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
 
-const REFUSAL = "插件页面不能代本人认可、退回或修改要求";
-
 /** The decide body as the action declares it: an undeclared field is dropped here, as on the action chain (batch 113 W1-b). */
 function acceptanceDecideInput(value: unknown): AcceptanceDecideRequest {
   return assertActionInput(acceptanceActions.decide.action.input_schema, value) as AcceptanceDecideRequest;
@@ -81,7 +79,7 @@ async function submitAcceptanceDecision(host: MolisWorkLocalHost, project: Local
 export async function handleAcceptanceHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
   project: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/acceptance/")) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "请求已经结束"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Request cancelled", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try {
@@ -91,10 +89,10 @@ export async function handleAcceptanceHttp(request: IncomingMessage, response: S
       async handle({ method, pathname, body }) {
         const door = pathname.slice("/api/acceptance/".length);
         if (method !== "POST" || (door !== "read" && door !== "decide" && door !== "requirements")) return null;
-        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", REFUSAL);
+        if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "Only the person may manage acceptance decisions", { text_key: "workbench.acceptance.error.personal" });
         const message = `web:${randomUUID()}`;
         const action = Object.freeze({ source: "web" as const, conversation_ref: `web:${project.project_id}`, message_ref: message });
-        const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "宿主正在关闭"); };
+        const assertCurrent = () => { controller.signal.throwIfAborted(); if (host.lifecycle() !== "running") throw new ActionError("actions.host_closed", "Host is closing", { text_key: "common.error.unavailable" }); };
         if (door === "requirements") {
           const client = bindLocalWebActions(host, project, LOCAL_OWNER_PERMISSIONS, { signal: controller.signal, user_action: () => action });
           const view = await client.invoke({ ...acceptanceActions.set, provider_id: ACCEPTANCE_PROVIDER_ID } as ActionDefinition, body) as AcceptanceView;

@@ -68,12 +68,11 @@ function change(data: Data, guidanceId: string, action: "deactivate" | "restore"
 const view = (data: Data) => data.guidance.read(PROJECT);
 const contents = (data: Data) => view(data).entries.map((entry) => entry.content);
 
-/** The check `assert.throws` takes: an `ActionError` with this code, and this message when one is given. */
-function refusedWith(code: string, message?: string) {
+function refusedWith(code: string, textKey: string) {
   return (error: unknown): boolean => {
     assert.ok(error instanceof ActionError, "an ActionError");
     assert.equal(error.code, code);
-    if (message !== undefined) assert.equal(error.message, message);
+    assert.equal(error.text_key, textKey);
     return true;
   };
 }
@@ -151,15 +150,16 @@ test("决定 91: only the invisible edges are trimmed; line breaks and a long te
 
 test("RAC-2114 a blank text is refused when added and when edited", () => {
   withProject((data) => {
-    assert.throws(() => add(data, "  \n  "), refusedWith("projects.guidance.invalid"));
+    const empty = refusedWith("projects.guidance.invalid", "workbench.project-guidance.error.content-required");
+    assert.throws(() => add(data, "  \n  "), empty);
     const first = add(data, "有内容");
-    assert.throws(() => edit(data, first.entry.guidance_id, "  \n  "), refusedWith("projects.guidance.invalid"));
+    assert.throws(() => edit(data, first.entry.guidance_id, "  \n  "), empty);
   });
 });
 
 test("RAC-2114 an entry of an unknown kind is refused", () => {
   withProject((data) => {
-    assert.throws(() => add(data, "不支持的分类", "temporary" as never), refusedWith("projects.guidance.kind_invalid"));
+    assert.throws(() => add(data, "不支持的分类", "temporary" as never), refusedWith("projects.guidance.kind_invalid", "common.error.invalid"));
   });
 });
 
@@ -170,7 +170,7 @@ test("RAC-2114 the same kind and text added twice is one entry, and an edit to t
     assert.equal(again.created, false);
     assert.equal(again.entry.guidance_id, first.entry.guidance_id);
     assert.deepEqual(contents(data), ["只记一次"]);
-    assert.throws(() => edit(data, first.entry.guidance_id, "只记一次"), refusedWith("projects.guidance.no_changes"));
+    assert.throws(() => edit(data, first.entry.guidance_id, "只记一次"), refusedWith("projects.guidance.no_changes", "workbench.project-guidance.error.no-changes"));
   });
 });
 
@@ -193,6 +193,7 @@ test("RAC-1265: unreadable guidance source refs stop the guidance read, pointing
     try { view(data); } catch (error) { thrown = error; }
     assert.ok(thrown instanceof ActionError, "an unreadable value is an error, not read as no source");
     assert.equal(thrown.code, "projects.guidance.record_unreadable");
+    assert.equal(thrown.text_key, "common.error.internal");
     assert.equal(thrown.kind, "internal");
     assert.deepEqual(thrown.details, { storage: { table: "guidance_entries", column: "source_refs_json", row_ref: String(row.r) } });
     assert.doesNotMatch(thrown.message, /unreadable/, "the stored text is not quoted");

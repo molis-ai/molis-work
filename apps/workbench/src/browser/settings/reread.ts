@@ -25,6 +25,9 @@ declare global {
  * Loaded by every document that draws settings pages: the workbench, the global settings page and the project settings page.
  */
 globalThis.molisWorkBindSettingsPage = (root, { page, saved } = {}) => {
+  // The cover names the directory entry (kit), even when it opens the library or a judgment rule inside it.
+  if (root.dataset.settingsPanel)
+    root.parentElement?.toggleAttribute("data-capabilities", !!root.querySelector(":scope > :is(.capabilities-system-editor, .capability-library)"));
   const search = root.dataset.settingsSearch || "",
     hash = root.dataset.settingsHash || "";
   globalThis.molisWorkBindPromptSettings?.(root, { search });

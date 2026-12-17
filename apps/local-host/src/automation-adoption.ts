@@ -36,7 +36,7 @@ const cancelSetupRef = { capability_id: connectorManagementActions.cancel.capabi
 /** Only the person, acting for themselves in a project: never a delegated call, a plugin's or one without a project. */
 function person(caller: ActionCallContext): string {
   if (caller.audience !== "user" || caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.host_plugin || caller.delegated_by || !caller.project_id) {
-    throw new ActionError("actions.forbidden", "只有本人能在项目里开启或撤销建议");
+    throw new ActionError("actions.forbidden", "Personal project confirmation required", { text_key: "workbench.automation-adoption.error.personal" });
   }
   return caller.project_id;
 }
@@ -68,31 +68,31 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
   const offered = new Map(record.offered.map(item => [item.id, item]));
   const picked = (ids: readonly string[]) => ids.map(id => {
     const item = offered.get(id);
-    if (!item) throw new ActionError("actions.conflict", "这条建议已不在最近一次列出的建议里，请让助理重新看看");
+    if (!item) throw new ActionError("actions.conflict", "Suggestion no longer in the latest offer", { text_key: "workbench.automation-adoption.error.expired" });
     return item;
   });
   const adopting = picked(input.adopt), never = picked(input.never);
-  if (adopting.some(item => input.never.includes(item.id))) throw new ActionError("actions.input_invalid", "同一条建议不能既开启又以后别再提");
-  if (!adopting.length && !never.length) throw new ActionError("actions.input_invalid", "没有选中要开启或不再提的建议");
+  if (adopting.some(item => input.never.includes(item.id))) throw new ActionError("actions.input_invalid", "Cannot adopt and hide the same suggestion", { text_key: "workbench.automation-adoption.error.incompatible" });
+  if (!adopting.length && !never.length) throw new ActionError("actions.input_invalid", "No adoption or dismissal selected", { text_key: "workbench.automation-adoption.error.empty" });
   const client = ports.clientFor(caller);
   const skills = adopting.filter((item): item is Extract<OfferedItem, { kind: "skill" }> => item.kind === "skill");
   const connections = adopting.filter((item): item is Extract<OfferedItem, { kind: "connection" }> => item.kind === "connection");
-  if (connections.length > 1) throw new ActionError("actions.input_invalid", "一次只接一个服务");
+  if (connections.length > 1) throw new ActionError("actions.input_invalid", "Multiple services selected", { text_key: "workbench.automation-adoption.error.one-service" });
 
   // Everything is checked before anything changes: each skill is still the one offered (same installation), usable, and still off here.
   let catalog: SkillCatalogEntry[] = [];
   if (skills.length) catalog = (await client.invoke(caller, skillsRef, {}) as { skills: SkillCatalogEntry[] }).skills;
   const current = skills.map(item => {
     const row = catalog.find(entry => sameSkill(entry, item));
-    if (!row) throw new ActionError("actions.conflict", `「${item.title}」已经变化，请让助理重新看看`);
-    if (!row.availability.available) throw new ActionError("actions.conflict", `「${item.title}」现在用不了，没有开启`);
+    if (!row) throw new ActionError("actions.conflict", "Suggested skill changed", { text_key: "workbench.automation-adoption.error.changed", text_args: { title: item.title } });
+    if (!row.availability.available) throw new ActionError("actions.conflict", "Suggested skill unavailable", { text_key: "workbench.automation-adoption.error.unavailable", text_args: { title: item.title } });
     return { item, row };
   });
   const service = connections[0];
   // Finished in the card: a sign-in in the browser when the product can sign in to it, else one pasted key.
   const options = service ? (await listConnectorSettingsCards(ports.home)).find(row => row.connector_id === service.service_id)?.method_options ?? [] : [];
   const method = options.find(option => option.kind === "oauth" && option.login_ready) ?? options.find(option => option.kind === "token");
-  if (service && !method) throw new ActionError("actions.conflict", `「${service.title}」现在不能在这里接入，请到服务连接页接入`);
+  if (service && !method) throw new ActionError("actions.conflict", "Service setup unavailable here", { text_key: "workbench.automation-adoption.error.connect", text_args: { title: service.title } });
 
   const adopted: AdoptedSkill[] = [];
   const adoptionId = randomUUID(), at = new Date().toISOString();
@@ -145,9 +145,10 @@ async function adopt(ports: AutomationAdoptionPorts, input: AutomationAdoptInput
       if (prepared?.created) await client.invoke(caller, cancelSetupRef, { authorization_id: prepared.authorization_id, expected_status: "prepared" });
     } catch {
       if (needsSkillUndo) for (const skill of retained) recordSkillDecision(ports.home, caller, decision.work_id, adoptionId, skill, "adopted");
-      const advice = uiText.text(needsSkillUndo ? "workbench.automation-adoption.reconcile-skills" : "workbench.automation-adoption.reconcile-connection");
-      const message = error instanceof Error ? error.message : String(error);
-      throw new ActionError(error instanceof ActionError ? error.code : "actions.outcome_unknown", `${message} ${advice}`);
+      throw new ActionError(error instanceof ActionError ? error.code : "actions.outcome_unknown", "Could not reconcile suggestion adoption", {
+        text_key: needsSkillUndo ? "workbench.automation-adoption.reconcile-skills" : "workbench.automation-adoption.reconcile-connection",
+        recovery: "check_result", cause: error,
+      });
     }
     throw error;
   }
@@ -168,7 +169,7 @@ async function undo(ports: AutomationAdoptionPorts, input: { adoption_id: string
   const decision = takeAutomationCardDecision(caller, { capability_id: actions.undo.capability_id, provider_id: AUTOMATION_ADOPTION_PROVIDER_ID }, input);
   const subject = await subjectOf(ports, caller);
   const adoption = readOfferRecord(ports.home, subject).adoptions.find(row => row.adoption_id === input.adoption_id);
-  if (!adoption) throw new ActionError("actions.missing", "找不到这次开启");
+  if (!adoption) throw new ActionError("actions.missing", "Adoption receipt not found", { text_key: "workbench.automation-adoption.error.missing" });
   if (adoption.undone) return { adoption_id: adoption.adoption_id, restored: [], kept: [],
     summary: uiText.text("workbench.automation-adoption.already-undone") };
   const client = ports.clientFor(caller);

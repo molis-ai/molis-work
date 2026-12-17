@@ -1,7 +1,7 @@
 import { authorizationSettingsControl } from "./authorization-settings-control.js";
 import { overviewReadAction, OVERVIEW_PROVIDER_ID } from "@molis-ai/molis-work-contracts/platform/plugin";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { hostHasTextModel } from "./host-complete-text.js";
 import { currentHostPresence } from "./host-presence.js";
@@ -11,7 +11,8 @@ import type { MolisWorkLocalHost } from "./project-host.js";
 import { homeScheduledRuns, hostOverviewSource, overviewPerson } from "./home-overview.js";
 import { decideRuntimeRun, hasNetwork, runtimeExpiredSeenRequest, runtimeOverview, runtimeRunDecisionRequest, type RunsClient, type RuntimeOverviewPorts } from "./runtime-overview.js";
 import { expiredSeen, markExpiredSeen } from "./runs-expired-seen.js";
-import { readLocalWebBody, sendLocalWebJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson, writeLocalJson } from "./web-http.js";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 
 /**
  * The person's own client in the Home or in one open project, one context per request (N42): its discovery and every answer it
@@ -94,11 +95,10 @@ export async function handleRuntimeOverviewHttp(request: IncomingMessage, respon
     const { through } = runtimeExpiredSeenRequest(await readLocalWebBody(request));
     const owners = told.get(toldKey(homeDirectory, through));
     if (!owners || owners.length === 0) {
-      sendLocalWebJson(response, 409, {
-        applied: false,
-        code: "runtime.expired_summary_stale",
-        error: "这份汇总已失效，请刷新后再确认",
-      });
+      const refusal = localizeActionErrorResponse(new ActionError("runtime.expired_summary_stale", "Expired run summary no longer current", {
+        kind: "conflict", text_key: "workbench.runtime-overview.error.summary-stale",
+      }));
+      writeLocalJson(response, refusal.status, { ...refusal.body, applied: false });
       return true;
     }
     const now = new Date();

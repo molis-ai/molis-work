@@ -6,8 +6,8 @@ import { createRequire } from "node:module";
 import type { InvalidateTarget, RefreshEvent } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { ActionError, bindActionClient, type ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
-import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, PPT_CLIENT_FACTORY_SCRIPT, pptUiContribution, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
-import { escapeHtml } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { buildPptx, pptActions as actions, pptContentActions, PPT_ACTION_PERMISSIONS, pptxFilename, slidesFromMarkdown, PPT_PLUGIN_ID } from "@molis-ai/molis-work-plugin-ppt";
+import { pageClientScript } from "./fixtures/page-client-script.js";
 import { addProjectPlugin, LocalHostHttpClient, projectPluginRevision } from "@molis-ai/molis-work-test-kit/local-host-http";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { ownerLineId } from "@molis-ai/molis-work-module-artifacts";
@@ -21,6 +21,9 @@ import { recordingTextModel, wireText } from "./fixtures/recording-text-model.js
 import { setServiceSwitch } from "./fixtures/runtime-grants.js";
 import { pageText, pageTextScript } from "./fixtures/page-text.js";
 import { installHostUiText, runWithLocale, pluginPagesFor, type HostCompleteText, type MolisWorkProjectRuntime } from "@molis-ai/molis-work-app-local-host";
+
+/** The page's shared failure view, as the tests need it: it writes the failure's own words, as `show` does without an ID. */
+const FAILURE_VIEW = { show(target: { textContent: string | null }, error: unknown, fallback?: string) { target.textContent = (error as Error)?.message || fallback || ""; } };
 async function fixture(t: test.TestContext, completeText: HostCompleteText | null = null) {
   const { home, host, createProject } = await openTestHome(t, { host: {
     completeText: completeText && (async (data, options) => options?.structured?.name === "knowledge_card" ? organizedCard : completeText(data, options)),
@@ -82,7 +85,8 @@ test("PPT actions share records, typed slides, colors and export", async t => {
   assert.equal((await invoke("list")).items.find((item: PptRecord) => item.id === id).fixed_ordinal, 1);
   const store=openPptStore(f.home, 'b');let foreign:string;
   try{foreign=store.create({}).id;}finally{store.close();}
-  for(const action of [actions.get,actions.export,actions.delete] as const)await assert.rejects(f.bound.invoke(action as never,{id:foreign}),{code:'ppt.not_found'});
+  for (const action of [actions.get, actions.export, actions.delete] as const)
+    await assert.rejects(f.bound.invoke(action as never, { id: foreign }), { code: "ppt.not_found", text_key: "ppt.error.not-found" });
   await f.host.closeProject(f.ref); assert.deepEqual((await invoke('get',{id})).presentation,published.presentation);
   await invoke('delete',{id}); assert.deepEqual((await invoke('list')).items,[]);
   const another=await fixture(t);assert.deepEqual((await another.bound.invoke(actions.list,{})).items,[]);
@@ -181,13 +185,13 @@ test("PPT outline: pasted Markdown becomes slides locally; the model path needs 
   const more = await f.bound.invoke(actions.outline, { id: created.id, text: "## 第 46 页\n- 收尾" });
   assert.equal(more.presentation.slides.length, 46);
   assert.equal(more.presentation.slides.at(-1)!.title, "第 46 页");
-  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid" });
+  await assert.rejects(f.bound.invoke(actions.outline, { id: created.id, text: "   " }), { code: "ppt.invalid", text_key: "ppt.outline.empty-text" });
   // A replace asked on an older reading does not wipe pages it never saw: it is added after them, both sides kept.
   const late = await f.bound.invoke(actions.outline, { id: created.id, text: "## 晚了", replace: true, read_version: replaced.presentation.version });
   assert.deepEqual([late.presentation.slides.length, late.presentation.slides.at(-1)!.title], [47, "晚了"], "a stale replace falls back to adding");
   const current = await f.bound.invoke(actions.outline, { id: created.id, text: "## 新的一页", replace: true, read_version: late.presentation.version });
   assert.deepEqual(current.presentation.slides.map(slide => slide.title), ["新的一页"], "a replace on the reading that is current replaces");
-  await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.connection_required" });
+  await assert.rejects(f.bound.invoke(actions.outlineAi, { id: created.id, text: "整理一下" }), { code: "actions.model_required", recovery: "open_model_settings" });
   assert.equal((await f.bound.invoke(actions.list, {})).ai_available, false);
 });
 
@@ -386,9 +390,9 @@ test("PPT outline from a Pages document reads it through Pages' own actions with
   await assert.rejects(both.invoke(actions.outline, { id: presentation.id, text: "## a", page_source: source }), { code: "actions.input_invalid" });
   // Without Pages permission the caller sees no Pages documents and cannot read the document through PPT either.
   const pptOnly = bindActionClient(f.client, () => ({ ...f.caller, permissions: PPT_ACTION_PERMISSIONS.filter(permission => permission !== "pages:read") }));
-  const unreadable = await pptOnly.invoke(actions.outlinePages, {});
+  const unreadable = await runWithLocale("ja", () => pptOnly.invoke(actions.outlinePages, {}));
   assert.deepEqual(unreadable.items, []);
-  assert.ok(unreadable.unavailable_reason);
+  assert.equal(unreadable.unavailable_reason, pageText("ja", "ppt")("ppt.actions.pages-unavailable"));
   await assert.rejects(pptOnly.invoke(actions.outline, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id }), { code: "actions.forbidden" });
   await assert.rejects(pptOnly.invoke(actions.outlineAi, { id: presentation.id, page_id: page.id, page_source: source }), { code: "actions.forbidden" });
@@ -562,7 +566,7 @@ test("113-6 PPT pages include tied timestamps beyond the first page after its la
   const rest = await f.bound.invoke(actions.list, { cursor: first.next_cursor, page_size: 57 });
   assert.deepEqual(rest.items.map(row => row.id), expected.slice(first.items.length));
   assert.equal(rest.next_cursor, null);
-  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid" });
+  await assert.rejects(f.bound.invoke(actions.list, { cursor: "broken" }), { code: "ppt.invalid", text_key: "common.error.invalid" });
 });
 
 test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not resurrect the moved presentation", async t => {
@@ -570,7 +574,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   const deckA = (await f.bound.invoke(actions.create, { title: "演示 A" })).presentation;
   const deckB = (await f.bound.invoke(actions.create, { title: "演示 B" })).presentation;
 
-  // Lightweight DOM tree parsed from the real PPT workbench markup so PPT_CLIENT_FACTORY_SCRIPT runs directly in node:vm.
+  // The shipped module builds its workbench in this test document.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toCamel = (name: string) => name.replace(/-([a-z])/gu, (_, c: string) => c.toUpperCase());
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
@@ -702,13 +706,9 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
   }
   void toCamel;
 
-  const html = pptUiContribution.render({
-    contribution_id: pptUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
-  });
   const docRoot = new FakeEl("div");
-  docRoot.innerHTML = html;
+  const root = new FakeEl("section");
+  docRoot.appendChild(root);
   const doc = Object.assign(new EventTarget(), {
     documentElement: { lang: "zh" },
     querySelector: (s: string) => docRoot.querySelector(s),
@@ -771,11 +771,12 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
     setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), crypto: globalThis.crypto,
     console,
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {
+    root,
     pluginId: PPT_PLUGIN_ID,
     projectId: () => f.ref.project_id,
     pluginRoute: (path: string) => path,
@@ -785,7 +786,7 @@ test("F-plugins-rest-w2-13: a delayed PPT autosave after placement move does not
     download: async () => {},
     confirmBox: async () => true,
   };
-  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
   const waitUntil = async (predicate: () => boolean, label: string) => {
     for (let i = 0; i < 100; i++) {
       if (predicate()) return;
@@ -885,7 +886,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
   const calls: Array<{ method: string; url: string; body?: Record<string, unknown> }> = [];
   const confirmCalls: string[] = [];
 
-  // Reuse a minimal DOM parsed from real PPT workbench HTML so PPT_CLIENT_FACTORY_SCRIPT runs directly.
+  // The isolated module creates the stage and its controls.
   const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "param", "source", "track", "wbr"]);
   const toKebab = (name: string) => name.replace(/[A-Z]/gu, c => "-" + c.toLowerCase());
   const decode = (raw: string) => raw.replaceAll("&quot;", "\"").replaceAll("&#39;", "'").replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&amp;", "&");
@@ -925,7 +926,11 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     get textContent(): string { return this._text + this.childNodes.map(c => c.textContent).join(""); }
     set textContent(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
     get innerHTML() { return this._text; }
-    set innerHTML(v: string) { this.childNodes.length = 0; this._text = String(v ?? ""); }
+    set innerHTML(v: string) {
+      this.childNodes.length = 0;
+      this._text = "";
+      parseInto(v, this);
+    }
     getAttribute(name: string) { return this.attrs.get(name) ?? null; }
     setAttribute(name: string, val: string) { this.attrs.set(name, String(val)); }
     removeAttribute(name: string) { this.attrs.delete(name); }
@@ -1016,11 +1021,8 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
       if (!selfClose) stack.push(el);
     }
   };
-  parseInto(runWithLocale("zh", () => pptUiContribution.render({
-    contribution_id: pptUiContribution.descriptor.contribution_id,
-    surface: "workbench",
-    model: { primitives: { escape: escapeHtml, text: pageText("zh", "ppt") } },
-  })), docRoot);
+  const root = new FakeEl("section");
+  docRoot.append(root);
   const timers = new Map<number, () => void>();
   let nextTimer = 1;
   const flushTimers = () => { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } };
@@ -1071,10 +1073,11 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
     CSS: { escape: (v: string) => v.replace(/["\\]/gu, "\\$&") },
     setTimeout: (fn: () => void) => { const id = nextTimer++; timers.set(id, fn); return id; },
     clearTimeout: (id: number) => { timers.delete(id); },
-    molisWorkRequest, console,
+    molisWorkRequest: Object.assign(molisWorkRequest, FAILURE_VIEW), console,
   });
   vm.runInContext(pageTextScript("zh", "ppt"), ctx);
   const host = {
+    root,
     pluginId: PPT_PLUGIN_ID, projectId: () => "p", pluginRoute: (path: string) => path,
     scope: { signal: stop.signal, own: (fn: () => void) => stop.signal.addEventListener("abort", fn) },
     onRefresh: () => () => {},
@@ -1086,7 +1089,7 @@ test("Wave 2C PPT: outline is concurrent; the dialog keeps invalid and cut repli
       return true;
     },
   };
-  (vm.runInContext(`(${PPT_CLIENT_FACTORY_SCRIPT})`, ctx) as (h: typeof host) => void)(host);
+  (vm.runInContext(pageClientScript("ppt"), ctx) as (h: typeof host) => void)(host);
   await settle();
 
   // Open deckA.

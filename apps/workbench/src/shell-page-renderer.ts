@@ -11,14 +11,14 @@ import type { UiRenderRequest, WorkbenchDocumentRenderRequest } from "@molis-ai/
 
 import type { PluginIconName as PageIcon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderDialog } from "@molis-ai/molis-work-design-system";
-import { directoryPanelIdentity, renderDirectoryPluginSections, renderImmersiveHeader, renderWorkbenchBar, renderPluginRail, renderProjectHome, renderPluginMarket, renderGlobalSearchOverlay, renderWorkspaceChrome } from "./immersive-shell.js";
+import { renderDirectoryPane, renderImmersiveHeader, renderWorkbenchBar, renderPluginRail, renderProjectHome, renderPluginMarket, renderGlobalSearchOverlay } from "./immersive-shell.js";
 import { directoryWidthPreferenceScript } from "./directory-width.js";
 import { hostSurfaceDirectory, islandEntries, pluginDirectoryFor, pluginStageSummaries, pluginTabTitles, railEntries, sideEntries, sidePlaces } from "./plugin-catalog.js";
 import { shownPagePlugins } from "./page-plugin-visibility.js";
 import { renderPluginDirectoryData, renderPluginTabTitlesData, type PluginDirectory } from "./plugin-directory.js";
 import { renderDeclaredStages, type RenderedStagePage } from "./declared-stages.js";
 import { homePluginSideTabs } from "./home-plugin-navigation.js";
-import { pluginSideTab } from "./side-panel.js";
+import { pluginSideTab, renderSidePanel } from "./side-panel.js";
 import { renderPersonalMenuItems, renderProjectSettingsDirectorySection, renderProjectSettingsWorkSurface, renderSettingsDirectorySection, renderSettingsWorkSurface } from "./settings-directory.js";
 import { renderAppearanceNotice, renderRuntimePlanDialog } from "./settings-appearance.js";
 import { renderSessionsOverlays, renderSessionsStage } from "./sessions/ui.js";
@@ -92,18 +92,6 @@ export interface WorkbenchShellPageView {
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
   team_composer_drafts?: true;
-  /**
-   * Directory panels rendered by Plugins the Host is actually running, keyed by
-   * plugin UUID.
-   *
-   * This is the seam between a Plugin composed at build time and one started by
-   * Plugin Runtime: a Plugin that is running supplies its own panel here, and
-   * the shell stops knowing how to draw it. Absent — which is every caller
-   * today — the shell renders exactly what it rendered before.
-   *
-   * The HTML is trusted product output, same as the other panel sources.
-   */
-  plugin_panels?: Readonly<Record<string, string>>;
   plugin_stages?: readonly string[];
   /** Host-owned failures are not plugin HTML and cannot request a page grant. */
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];
@@ -135,11 +123,8 @@ export interface WorkbenchShellPageOwners<TView extends WorkbenchShellPageView> 
   renderIconSprite(): string;
   prefixLocalLinks(html: string, prefix: string): string;
   renderWorkbenchDocument(request: WorkbenchDocumentRenderRequest): string;
-  renderDesktopProjectChrome(project: ShellProject | null, projects: readonly ShellProject[], settingsHref: string | null,
-    options: { switcherClass: string; manageHref: string; directoryToggle: boolean; globalSearch?: boolean }): string;
-  renderProjectSwitcher(project: ShellProject | null, projects: readonly ShellProject[], className: string, manageHref: string): string;
-  /** The top strip's first place, 「项目 › 项目主页」, and its list of projects and pages. */
-  renderProjectCorner(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
+  /** The 项目 circle's panel: the spaces, the current one's matters and the ways to another. */
+  renderProjectPanel(project: ShellProject | null, projects: readonly ShellProject[], manageHref: string): string;
   /** The model a plugin's declared stage is drawn with, from this page's view. */
   stageModel(projectPluginId: string, view: TView): unknown;
   appearance?: WorkbenchAppearancePorts;
@@ -159,8 +144,6 @@ interface ResolvedShellStageSelection {
   readonly parts: RenderedStagePage["parts"] | undefined;
   readonly offered: ReadonlyArray<{ readonly surface: string }>;
   readonly initialDesktopSurface: string;
-  readonly initialDesktopDirectory: string;
-  readonly directoryEmpty: boolean;
 }
 
 function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
@@ -168,7 +151,6 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
   enabledPlugins: readonly string[],
   directory: PluginDirectory,
   declared: ReturnType<typeof renderDeclaredStages>,
-  directoryPanels: Readonly<Record<string, string>>,
   places: ReturnType<typeof sidePlaces>,
 ): ResolvedShellStageSelection {
   const page = view.page_stage ?? declared.page;
@@ -198,17 +180,11 @@ function resolveShellStageSelection<TView extends WorkbenchShellPageView>(
       && surfaces.some(drawn => drawn.contribution_id === contribution.descriptor.contribution_id && drawn.surface === surface.surface_id))),
   );
   const initialDesktopSurface = parts?.open_stage ? page!.owner : requested && requestedMain ? requested : "home";
-  const initialDesktopDirectory = railEntries(enabledPlugins, directory).some(entry => entry.surface === initialDesktopSurface
-    && directoryPanelIdentity(entry.surface, directoryPanels[entry.surface] ?? "").ids.includes(initialDesktopSurface))
-    ? initialDesktopSurface
-    : "root";
   return {
     page,
     parts,
     offered,
     initialDesktopSurface,
-    initialDesktopDirectory,
-    directoryEmpty: initialDesktopDirectory === "root",
   };
 }
 
@@ -220,16 +196,15 @@ interface ShellMainBodyInput<TView extends WorkbenchShellPageView> {
   readonly directory: PluginDirectory;
   readonly places: ReturnType<typeof sidePlaces>;
   readonly declared: ReturnType<typeof renderDeclaredStages>;
-  readonly directoryPanels: Readonly<Record<string, string>>;
   readonly selection: ResolvedShellStageSelection;
   readonly projectOptions: readonly ShellProject[];
   readonly title: string;
 }
 
 function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellMainBodyInput<TView>): string {
-  const { view, owners, primitives, enabledPlugins, directory, places, declared, directoryPanels, selection, projectOptions, title } = input;
-  const { readText, escapeHtml, icon, renderIconSprite, renderDesktopProjectChrome, renderProjectCorner } = owners;
-  const { page, parts, offered, initialDesktopDirectory, directoryEmpty } = selection;
+  const { view, owners, primitives, enabledPlugins, directory, places, declared, selection, projectOptions, title } = input;
+  const { readText, escapeHtml, icon, renderIconSprite, renderProjectPanel } = owners;
+  const { page, parts, offered } = selection;
   const appearance = owners.appearance?.current();
   const dynamicSettings = [
     ...directorySettingsNavItems(enabledPlugins, directory),
@@ -239,7 +214,6 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   const settingsSurfaces = `${renderSettingsWorkSurface(primitives, `${view.route_prefix || ""}/?settings=appearance`,
     appearance && owners.appearance ? { current: appearance, choices: owners.appearance.choices() } : undefined)}${view.project ? renderProjectSettingsWorkSurface({ ...primitives, projectDeletionLabels: owners.projectDeletionLabels }, view.project) : ""}`;
   const defer = deferredSurfaces(enabledPlugins, view, directory);
-  const projectTitlebarChrome = renderDesktopProjectChrome(view.project ?? null, projectOptions, view.project ? "__PROJECT_SETTINGS__" : null, { switcherClass: "desktop-project-switcher", manageHref: "__PROJECT_INDEX__", directoryToggle: true, globalSearch: true });
   const sideTabs = projectSideTabs(enabledPlugins, view.route_prefix, directory);
   const bootstrap = parts?.bootstrap;
   return `
@@ -247,21 +221,10 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${renderPluginDirectoryData([...directory, ...hostSurfaceDirectory().filter(surface => !directory.some(entry => entry.plugin_id === surface.plugin_id))], offered.map(entry => entry.surface), places)}
   ${renderPluginTabTitlesData(pluginTabTitles(directory))}
   <div class="app">
-    <main class="immersive-workspace${directoryEmpty ? " is-plugin-directory-empty" : ""}" data-workspace data-mobile-view="document" data-workspace-mode="graph">
-      ${renderImmersiveHeader(primitives, sideTabs, {
-        enabled: enabledPlugins, directory,
-        rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins, view.pinned_plugins),
-        corner: renderProjectCorner(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
-        projectChrome: renderWorkspaceChrome(primitives, projectTitlebarChrome.replace("<!-- project-menu-extra -->", renderPersonalMenuItems(primitives, !!appearance))),
-        hostSurfaces: true,
-      })}
-      ${renderWorkbenchBar(primitives, { sideTabs })}
-      <aside class="mw-sidebar mw-sidebar--directory mw-drawer mw-drawer--left tree-pane" id="shell-directory-pane" data-desktop-directory="${initialDesktopDirectory}" data-directory-pane data-slot="sidebar" aria-label="${uiText("workbench.shell-page-renderer.app-directory")}">
-        <div class="mw-scroll directory-content-scroll">
-        ${renderDirectoryPluginSections(primitives, enabledPlugins, directoryPanels, directory, initialDesktopDirectory, settingsDirectory)}
-        </div>
-      </aside>
-      <div class="tree-resizer" data-tree-resizer role="separator" tabindex="0" aria-orientation="vertical" aria-label="${uiText("workbench.shell-page-renderer.resize-directory")}" aria-controls="shell-directory-pane" aria-valuemin="200" aria-valuemax="520" aria-valuenow="240" title="${uiText("workbench.shell-page-renderer.drag-resize-directory-double-click-reset")}"></div>
+    <main class="immersive-workspace" data-workspace data-mobile-view="document" data-workspace-mode="graph">
+      ${renderImmersiveHeader()}
+      ${renderDirectoryPane(settingsDirectory)}
+      <div class="tree-resizer" data-tree-resizer role="separator" tabindex="0" aria-orientation="vertical" aria-label="${uiText("workbench.shell-page-renderer.resize-directory")}" aria-controls="shell-directory-pane" aria-valuemin="200" aria-valuemax="520" aria-valuenow="228" title="${uiText("workbench.shell-page-renderer.drag-resize-directory-double-click-reset")}"></div>
       <button class="immersive-sidebar-scrim" data-directory-dismiss tabindex="-1" aria-label="${uiText("workbench.shell-page-renderer.collapse-directory")}" hidden></button>
       <div class="mw-frame immersive-plugin-stage" data-plugin-stage data-slot="frame">
         <div class="tab-workspace mw-frame__panel" data-tab-workspace>
@@ -279,6 +242,13 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           </div>
         </div>
       </div>
+      ${renderSidePanel(primitives, sideTabs)}
+      ${renderWorkbenchBar(primitives, { sideTabs, nav: {
+        enabled: enabledPlugins, directory, hostSurfaces: true, personalSpace: view.project?.project_id === "personal",
+        rail: renderPluginRail(primitives, enabledPlugins, directory, view.can_manage_project_plugins, view.pinned_plugins),
+        projects: renderProjectPanel(view.project ?? null, projectOptions, "__PROJECT_INDEX__"),
+        personal: renderPersonalMenuItems(primitives, !!appearance),
+      } })}
       ${[...(view.plugin_overlays ?? []), ...declared.overlays].join("")}
       ${renderRuntimePlanDialog({ readText, icon })}${renderSessionsOverlays()}
     </main>
@@ -286,7 +256,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${page?.before_global_search ?? ""}
   ${renderGlobalSearchOverlay(primitives)}
   ${page?.after_global_search ?? ""}
-  <div class="mw-toast toast" data-toast data-settings-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
+  <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
   ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
   <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }
@@ -294,8 +264,8 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
 const SHELL_DOCUMENT_PREAMBLE = `<!--
 THESIS: 在连续工作区内阅读、记录和执行，内容贴齐标签页，避免浮窗套浮窗。
 OWN-WORLD: 用户指定的 Linear × coss 方向；石墨中性色、细分隔线、平面选中、44px 标签栏。
-STORY: 点左边插件在右边开分组标签；点 item 开一张；可拆栏并排看。
-FIRST VIEWPORT: 左侧目录，右侧固定标签栏和全宽内容；项目返回在左上，编辑操作在固定底栏。临时配置贴右边缘。
+STORY: 左下三个圆去哪里（你、项目、插件），中间说要什么，右下六格随手用；上面只管页签和分屏。
+FIRST VIEWPORT: 一张正文，没有框和线；目录默认收起，右边开着的一块块和正文并排，挨着底栏的一边淡掉（决定 101、104）。
 FORM: 用户指定 continuous-workspace-v11；保留画布节点、分屏及真实 Plugin 数据与 Runtime 契约。控件短反馈，面板轻淡入，无缩放弹起。
 FINISH: unreviewed and undocumented is unfinished; this build ends with the finish review, the verdict, DESIGN.md, and every shipping raster carrying its provenance
 -->\n`;
@@ -320,9 +290,7 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
     // What the Runtimes run in this project, as their Manifests declare it; a page drawn with no Runtime reads the built-in catalog.
     const directory = pluginDirectoryFor(view.plugin_directory);
     const places = sidePlaces(directory);
-    // A running Plugin's own panel wins over the built-in one; initial geometry and the rendered sections use this same set.
-    const directoryPanels = { ...declared.panels, ...(view.plugin_panels ?? {}) };
-    const selection = resolveShellStageSelection(view, enabledPlugins, directory, declared, directoryPanels, places);
+    const selection = resolveShellStageSelection(view, enabledPlugins, directory, declared, places);
     const title = selection.parts?.title ?? "Molis Work";
     const projectOptions = view.projects.length ? view.projects : view.project ? [view.project] : [];
     const appearance = owners.appearance?.current();
@@ -362,7 +330,6 @@ export function createWorkbenchShellPageRenderer<TView extends WorkbenchShellPag
         directory,
         places,
         declared,
-        directoryPanels,
         selection,
         projectOptions,
         title,

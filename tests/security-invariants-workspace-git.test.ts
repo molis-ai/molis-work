@@ -9,6 +9,7 @@ import { promisify } from "node:util";
 import { mkdir, mkdtemp, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import type { PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { testWorktreePort as createGitWorktreePort } from "./fixtures/test-vcs.js";
 
 const exec = promisify(execFile);
@@ -74,8 +75,9 @@ test("S-53 a repository whose files use a content filter gets no writer's work t
   await writeFile(path.join(f.root, ".gitattributes"), "connect.ts filter=outer\n");
   await writeFile(path.join(f.root, "connect.ts"), "dirty filter input\n");
   const port = createGitWorktreePort(f.root);
-  await assert.rejects(port.preview("filtered"), /内容过滤器/);
-  await assert.rejects(port.create("filtered"), /内容过滤器/);
+  const filtered = { code: "git.worktree.failed", kind: "invalid", text_key: "git.error.worktree-filtered" };
+  await assert.rejects(port.preview("filtered"), filtered);
+  await assert.rejects(port.create("filtered"), filtered);
   assert.deepEqual(await port.list(), []);
   assert.deepEqual(await readdir(f.ran), []);
 });
@@ -87,12 +89,30 @@ test("S-53 a writer's work tree holding an initialized submodule is not removed,
   await f.git(directory, "-c", "protocol.file.allow=always", "submodule", "update", "--init", "-q");
   await f.git(inner, "config", "filter.inner.clean", await f.helper("inner-filter"));
   await writeFile(path.join(inner, "inner.txt"), "INNER\n");
-  // The Host's status no longer opens the submodule; Git itself refuses to remove a work tree that holds one.
-  await assert.rejects(port.remove(created), /submodules cannot be moved or removed/);
+  // The Host's status no longer opens the submodule. Without --force Git itself refuses to remove a work tree that holds one: the plugin
+  // reports Git's refusal as its own and keeps stderr out of it, so the actual remove command's stderr is checked here. A reviewed discard
+  // (--force) skips Git's check, so the Host refuses it before Git is run at all.
+  const gitRefused = { code: "git.worktree.failed", kind: "invalid", text_key: "git.error.command-failed" };
+  const hostRefused = { code: "vcs.directory_denied", kind: "forbidden", text_key: "workbench.plugin-vcs.error.worktree-submodules" };
+  const refusedRemoval = async (writer: PluginVcsWriteClient, force: boolean, refusal: typeof gitRefused | typeof hostRefused) => {
+    let removeRan = false, stderr = "";
+    await assert.rejects(port.remove(created, { ...writer, async run(input) {
+      const output = await writer.run(input);
+      if (input.args[0] === "worktree" && input.args[1] === "remove") {
+        removeRan = true;
+        assert.notEqual(output.exit_code, 0);
+        stderr = output.stderr;
+      }
+      return output;
+    } }, force), refusal);
+    if (refusal === gitRefused) { assert.equal(removeRan, true, "Git itself refused"); assert.match(stderr, /submodules cannot be moved or removed/); }
+    else assert.equal(removeRan, false, "the Host refused before Git ran the removal");
+  };
+  await refusedRemoval(port.vcs.writer({ workspace_id: "out", remove_derived: { name: created.worktree_id, discard_changes: false } }), false, gitRefused);
   const approved = port.vcs.writer({ remove_derived: { name: created.worktree_id, discard_changes: true } });
   await writeFile(path.join(directory, "outer.txt"), "dirty parent\n");
   assert.ok((await port.removalStatus(created)).includes("outer.txt"));
-  await assert.rejects(port.remove(created, approved, true), /submodules cannot be moved or removed/);
+  await refusedRemoval(approved, true, hostRefused);
   assert.equal(await readFile(path.join(inner, "inner.txt"), "utf8"), "INNER\n", "the submodule's uncommitted change is still there");
   assert.equal((await port.list()).length, 1);
   assert.deepEqual(await readdir(f.ran), [], "the submodule's filter did not run");

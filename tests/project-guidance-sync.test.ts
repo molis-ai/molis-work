@@ -100,7 +100,10 @@ test('T2-02 accepting a compared same-revision guidance conflict keeps the losin
   assert.equal(comparison.revision, 2);
   assert.equal(member.guidance.read('p1').entries[0]?.content, 'Member retained branch');
   assert.deepEqual(pendingTeamGuidanceRevisions(member.db).map(row => row.content), ['Member retained branch']);
-  assert.throws(() => receiver.resolve(event.key, 'remote', comparison.revision, '0'.repeat(64)), { code: 'sync_journal.sync_conflict', message: 'sync.comparison_changed' });
+  assert.throws(() => receiver.resolve(event.key, 'remote', comparison.revision, '0'.repeat(64)), {
+    code: 'sync_journal.sync_conflict', text_key: 'workbench.sync-error.comparison-changed',
+    details: { reason: 'sync.comparison_changed', sync_waiting: false },
+  });
   assert.deepEqual(receiver.counts(), {pending: 1, conflicts: 1});
 
   receiver.resolve(event.key, 'remote', comparison.revision, comparison.state);

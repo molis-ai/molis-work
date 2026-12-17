@@ -64,10 +64,10 @@ test("S-07 RAC-105-A-10: unknown context delivery is sent once and a redirect ne
   t.after(async () => { await Promise.all([target, service].map(server => new Promise<void>(resolve => server.close(() => resolve())))); rmSync(home, { recursive: true, force: true }); });
   const remote = forwarding(t, home, `http://127.0.0.1:${address.port}`), original = homeStorageTree(home);
   const input = { display_name: "Unknown result", user_confirmed: true, idempotency_key: "uncertain-create" };
-  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", input), { code: "actions.delivery_unknown" });
+  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", input), { code: "actions.delivery_unknown", text_key: "workbench.mcp-access.error.context-outcome-unknown", recovery: "check_result" });
   assert.equal(tools, 1); assert.equal(remote.localCatalogCalls(), 0);
   redirect = true;
-  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", input), { code: "actions.delivery_unknown" });
+  await assert.rejects(remote.mcp.callTool("molis_work_v1_context_create_and_bind", input), { code: "actions.delivery_unknown", text_key: "workbench.mcp-access.error.context-outcome-unknown", recovery: "check_result" });
   assert.equal(tools, 1); assert.equal(redirects, 0);
   assert.deepEqual(homeStorageTree(home), original);
 });

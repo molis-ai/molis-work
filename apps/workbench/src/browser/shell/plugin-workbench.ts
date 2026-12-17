@@ -1,4 +1,5 @@
 import type { MarketHost } from "./ports.js";
+import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
 import { createEventRecovery } from "./plugin-event-recovery.js";
 import { bindAttachTarget } from "./attach-target-client.js";
 import { createWorks } from "./works-client.js";
@@ -16,8 +17,7 @@ interface MarketUpdate {
   plugin_id: string;
 }
 
-/** Workbench composes bundled project entries and exact Artifact contributions. The switcher holding the market's update count
- * lights its dot from `data-market-updates`: a style rule that looked inside it restyled the whole switcher on every change. */
+/** Workbench composes bundled project entries and exact Artifact contributions. */
 export const createPluginWorkbench = (host: MarketHost) => {
   const { route, translate: readText, projectId, setSurface, setMobileView, openTabItem, openPlugin } = host;
   const market = document.querySelector<HTMLElement>('[data-work-surface="market"]')!;
@@ -30,7 +30,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
   const projectCheck = market.querySelector<HTMLTemplateElement>("[data-market-project-check]")!;
   const status = market.querySelector<HTMLElement>("[data-market-status]")!;
   const retry = market.querySelector<HTMLButtonElement>("[data-market-retry]")!;
-  // The market entry is the button at the head of the switcher, in the bar's Dock menu; its count lights the switcher's dot too.
+  // The market's way in stands in the plugins' panel and carries the count.
   const marketLink = document.querySelector<HTMLElement>('[data-global-menu] [data-plugin-id="market"]');
   const updateCount = marketLink?.querySelector<HTMLElement>("[data-market-update-count]");
   let projects: MarketProject[] | null = null,
@@ -57,7 +57,6 @@ export const createPluginWorkbench = (host: MarketHost) => {
     if (updateCount) {
       updateCount.hidden = count === 0;
       updateCount.textContent = count ? String(count) : "";
-      updateCount.closest<HTMLElement>(".plugin-picker")?.toggleAttribute("data-market-updates", count > 0);
     }
     if (marketLink)
       marketLink.setAttribute(
@@ -446,6 +445,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
         " " +
         project.display_name +
         note;
+      if (!removing) window.molisCraft?.land(clickedCard);
     } catch (error) {
       molisWorkRequest.show(status, error);
     } finally {
@@ -663,6 +663,23 @@ export const createPluginWorkbench = (host: MarketHost) => {
     }
     document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId } }));
   };
+  // A version's file is fetched here, so its button shows the wait, the save is confirmed, and a failure offers the same save again.
+  const pageOwner = { own: (release: () => void) => (addEventListener("pagehide", release, { once: true }), () => removeEventListener("pagehide", release)) };
+  const saveArtifactFile = (link: HTMLAnchorElement): Promise<void> =>
+    globalThis.molisBusy(link, async () => {
+      try {
+        const response = await molisWorkRequest<Response>(link.href, { as: "response" });
+        if (!response.ok) throw new Error(molisWorkRequest.text(await response.json()));
+        downloadPageBlob(await response.blob(), responseFileName(response), pageOwner);
+        window.molisToast?.(readText("workbench.browser-ui.download-started"), { duration: "short" });
+      } catch (error) {
+        window.molisToast?.(molisWorkRequest.text(error), {
+          tone: "error",
+          duration: "long",
+          action: { label: readText("common.control.retry"), onClick: () => void saveArtifactFile(link) },
+        });
+      }
+    });
   document.addEventListener("molis-work:plugins-changed", () => {
     showArtifactFileHandlers();
   });
@@ -680,6 +697,12 @@ export const createPluginWorkbench = (host: MarketHost) => {
     const retryButton = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-artifact-retry]");
     if (retryButton) {
       void loadArtifacts(retryButton.dataset.artifactRetry);
+      return;
+    }
+    const download = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-artifact-download]");
+    if (download && event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+      event.preventDefault();
+      if (download.getAttribute("aria-busy") !== "true") void saveArtifactFile(download);
       return;
     }
     const collapse = (event.target as HTMLElement).closest<HTMLElement>("[data-artifact-collapse]");

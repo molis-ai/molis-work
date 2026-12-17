@@ -10,33 +10,61 @@ interface Options {
   panel: HTMLElement;
 }
 
-export function createLayout({ paintStrip, syncComposer, side, sideToggle, display, island, panel }: Options) {
-  // From 541px up the information column stands beside the conversation column (over the card stack from 960px, inside the
-  // conversation's own width below it); at a phone's width it lies over the conversation when asked for (§4「底栏第十三版」第 6 条).
-  const wide = window.matchMedia ? window.matchMedia("(min-width: 541px)") : { matches: true, addEventListener() {} };
+/** The gap between two sheets, and what the information needs to stand beside the conversation. */
+const GAP = 10, SIDE_MAX = 304, SIDE_MIN = 240;
 
-  const spacious = () => wide.matches;
-  const sideOpen = () => spacious() || display.drawerOpen;
+/**
+ * The conversation stands on the input, as wide as it, and what is known about it beside it where there is room: never over the
+ * right column's blocks, which keep their place (docs/design/whole-product). Elsewhere the information lies over the
+ * conversation when asked for.
+ */
+export function createLayout({ paintStrip, syncComposer, side, sideToggle, display, island, panel }: Options) {
+  let beside = false;
+  const spacious = () => beside;
+  const sideOpen = () => beside || display.drawerOpen;
   const paintLayout = () => {
     if (!panel) return;
-    panel.dataset.layout = spacious() ? "split" : "drawer";
+    const box = island.getBoundingClientRect(), phone = window.innerWidth <= 760;
+    const blocks = document.body.dataset.sideOpen === "true" && !phone ? document.getElementById("side-panel") : null;
+    const end = (blocks?.getBoundingClientRect().left ?? window.innerWidth) - GAP;
+    const room = blocks || phone ? 0 : Math.min(SIDE_MAX, Math.floor(end - box.right - GAP));
+    const was = beside;
+    beside = room >= SIDE_MIN;
+    if (was !== beside) display.drawerOpen = false;
+    const width = Math.min(box.width, end - box.left);
+    panel.style.setProperty("--assistant-side-w", `${room}px`);
+    panel.style.setProperty("--assistant-w", `${Math.round(beside ? width + GAP + room : width)}px`);
+    panel.dataset.layout = beside ? "split" : "drawer";
     panel.dataset.side = sideOpen() ? "open" : "closed";
     sideToggle?.setAttribute("aria-expanded", String(sideOpen()));
     island.toggleAttribute("data-side-shown", !panel.hidden && sideOpen());
+    lift();
     paintStrip(); syncComposer();
   };
+  // On a phone the right column is a sheet over the page's foot, where the conversation opens too: while both are, the sheet stands above it.
+  const lift = () => {
+    const both = window.innerWidth <= 760 && !panel.hidden && document.body.dataset.sideOpen === "true";
+    document.body.toggleAttribute("data-side-lifted", both);
+    if (both) document.body.style.setProperty("--side-lift", `${Math.round(window.innerHeight - island.getBoundingClientRect().top + panel.offsetHeight + GAP * 2)}px`);
+  };
+  if (panel) new ResizeObserver(lift).observe(panel);
   sideToggle?.addEventListener("click", () => {
     display.drawerOpen = !display.drawerOpen;
     paintLayout();
     if (sideOpen()) side?.querySelector<HTMLElement>("[role=tab][aria-selected=true], button")?.focus();
   });
-  wide.addEventListener?.("change", () => { display.drawerOpen = false; paintLayout(); });
-  island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("pointerdown", (event) => { if (!spacious() && display.drawerOpen && !sideToggle?.contains(event.target as Node)) { display.drawerOpen = false; paintLayout(); } });
-  const sideP = document.querySelector<HTMLElement>("[data-side-panel]"), sideB = sideP?.querySelector<HTMLElement>(":scope>[data-side-browser]"), root = document.body;
-  const markShared = () => root.toggleAttribute("data-side-shared", root.dataset.sideOpen == "true" && !root.hasAttribute("data-side-solo") && !!sideB
-    && !sideP!.hidden && !sideP!.inert && !sideB.hidden && !island.closest<HTMLElement>(".workbench-bar")!.hasAttribute("data-dock-hidden") && !!panel && !panel.hidden);
-  if ("MutationObserver" in window) { const o = new MutationObserver(markShared); for (const n of [root, sideP, sideB, island.closest<HTMLElement>(".workbench-bar"), panel]) if (n) o.observe(n, { attributes: true, attributeFilter: ["data-side-open", "data-side-solo", "hidden", "inert", "data-dock-hidden"] }); }
-  markShared();
-
+  // The window, the input and the right column change what there is room for; only an open conversation shows it.
+  const changed = () => { if (!panel.hidden) paintLayout(); };
+  window.addEventListener("resize", changed, { passive: true });
+  document.addEventListener("molis:side-shown", changed);
+  // The person widens or narrows the right column: the conversation's room follows.
+  const column = document.getElementById("side-panel");
+  if (column) new ResizeObserver(changed).observe(column);
+  // Wait for the click to land. Folding the drawer on pointerdown moves the head's buttons out from under the pointer.
+  island.querySelector<HTMLElement>(".assistant-main")?.addEventListener("click", (event) => {
+    if (beside || !display.drawerOpen || sideToggle?.contains(event.target as Node)) return;
+    display.drawerOpen = false;
+    paintLayout();
+  }, { capture: true });
   return { spacious, paintLayout, sideOpen };
 }

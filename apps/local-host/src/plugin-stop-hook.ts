@@ -23,7 +23,7 @@ export async function awaitPluginStopHook(definition: PluginDefinition, context:
   if (execution === "sandbox") { await definition.stop(context); return; }
   const pending: unknown = definition.stop(context);
   if (!pending || typeof (pending as PromiseLike<void>).then !== "function") return;
-  const expired = pluginErrors.stop_timeout("插件的停止钩子没有在期限内返回，宿主不再等它");
+  const expired = pluginErrors.stop_timeout("Timed out waiting for the plugin stop hook", { key: "common.error.timeout" });
   const lifetime = createExecutionLifetime({ timeout: { milliseconds: timeoutMs, reason: expired } });
   try { await lifetime.wait(pending as PromiseLike<void>); } catch (error) {
     if (error !== expired) throw error;

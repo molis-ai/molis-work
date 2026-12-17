@@ -16,7 +16,7 @@ interface FileList {
   current: Selection | null;
   found: SearchResult | null;
   fileIcon: string;
-  status(kind: string, id: string): string;
+  status(kind: string, id: string): { text: string; tone: "muted" | "problem" | "attention" } | null;
 }
 
 export const sizeText = (bytes?: number | null) =>
@@ -68,7 +68,7 @@ export function paintFileList(list: HTMLElement, query: string, { sources, entri
                   '">' +
                   esc(item.title) +
                   "</span>" +
-                  (state ? '<small class="side-files-state">' + esc(state) + "</small>" : "") +
+                  (state ? '<small class="side-files-state" data-tone="' + state.tone + '">' + esc(state.text) + "</small>" : "") +
                   "<small>" +
                   esc(sizeText(item.size)) +
                   "</small></button>"
@@ -81,7 +81,7 @@ export function paintFileList(list: HTMLElement, query: string, { sources, entri
         '<section class="side-files-group"><h3>' +
         esc(source.title) +
         "</h3>" +
-        (held.error ? '<p class="side-files-note">' + esc(held.error) + "</p>" : "") +
+        (held.error ? '<p class="side-files-note" data-source-error="' + esc(source.id) + '"></p>' : "") +
         rows +
         (held.next && !query
           ? '<button class="mw-btn mw-btn--ghost mw-btn--sm side-files-more" type="button" data-side-files-more="' +
@@ -151,4 +151,8 @@ export function paintFileList(list: HTMLElement, query: string, { sources, entri
               : globalThis.t.text("workbench.side-panel-files.no-pieces"),
       ) +
       "</p>";
+  for (const note of list.querySelectorAll<HTMLElement>("[data-source-error]")) {
+    const failure = entries.get(note.dataset.sourceError!)?.error;
+    if (failure) molisWorkRequest.show(note, failure.cause, globalThis.t.text("workbench.side-panel-files.file-could-not-be-read"));
+  }
 }

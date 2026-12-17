@@ -47,6 +47,7 @@
 
 - **游标分页**：根入口导出 `pageByKey`、`pageCursor`、`readPages`、`collectPages`、`subjectContextPage` 与 `workflowStartPage`，用于替代任何硬编码业务列表上限或静默 `.slice()` 截断。消费者原样传回不透明 `next_cursor`，每页均重核当前授权并响应 `execution_signal` 取消。
 - **并发编辑合并（`/merge`）**：导出 `mergeUnseenItems` 与 `liveMarks`，支持按格/按行/按块三方合并；单机编辑严禁以 CAS 冲突阻断用户保存或丢弃付费 AI 成果，同处冲突保留双版并附三语结构化「另一处的修改」标记。
+- **页面时间**用 `/ui` 的 `formatDate(at, style, locale)`。列表用 `month-day-time` 显示月、日和时间，版本卡片用 `datetime-numeric` 显示数字年月日与 24 小时时间，排列和分隔符随语言变化。
 - **本地日期与周首日**：根入口与 `/ui` 导出 `localDate(at?, timeZone?)`（本机或指定时区的日历日 `YYYY-MM-DD`）、`addLocalDays(date, days)` 与 `firstDayOfWeek(locale?)`（`Intl.Locale` 周信息，1 = 周一 … 7 = 周日，引擎无数据时回落周一）；「今天」不得用 `toISOString().slice(0, 10)`（那是 UTC 日），`renderCalendar` 按界面语言的周首日排列。
 - **多端同步文档**：`createSyncDocument`、`createSyncConflictState` 与 `SyncDocumentOwner`（`authorizeKey` / `locate` / `belongsToProject`）提供 additive-only 宽容同步辅助，严禁经同步中转密钥（`C-02`）。
 
@@ -82,7 +83,7 @@
 | `/refresh` | `createRefreshHandlers`：桥接 `host.onRefresh` 与 `host.invalidate`（按视图可见性合并刷新，撤销/卸载自动中止 `AbortSignal`） |
 | `/open-record` | `createOpenRecordHandler`、`markRecordText`：响应外壳 `open-record` 导航并高亮搜索命中 |
 | `/page-globals` | 宿主注入全局对象的纯类型声明（`window.molisReflow`、`molisComposer`、`molisCopy`、`molisBusy`、`molisAutosave`、`molisAnnounce`、`molisOptimisticToggle` 等），零运行时代码 |
-| `/diff-view` | 逐行比较视图（`compareChange`、`compareHunks`、`renderDiff`、`parseUnifiedDiff`），词表与转义由调用方传入 |
+| `/diff-view` | 逐行比较视图（`compareTexts`、`compareChange`、`compareHunks`、`renderDiff`、`parseUnifiedDiff`），词表与转义由调用方传入 |
 | `/highlight` | 零 import 增量代码着色（`codeTokens`、`growCodeTokens`、`diffRowTokens`、`codeLanguage`） |
 | `/whole-units` | 零 import 整字截断（`cutHead`、`cutTail`、`cutCharacters`、`cutWithEllipsis`） |
 | `/merge` | 页面端并发合并辅助（`mergeUnseenItems`、`liveMarks`） |
@@ -95,6 +96,8 @@
 | `/execution` | 执行生命周期（`createExecutionLifetime`）与动作声明检查稳定入口 |
 
 ### 子任务浮窗对话
+
+在自己的框内用 `/ui` 的 `renderInteractionQuestion`、`renderInteractionOperation`、`renderInteractionNextSteps` 展示问题、操作和下一步。传递字段、选项、状态和动作标识。组件按文本展示标签与原文，选择组用 `aria-checked` 表示单选、`aria-pressed` 表示多选。操作的页面链接只接受站内路径。
 
 `/ui` 的 `renderSubtaskConversation` 与 `/subtask-conversation` 的 `createSubtaskConversation(root, options)` 提供统一的子任务浮窗读取、父子导航、具名动作与统一输入接驳；未确认命令沿 `source.check(target, requestId, signal)` 查持久回执，不凭取消或当前运行态猜测成功。
 

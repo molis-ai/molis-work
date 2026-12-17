@@ -1,8 +1,7 @@
 import { homeIntegrationRegistry } from "./integration-registry.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { readNativePluginJsonBody } from "./native-plugin-http.js";
-import { sendLocalWebJson as json, sendLocalWebRefusal } from "./web-http.js";
-import { readErrorWord, readWorkbenchText } from "./ui-error-words.js";
+import { sendLocalWebJson as json, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { listConnectorConnectionViews } from "./connectors/access.js";
 import { connectorLoginReady } from "./connectors/directory.js";
 import { withContextJourneys } from "./context-onboarding-store.js";
@@ -60,7 +59,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
         json(res, 201, await door.invoke(as(), actions.create.definition, { id: String(input.id ?? ""), ...(typeof input.project_id === "string" ? { project_id: input.project_id } : {}) })); return true;
       }
       const match = url.pathname.match(/^\/api\/onboarding\/context\/([a-z0-9-]+)(?:\/(selection|start|adopt|draft|reopen|files|secret|words)|\/text\/([0-9a-f]{64}))?$/u);
-      if (!match) { json(res, 404, { error: readErrorWord("common.error.endpoint-not-found") }); return true; }
+      if (!match) { sendLocalWebRefusal(res, new ActionError("actions.missing", "Unknown onboarding endpoint", { text_key: "common.error.endpoint-not-found" })); return true; }
       const id = match[1]!;
       // One chosen file per request, as the raw body (no size limit, user 2026-10-22); the selection names it by the digest returned.
       if (req.method === "POST" && match[2] === "files") json(res, 201, await door.invoke(as({ body: req }), actions.stageFile.definition, { journey: id, path: url.searchParams.get("path") }));
@@ -84,7 +83,7 @@ export function createContextOnboardingHttp(ports: ContextOnboardingPorts, host:
       else if (req.method === "POST" && match[2] === "draft") json(res, 200, await door.invoke(as(), actions.draft.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "adopt") json(res, 200, await door.invoke(as(), actions.adopt.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
       else if (req.method === "POST" && match[2] === "secret") json(res, 200, await door.invoke(as(), actions.secret.definition, { journey: id, body: await readNativePluginJsonBody(req) }));
-      else json(res, 405, { error: readErrorWord("common.error.method-not-allowed") });
+      else writeLocalJson(res, 405, { error: "Method not allowed" });
     } catch (error) {
       sendLocalWebRefusal(res, error);
     }
@@ -96,7 +95,7 @@ function readScopedJourney(home: string, id: string, expectedProject: string | n
   if (expectedProject !== null) {
     const current = withContextJourneys(home, store => store.get(id));
     if ((current.existing ? current.project_id : null) !== expectedProject) {
-      throw new ActionError("actions.input_invalid", readWorkbenchText("workbench.context-onboarding.request-failed-try-again"));
+      throw new ActionError("actions.input_invalid", "Invalid onboarding request", { text_key: "workbench.context-onboarding.request-failed-try-again" });
     }
   }
   return readContextJourney(home, id, expectedProject ?? undefined);

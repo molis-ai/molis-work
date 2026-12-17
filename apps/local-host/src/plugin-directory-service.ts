@@ -79,7 +79,7 @@ export interface DirectoryGrantService {
 const byHome = new Map<string, DirectoryGrantService>();
 /** A kept background job is one call for as long as it runs: its reads are told again in each such window, so the person sees it still reads. */
 const JOB_NOTICE_WINDOW_MS = 60 * 60_000;
-const denied = () => new ActionError("actions.forbidden", "目录授权已撤回、已失效，或不属于这次插件调用");
+const denied = () => new ActionError("actions.forbidden", "Directory grant is no longer valid for this plugin call", { text_key: "workbench.plugin-directory.error.access-lost" });
 const hostHumanCaller = (projectId: string | null): PermissionCaller => ({ principal: { kind: "human", entry: "workbench" }, project_id: projectId });
 
 function scopeFor(projectId: string | null): PermissionScope {
@@ -335,10 +335,11 @@ export function directoryForHome(homeDirectory: string): DirectoryGrantService {
       check();
       const picked = await picker(`允许「${binding.name}」读取所选目录（只读；一直有效，可在设置「本机目录」里撤回）`, signal); check();
       if (picked.status === "cancelled") return null;
-      if (picked.status !== "picked") throw new ActionError("actions.unavailable", picked.status === "busy" ? "请先完成已打开的目录选择" : picked.message);
-      if (!isAbsolute(picked.path)) throw new ActionError("actions.input_invalid", "请选择一个绝对目录路径");
+      if (picked.status === "busy") throw new ActionError("actions.unavailable", "Directory picker is already open", { text_key: "workbench.plugin-directory.error.picker-busy" });
+      if (picked.status !== "picked") throw new ActionError("actions.unavailable", "Directory picker unavailable", { text_key: "workbench.settings-skills.directory-unavailable" });
+      if (!isAbsolute(picked.path)) throw new ActionError("actions.input_invalid", "Directory picker returned a relative path", { text_key: "common.error.invalid" });
       const info = await lstat(picked.path); check();
-      if (!info.isDirectory() || info.isSymbolicLink()) throw new ActionError("actions.input_invalid", "请选择一个实际目录，不能是文件或符号链接");
+      if (!info.isDirectory() || info.isSymbolicLink()) throw new ActionError("actions.input_invalid", "Chosen directory is a file or symbolic link", { text_key: "workbench.plugin-directory.error.folder-only" });
       const root = await realpath(picked.path); check();
       const project_id = binding.person_level ? null : owner.project_id;
       const earlier = matchingGrant({ plugin_id: binding.plugin_id, project_id, actor_id: owner.actor_id, root });

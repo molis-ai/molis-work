@@ -44,7 +44,7 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
   directory: () => readonly AgentRuntimeDescriptor[], ready: () => Promise<unknown> | undefined): ActionProviderRegistration {
   const store = new ProjectRuntimeSettings(db);
   const checkScope = (scope: SettingsOwnerScope) => {
-    if (scope.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "运行时设置属于另一个项目");
+    if (scope.project_id !== projectId) throw new ActionError("actions.scope_mismatch", "Runtime settings belong to another project", { text_key: "common.error.forbidden" });
   };
   const snapshot = (key: string) => runtimeSettingSnapshot(key, store.selection(projectId), directory());
   const owner: SettingsOwner = {
@@ -57,10 +57,10 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
         readReceipt: identity => store.receipt(projectId, scope.actor_id, identity.request_id),
         writeChange({ change }, restoringOriginal) {
           const value = "set" in change ? change.set : null;
-          if (value !== null && typeof value !== "string") throw hostErrors.setting_invalid("运行时标识必须是字符串");
+          if (value !== null && typeof value !== "string") throw hostErrors.setting_invalid("Runtime id must be a string", { key: "common.error.invalid" });
           if (value !== null && !restoringOriginal) {
             const choice = resolveProjectRuntime(directory(), value);
-            if (!choice.runtime) throw hostErrors.setting_invalid(choice.reason);
+            if (!choice.runtime) throw hostErrors.setting_invalid("Selected runtime is unavailable", { key: "workbench.project.error.runtime-unavailable" });
           }
           store.select(projectId, value);
         },
@@ -73,7 +73,7 @@ export function projectRuntimeSettingProvider(projectId: string, db: SqliteDatab
     async handle(caller, input) {
       if (binding === handlers.write && (caller.actor_id !== LOCAL_PERSON_ACTOR_ID || caller.audience !== "user" ||
         caller.principal.kind !== "human" || caller.host_plugin || caller.delegated_by)) {
-        throw new ActionError("actions.forbidden", "只有本人能采用项目运行时设置");
+        throw new ActionError("actions.forbidden", "Runtime selection requires the project user", { text_key: "workbench.project.error.settings-owner" });
       }
       await ready();
       return binding.handle(caller, input);

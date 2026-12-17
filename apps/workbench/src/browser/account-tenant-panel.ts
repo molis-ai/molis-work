@@ -1,3 +1,4 @@
+import { accountActions } from "./account-actions.js";
 import type { AccountUi } from "./account-management.js";
 
 const uiText = globalThis.t;
@@ -6,7 +7,7 @@ export interface TenantPanel {
   begin(title: string): () => boolean;
   list<T>(path: string): Promise<T[]>;
   select(label: string, name: string, options: [string, string][]): HTMLSelectElement;
-  submit(text: string, operation: () => Promise<void>): void;
+  submit(text: string, operation: () => Promise<void>, cancel: () => Promise<void>): void;
   change(path: string, body: unknown, message: string, patch?: boolean, reload?: () => Promise<void>): Promise<void>;
   load(): Promise<void>;
 }
@@ -25,9 +26,12 @@ export function createTenantPanel(ui: AccountUi, load: () => Promise<void>) {
         if (cursor && seen.has(cursor)) throw Error('Repeated account cursor'); if (cursor) seen.add(cursor);
       } while (cursor); return values;
     },
-    select(label, name, options) { const wrap = ui.node('label', '', 'mw-field'), select = ui.node('select', '', 'mw-input'); select.name = name; select.required = true;
+    select(label, name, options) { const wrap = ui.node('label', '', 'mw-field'), select = ui.node('select', '', 'mw-select'); select.name = name; select.required = true;
       wrap.append(ui.node('span', uiText.text(label)), select); for (const [value, text] of options) { const option = ui.node('option', text); option.value = value; select.append(option); } ui.form.append(wrap); return select; },
-    submit(text, operation) { const button = ui.button(text, () => {}); button.type = 'submit'; button.className = 'mw-btn mw-btn--primary'; ui.form.onsubmit = e => { e.preventDefault(); void ui.perform(operation); }; },
+    submit(text, operation, cancel) {
+      accountActions(ui, text, () => ui.perform(cancel));
+      ui.form.onsubmit = e => { e.preventDefault(); void ui.perform(operation); };
+    },
     async change(path, body, text, patch, reload = load) {
       try { await ui.request(path, body, { 'Idempotency-Key': crypto.randomUUID() }, patch ? 'PATCH' : undefined); }
       catch (error) { if (active && ui.dialog.open) await reload(); throw error; }

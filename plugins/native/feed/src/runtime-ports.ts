@@ -72,7 +72,7 @@ function edgeMatchesQuery(edge: ContextEdge, query?: ContextEdgeQuery): boolean 
   return true;
 }
 
-const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); };
+const notBound = (): never => { throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction", { text_key: "common.error.internal" }); };
 
 function mapOwnedAttentionRow(projectId: string, row: Record<string, unknown>): AttentionEntryRecord {
   return {
@@ -103,7 +103,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const current = (): FeedSql => bound?.sql ?? reader;
   const writing = (): Bound => bound ?? notBound();
   const inProject = (projectId: string): void => {
-    if (projectId !== services.projectId) throw new ActionError("actions.forbidden", "调用不属于这个项目");
+    if (projectId !== services.projectId) throw new ActionError("actions.forbidden", "Feed call belongs to another project", { text_key: "common.error.forbidden" });
   };
   const subject = (type: AttentionSubjectType, id: string) => ({ owner_plugin_uuid: FEED_PLUGIN_ID, subject_type: type, subject_id: id });
   const toRecord = (entry: Omit<AttentionEntryRecord, "project_id" | "owner_plugin_uuid">): AttentionEntryRecord => ({
@@ -128,7 +128,7 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
   const getOwnEntry = (entryId: string): AttentionEntryRecord => {
     if (bound) {
       const row = bound.transaction.get(`SELECT * FROM ${ATTENTION_ENTRIES_TABLE} WHERE entry_id = ?`, [entryId]) as Record<string, unknown> | null | undefined;
-      if (!row) throw attentionErrors.entry_not_found("找不到这个 Inbox Entry");
+      if (!row) throw attentionErrors.entry_not_found("Inbox entry not found", { key: "feed.error.entry-not-found" });
       return mapOwnedAttentionRow(services.projectId, row);
     }
     return services.attention.get({ owner_plugin_uuid: FEED_PLUGIN_ID, entry_id: entryId });
@@ -234,12 +234,12 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
     appendEvent: (projectId, objectType, objectId, type, reason, payload, at) => {
       inProject(projectId);
       const { transaction, actorId } = writing();
-      if (!transaction.journal) throw new ActionError("actions.unredeemed", "Feed 事务缺少项目日志端口");
+      if (!transaction.journal) throw new ActionError("actions.unredeemed", "Feed transaction lacks a project journal", { text_key: "common.error.unavailable" });
       transaction.journal.appendEvent({ eventId: `event-${randomUUID()}`, actorId, type, objectType, objectId, reason, payload, at });
     },
     subscribeInboxCreated: listener => { inboxCreated = listener; },
     within: (transaction, actorId, body, collect, captures = []) => {
-      if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction");
+      if (bound) throw new ActionError("actions.execution_failed", "Feed's ports are already bound to a transaction", { text_key: "common.error.internal" });
       let overviewChanged = false;
       bound = { transaction, sql: fromPluginTransaction(transaction), actorId, captures, ledgerOverlay: new Map(), changed(kind, id, topics) {
         overviewChanged ||= topics.includes("overview");

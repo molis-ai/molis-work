@@ -19,7 +19,7 @@ export function needsOwnerProjection(collection: PluginSyncCollection): boolean 
 
 // R8 C-11: a missing required owner projection cannot fall back to broader table access.
 function unavailable(): never {
-  throw new ActionError("actions.unredeemed", "同步集合声明的数据或服务尚未提供");
+  throw new ActionError("actions.unredeemed", "Missing declared sync data or service", { text_key: "common.error.unavailable" });
 }
 
 function ownerProjection(project: PluginSyncProjector, collection: PluginSyncCollection, context: PartitionSyncContext, scope: PluginSyncContext, mode: Mode) {
@@ -48,7 +48,7 @@ export function activeSyncProjections(definition: Pick<PluginDefinition, "manife
 /** Only the executor supplies runtime bindings. An installation supplies the domain checks and projections its catalog requires. */
 export function declaredActivationSync(definition: PluginDefinition, context: PluginStartContext,
   started: PluginContribution, library?: PluginSyncLibrary): PluginContribution {
-  if (started.sync !== undefined) throw new ActionError("actions.input_invalid", "插件同步须使用安装声明");
+  if (started.sync !== undefined) throw new ActionError("actions.input_invalid", "Sync requires an installation declaration", { text_key: "common.error.invalid" });
   if (!definition.manifest.sync && !started.syncProjections) return started;
   const projections = activeSyncProjections(definition, context, started);
   const sync: PluginSyncBinding[] = [];

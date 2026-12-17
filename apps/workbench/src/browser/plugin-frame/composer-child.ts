@@ -1,3 +1,4 @@
+import { isActionRecovery } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { ComposerMaterial } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { ComposerChip, ComposerCommand, ComposerControl, ComposerFileFact, ComposerHandle, ComposerNotice, ComposerOptions, ComposerOutcome } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type { BridgedCommand, BridgedControl, ComposerCalls, ComposerDown, ComposerSnapshot, ComposerSourcePickItem, ComposerUp } from "./composer-bridge.js";
@@ -77,11 +78,12 @@ function standIn(root: HTMLElement, field: HTMLTextAreaElement | null, say: { te
   return { mirror, release };
 }
 
-/** The bar's input width and left edge: a page lines its conversation up with it through these variables (§10.4, UIV-19). */
-function applyBarColumn(width: number, left?: number): void {
+/** The bar's input width, left edge and how far it covers the page's foot: a page lines its conversation up with it through these variables (§10.4, UIV-19). */
+function applyBarColumn(width: number, left?: number, over?: number): void {
   const style = document.documentElement.style;
   if (Number.isFinite(width) && width > 0) style.setProperty("--mw-bar-column", Math.round(width) + "px");
   if (Number.isFinite(left)) style.setProperty("--mw-bar-left", Math.round(left!) + "px");
+  if (Number.isFinite(over)) style.setProperty("--mw-bar-over", Math.round(over!) + "px");
 }
 
 interface PickerOpenRequest {
@@ -246,7 +248,13 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
           // What is missing is the page's to say at the moment of sending, not as the bar last heard it.
           const missing = ai.required?.();
           if (missing) return { state: "failed", message: missing } as ComposerCalls[Op][1];
-          const outcome: ComposerOutcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge);
+          let outcome: ComposerOutcome;
+          // A thrown failure crosses as the failed outcome the bar's composer makes of one, keeping the step it names.
+          try { outcome = await ai.submit(arg as ComposerCalls["submit"][0], signal, acknowledge); }
+          catch (error) {
+            const recovery = (error as { recovery?: unknown } | null)?.recovery;
+            return { state: "failed", message: error instanceof Error ? error.message : String(error), ...(isActionRecovery(recovery) ? { recovery } : {}) } as ComposerCalls[Op][1];
+          }
           if (outcome.state !== "unknown") return { ...outcome, ...(outcome.state === "failed" && outcome.unreadable ? { unreadable: [...outcome.unreadable] } : {}) } as ComposerCalls[Op][1];
           const token = ++sequence; checks.set(token, outcome.check);
           return { state: "unknown", check: token } as ComposerCalls[Op][1];
@@ -260,7 +268,7 @@ export function childComposer(port: MessagePort, scope: FrameScope, bar: boolean
       if (message.type === "composer-ready") { readiness.answer(message); return; }
       if (message.type === "composer-text") { mirror(message.text); return; }
       if (message.type === "composer-materials") { materials = message.materials; files = message.files ?? []; ai.onMaterials?.(); changed(); return; }
-      if (message.type === "composer-column") { applyBarColumn(message.width, message.left); return; }
+      if (message.type === "composer-column") { applyBarColumn(message.width, message.left, message.over); return; }
       if (message.type === "composer-abort") { calls.get(message.call)?.abort(); calls.delete(message.call); return; }
       if (message.type === "composer-act") {
         if (message.act === "command") ai.commands?.find(item => item.slash === message.key)?.run();

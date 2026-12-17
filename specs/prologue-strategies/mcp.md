@@ -146,7 +146,7 @@ Prologue `mcp/` 已有：stdio / http / in-process 三种传输、协议大版�
 | --- | --- | --- |
 | MCPX-01 | 三档信任只影响发现/分层，不放宽审批、密钥或副作用链 | Prologue 单测 + 策略测试 |
 | MCPX-02 | `restricted` 服务器不自动进目录；只读工具也要显式点名 | Prologue 单测 |
-| MCPX-03 | 信任默认关。只有本人开启后无冲突的只读声明可按读处理，拒绝、撤权和已知副作用仍优先 | Prologue 单测 + Molis 拒绝测试 |
+| MCPX-03 | 信任默认关。只有本人开启后无冲突的只读声明可按读处理，拒绝、撤权和已知副作用仍优先。沿 [62-1A 三条入口](../post-anticorruption-roadmap/reference/batches/62.md#capability-composition)检查真实服务调用与副作用 | Prologue 单测 + Molis 正反例 |
 | MCPX-04 | 未知结果不自动重试；`idempotentHint` 不当作可重放 | Prologue 单测 |
 | MCPX-05 | 发现差异（新增/删除/形状变化）可查；不静默替换 | Prologue live + Molis 投影 |
 | MCPX-06 | 周期探活与工作中自动恢复分别生效，关闭周期探活不阻止短暂故障恢复；退避/限流/重试边界有效，无无限排队或重复恢复；反复失败/需登录/权限变化有合并提醒，其余过程不重复打断 | Prologue 单测 + Molis 状态与通知测试 |

@@ -57,8 +57,11 @@ test("S-99 Goals takes the person only from the source owner's delegation: anoth
       snapshot_digest: `sha256:${"0".repeat(64)}`, reason: "who asked" });
     const channel = async (goal_id: string) => (await client.invoke(person, goalsActions.state, { goal_id }) as { intent: { source_kind: string } }).intent.source_kind;
     const create = (caller: ActionCallContext, key: string, kind?: string) => client.invoke(caller, goalsActions.create, intent(key, kind))
-      .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: ActionError) => `${error.code} ${error.message}`);
-    const REFUSED = "actions.input_invalid 只有本人可以指定 Goal 的创建渠道";
+      .then(async created => channel((created as { goal: { goal_id: string } }).goal.goal_id), (error: unknown) => {
+        assert.ok(error instanceof ActionError);
+        return [error.code, error.text_key];
+      });
+    const REFUSED = ["actions.input_invalid", "goals.error.creation-channel-person-only"];
     const outcomes: unknown[] = [];
     // Batch 113 W1-f: same names are allowed between plugins. A third party registers its own `feed.items.promote@1` in the project; both
     // registrations stand, and its promotion handing in, with its own provider on the proof, is still not the person.
@@ -149,9 +152,13 @@ test("S-99 a Workflows step that runs goals.create after the person pressed cont
   // The person pressed continue (`user`); Workflows hands the step in through its action directory, so Goals sees `delegated_by` Workflows.
   const named = await s.runTo("wf-named", { source_kind: "feed" });
   const refused = await s.call("POST", `/workflows/instances/${named}/continue`, {});
-  assert.notEqual(refused.status, 200, JSON.stringify(refused.body));
+  assert.equal(refused.status, 400, JSON.stringify(refused.body));
   assert.equal(refused.body.code, "actions.input_invalid", JSON.stringify(refused.body));
-  assert.match(String(refused.body.error), /只有本人可以指定 Goal 的创建渠道/, JSON.stringify(refused.body));
+  // Workflows cannot name Goals' private words. Pin the actual refusal to its delegated Goals call.
+  const denied = s.log(goalsActions.create.capability_id).filter(row => !row.ok);
+  assert.deepEqual(denied.map(row => [row.provider_id, row.audience, row.delegated_by, row.refused, row.code]),
+    [[GOALS_PLUGIN_ID, "workflow", WORKFLOWS_PLUGIN_ID, undefined, "actions.input_invalid"]], "the named channel reached the Goals handler");
+  assert.ok(typeof refused.body.error === "string" && refused.body.error.trim(), JSON.stringify(refused.body));
   assert.deepEqual((await s.goals()).filter(goal => goal.title === "导出失败"), [], "nothing was created for the refused step");
 
   const plain = await s.runTo("wf-plain", {});

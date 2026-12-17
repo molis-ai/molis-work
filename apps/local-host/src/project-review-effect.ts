@@ -24,7 +24,7 @@ export function bindProjectReview(held: ProjectReviewCommit): (execution: Action
 
 export function projectReviewCommitControl(instance: PluginInstance) {
   const original = currentPluginAction();
-  if (!original || !inPluginInstance(original, instance)) throw new ActionError("actions.forbidden", "原本人决定已失效");
+  if (!original || !inPluginInstance(original, instance)) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   return {
     submit: () => markTrustedDecisionSubmitted(original.caller),
     rolledBack: () => markTrustedDecisionRolledBack(original.caller),
@@ -34,12 +34,12 @@ export function projectReviewCommitControl(instance: PluginInstance) {
 export function projectReviewForWrite(projectId: string | undefined, instance: PluginInstance): ProjectReviewCommit | undefined {
   const scope = currentPluginAction();
   if (scope?.definition.action.requires_trusted_decision !== true) return;
-  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "本次项目决定属于原动作和安装");
+  if (!inPluginInstance(scope, instance)) throw new ActionError("actions.forbidden", "Decision belongs to another action or installation", { text_key: "common.error.forbidden" });
   const held = reservations.get(scope.caller);
   if (!projectId || !held || !("install_id" in held.command.reference.owner)
     || held.command.reference.owner.project_id !== projectId
     || held.command.reference.owner.installation_generation !== instance.installation_generation
-    || held.command.reference.owner.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "原本人决定已失效");
+    || held.command.reference.owner.install_id !== instance.install_id) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   requireSynchronous(scope.caller.assert_authority_current?.());
   return { ...held, row: scope.definition.action.trusted_decision_row };
 }
@@ -48,7 +48,7 @@ export function projectReviewForSystemWrite(caller: ActionExecutionContext, proj
   const held = reservations.get(caller);
   if (!held || "install_id" in held.command.reference.owner
     || held.command.reference.owner.project_id !== projectId
-    || held.command.reference.owner.provider_id !== providerId) throw new ActionError("actions.forbidden", "原本人决定已失效");
+    || held.command.reference.owner.provider_id !== providerId) throw new ActionError("actions.forbidden", "Original approval is no longer valid", { text_key: "workbench.project.error.review-expired" });
   requireSynchronous(caller.assert_authority_current?.());
   return {
     held,

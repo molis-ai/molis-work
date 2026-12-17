@@ -244,7 +244,7 @@ test("expiry undo cannot turn a short-term item into permanent memory", async t 
     { memory_id: saved.memory!.memory_id, action: "disable", expected_version: saved.memory!.version });
   t.mock.timers.setTime(START + 2 * DAY);
   const change = disabled.change;
-  await assert.rejects(f.service.undo(caller("undo"), change.change_id), /到期.*期限/);
+  await assert.rejects(f.service.undo(caller("undo"), change.change_id), { code: "memory.invalid", text_key: "workbench.memory.error.undo-expired" });
   const formal = (await f.raw().list("project", "project-a"))[0]!;
   assert.equal(formal.meta.expires_at_ms, Date.parse(expires));
   assert.equal(f.ledger.change(change.change_id)!.state, "active", "an unsuccessful undo is not recorded as undone");

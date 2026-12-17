@@ -198,7 +198,7 @@ export function installPops(page: TodoPage): void {
     place();
   };
   const loadChoices = (cursor?: string) => {
-    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted) page.detailHint(error.message, true); });
+    void readPool(page.host.scope.signal, cursor).catch(error => { if (!page.host.scope.signal.aborted) page.detailFailure(error); });
   };
   page.refreshLinkPool = async signal => { if (open?.name === "link") await readPool(signal); };
 

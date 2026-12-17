@@ -8,7 +8,7 @@
 
 插件在 `src/actions.ts` 声明列表、读取、新建、编辑、删除、本地加题、AI 生成题目、开始收集、停止收集、提交与导入答卷、读取与导出结果、导出填写页、存成成果等能力。插件经 Plugin Runtime 运行，每个项目一个实例（`src/plugin.ts` 的 `createFormPlugin`，宿主在 `apps/local-host/src/project-plugins.ts` 的监督器条目里启动它，问卷库是条目声明的 `form` 库）；页面走 Manifest 声明的路由（项目下的 `/api/plugins/<plugin_uuid>/forms…`，每条只把请求转成同名动作，带内容的路由读到 1 MB），MCP 只经授权的动作工具，项目、调用者及权限由 Host 注入。
 
-页面的客户端是 `src/browser/` 下的 TypeScript：`tsconfig.browser.json` 做类型检查，构建时 esbuild 从 `src/browser/factory.ts` 打成 `dist/form-client.js`（banner/footer 包成工作台要的 `(host) => {…}` 工厂，`--minify`）；`src/client.ts` 的 `FORM_CLIENT_FACTORY_SCRIPT` 只读这个包。页面状态在一个 `FormPage` 对象里（`page.ts`），按钮是 `commands.ts` 里按顺序匹配的命令表；请求只经工作台的 `molisWorkRequest`（`request.ts`）。客户端宿主从公共 `UiPluginClientHost` 取实际使用的能力，插件路由由 `host.pluginRoute` 按 Manifest 身份与当前项目提供；请求的全局声明通过 Plugin SDK 的类型导入取得。
+列表、编辑、预览、填写和结果由同一个隔离框中的 `dist/client.mjs` 绘制。esbuild 从 `src/browser/factory.ts` 打包，`tsconfig.browser.json` 检查类型。导出供离线填写的独立文件仍自带题目和答题控件。页面状态在一个 `FormPage` 对象里（`page.ts`），按钮是 `commands.ts` 里按顺序匹配的命令表；请求只经工作台的 `molisWorkRequest`（`request.ts`）。客户端宿主从公共 `UiPluginClientHost` 取实际使用的能力，插件路由由 `host.pluginRoute` 按 Manifest 身份与当前项目提供；请求的全局声明通过 Plugin SDK 的类型导入取得。
 
 界面文字用 `form.*` 稳定键，在 Manifest 的 `ui.locales` 声明 [中文](locales/zh.json)、[英文](locales/en.json)和[日文](locales/ja.json)词包，服务端和浏览器共用。`tests/plugin-client-bundles.test.ts` 核对实际调用与词包。
 
@@ -18,7 +18,7 @@
 
 结构异常时，交接将原文放在草稿说明里，返回的 `form.invalid` 带有 `draft_id`。补上题目后可以继续交接。直接起草则把原文作为一道可编辑的文本题，同时返回 `raw_reply`。两条路径都保留 `json_invalid`，遇到截断还会标记 `truncated`。
 
-“按题目加题”只做本地追加；“AI 生成题目”（`form.questions.draft`）显式使用系统文字模型和连接，另需 `model:invoke`：要求说得不够时先返回 `needs_input` 和几道选择题（宿主把它画成共享问卷卡），回答按问过的题检查后再拟题；回答后模型若再追问，照常显示，前面的回答一并带上；模型按调用带的结构（`FORM_DRAFT_REPLY_SCHEMA`）交回结果，插件不解析自由文本；拟出的题能用的照收，选择题不到两个选项的按文本题保留、缺标题的用「问题 n」待补，整批不丢；答案不合结构时原文整段作为一道文本题保留待改；问过的题只在当前插件进程里保留，最长一天。临时保存失败后，本人在同一项目、同一张卡原样重试时，先通过 `result.retry.recheck()` 复核当前插件实例、操作人、项目和模型连接，再按当前权限把已经生成的题目追加一次。改选答案会放弃旧结果，重新生成。换操作人或修改原始要求无法沿用这张卡。保存、换答案、拒绝或卡过期后释放复核方法。若宿主因模型或连接变更拒绝提交（PG-047，`actions.configuration_changed`），保留卡片、本人输入和拒绝原因。重交这张卡不会写入题目，也不会再次调用模型。需要重新生成时，由本人显式发起。缺模型禁用 AI，保留本地操作。等待生成时可以继续编辑问卷。生成的题目会追加到最新问卷的末尾，保留你在这期间的修改。如果问卷已删除、调用已取消或连接授权已撤销，本次不会追加题目。
+“按题目加题”只做本地追加；“AI 生成题目”（`form.questions.draft`）显式使用系统文字模型和连接，另需 `model:invoke`：要求说得不够时先返回 `needs_input` 和几道选择题。宿主补齐题目和说明的展示数据，问卷在自己的浏览器框里用 SDK 的 `renderInteractionQuestion` 显示追问卡。回答按问过的题检查后再拟题；回答后模型若再追问，照常显示，前面的回答一并带上；模型按调用带的结构（`FORM_DRAFT_REPLY_SCHEMA`）交回结果，插件不解析自由文本；拟出的题能用的照收，选择题不到两个选项的按文本题保留、缺标题的用「问题 n」待补，整批不丢；答案不合结构时原文整段作为一道文本题保留待改；问过的题只在当前插件进程里保留，最长一天。临时保存失败后，本人在同一项目、同一张卡原样重试时，先通过 `result.retry.recheck()` 复核当前插件实例、操作人、项目和模型连接，再按当前权限把已经生成的题目追加一次。改选答案会放弃旧结果，重新生成。换操作人或修改原始要求无法沿用这张卡。保存、换答案、拒绝或卡过期后释放复核方法。若宿主因模型或连接变更拒绝提交（PG-047，`actions.configuration_changed`），保留卡片、本人输入和拒绝原因。重交这张卡不会写入题目，也不会再次调用模型。需要重新生成时，由本人显式发起。缺模型禁用 AI，保留本地操作。等待生成时可以继续编辑问卷。生成的题目会追加到最新问卷的末尾，保留你在这期间的修改。如果问卷已删除、调用已取消或连接授权已撤销，本次不会追加题目。
 
 追问卡使用 Manifest 声明的 `interaction` 样式。默认标题、提交说明以及模型连接变化提示取页面语言包，已选答案在深色和浅色下都有勾选。模型写的理由、问题和选项仍保留原文。交接给其他动作的结果不附加页面词条。`tests/form-draft-binding.test.ts` 用本地端点核对连接变更与重复提交，`tests/form-actions.e2e.test.ts` 验证本人能看到拒绝提示、保留选择并主动重开。
 

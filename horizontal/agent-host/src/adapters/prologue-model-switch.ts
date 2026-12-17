@@ -18,29 +18,28 @@ export async function switchRunModel(input: {
   requested(model: string): void;
 }): Promise<void> {
   const { view, control, model: start } = input.record;
-  const refuse = (why: string): never => { throw agentErrors.capability_unavailable(`${why}；本轮没有换模型，仍用原模型继续`); };
-  if (isTerminalOrReconcilingAgentPhase(view.phase)) refuse("这一轮已经结束，换模型请在下一轮选择");
-  if (!control.switchModel || !start) refuse("这个运行时不能在一轮中途换模型");
+  if (isTerminalOrReconcilingAgentPhase(view.phase)) throw agentErrors.capability_unavailable("Cannot switch models after completion or during reconciliation", { key: "workbench.agent-host.error.switch-ended" });
+  if (!control.switchModel || !start) throw agentErrors.capability_unavailable("Mid-run model switching is unavailable", { key: "workbench.agent-host.error.switch-unavailable" });
   const next = await input.configure({ provider_id: input.selection.provider_id, model_id: input.selection.model_id });
   await control.beforeModelSwitch?.();
-  if (!next) refuse("所选模型不可用，请在模型设置中检查配置");
+  if (!next) throw agentErrors.capability_unavailable("Selected replacement model is unavailable", { key: "workbench.agent-host.error.switch-missing" });
   const frozen = view.frozen;
-  if (frozen.image_materials?.length && next!.vision === false) refuse(`模型设置里标注「${next!.model}」不支持看图，而这一轮带着图片`);
+  if (frozen.image_materials?.length && next.vision === false) throw agentErrors.capability_unavailable("Replacement model cannot accept images", { key: "workbench.agent-host.error.switch-images", args: { model: next.model } });
   const window = frozen.model_context?.window_tokens;
-  const nextWindow = next!.context_tokens ?? input.defaultWindow;
+  const nextWindow = next.context_tokens ?? input.defaultWindow;
   if (window !== undefined && nextWindow !== undefined && nextWindow < window) {
-    refuse(`「${next!.model}」的上下文窗口比这一轮整理上下文所按的窗口小，换过去可能放不下`);
+    throw agentErrors.capability_unavailable("Replacement model has a smaller context window", { key: "workbench.agent-host.error.switch-context", args: { model: next.model } });
   }
   // Check target protocol support from the SDK's protocol capability registry rather than hardcoding Anthropic:
   // rounds started with native `thinking` require a protocol supporting `thinking`, while rounds started on a
   // `reasoningEffort`-based protocol (e.g. OpenAI-compatible) can switch to any protocol supporting reasoning or thinking.
-  const startUsesNativeThinking = protocolSupportsKnob(start!.protocol, "thinking");
-  const targetSupportsThinking = protocolSupportsKnob(next!.protocol, "thinking");
-  const targetSupportsReasoning = protocolSupportsKnob(next!.protocol, "reasoningEffort");
+  const startUsesNativeThinking = protocolSupportsKnob(start.protocol, "thinking");
+  const targetSupportsThinking = protocolSupportsKnob(next.protocol, "thinking");
+  const targetSupportsReasoning = protocolSupportsKnob(next.protocol, "reasoningEffort");
   if (frozen.thinking && (startUsesNativeThinking ? !targetSupportsThinking : !(targetSupportsThinking || targetSupportsReasoning))) {
-    refuse(`这一轮开着思考，「${next!.model}」的接口格式没有思考档`);
+    throw agentErrors.capability_unavailable("Replacement protocol cannot carry the current thinking mode", { key: "workbench.agent-host.error.switch-thinking", args: { model: next.model } });
   }
-  if (frozen.reasoning_effort && next!.reasoning_effort !== true) refuse(`这一轮选了思考力度，模型设置里没有标注「${next!.model}」可调思考力度`);
-  if (start!.prompt_cache === "required" && next!.protocol !== start!.protocol) refuse("这一轮开着提示缓存，只能换同一种接口格式的模型");
-  await control.switchModel!({ protocol: next!.protocol, endpoint: next!.endpoint, model: next!.model, credential_ref: next!.credential_ref }, () => input.requested(next!.model));
+  if (frozen.reasoning_effort && next.reasoning_effort !== true) throw agentErrors.capability_unavailable("Replacement model is not configured for reasoning effort", { key: "workbench.agent-host.error.switch-effort", args: { model: next.model } });
+  if (start.prompt_cache === "required" && next.protocol !== start.protocol) throw agentErrors.capability_unavailable("Required prompt caching prevents a protocol change", { key: "workbench.agent-host.error.switch-cache" });
+  await control.switchModel({ protocol: next.protocol, endpoint: next.endpoint, model: next.model, credential_ref: next.credential_ref }, () => input.requested(next.model));
 }

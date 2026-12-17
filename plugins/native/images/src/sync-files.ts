@@ -10,9 +10,9 @@ import { imagesErrors } from './error.js';
 const hash=(bytes:Uint8Array|string)=>createHash('sha256').update(bytes).digest('hex');
 /** Read only owner-recorded names through the Runtime's declared file service. */
 export function readPortableImage(files:PluginOwnerFilesReader,image:GeneratedImage):PortableImage {
- if(!/^[a-f0-9-]+\.(png|jpg|webp)$/.test(image.filename))throw imagesErrors.invalid('本机图片文件名无效');
+ if(!/^[a-f0-9-]+\.(png|jpg|webp)$/.test(image.filename))throw imagesErrors.invalid("Invalid local image filename", { key: "common.error.invalid" });
  const bytes=files.read(`${IMAGES_ASSETS}/${image.filename}`);
- if(!bytes||bytes.byteLength!==image.byte_length)throw imagesErrors.invalid('本机图片长度不匹配');
+ if(!bytes||bytes.byteLength!==image.byte_length)throw imagesErrors.invalid("Local image is missing or has the wrong length", { key: "common.error.invalid" });
  const value={id:image.id,mime_type:image.mime_type,byte_length:image.byte_length,data_base64:Buffer.from(bytes).toString('base64')};portableImageBytes(value);return value;
 }
 function imageReference(jobId:string,image:PortableImage,bytes:Buffer):GeneratedImage {
@@ -22,7 +22,7 @@ function imageReference(jobId:string,image:PortableImage,bytes:Buffer):Generated
 /** Receive commits only already materialized, immutable content. Never opens a native path. */
 export function preparedImages(files:PluginOwnerFilesReader,jobId:string,images:PortableImage[]):GeneratedImage[] {
  return images.map(image=>{const reference=imageReference(jobId,image,portableImageBytes(image)),present=readPortableImage(files,reference);
-  if(present.data_base64!==image.data_base64)throw imagesErrors.invalid('目标图片与保留原件不一致');return reference;});
+  if(present.data_base64!==image.data_base64)throw imagesErrors.invalid("Target image differs from the retained original", { key: "common.error.invalid" });return reference;});
 }
 export async function prepareImages(files:PluginOwnerFilesClient,jobId:string,images:PortableImage[],authorize:()=>void):Promise<void> {
  const prepared = images.map(image => {
@@ -32,7 +32,7 @@ export async function prepareImages(files:PluginOwnerFilesClient,jobId:string,im
  authorize();
  await files.write(writer=>{authorize();writer.mkdir(IMAGES_ASSETS);for(const {image,reference,bytes} of prepared){
   authorize();const path=`${IMAGES_ASSETS}/${reference.filename}`;
-  if(writer.stat(path)){const present=readPortableImage(writer,reference);if(present.data_base64!==image.data_base64)throw imagesErrors.invalid('目标图片与保留原件不一致');}
+  if(writer.stat(path)){const present=readPortableImage(writer,reference);if(present.data_base64!==image.data_base64)throw imagesErrors.invalid("Target image differs from the retained original", { key: "common.error.invalid" });}
   else writer.writeFile(path,bytes,"create");
  }authorize();});authorize();
 }
@@ -40,7 +40,7 @@ export function createImagesSyncContent(context:{spaceId:string;authorize():void
  const codec=createSyncJsonContent({...context,
   project(_key,input,put){const wire=input as {images:PortableImage[]};return {...wire,images:wire.images.map(image=>({...image,data_base64:put(portableImageBytes(image))}))};},
   async restore(_key,input,read){const wire=input as {images:(Omit<PortableImage,'data_base64'>&{data_base64:SyncBlobReference})[]};
-   if(!Array.isArray(wire.images)||wire.images.length>100)throw imagesErrors.invalid('同步图片清单无效');
+   if(!Array.isArray(wire.images)||wire.images.length>100)throw imagesErrors.invalid("Invalid synced image list", { key: "common.error.invalid" });
    const images:PortableImage[]=[];for(const image of wire.images){images.push({...image,data_base64:Buffer.from(await read(image.data_base64)).toString('base64')});portableImageBytes(images.at(-1)!);}return {...wire,images};},
  });
  const prepare=async(key:string,value:unknown)=>{

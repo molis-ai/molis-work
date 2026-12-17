@@ -14,6 +14,8 @@
     "gmail.connection.send-mail": "メールを送信",
     "gmail.connection.summary": "この端末のアカウントを接続します。Feed でメールを読み取り専用で取得します。",
     "gmail.connection.purpose": "メールをプロジェクトに取り込み、やり取りやタスクを整理できます。",
+    "gmail.error.enable-mail": "Google Cloud コンソールで Gmail API を有効にしてから、もう一度同期してください。",
+    "gmail.error.resync": "前回の続きから同期できません。手動で全体の同期を開始してください。",
     "gmail.guide.mcp-connected-note": "Google Workspace 開発者プレビューへの参加資格が必要です。",
     "gmail.guide.mcp-link": "Gmail 公式 MCP を見る（開発者プレビュー）",
     "gmail.guide.mcp-note": "Google Workspace 開発者プレビューへの参加資格が必要です。Molis Work ではまだ接続していません。",

@@ -1,10 +1,11 @@
 import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { ARTIFACT_REFERENCE_SCHEMA, type ArtifactReference } from "@molis-ai/molis-work-contracts/modules/artifacts";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageResult, type ResultAnalysis } from "./pagination.js";
 import { afterWrite, indexedTopics, notify, notifyingWrite, refreshMetadata } from "./refresh.js";
-import { t } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { t, tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { bindDirectoryListHandler, collectPagesSync, callerProject, objectSchema as object, arraySchema as array, createActionDefinition, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { createFormDrafting, formDraftOutputSchema, type FormDraftResult, type FormModelCall } from "./drafting.js";
 import { actionAvailabilityForCaller, actionAvailabilityReason, platformActionUnavailable, bindActionHandler, ActionError, defineArtifactPreviewAction, bindArtifactPreview, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, isFixedArtifact, bindArtifactCompare, objectOrMissing, sameArtifactFields, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type ActionDefinition, type ActionSchema, type InferActionInput, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 import { FORM_ARTIFACT_TYPE_ID, FORM_ARTIFACT_SCHEMA_VERSION, FORM_PLUGIN_ID, formContent, type FormRecord, type FormSubmissionRecord, type FormSubmissionSource } from "./contract.js";
@@ -76,6 +77,7 @@ export const formActions = {
   placementPut: refreshMetadata(defineObjectPutAction("form.placement.put", ["form"], "问卷", write), afterWrite),
   placementRemove: refreshMetadata(defineObjectRemoveAction("form.placement.remove", ["form"], "问卷", write), afterWrite),
   searchEntries: formSearchActions.entries,
+  directoryList: defineDirectoryListAction("form.directory.list", read),
   subject: formSearchActions.subject,
 };
 export const FORM_ACTION_PERMISSIONS = [...new Set(Object.values(formActions).flatMap(d => d.action.permissions))];
@@ -97,7 +99,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   const kept = fixed && ((uuid: string) => fixed.readJson(uuid, FORM_ARTIFACT_TYPE_ID));
   const promote = async (id: string, caller: ActionExecutionContext) => {
     callerProject(caller);
-    if (!fixed) throw formErrors.unavailable("当前环境不能发出成果");
+    if (!fixed) throw formErrors.unavailable("Cannot pin a form without the fixed version service", { key: "form.error.fixed-unavailable" });
     await caller.beforeEffect();
     const form = read(store => store.get(id));
     const { version, created } = await fixed.fix({ object_kind: "form", object_id: id, source_revision: String(form.version),
@@ -108,7 +110,8 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
   };
   const changedWrite = notifyingWrite(ports);
   const answerWrite = notifyingWrite(ports, ["self"]);
-  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
+  const publishable = () => fixed ? { available: true as const } : { available: false as const, code: "form.unavailable", kind: "conflict" as const,
+    reason: "Cannot pin a form without the fixed version service", text_key: "form.error.fixed-unavailable" };
   const answering = new Set<string>();
   const drafting = ports.complete ? createFormDrafting({ complete: ports.complete }) : null;
   return [
@@ -120,8 +123,10 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
       const page = store.listPage(input);
       const versions = fixed?.latest("form", page.items.map(item => item.id));
       const items = page.items.map(item => ({ ...item, fixed_ordinal: versions?.get(item.id)?.ordinal ?? 0 }));
-      const access = permitted ? ai : platformActionUnavailable("actions.forbidden", "当前调用方未获 AI 加题权限");
-      return { ...page, items, ai_available: access.available, ai_unavailable_reason: actionAvailabilityReason(caller, access) };
+      const access: ActionAvailability = permitted ? ai : platformActionUnavailable("actions.forbidden", "Caller lacks permission to draft form questions");
+      const reason = caller.audience === "user" && !access.available && access.text_key
+        ? tryUiText(access.text_key, access.text_args) ?? null : actionAvailabilityReason(caller, access);
+      return { ...page, items, ai_available: access.available, ai_unavailable_reason: reason };
     })),
     bindActionHandler(formActions.get, ({ id }) => ({ form: read(store => store.get(id)),
       fixed_ordinal: fixed?.latest("form", [id]).get(id)?.ordinal ?? 0 })),
@@ -132,9 +137,9 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindActionHandler(formActions.generate, (input, caller) => write(caller, store => ({ form: store.generateQuestions(input.id, input.prompt) }))),
     bindActionHandler(formActions.draft, async (input, caller) => {
       const current = read(store => store.get(input.id));
-      if (!drafting) throw new ActionError("actions.connection_required", "请先配置可用的文字模型");
+      if (!drafting) throw new ActionError("actions.model_required", "No text model for drafting questions", { text_key: "common.error.model-required" });
       const interactionId = input.interaction?.interaction_id;
-      if (interactionId && answering.has(interactionId)) throw formErrors.conflict("这份回答正在生成题目");
+      if (interactionId && answering.has(interactionId)) throw formErrors.conflict("Already drafting questions from these answers", { key: "form.error.drafting" });
       if (interactionId) answering.add(interactionId);
       try {
         const result = await drafting.draft(input, current, caller);
@@ -165,12 +170,12 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     })),
     bindActionHandler(formActions.fillPage, (input) => read(store => {
       const form = store.get(input.id);
-      if (!form.questions.length) throw formErrors.invalid("还没有题目，先加题再导出填写页");
+      if (!form.questions.length) throw formErrors.invalid("Cannot export a fill page without questions", { key: "form.error.fill-page-empty" });
       return { filename: formFillPageFilename(form.title || t.text("form.untitled")), mime_type: "text/html" as const, content: formFillPageHtml(form) };
     })),
     bindActionHandler(formActions.placementExport, input => read(store => store.exportRecord(input.subject.id))),
     bindActionHandler(formActions.placementPut, (input, caller) => {
-      if (input.kind !== "form") throw formErrors.invalid("这里只能放问卷");
+      if (input.kind !== "form") throw formErrors.invalid("Placement expected a form", { key: "common.error.invalid" });
       return changedWrite(caller, store => {
         const form = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: "form", id: form.id }, project_id: form.project_id, revision: store.exportRecord(form.id).revision };
@@ -185,7 +190,7 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     }, { availability: publishable }),
     bindArtifactContinue(formActions.artifactContinue, [FORM_ARTIFACT_TYPE_ID], (artifact, caller, value, requestId) => {
       if (!isFixedArtifact(artifact))
-        throw formErrors.invalid("请指定可读取的问卷固定版本");
+        throw formErrors.invalid("Continuing a form requires a fixed version", { key: "form.error.fixed-required" });
       const content = readFixedForm(value);
       return changedWrite(caller, store => {
         const copy = store.copyDraft(content, requestId, artifact.version_uuid);
@@ -195,6 +200,10 @@ export function createFormActionHandlers(ports: FormActionPorts): ActionHandlerB
     bindArtifactCompare(formActions.artifactCompare, FORM_ARTIFACT_TYPE_ID,
       id => objectOrMissing(() => read(store => formContent(store.get(id)))),
       (value, current) => sameArtifactFields(readFixedForm(value), current, ["title", "description", "questions"]), undefined, kept),
+    bindDirectoryListHandler(formActions.directoryList, () => read(store => [{
+      // The page keeps sub-second edits in order; the search listing rounds to seconds.
+      rows: collectPagesSync(cursor => store.listPage({ cursor })).map(form => ({ id: form.id, title: form.title || t.text("form.untitled") })),
+    }])),
     ...createFormSearchHandlers(read),
   ];
 }

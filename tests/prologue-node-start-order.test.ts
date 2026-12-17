@@ -71,7 +71,7 @@ test("W4-06-01: refusing overlapping child directories leaves no durable plan or
     await assert.rejects(host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Follow the confirmed plan.",
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
       subagent_workspaces: [{ worktree_id: "outer", directory: { canonical_path: root, realpath_verified: true } }] },
-    { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees: async () => [{ worktree_id: "outer", canonical_path: root }] }), /子任务目录必须与主目录及其他子目录互不包含/u);
+    { manifest, prompts: codingPrompts, authorizedDirectories: [parent], worktrees: async () => [{ worktree_id: "outer", canonical_path: root }] }), { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folders-overlap" });
     assert.equal(credentialExchanges, 0, "the refused launch never reaches model credential exchange");
     assert.deepEqual((await adapter.readSession(session)).runs, [], "no run is recorded for the refused launch");
     await adapter.close();

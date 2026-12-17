@@ -1,8 +1,9 @@
+import { toastFailure } from "../failure-toast.js";
 import type { DeferredHost, PrepareIntent } from "./ports.js";
 import type { FramePack, FrameScope } from "../plugin-frame/types.js";
 import { PLATFORM_SURFACE_CLIENT_PATHS } from "@molis-ai/molis-work-ui-host/platform-client-paths";
 import { readClientPluginDirectory, pluginFrameDeclarations } from "../../client-directory.js";
-import { slowSurface } from "./slow-surface.js";
+import { setSurfaceState, slowSurface } from "./slow-surface.js";
 
 /**
  * Trusted Host surfaces retain their client and lifetime. Registered plugin code runs only inside its opaque frame;
@@ -95,16 +96,6 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
     await noted(root, load("/assets/molis-work-plugin-frame.js"));
     return globalThis.molisPluginFrames.assets;
   };
-  const settle = (root: HTMLElement, state: string) => {
-    root.inert = false;
-    root.removeAttribute("aria-busy");
-    root.dataset.uiClientState = state;
-  };
-  const loading = (root: HTMLElement) => {
-    root.inert = true;
-    root.setAttribute("aria-busy", "true");
-    root.dataset.uiClientState = "loading";
-  };
   const surfaceClient = (root: HTMLElement) => {
     const source = root.dataset.pluginPageSource;
     const id = root.dataset.pluginClient || root.dataset.workSurface!;
@@ -172,22 +163,22 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
           });
           if (!client.visible) await shown(client);
           client.assertCurrent();
-          loading(root);
+          setSurfaceState(root, "loading");
           await frameAssets(root);
           client.assertCurrent();
           if (!client.visible) {
-            settle(root, "idle");
+            setSurfaceState(root, "idle");
             releaseRecord(root, false);
             await shown(client);
             client.assertCurrent();
-            loading(root);
+            setSurfaceState(root, "loading");
           }
           const frameHost = mountObject ? { ...host, mountObject } : host;
           const mounted = await globalThis.molisPluginFrames.mount(root, frameHost, surfacePack(root, base), { scope: client });
           client = mounted.scope;
           client.assertCurrent();
         } else {
-          loading(root);
+          setSurfaceState(root, "loading");
           for (const asset of base.assets) await noted(root, load(asset));
           await noted(root, loadPlatformClient(base.id));
           if (!root.isConnected || scope.signal.aborted) return false;
@@ -197,7 +188,7 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
           factory(platform);
         }
         root.removeAttribute("data-deferred-surface");
-        settle(root, "ready");
+        setSurfaceState(root, "ready");
         const selection = selections.get(root);
         if (selection) {
           selections.delete(root);
@@ -211,14 +202,13 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
         mounting.delete(root);
         releaseRecord(root, false);
         if (!root.isConnected || scope.signal.aborted) return false;
-        settle(root, "failed");
+        setSurfaceState(root, "failed");
         const notice = document.createElement("div");
         notice.style.cssText = "position:absolute;right:12px;top:12px;z-index:30";
         const retry = document.createElement("button");
         retry.type = "button";
         retry.className = "mw-btn mw-btn--ghost";
         retry.textContent = globalThis.t.text("workbench.deferred-plugin-client.reload");
-        retry.title = (error as Error)?.message || "";
         retry.dataset.uiClientRetry = "true";
         retry.onclick = () => {
           notice.remove();
@@ -226,7 +216,7 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
         };
         notice.append(retry);
         root.prepend(notice);
-        host.showToast?.((error as Error).message, true);
+        toastFailure(error, globalThis.t.text("workbench.tab-workspace-plugins.could-not-open-item-try-again-select-list"));
         return false;
       }
     })();
@@ -293,7 +283,6 @@ export const createDeferredClients = (host: DeferredHost, deferredPacks: FramePa
   };
   [
     document.querySelector<HTMLElement>("[data-tab-panes]"),
-    document.querySelector<HTMLElement>(".directory-content-scroll") || document.querySelector<HTMLElement>("[data-directory-panel]"),
     document.getElementById("side-panel"),
   ].forEach(addWatchTarget);
   document.querySelectorAll<HTMLElement>("[data-deferred-surface]").forEach((root) => {

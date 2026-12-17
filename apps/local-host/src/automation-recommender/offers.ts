@@ -32,7 +32,7 @@ type Row = Subject & OfferRecord;
 /** `quiet`: the people who turned the Assistant's own project suggestions off, in every project. */
 interface State { schema_version: typeof version; rows: readonly Row[]; quiet: readonly string[] }
 
-const unavailable = () => new ActionError("actions.service_unavailable", "项目建议记录暂时读不到，原记录已保留");
+const unavailable = () => new ActionError("actions.service_unavailable", "Recommendation records unavailable", { text_key: "workbench.automation.error.records-unavailable" });
 const same = (a: Subject, b: Subject) => a.actor === b.actor && a.project === b.project && a.incarnation === b.incarnation;
 const ID = /^[a-f0-9]{64}$/, NAME = /^[A-Za-z0-9._:-]{1,200}$/;
 const text = (value: unknown, max?: number): value is string => typeof value === "string" && value.length > 0 && (max === undefined || value.length <= max);
@@ -111,7 +111,7 @@ export function changeOfferRecord<T>(home: string, subject: Subject, change: (re
     const written = parse({ ...state, rows: [...state.rows.filter(candidate => !same(candidate, subject)), row] });
     if (document.compareAndSetChecked(raw, JSON.stringify(written) + "\n", () => { requireSynchronous(assertCurrent()); })) return result;
   }
-  throw new ActionError("actions.conflict", "建议记录正在更新，请稍后再试");
+  throw new ActionError("actions.conflict", "Recommendation data being updated", { text_key: "workbench.automation.error.updating" });
 }
 
 /** Whether this person turned the Assistant's own project suggestions off. */
@@ -133,7 +133,7 @@ export function setOffersQuiet(home: string, actor: string, quiet: boolean, asse
     const next = parse({ ...state, quiet: quiet ? [...state.quiet, actor] : state.quiet.filter(row => row !== actor) });
     if (document.compareAndSetChecked(raw, JSON.stringify(next) + "\n", () => { requireSynchronous(assertCurrent()); })) return;
   }
-  throw new ActionError("actions.conflict", "建议设置正在更新，请稍后再试");
+  throw new ActionError("actions.conflict", "Recommendation data being updated", { text_key: "workbench.automation.error.updating" });
 }
 
 /** A project deleted: its records go with it. */
@@ -148,5 +148,5 @@ export function forgetAutomationOffers(home: string, project: string): void {
     if (rows.length === state.rows.length) return;
     if (document.compareAndSetChecked(raw, JSON.stringify({ ...state, rows }) + "\n", () => undefined)) return;
   }
-  throw new ActionError("actions.conflict", "建议记录正在更新，请稍后再试");
+  throw new ActionError("actions.conflict", "Recommendation data being updated", { text_key: "workbench.automation.error.updating" });
 }

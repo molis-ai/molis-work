@@ -3,7 +3,7 @@ import { ActionError, type ActionCallContext, type ActionExecutionContext } from
 import { EXTERNAL_TOOLS, type ExternalToolId } from "@molis-ai/molis-work-contracts/platform/external-tools";
 import {
   EXTERNAL_SESSION_SUGGEST_MAX_GROUPS,
-  sessionsErrors,
+  sessionsErrors as errors,
   type ExternalSessionAttributionSuggestInput,
   type ExternalSessionAttributionSuggestOutput,
   type ExternalSessionReadScope,
@@ -163,7 +163,7 @@ function prepareSuggestionGroups(
     }
 
     if (groupMap.size > EXTERNAL_SESSION_SUGGEST_MAX_GROUPS) {
-      throw sessionsErrors.too_many_groups(`一次最多请求 ${EXTERNAL_SESSION_SUGGEST_MAX_GROUPS} 个目录组的归属建议`);
+      throw errors.too_many_groups("Too many directory groups for session filing suggestions", { key: "workbench.sessions.error.too-many-groups", args: { limit: EXTERNAL_SESSION_SUGGEST_MAX_GROUPS } });
     }
 
     const cachedKeys = new Set<string>();
@@ -335,7 +335,7 @@ export async function runAttributionSuggest(
     if (revoked) throw revoked.revocationSignal.reason;
     for (const target of initial.sourceRevocations) {
       if (store.decisions.revocationCount("home", sessionScopeCapability(target.entry_id, target.location_key)) !== target.revocations) {
-        throw sessionsErrors.scope_changed("读取范围在生成建议期间已变化，请按当前范围重试");
+        throw errors.scope_changed("Read scope changed during filing suggestions", { key: "workbench.sessions.error.scope-changed" });
       }
     }
   };
@@ -353,7 +353,7 @@ export async function runAttributionSuggest(
       for (const group of initial.uncachedGroups) for (const row of group.sessions) {
         const live = store.getSession(row.session_key);
         if (!live || !isSessionInScopeWithMaps(live, scopes, dirMap, workspaces, ports, false)) {
-          throw sessionsErrors.scope_changed("读取范围在生成建议前已变化，请按当前范围重试");
+          throw errors.scope_changed("Read scope changed before filing suggestions", { key: "workbench.sessions.error.scope-changed" });
         }
       }
     });
@@ -364,7 +364,7 @@ export async function runAttributionSuggest(
       const liveScopes = new Map(store.decisions.readScopes().map(scope => [`${scope.entry_id}\0${scope.location_key}`, scope]));
       for (const target of initial.sourceRevocations) {
         if (!liveScopes.get(`${target.entry_id}\0${target.location_key}`)?.allowed) {
-          throw sessionsErrors.scope_changed("读取范围在生成建议前已变化，请按当前范围重试");
+          throw errors.scope_changed("Read scope changed before filing suggestions", { key: "workbench.sessions.error.scope-changed" });
         }
       }
     }

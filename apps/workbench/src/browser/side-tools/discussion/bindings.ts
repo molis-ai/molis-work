@@ -1,5 +1,5 @@
 import type { ImMessage, ImSearchPage, ImThread } from "@molis-ai/molis-work-contracts/services/im";
-import { el, errorText, imApi, projectId, type DiscussionState } from "./model.js";
+import { el, imApi, projectId, type DiscussionState } from "./model.js";
 import type { Drafts } from "./drafts.js";
 import type { DiscussionView } from "./view.js";
 import type { Room } from "./room.js";
@@ -7,7 +7,7 @@ import type { Sender } from "./send.js";
 
 export function createBindings(
   state: DiscussionState,
-  { draftKey, writeDraft }: Drafts,
+  { draftKey, writeDraft, saveSubjects }: Drafts,
   view: DiscussionView,
   room: Room,
   { sendMessage }: Sender,
@@ -142,7 +142,7 @@ export function createBindings(
           await ensureReady();
           paintAll();
         } catch (error) {
-          setError(errorText(error));
+          setError({ cause: error });
         }
       });
     }
@@ -191,7 +191,7 @@ export function createBindings(
           await refreshRoom();
           if (res.thread?.id) await selectTarget(res.thread.id);
         } catch (error) {
-          setError(errorText(error));
+          setError({ cause: error });
         }
       });
     }
@@ -243,8 +243,9 @@ export function createBindings(
           key = draftKey();
         if (!text.trim() && !state.subjects.length) return;
         const out = await sendMessage(text);
-        if (out.state === "failed" && state.target === target && draftKey() === key) {
-          setError(out.message);
+        // A request failure has already been painted by the sender, including its diagnostic ID.
+        if (out.state === "failed" && !state.error && state.target === target && draftKey() === key) {
+          setError(globalThis.t.text("workbench.discussion.request-failed"));
         }
       });
     }
@@ -277,6 +278,7 @@ export function createBindings(
                   btn.addEventListener("click", () => {
                     if (!state.subjects.some((s) => s.kind === item.kind && s.id === item.id)) {
                       state.subjects.push({ kind: item.kind, id: item.id, label: item.label || item.id });
+                      saveSubjects();
                     }
                     if (objectDialog.open) objectDialog.close();
                     paintAll();

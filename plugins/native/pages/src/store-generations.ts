@@ -1,4 +1,5 @@
 import { generationErrors, generationWords, type GenerationFailure } from "./error.js";
+import { MAX_BODY_CHARS } from "./document.js";
 import { readPagesText } from "./ui-text-safe.js";
 import type { PagesBody, PagesRecord, PagesGenerationRecord } from "./contract.js";
 import type { NewDocument } from "./action-schema.js";
@@ -11,7 +12,7 @@ import type { RecordChange } from "./refresh.js";
 /** Duration a `running` generation row holds its lease before a crash recovery or retry may supersede it. */
 export const GENERATION_LEASE_MS = 180_000;
 
-const INTERRUPTED_GENERATION = { failure: "interrupted" as const, message: "上次文档生成在完成前中断，请重新生成" };
+const INTERRUPTED_GENERATION = { failure: "interrupted" as const, message: "Document generation was interrupted" };
 
 type AnswerFlags = Pick<PluginModelResult, "json_invalid" | "truncated">;
 type GenerationReceipt = PagesGenerationRecord & { failure?: GenerationFailure; answer?: AnswerFlags };
@@ -35,7 +36,8 @@ function readGeneration({ failure, answer, ...stored }: GenerationReceipt): Page
   // Only the flag the person needs to see leaves the receipt: the answer stopped at the model's output limit.
   const record = answer?.truncated ? { ...stored, truncated: true as const } : stored;
   if (!failure || !Object.hasOwn(generationWords, failure) || !record.error) return record;
-  return { ...record, error: readPagesText(generationWords[failure], record.error) };
+  const args = failure === "too_large" ? { limit: MAX_BODY_CHARS } : undefined;
+  return { ...record, error: readPagesText(generationWords[failure], record.error, args) };
 }
 
 /** Whether a `running` generation timestamp is still within its active lease window. */

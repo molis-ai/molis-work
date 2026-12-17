@@ -2,7 +2,8 @@ import { randomBytes } from "node:crypto";
 import { fencedMaterials } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import type { AgentMemoryExtractionDraft, AgentMemoryExtractionRequest, AgentMemoryExtractor } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { reportedPromptTotal, reportedTokenTotal, type PrologueStructuredRequest } from "@molis-ai/molis-work-service-agent-host";
-import { memoryErrors, sameText, sameWords } from "@molis-ai/molis-work-service-memory";
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import { sameText, sameWords } from "@molis-ai/molis-work-service-memory";
 import { isDeepStrictEqual } from "node:util";
 import { compileActionSchema } from "@molis-ai/molis-work-kernel";
 import { recordKeptMemoryReply } from "./memory-reply.js";
@@ -44,7 +45,7 @@ const FORMATION_SCHEMA = { type: "object", properties: { drafts: { type: "array"
 export function memoryExtractor(homeDirectory: string, generation: () => HostTextGeneration | undefined = () => hostTextGeneration({ homeDirectory })): AgentMemoryExtractor {
   return { async extract(caller, input) {
     const generate = generation();
-    if (!generate) throw memoryErrors.unavailable("没有可用的文字模型");
+    if (!generate) throw new ActionError("actions.model_required", "No text model for memory extraction", { text_key: "common.error.model-required" });
     input.signal.throwIfAborted();
     // The model sees one short ID per destination and kind: the SDK slots behind it differ only in what the model cannot see,
     // so each draft that names it takes the next free one (BL-1073: listing every slot cost tokens on every formation).

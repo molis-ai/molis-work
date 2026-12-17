@@ -7,7 +7,7 @@ import { sendLocalWebRefusal } from "./web-http.js";
 /** The reference as the address carries it; an escape that does not decode is a reference that cannot be opened, not a failure of the Host. */
 function decodedReference(encoded: string): string {
   try { return decodeURIComponent(encoded); }
-  catch { throw hostErrors.project_reference_invalid("项目内引用编码无效"); }
+  catch { throw hostErrors.project_reference_invalid("Invalid project reference encoding", { key: "common.error.invalid" }); }
 }
 
 export async function handleLocalProjectReferenceHttp(request: IncomingMessage, response: ServerResponse, url: URL,

@@ -53,10 +53,13 @@ const SCHEMA_VERSION = ${SCHEMA_VERSION};
 const isCurrentInstallManifest = ${isCurrentInstallManifest.toString()};
 const isCurrentReleaseManifest = ${isCurrentReleaseManifest.toString()};
 const installationMatchesRelease = ${installationMatchesRelease.toString()};
+const invalidMetadata = () => Object.assign(new Error("Unsupported installation metadata"), {
+  code: "installer.release.conflict", text_key: "common.error.invalid",
+});
 const installation = JSON.parse(readFileSync(path.join(homeDirectory, "config", "installation.json"), "utf8"));
-if (!isCurrentInstallManifest(installation)) throw new Error("Molis Work 安装元数据不受支持");
+if (!isCurrentInstallManifest(installation)) throw invalidMetadata();
 const release = JSON.parse(readFileSync(path.resolve(homeDirectory, installation.release_path, "release.json"), "utf8"));
-if (!isCurrentReleaseManifest(release) || !installationMatchesRelease(installation, release)) throw new Error("Molis Work 安装元数据不受支持");
+if (!isCurrentReleaseManifest(release) || !installationMatchesRelease(installation, release)) throw invalidMetadata();
 const entry = path.resolve(homeDirectory, installation.release_path, "${target}");
 ${entry === "web" ? 'const mcpStartup = process.env.MOLIS_WORK_MCP_WEB_STARTUP === "1";\n' : ""}\
 const child = spawn(process.execPath, [entry, ...process.argv.slice(2)], {

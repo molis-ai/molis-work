@@ -41,17 +41,24 @@ test("HTTP preview/commit roundtrip, concurrent retry, malformed JSON, downloads
   assert.equal((await fetch(url+'/import/preview?path=/etc')).status,404);
   assert.equal((await f.request(path + '/domains', { method: 'POST', raw: '{invalid' })).status,400);
   assert.equal((await post('/domains',null)).status,400);assert.equal((await post('/import/preview',{kind:'markdown',name:'x',files:[{path:'../x.md',data:'eA=='}]})).status,400);
-  const noModel=await post('/ai',{mode:'synthesize',material_ids:[material.id]});assert.equal(noModel.status,503);const missing = await noModel.json(); assert.equal(missing.error, "请先在「模型设置」里连接文字模型"); assert.equal(missing.code, "actions.connection_required"); assert.equal(typeof missing.call_id, "string");
+  const noModel = await post("/ai", { mode: "synthesize", material_ids: [material.id] });
+  assert.equal(noModel.status, 503);
+  const missing = await noModel.json();
+  assert.equal(missing.code, "actions.model_required");
+  assert.equal(missing.recovery, "open_model_settings");
+  assert.equal(typeof missing.call_id, "string");
   for (const locale of ["zh", "en", "ja"]) {
     const words = pageTextForPacks(locale, [shippedPagePack("workbench", locale)]);
-    const expected = words("workbench.host-complete-text.connect-text-model-settings-models-first", { page: words("workbench.settings-sections.models") });
+    // The platform's shared sentence, which Cognia passes on whole and the exit says in the page's language.
+    const expected = words("common.error.model-required");
+    if (locale === "zh") assert.equal(missing.error, expected);
     const headers = { "accept-language": locale };
     const workspace = await (await f.request(path, { headers })).json();
     assert.equal(workspace.ai_unavailable_reason, expected);
     const response = await f.request(path + "/ai", { method: "POST", headers, body: { mode: "query", question: "What is in the note?" } });
     assert.equal(response.status, 503);
     const refusal = await response.json();
-    assert.equal(refusal.code, "actions.connection_required");
+    assert.equal(refusal.code, "actions.model_required");
     assert.equal(refusal.error, expected);
   }
   assert.equal((await(await fetch(url+'?q=Original')).json()).items.length,1);
@@ -98,18 +105,19 @@ test("Cognia is a partition plugin: no personal mark, project-scoped read-only a
   const actions = bindActionClient(host.actionClient(reference), () => ({ actor_id: "mcp-test", project_id: "a", audience: "mcp", principal: { kind: "mcp_client", client_id: "mcp-test" }, permissions: COGNIA_ACTION_PERMISSIONS }));
   const workspace = await actions.invoke(cogniaActions.workspace, {});
   assert.equal(workspace.ai_available, false);
-  assert.equal(workspace.ai_unavailable_reason, "actions.connection_required");
+  assert.equal(workspace.ai_unavailable_reason, "actions.model_required");
   const catalog = await actions.discover();
   for (const action of [cogniaActions.synthesize, cogniaActions.query]) {
     const access = catalog.find(view => view.capability_id === action.capability_id)?.availability;
     assert.ok(access && !access.available);
-    assert.equal(access.code, "actions.connection_required");
+    assert.equal(access.code, "actions.model_required");
     assert.equal(access.reason, access.code);
   }
   const { material } = await actions.invoke(cogniaActions.createMaterial, { title: 'Reference', body: 'Exact body' });
   const found = await actions.invoke(cogniaActions.search, { query: 'Exact' }); assert.equal(found.items[0]!.id, material.id);
   assert.equal((await actions.invoke(cogniaActions.read, { id: material.id, revision: 1 })).material.body, 'Exact body');
-  await assert.rejects(actions.invoke(cogniaActions.read, { id: '/etc/passwd' }), /不存在/);
+  await assert.rejects(actions.invoke(cogniaActions.read, { id: '/etc/passwd' }),
+    { code: "cognia.not_found", text_key: "cognia.error.material-not-found" });
 });
 
 test("Cognia action tools run in the project the MCP connection is bound to and disappear when the grant is revoked", async t => {

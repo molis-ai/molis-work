@@ -19,8 +19,8 @@ export interface DiscussionState {
   subjects: (ActionSubject & { label: string })[];
   dockedRight: boolean;
   bottomActive: boolean;
-  error: string;
-  retryRefresh: boolean;
+  error: string | { cause: unknown };
+  retryRefresh: (() => void) | null;
   seq: number;
 }
 
@@ -44,7 +44,7 @@ export function createState(): DiscussionState {
     dockedRight: false,
     bottomActive: false,
     error: "",
-    retryRefresh: false,
+    retryRefresh: null,
     seq: 0,
   };
 }
@@ -56,14 +56,7 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, t
   if (text !== undefined && text !== null) node.textContent = text;
   return node;
 };
-export const errorText = (error: unknown) => {
-  if (typeof molisWorkRequest?.text === "function")
-    return molisWorkRequest.text(error) || globalThis.t.text("workbench.discussion.request-failed");
-  return (
-    (error !== null && typeof error === "object" && "message" in error && typeof error.message === "string" && error.message) ||
-    globalThis.t.text("workbench.discussion.request-failed")
-  );
-};
+export const errorText = (error: unknown) => molisWorkRequest.text(error, globalThis.t.text("workbench.discussion.request-failed"));
 export const imApi = <T>(path: string, body?: unknown) =>
   molisWorkRequest<T>("/im/api" + path, {
     ...(body === undefined ? {} : { body }),

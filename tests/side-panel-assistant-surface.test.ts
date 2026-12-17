@@ -56,7 +56,7 @@ function reply(tool?: { name: string; input: unknown }, text = "Done."): Respons
 function fakePage(decisions: ReadonlyArray<{ scope: string; decision: "allow" | "block" }>, start = "about:blank") {
   let scope = start, visits = 0, looks = 0, released = 0;
   const done: HostSurfaceAction[] = [];
-  const refuse = () => { if (decisions.some(row => row.scope === scope && row.decision === "block")) throw new ActionError("actions.forbidden", "用户禁止助理查看或操作这个网站。"); };
+  const refuse = () => { if (decisions.some(row => row.scope === scope && row.decision === "block")) throw new ActionError("actions.forbidden", "Assistant access to this site is blocked", { text_key: "workbench.browser.error.site-blocked" }); };
   const driver: HostSurfaceDriver = {
     kind: "browser", project_id: "project",
     async identity() { return `${scope}#${visits}`; },
@@ -352,8 +352,9 @@ test("turning the Assistant's browser off stops a round that already holds the p
   const driver = createBrowserSurfaceDriver(page, () => false, () => on);
   on = false;
   const control = surfaceContext("s"), expected = { identity: "original", scope: "about:blank", assertCurrent() {} };
-  await assert.rejects(driver.observe("accessibility-tree", control, expected), /允许助理使用侧栏浏览器/u);
-  await assert.rejects(driver.perform({ what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, control, expected), /允许助理使用侧栏浏览器/u);
+  const disabled = { code: "actions.forbidden", text_key: "workbench.side-panel-browser.assistant-no-longer-uses-side-panel-browser" };
+  await assert.rejects(driver.observe("accessibility-tree", control, expected), disabled);
+  await assert.rejects(driver.perform({ what: "pointer", x: 1, y: 1, button: "left", clicks: 1 }, control, expected), disabled);
 });
 
 test("a work that already holds the page gets no browser in its next round once the person turned it off", { timeout: 60_000 }, async t => {

@@ -12,7 +12,7 @@ export class RuntimeContextProjectReferences {
   get(bindingId: string): string {
     const edge = this.ledger.query.get(access(), `work.binding_project:${bindingId}`);
     if (!edge || edge.target.module !== "projects") {
-      throw bindingErrors.project_relation_missing("Runtime 工作入口的 Project 关系缺失，不能猜测绑定");
+      throw bindingErrors.project_relation_missing("Work entry lacks its project relation", { key: "common.error.internal" });
     }
     return edge.target.id;
   }

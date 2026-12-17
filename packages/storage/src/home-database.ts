@@ -40,7 +40,7 @@ export interface HomeTables {
   readonly forgetProject?: HomeProjectForgetting;
 }
 
-const invalid = (message: string) => new ActionError("actions.input_invalid", message, { kind: "invalid" });
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { kind: "invalid", text_key: "common.error.invalid" });
 
 /** Every owner's tables as the Host's list gave them, in order: plain data, nothing is read or checked when they are listed. */
 const listed: HomeTables[] = [];
@@ -64,7 +64,7 @@ const sameTables = (known: HomeTables, tables: HomeTables) => known.block === ta
 function declaredObjectsOf(tables: HomeTables): { readonly objects: ReadonlyMap<string, string>; readonly hasTable: boolean } {
   const { sql: stripped, objects: matches } = sqliteCreations(tables.schema);
   if (matches.some(match => match.insertAt !== undefined)) {
-    throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句要能重复执行（CREATE … IF NOT EXISTS）`);
+    throw invalid(`${tables.owner} must use IF NOT EXISTS in ${tables.block}.db`);
   }
   const created = new Map<string, string>();
   let hasTable = false;
@@ -109,15 +109,15 @@ function resolveListed(): void {
 }
 
 function accept(tables: HomeTables): void {
-  if (!(HOME_BLOCKS as readonly string[]).includes(tables.block)) throw invalid(`${tables.owner} 登记的块 ${String(tables.block)} 不是 Home 的块（${HOME_BLOCKS.join("、")}）`);
+  if (!(HOME_BLOCKS as readonly string[]).includes(tables.block)) throw invalid(`${tables.owner} registered an unknown Home block: ${String(tables.block)}`);
   const { objects: created, hasTable } = declaredObjectsOf(tables);
-  if (!hasTable) throw invalid(`${tables.owner} 给 ${tables.block}.db 的建表语句没有建任何表`);
+  if (!hasTable) throw invalid(`${tables.owner} declares no tables in ${tables.block}.db`);
   // A name is the Home's, not a block's: one table never has a copy in two blocks.
   for (const [name, sql] of created) {
     const known = objects.get(name);
     if (known && (known.block !== tables.block || known.owner !== tables.owner || known.sql !== sql)) {
-      throw invalid(known.owner === tables.owner && known.block === tables.block ? `${tables.block}.db 里的 ${name} 已由 ${known.owner} 以不同的结构登记`
-        : `${name} 已由 ${known.owner} 登记在 ${known.block}.db，${tables.owner} 不能在 ${tables.block}.db 再用这个名字`);
+      throw invalid(known.owner === tables.owner && known.block === tables.block ? `${known.owner} registered conflicting schemas for ${name} in ${tables.block}.db`
+        : `${name} already registered by ${known.owner} in ${known.block}.db, cannot register for ${tables.owner} in ${tables.block}.db`);
     }
   }
   for (const [name, sql] of created) objects.set(name, { block: tables.block, owner: tables.owner, sql });
@@ -129,7 +129,7 @@ const acceptedSchema = (block: HomeBlock) => accepted.filter(tables => tables.bl
 /** One owner forgets a deleted project in one transaction of its block; a Home that never made the block has nothing to open. */
 export function forgetHomeProject(home: string, tables: HomeTables, projectId: string): void {
   const forgetting = tables.forgetProject;
-  if (forgetting === undefined) throw new ActionError("actions.definition_invalid", `${tables.owner} 没有声明删项目时要删的行（forgetProject）`);
+  if (forgetting === undefined) throw new ActionError("actions.definition_invalid", `${tables.owner} did not declare forgetProject`, { text_key: "common.error.invalid" });
   if (!existsSync(homeSqlitePath(home, tables.block))) return;
   withHomeTransaction(home, tables, db => forgetting.forget(db, projectId, home));
 }
@@ -201,14 +201,14 @@ onHeldHomeSqliteReleased(covers => {
 export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease<PartitionLibrary> {
   const entry = listed.find(known => sameTables(known, tables));
   if (entry === undefined) {
-    throw new ActionError("actions.definition_invalid", `${tables.owner} 的 ${tables.block}.db 表没有登记在 Host 的表清单里（apps/local-host/src/home-stores.ts 的 HOME_DATABASE_TABLES），或与登记的块、建表语句不同`,
-      { kind: "invalid" });
+    throw new ActionError("actions.definition_invalid", `${tables.owner} tables in ${tables.block}.db do not match HOME_DATABASE_TABLES`,
+      { kind: "invalid", text_key: "common.error.invalid" });
   }
   resolveListed();
   const refusal = refused.get(entry);
   if (refusal !== undefined) throw refusal;
   if (!statSync(home, { throwIfNoEntry: false })?.isDirectory()) {
-    throw new ActionError("actions.forbidden", `Home 不存在，不能打开 ${tables.block}.db`, { kind: "forbidden" });
+    throw new ActionError("actions.forbidden", `Home missing when opening ${tables.block}.db`, { kind: "forbidden", text_key: "common.error.forbidden" });
   }
   const pool = poolOf(home);
   let lease = pool.acquire(tables.block);
@@ -222,7 +222,7 @@ export function openHomeDatabase(home: string, tables: HomeTables): LibraryLease
     // Every owner shares this writer: a borrow taken while a transaction is open would put its writes into that transaction, and the
     // transaction's rollback would take them away. A borrow only starts with the writer outside any transaction.
     lease.release();
-    throw new ActionError("actions.definition_invalid", `${tables.owner} 在 ${tables.block}.db 的事务里借用 ${tables.block}.db；借用只在事务之外开始，事务里的读写用事务自己的连接`);
+    throw new ActionError("actions.definition_invalid", `${tables.owner} requested a lease inside a ${tables.block}.db transaction`, { text_key: "common.error.invalid" });
   }
   try {
     refreshRegistered(tables.block, lease.connection);
@@ -239,7 +239,7 @@ export type HomeDatabaseResult<T> = T extends PromiseLike<unknown> ? never : T;
 const isThenable = (value: unknown): value is PromiseLike<unknown> => typeof (value as { then?: unknown } | null)?.then === "function";
 const notSynchronous = (owner: string, what: string, value: PromiseLike<unknown>) => {
   value.then(undefined, () => undefined);
-  return new ActionError("actions.definition_invalid", `${owner} ${what}返回了 Promise；Home 块的借用与事务只收同步函数，等外部结果放在借用之外`);
+  return new ActionError("actions.definition_invalid", `${owner} returned a promise from a ${what} callback`, { text_key: "common.error.invalid" });
 };
 
 /**
@@ -252,7 +252,7 @@ export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (lib
   const lease = openHomeDatabase(home, tables);
   try {
     const result: unknown = work(lease.connection);
-    if (isThenable(result)) throw notSynchronous(tables.owner, `借用 ${tables.block}.db 时`, result);
+    if (isThenable(result)) throw notSynchronous(tables.owner, `${tables.block}.db lease`, result);
     return result as T;
   } finally {
     lease.release();
@@ -264,8 +264,8 @@ export function withHomeDatabase<T>(home: string, tables: HomeTables, work: (lib
  * work, `COMMIT`, or `ROLLBACK` when it throws. Work that returns a promise is rolled back and refused, never committed after an `await`.
  * Transactions do not nest: starting one while the writer is already in one is refused and the outer one is left as it was.
  */
-export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => HomeDatabaseResult<T>, owner = "Home 块"): T {
-  if (db.isTransaction) throw new ActionError("actions.definition_invalid", `${owner} 在事务里又开事务；Home 块的事务不嵌套`);
+export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => HomeDatabaseResult<T>, owner = "Home block"): T {
+  if (db.isTransaction) throw new ActionError("actions.definition_invalid", `${owner} attempted a nested Home transaction`, { text_key: "common.error.invalid" });
   db.exec("BEGIN IMMEDIATE");
   let result: unknown;
   try {
@@ -276,7 +276,7 @@ export function homeTransaction<T>(db: PartitionLibrary["writer"], work: () => H
   }
   if (isThenable(result)) {
     abandon(db);
-    throw notSynchronous(owner, "在事务里", result);
+    throw notSynchronous(owner, "transaction", result);
   }
   try {
     db.exec("COMMIT");

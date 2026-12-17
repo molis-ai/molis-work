@@ -57,7 +57,8 @@ export function pluginWorkbenchPacks(catalog: readonly HostSurfaceRegistration[]
       }
       const owned = ownedContribution(contribution, manifest.plugin_uuid);
       // Only a shipped registration can enter the Host's bound packaged text scope.
-      return SHIPPED_REGISTRATIONS.has(entry) ? { ...owned, render: request => drawCatalogText(manifest, () => owned.render(request)) } : owned;
+      const render = owned.render;
+      return render && SHIPPED_REGISTRATIONS.has(entry) ? { ...owned, render: request => drawCatalogText(manifest, () => render(request)) } : owned;
     }) };
   });
 }
@@ -127,7 +128,7 @@ export function pluginSettingsStyleLinks(contributionId: string, packs: readonly
 }
 
 /** A surface's client: the bundle that carries its factory and its own stylesheet (C-10 frame isolation). */
-export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory: string }
+export interface PluginSurfaceClient { readonly id: string; readonly plugin_id: string; readonly bundle: string; readonly assets: readonly string[]; readonly styles: readonly string[]; readonly factory?: string; readonly module?: boolean }
 
 /** Every surface with a client, each pointing at the one bundle that serves it. */
 export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): PluginSurfaceClient[] {
@@ -139,7 +140,7 @@ export function pluginSurfaceClients(packs: readonly BuiltinPluginWorkbenchPack[
       bundle: pack.plugin_uuid,
       assets: [],
       styles: framedStyles(pack, packs),
-      factory: pack.clientFactory,
+      ...(typeof pack.clientFactory === "string" ? { factory: pack.clientFactory } : { module: true }),
     }];
   });
 }
@@ -158,5 +159,6 @@ const register = readFileSync(new URL("../dist/plugin-register.js", import.meta.
 /** Fixed-build client assets derived from the same registration as styles and UI: one per bundle. */
 export function pluginWorkbenchClientAsset(id: string, packs: readonly BuiltinPluginWorkbenchPack[] = BUILTIN_PLUGIN_WORKBENCH): string | null {
   const pack = packs.find(pack => pack.plugin_uuid === id);
+  if (pack?.clientFactory instanceof URL) return readFileSync(pack.clientFactory, "utf8");
   return pack?.clientFactory ? `;${register}(${JSON.stringify(id)}, ${pack.clientFactory});` : null;
 }

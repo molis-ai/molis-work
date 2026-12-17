@@ -92,7 +92,7 @@ for (const role_id of ["analyst", "reader"] as const) test(`${role_id === "analy
   const session = await f.host.createSession("prologue", { ...owner, role_id, title: "Analysis" }, c.granted);
   const request: AgentStartRequest = { ...owner, session, role_id, ...(role_id === "reader" ? { directory } : {}), task: "Analyze", character: c.choice };
   const pending = f.host.start("prologue", request, c.granted);
-  const rejected = assert.rejects(pending, /这一轮所用的角色已移出或删除/);
+  const rejected = assert.rejects(pending, { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
   await entered.promise; c.remove(true); release.resolve(); await rejected;
   assert.equal(f.starts.length, 0);
   assert.deepEqual((await f.adapter.readSession(session)).runs, []);
@@ -109,7 +109,7 @@ test("pure inference Character remains guarded after startup and is rechecked af
   await f.host.start("prologue", { ...owner, role_id: "analyst", session, task: "Analyze", character: c.choice }, c.granted);
   starting = false; delay = true;
   const dispatch = f.starts[0]!.beforeDispatch!;
-  const rejected = assert.rejects(async () => dispatch(), /这一轮所用的角色已移出或删除/);
+  const rejected = assert.rejects(async () => dispatch(), { code: "agent.capability_unavailable", text_key: "common.error.character-removed" });
   await entered.promise; c.remove(true); release.resolve(); await rejected;
   c.remove(false); await dispatch();
   const original = structuredClone(c.character);
@@ -119,7 +119,7 @@ test("pure inference Character remains guarded after startup and is rechecked af
     () => { c.character.project_id = "another-board"; },
     () => { c.character.owner_actor_id = "another-owner"; },
   ]) {
-    change(); await assert.rejects(async () => dispatch(), /角色来源与本轮固定的不一致/);
+    change(); await assert.rejects(async () => dispatch(), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-changed" });
     Object.assign(c.character, structuredClone(original));
   }
   await dispatch();
@@ -127,16 +127,24 @@ test("pure inference Character remains guarded after startup and is rechecked af
 
 test("pure inference checks the declared role and session owner and refuses a folder without a folder tool", async () => {
   const f = fixture();
-  await assert.rejects(f.host.createSession("prologue", { ...owner, role_id: "unknown", title: "Bad" }, authority), { code: "agent.role_not_declared" });
+  await assert.rejects(f.host.createSession("prologue", { ...owner, role_id: "unknown", title: "Bad" }, authority), { code: "agent.role_not_declared", text_key: "common.error.invalid" });
+  await assert.rejects(f.host.createSession("prologue", { ...owner, title: "No roles" }, { ...authority, manifest: { roles: [] } }),
+    { code: "agent.role_not_declared", text_key: "common.error.invalid" });
   const session = await f.host.createSession("prologue", { ...owner, role_id: "analyst", title: "Analysis" }, authority);
   const request: AgentStartRequest = { ...owner, session, role_id: "analyst", task: "Analyze" };
   await assert.rejects(f.host.start("prologue", { ...request, directory }, authority),
-    { code: "agent.role_execution_exceeded", message: /不在目录里工作/ });
-  await assert.rejects(f.host.start("prologue", { ...request, action_gateway: true }, authority), { code: "agent.capability_unavailable" });
+    { code: "agent.role_execution_exceeded", message: /does not work in a folder/, text_key: "workbench.agent-host.error.role-no-folder" });
+  await assert.rejects(f.host.start("prologue", { ...request, action_gateway: true }, authority), { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
+  await assert.rejects(f.host.start("prologue", { ...request, action_tools: [{ capability_id: "notes.read", provider_id: "p" }] }, authority),
+    { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
+  await assert.rejects(f.host.start("prologue", { ...request, mcp_sources: [{ server: "s", configuration_version: 1 }] }, authority),
+    { code: "agent.capability_unavailable", text_key: "common.error.invalid" });
+  await assert.rejects(f.host.start("prologue", { ...request, skills: [{ source: { kind: "plugin", plugin_id: owner.plugin_id }, install_id: owner.install_id, skill_id: "read" }] }, authority),
+    { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.skills-unsupported" });
   await assert.rejects(f.host.start("prologue", { ...request, subagent_workspaces: [{ worktree_id: "child", directory }] }, authority),
-    { code: "agent.directory_unauthorized" });
+    { code: "agent.directory_unauthorized", text_key: "common.error.invalid" });
   for (const field of ["project_id", "plugin_id", "install_id", "actor_id"] as const) {
-    await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), { code: "agent.session_unknown" });
+    await assert.rejects(f.host.start("prologue", { ...request, [field]: "foreign" }, authority), { code: "agent.session_unknown", text_key: "common.error.invalid" });
   }
   assert.equal(f.starts.length, 0);
   assert.deepEqual((await f.adapter.readSession(session)).runs, []);
@@ -180,6 +188,6 @@ test("pure inference gives the SDK no workspace and sends the model zero tools",
 
 test("project-scoped imported Character text cannot escape its root", () => {
   const character = { instructions: "Keep references", import_snapshot: { project_root: "/original", rules: [], skills: [] } } as never;
-  assert.throws(() => importedCharacterInstructions(character, undefined, []), /原项目目录/);
+  assert.throws(() => importedCharacterInstructions(character, undefined, []), { code: "agent.capability_unavailable", text_key: "workbench.agent-host.error.character-project" });
   assert.match(importedCharacterInstructions({ ...character as object, import_snapshot: { rules: [], skills: [] } } as never, undefined, []), /Keep references/);
 });

@@ -7,10 +7,10 @@ export function requireWritableGoal(context: GoalsCommandContext, projectId: str
   context.requireGoalsLibrary(projectId);
   const goal = context.requireGoal(projectId, goalId);
   if (goal.trashed_at) {
-    throw goalErrors["goals.goal.trashed"]("回收站中的 Goal 不能登记事件配置或上报工作事实");
+    throw goalErrors["goals.goal.trashed"]("Cannot record work on a trashed goal", { key: "goals.error.goal.trashed" });
   }
   if (goal.archived_at) {
-    throw goalErrors["goals.goal.archived"]("已归档的 Goal 不能登记事件配置或上报工作事实");
+    throw goalErrors["goals.goal.archived"]("Cannot record work on an archived goal", { key: "goals.error.goal.archived" });
   }
   return goal;
 }

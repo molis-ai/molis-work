@@ -1,6 +1,7 @@
 // S-model-key-follows: a saved model key follows its provider to a new address only when the person changes that address on the
 // settings page and nothing else relies on the key (user decision 108, 2026-12-04). What stays refused: a connection something else
 // uses, any entry that is not the person's own page, the pin every other consumer keeps (`assertTarget`), and switching accounts.
+import { resolveActionErrorText } from "../apps/local-host/dist/ui-error-words.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test, { type TestContext } from "node:test";
@@ -16,8 +17,10 @@ const models = [{ model_id: "m", enabled: true }];
 const form = (baseUrl: string, extra: Record<string, unknown> = {}) => ({
   display_name: "供应商", base_url: baseUrl, api_format: "openai-chat-completions", enabled: true, prompt_cache: "off", models, check_connection: true, ...extra,
 });
-const refused = (status: number, words?: RegExp) => (error: unknown) =>
-  isLocalHostHttpError(error) && error.status === status && (words === undefined || words.test(error.message));
+// The HTTP test client exposes the resolved words, status and code. Match both exact origins, including the pin it refused to move.
+const refused = (text_key: string, pinned: string, origin: string) => (error: unknown) =>
+  isLocalHostHttpError(error) && error.status === 400 && error.code === "model_provider.connection_pinned"
+  && error.message === resolveActionErrorText({ text_key, text_args: { pinned, origin } }, "zh");
 const code = (expected: string) => (error: unknown) => (error as { code?: unknown }).code === expected;
 
 async function followHome(t: TestContext) {
@@ -62,9 +65,9 @@ test("S-model-key-follows a key another provider also uses is refused before it 
   const p = await savedProvider(h, "p", here);
   await h.save("q", form(here.baseUrl, { display_name: "q", connection_id: p.connection_id }));
   const asked = here.requests.length;
-  await assert.rejects(h.list("p", { base_url: there.baseUrl, api_format: "openai-chat-completions", connection_id: p.connection_id }), refused(400, /别处还在用/u));
-  await assert.rejects(h.save("p", form(there.baseUrl, { display_name: "p", connection_id: p.connection_id })), refused(400, /别处还在用/u));
-  await assert.rejects(h.save("p", form(there.baseUrl, { display_name: "p" })), refused(400, /别处还在用/u), "the provider's own key, not chosen on the form");
+  await assert.rejects(h.list("p", { base_url: there.baseUrl, api_format: "openai-chat-completions", connection_id: p.connection_id }), refused("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", here.origin, there.origin));
+  await assert.rejects(h.save("p", form(there.baseUrl, { display_name: "p", connection_id: p.connection_id })), refused("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", here.origin, there.origin));
+  await assert.rejects(h.save("p", form(there.baseUrl, { display_name: "p" })), refused("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", here.origin, there.origin), "the provider's own key, not chosen on the form");
   assert.equal(there.requests.length, 0, "nothing reached the new address");
   assert.equal(here.requests.length, asked);
   assert.equal(p.pin(), here.origin, "the pin did not move");
@@ -75,8 +78,8 @@ test("S-model-key-follows a connection a binding holds keeps its pin, through th
   const [here, there] = [await h.site(), await h.site()];
   const p = await savedProvider(h, "p", here);
   h.store(s => s.bind({ scopeId: pluginBindingScope({ install_id: "install-follow" }), pluginId: "4b0f8c51-6a3e-4a5e-9a52-2f9f0d1b7c11", slotId: "model", serviceId: "model-api", connectionId: p.connection_id }));
-  await assert.rejects(h.list("p", { base_url: there.baseUrl, api_format: "openai-chat-completions", connection_id: p.connection_id }), refused(400, /别处还在用/u));
-  await assert.rejects(h.save("p", form(there.baseUrl, { display_name: "p", connection_id: p.connection_id })), refused(400, /别处还在用/u));
+  await assert.rejects(h.list("p", { base_url: there.baseUrl, api_format: "openai-chat-completions", connection_id: p.connection_id }), refused("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", here.origin, there.origin));
+  await assert.rejects(h.save("p", form(there.baseUrl, { display_name: "p", connection_id: p.connection_id })), refused("workbench.model-provider-setup.connection-used-elsewhere-pinned-reach-origin-create-new", here.origin, there.origin));
   assert.throws(() => h.store(s => s.retarget(p.connection_id, "model-api", there.baseUrl)), code("connector.connection.service_mismatch"));
   assert.equal(there.requests.length, 0);
   assert.equal(p.pin(), here.origin);
@@ -93,7 +96,7 @@ test("S-model-key-follows a saved connection pinned elsewhere is not this provid
     return created.connection_id;
   });
   const orphanPin = () => h.store(s => s.targetOrigin(orphan));
-  const pinnedElsewhere = refused(400, /^这条连接已绑定 [^，]+；要访问 .+，请新建连接$/u);
+  const pinnedElsewhere = refused("workbench.model-provider-setup.connection-bound-pinned-reach-origin-create-new-connection", elsewhere.origin, there.origin);
   for (const provider of ["p", "n"]) {
     await assert.rejects(h.list(provider, { base_url: there.baseUrl, api_format: "openai-chat-completions", connection_id: orphan }), pinnedElsewhere, `${provider}: list`);
     await assert.rejects(h.save(provider, form(there.baseUrl, { display_name: provider, connection_id: orphan, check_connection: true })), pinnedElsewhere, `${provider}: check`);

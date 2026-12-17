@@ -46,4 +46,4 @@ function validate(rows:ProjectReplicaRows,projectId:string):void{
  for(const [signalId,head]of current){const list=history.get(signalId);if(!list||list.size!==Number(head.revision)||Array.from({length:list.size},(_,n)=>n+1).some(n=>!list.has(n))||stableSignalJson(list.get(Number(head.revision)))!==stableSignalJson(fromRow(head,projectId)))invalid();}
  for(const row of rows.signal_events!){const head=current.get(String(row.signal_id));if(!id(row.event_id)||!head||row.source_id!==head.source_id||!revision(row.revision)||!history.get(String(row.signal_id))?.has(Number(row.revision))||!date(row.at)||row.type!==(row.revision===1?'signal.accepted':'signal.changed'))invalid();}
 }
-function invalid():never{throw errors.signal_replica_invalid('Signal 同步的身份、固定版本、摘要或历史关联无效');}
+function invalid():never{throw errors.signal_replica_invalid('Invalid replicated signal identity, version, digest or history', { key: 'common.error.invalid' });}

@@ -73,7 +73,7 @@ test("an answer continues its own question; a rejection stays a rejection; a lat
     const sent = await service.send({ text: "帮我写一条笔记", request_id: "req-answers-1" }, { project_ref: project });
     const asking = await until(async () => { const view = await service.read(sent.work.work_id); return view.work.state === "waiting-input" ? view : undefined; }, "question");
     const round = asking.rounds[0]!, question = round.awaiting_input[0]!;
-    const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user", fail: (code, message) => new ActionError(code, message) });
+    const drafts = new AssistantQuestionDrafts({ store, actorId: "web-user" });
     drafts.save(sent.work.work_id, question.pending_id, { text: answer });
     assert.ok(drafts.read(sent.work.work_id)[question.pending_id]?.text === answer, "the long draft is saved whole");
     await service.outcomes.answer(sent.work.work_id, { run_id: round.run_id, pending_id: question.pending_id, ...(question.pending_revision !== undefined ? { pending_revision: question.pending_revision } : {}), text: answer });
@@ -492,7 +492,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   try {
     await assert.rejects(
       service.outcomes.decide(work.work_id, { review_id: review.review_id, version: "v1", decision: "reject", note: "别改" }),
-      (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.message.includes("执行方连接中断"),
+      (error: unknown) => error instanceof ActionError && error.code === "assistant.state" && error.text_key === "workbench.assistant.error.decision-undelivered",
     );
     assert.deepEqual(steers, [], "delivery_error must not emit a false rejection steer");
   } finally {

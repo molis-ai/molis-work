@@ -12,7 +12,7 @@ export class GoalTreeInputReader {
 
   goalTreePayloadRecord(value: unknown, label: string): Record<string, unknown> {
     if (!value || typeof value !== "object" || Array.isArray(value)) {
-      throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${label} 必须是结构化对象`);
+      throw treeErrors["goals.goal_tree_proposal.payload_shape_invalid"](`${label} must be an object`, { key: "common.error.invalid" });
     }
     return value as Record<string, unknown>;
   }
@@ -26,22 +26,22 @@ export class GoalTreeInputReader {
   goalTreeGoalInput(
     item: Pick<GoalTreeProposalItemRecord, "kind" | "payload">,
   ): CreateGoalInput {
-    const payload = this.goalTreePayloadRecord(item.payload, "Goal Tree 条目 payload");
+    const payload = this.goalTreePayloadRecord(item.payload, "Proposal item payload");
     const raw = payload;
     const definitionState = raw.definition_state == null ? undefined : String(raw.definition_state);
     const decompositionState = raw.decomposition_state == null ? undefined : String(raw.decomposition_state);
     if (definitionState != null && definitionState !== "draft" && definitionState !== "accepted") {
-      throw treeErrors["goals.goal_tree_proposal.goal_definition_invalid"]("Goal definition_state 无效");
+      throw treeErrors["goals.goal_tree_proposal.goal_definition_invalid"]("Invalid goal definition state", { key: "common.error.invalid" });
     }
     if (
       decompositionState != null &&
       !["abstract", "frontier_open", "closed_leaf", "closed_compound"].includes(decompositionState)
     ) {
-      throw treeErrors["goals.goal_tree_proposal.goal_decomposition_invalid"]("Goal decomposition_state 无效");
+      throw treeErrors["goals.goal_tree_proposal.goal_decomposition_invalid"]("Invalid goal decomposition state", { key: "common.error.invalid" });
     }
     const acceptance = Array.isArray(raw.acceptance_criteria)
       ? raw.acceptance_criteria.map((criterion) => {
-          const value = this.goalTreePayloadRecord(criterion, "验收条件");
+          const value = this.goalTreePayloadRecord(criterion, "Acceptance criterion");
           return {
             ...(value.criterion_id == null ? {} : { criterion_id: String(value.criterion_id) }),
             statement: String(value.statement ?? ""),
@@ -81,17 +81,17 @@ export class GoalTreeInputReader {
     item: Pick<GoalTreeProposalItemRecord, "payload">,
     goal: CreateGoalInput,
   ): string {
-    const payload = this.goalTreePayloadRecord(item.payload, "Goal Tree 条目 payload");
+    const payload = this.goalTreePayloadRecord(item.payload, "Proposal item payload");
     const target = String(payload.goal_id ?? goal.goal_id ?? "").trim();
     if (!target) {
-      throw treeErrors["goals.goal_tree_proposal.goal_id_required"]("物化或更新 Goal 时需要稳定的 goal_id");
+      throw treeErrors["goals.goal_tree_proposal.goal_id_required"]("Missing goal ID for materialization", { key: "common.error.invalid" });
     }
     return target;
   }
 
   goalTreeRelationEntries(item: GoalTreeProposalItemRecord): Record<string, unknown>[] {
     // One relation per item: its payload is the relation.
-    return [this.goalTreePayloadRecord(item.payload, "关系条目 payload")];
+    return [this.goalTreePayloadRecord(item.payload, "Relation payload")];
   }
 
   normalizeGoalTreeRelation(
@@ -107,7 +107,7 @@ export class GoalTreeInputReader {
   } {
     const action = String(relation.action ?? (item.operation === "deactivate" ? "deactivate" : "add"));
     if (action !== "add" && action !== "deactivate") {
-      throw treeErrors["goals.goal_tree_proposal.relation_action_invalid"]("关系条目的 action 必须是 add 或 deactivate");
+      throw treeErrors["goals.goal_tree_proposal.relation_action_invalid"]("Relation action must be add or deactivate", { key: "common.error.invalid" });
     }
     const relationId = String(relation.relation_id ?? "").trim() || null;
     const fromGoalId = String(relation.from_goal_id ?? "").trim();
@@ -117,16 +117,16 @@ export class GoalTreeInputReader {
       ? rawType as GoalRelationRecord["type"]
       : null;
     if (type && !GOAL_RELATION_TYPES.has(type)) {
-      throw treeErrors["goals.goal_tree_proposal.relation_type_invalid"]("关系条目的 type 无效");
+      throw treeErrors["goals.goal_tree_proposal.relation_type_invalid"]("Invalid goal relation type", { key: "goals.relation-ui.choose-relationship-type" });
     }
     if (action === "add" && (!fromGoalId || !toGoalId || !type)) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"]("新增关系需要起点、终点和类型");
+      throw treeErrors["goals.goal_tree_proposal.relation_required"]("New relation lacks endpoints or type", { key: "goals.error.relation-required" });
     }
     if (action === "deactivate" && !relationId && (!fromGoalId || !toGoalId || !type)) {
-      throw treeErrors["goals.goal_tree_proposal.relation_required"]("停用关系需要 relation_id，或完整的起点、终点和类型");
+      throw treeErrors["goals.goal_tree_proposal.relation_required"]("Relation to deactivate is unspecified", { key: "goals.error.relation-to-remove-required" });
     }
     if (fromGoalId && toGoalId && fromGoalId === toGoalId) {
-      throw treeErrors["goals.goal_tree_proposal.relation_self_reference"]("Goal 不能关联到自身");
+      throw treeErrors["goals.goal_tree_proposal.relation_self_reference"]("A goal cannot link to itself", { key: "goals.error.relation.self-reference" });
     }
     return {
       action,

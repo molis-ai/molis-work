@@ -71,7 +71,7 @@ export function routedPluginCaller(caller: HostPluginCaller, projectId: string |
  * from then on, never run. A call no plugin made cannot start one.
  */
 export function reviewAuthority(caller: HostPluginCaller | undefined, kind: string, signal?: AbortSignal) {
-  if (!caller) throw hostErrors.plugin_caller_invalid("需要人审查的宿主操作只能由插件发起");
+  if (!caller) throw hostErrors.plugin_caller_invalid("Only plugins can request host operations for human review", { key: "common.error.forbidden" });
   const permission = PLUGIN_REVIEW_PERMISSION_PREFIX + kind;
   const declared = caller.declaration.manifest.reviews?.kinds.some(entry => entry.kind === kind) === true;
   // Unknown effects may still need a later settlement notification. Keeping that origin must not retain its old caller.
@@ -120,19 +120,19 @@ export function admitPluginCall(caller: ActionCallContext, _action: Pick<ActionM
 
 function issuedTo(caller: ActionCallContext): ReadonlySet<string> {
   const plugin = caller.host_plugin, entry = plugin ? issued.get(plugin) : undefined;
-  if (!plugin || !entry) throw hostErrors.plugin_caller_invalid("插件调用没有宿主发出的有效身份");
+  if (!plugin || !entry) throw hostErrors.plugin_caller_invalid("Plugin caller lacks a valid host identity", { key: "common.error.forbidden" });
   plugin.assertActive();
   if (plugin.actor_id !== caller.actor_id || plugin.project_id !== caller.project_id || plugin.install_id !== caller.plugin_install_id) {
-    throw hostErrors.plugin_caller_mismatch("插件调用的用户、项目或安装与宿主发出的身份不一致");
+    throw hostErrors.plugin_caller_mismatch("Plugin caller does not match the issued user, project or installation", { key: "common.error.forbidden" });
   }
   // The principal of a call that carries a plugin's issued caller is that plugin (113 W1-e, C-05): an issued caller riding on a call that
   // names another principal (the person, the assistant, another plugin) would let that call speak as the plugin, or the plugin as it.
   if (caller.principal?.kind !== "plugin" || caller.principal.plugin_uuid !== plugin.plugin_id) {
-    throw hostErrors.plugin_caller_mismatch("插件调用的主体与宿主发出的插件身份不一致");
+    throw hostErrors.plugin_caller_mismatch("Caller principal does not match the issued plugin identity", { key: "common.error.forbidden" });
   }
   // A plugin's issued caller speaks only for a plugin-audience call: carried by a person's, an Agent's or a workflow's call,
   // it would let that call answer as the plugin, or the plugin's identity ride on an audience it was never checked for.
-  if (caller.audience !== "plugin") throw hostErrors.plugin_caller_mismatch("宿主发出的插件身份只能用于插件调用");
+  if (caller.audience !== "plugin") throw hostErrors.plugin_caller_mismatch("Plugin identity used outside a plugin call", { key: "common.error.forbidden" });
   return entry.current ? new Set([...entry.held].filter(entry.current)) : entry.held;
 }
 
@@ -144,7 +144,7 @@ export function artifactReadCallers(caller: ActionCallContext | undefined, curre
 
 /** The original installation must still be issued, even if another activation with the same UUID is running. */
 export function assertIssuedArtifactReader(caller: HostPluginCaller, projectId: string): void {
-  if (!issued.has(caller) || caller.project_id !== null && caller.project_id !== projectId) throw hostErrors.plugin_caller_invalid("成果读取的原插件安装已失效");
+  if (!issued.has(caller) || caller.project_id !== null && caller.project_id !== projectId) throw hostErrors.plugin_caller_invalid("Artifact reader installation is no longer valid", { key: "common.error.forbidden" });
   caller.signal?.throwIfAborted();
   caller.assertActive();
 }

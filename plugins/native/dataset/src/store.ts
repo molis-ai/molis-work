@@ -82,7 +82,7 @@ export class DatasetStore {
 
   get(id: string): DatasetRecord {
     const row = this.rows("SELECT * FROM datasets WHERE id = ?", [id])[0];
-    if (!row) throw datasetErrors.not_found("找不到这张表");
+    if (!row) throw datasetErrors.not_found("Dataset not found", { key: "dataset.error.not-found" });
     return fromRow(row, this.partition);
   }
 
@@ -161,7 +161,7 @@ export class DatasetStore {
         // Compared with what this put would write (its own normalizing included), so a retry of the same move is found the same.
         const written = { ...record, title: carried.title, description: carried.description, columns_json: JSON.stringify(columns), rows_json: JSON.stringify(rows) };
         if (sameCarriedRecord(this.exportRecord(targetId).record, written)) return this.get(targetId);
-        throw datasetErrors.conflict("目标位置已经有这张表，而且内容或保存的版本不同；没有覆盖它");
+        throw datasetErrors.conflict("The destination dataset or its snapshots differ", { key: "dataset.error.move-conflict" });
       }
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [targetId]);
       this.write({ id: targetId, project_id: this.partition, title: carried.title, description: carried.description, status: columns.length > 0 ? "ready" : "draft",
@@ -180,7 +180,7 @@ export class DatasetStore {
     return this.atomically(() => {
       const row = this.db.get("SELECT version FROM datasets WHERE id = ?", [id]);
       if (!row) return false;
-      if (this.exportRecord(id).revision !== revision) throw datasetErrors.conflict("数据表刚被修改，请重新读取后再移动");
+      if (this.exportRecord(id).revision !== revision) throw datasetErrors.conflict("The source dataset changed during the move", { key: "dataset.error.changed-before-move" });
       this.db.run("DELETE FROM dataset_versions WHERE dataset_id = ?", [id]);
       this.db.run("DELETE FROM dataset_source_bindings WHERE dataset_id = ?", [id]);
       return this.db.run("DELETE FROM datasets WHERE id = ? AND version = ?", [id, row.version as number]).changes === 1;
@@ -192,7 +192,7 @@ export class DatasetStore {
     return this.once("receive:" + requestId, () => {
       const table = sourceKey && csv.trimStart().startsWith("{") ? parseFormTable(csv) : null;
       const parsed = table ?? parseCsv(csv);
-      if (parsed.columns.length === 0) throw datasetErrors.invalid("收到的内容不是带表头的 CSV");
+      if (parsed.columns.length === 0) throw datasetErrors.invalid("The incoming CSV has no header", { key: "dataset.error.csv-header-required" });
       if (!sourceKey) {
         const created = this.create({ title });
         return this.update(created.id, { ...parsed });
@@ -236,7 +236,7 @@ export class DatasetStore {
     return this.atomically(() => {
       const prior = this.db.get("SELECT dataset_id, version_uuid FROM dataset_receipts WHERE request_id = ?", [requestId]);
       if (prior) {
-        if (prior.version_uuid !== versionUuid) throw datasetErrors.conflict("这次另存请求已经用于其他版本");
+        if (prior.version_uuid !== versionUuid) throw datasetErrors.conflict("The copy request was already used for a different version", { key: "common.error.conflict" });
         return this.get(String(prior.dataset_id));
       }
       const made = make();
@@ -268,12 +268,12 @@ export class DatasetStore {
 
   importCsv(id: string, csv: string): DatasetRecord {
     const parsed = parseCsv(csv);
-    if (parsed.columns.length === 0) throw datasetErrors.invalid("CSV 至少要有表头");
+    if (parsed.columns.length === 0) throw datasetErrors.invalid("The CSV import has no header", { key: "dataset.error.csv-header-required" });
     const current = this.get(id);
     const columns = normalizeColumns(parsed.columns);
     const rows = normalizeRows(parsed.rows, columns);
     // Measured as the page will save it, against the save route's own bound: a table that could not be saved is not imported.
-    if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("导入后的数据表超过保存上限");
+    if (datasetSaveBodyBytes({ ...current, columns, rows }) > DATASET_TABLE_BODY_BYTES) throw datasetErrors.too_large("The imported dataset would exceed the save limit", { key: "dataset.error.too-large" });
     return this.update(id, { columns, rows });
   }
 
@@ -295,7 +295,7 @@ export class DatasetStore {
   }
 
   versionPage(id: string, page: PageRequest): Page<DatasetVersionRecord> {
-    if (!this.db.get("SELECT id FROM datasets WHERE id = ?", [id])) throw datasetErrors.not_found("找不到这张表");
+    if (!this.db.get("SELECT id FROM datasets WHERE id = ?", [id])) throw datasetErrors.not_found("Dataset not found", { key: "dataset.error.not-found" });
     const after = page.cursor == null ? null : cursorParts(page.cursor, 2);
     const size = pageSize(page);
     const rows = this.db.all(`SELECT id, dataset_id, note, snapshot_json, created_at FROM dataset_versions WHERE dataset_id = ?
@@ -313,7 +313,7 @@ export class DatasetStore {
   rollback(id: string, versionId: string): DatasetRecord {
     const row = this.db.get("SELECT snapshot_json FROM dataset_versions WHERE dataset_id = ? AND id = ?", [id, versionId]);
     const target = row && JSON.parse(String(row.snapshot_json)) as DatasetRecord | undefined;
-    if (!target) throw datasetErrors.not_found("找不到这个版本");
+    if (!target) throw datasetErrors.not_found("Dataset snapshot not found", { key: "dataset.error.version-not-found" });
     return this.update(id, {
       title: target.title,
       description: target.description,
@@ -337,7 +337,7 @@ export class DatasetStore {
     const result = this.db.run("UPDATE datasets SET title = ?, description = ?, status = ?, columns_json = ?, rows_json = ?, updated_at = ?, version = ? WHERE id = ? AND version = ?",
       [record.title, record.description, record.status, JSON.stringify(record.columns), JSON.stringify(record.rows),
         record.updated_at, record.version, record.id, record.version - 1]);
-    if (result.changes !== 1) throw datasetErrors.conflict("数据表已改变，请重新读取后保存");
+    if (result.changes !== 1) throw datasetErrors.conflict("The dataset changed before the update", { key: "dataset.error.changed-before-save" });
   }
 }
 
@@ -345,12 +345,12 @@ export class DatasetStore {
 /** Typed Form conversion preserves the question as asked, including two distinct questions with identical labels. */
 function parseFormTable(body: string) {
   let table: { format?: unknown; keys?: unknown; header?: unknown; rows?: unknown };
-  try { table = JSON.parse(body); } catch { throw datasetErrors.invalid("答卷表格格式有误"); }
+  try { table = JSON.parse(body); } catch { throw datasetErrors.invalid("Could not parse the form response table", { key: "common.error.invalid" }); }
   const { format, keys, header, rows } = table;
   const strings = (value: unknown): value is string[] => Array.isArray(value) && value.every(cell => typeof cell === "string");
   if (format !== "form-results" || !strings(keys) || keys[0] !== "request_id" || new Set(keys).size !== keys.length
     || !strings(header) || keys.length !== header.length || !Array.isArray(rows)
-    || !rows.every(row => strings(row) && row.length === keys.length)) throw datasetErrors.invalid("答卷表格格式有误");
+    || !rows.every(row => strings(row) && row.length === keys.length)) throw datasetErrors.invalid("Invalid form response table structure", { key: "common.error.invalid" });
   return rowsFromTable(header, rows, keys.map(key => "form-" + createHash("sha256").update(key).digest("hex")));
 }
 
@@ -399,7 +399,7 @@ export function parseCsv(text: string): { columns: DatasetColumn[]; rows: Datase
   // Spreadsheet exports (ours included) start with a byte-order mark; it is not part of the first column's name.
   const lines = csvRecords(text.replace(/^\ufeff/u, ""));
   if (lines.length === 0) return { columns: [], rows: [] };
-  if (lines.some(row => row.length > lines[0]!.length)) throw datasetErrors.invalid("CSV 数据列数超过表头");
+  if (lines.some(row => row.length > lines[0]!.length)) throw datasetErrors.invalid("A CSV row has more fields than the header", { key: "dataset.error.csv-extra-columns" });
   return rowsFromTable(lines[0]!, lines.slice(1));
 }
 
@@ -451,7 +451,7 @@ export function fixedDatasetContent({ title, description, columns, rows }: Datas
 
 /** A version unreadable as a whole table cannot be previewed or saved as an empty or partial table. */
 export function readFixedDataset(value: unknown): FixedDataset {
-  const invalid = () => datasetErrors.invalid("这一版数据表的内容不完整");
+  const invalid = () => datasetErrors.invalid("Invalid fixed dataset content", { key: "common.error.invalid" });
   if (!isRecord(value) || typeof value.title !== "string" || typeof value.description !== "string"
     || !Array.isArray(value.columns) || !Array.isArray(value.rows)) throw invalid();
   const width = value.columns.length;
@@ -493,11 +493,11 @@ function csvRecords(text: string): string[][] {
     else if (char === "\n" || char === "\r") { if (char === "\r" && text[i + 1] === "\n") i++; endRow(); }
     else if (char === '"' && cell === "" && !closed) { quoted = true; started = true; }
     else {
-      if (closed || char === '"') throw datasetErrors.invalid("CSV 引号格式无效");
+      if (closed || char === '"') throw datasetErrors.invalid("Invalid quoting in a CSV field", { key: "dataset.error.csv-invalid-quote" });
       cell += char; started = true;
     }
   }
-  if (quoted) throw datasetErrors.invalid("CSV 引号未闭合");
+  if (quoted) throw datasetErrors.invalid("Unterminated quoted CSV field", { key: "dataset.error.csv-unclosed-quote" });
   endRow();
   return records;
 }
@@ -522,7 +522,7 @@ const stamp = (key: "added_at_version" | "changed_at_version", value: unknown) =
 const stamps = (item: DatasetColumnInput | DatasetRowInput) => ({ ...stamp("added_at_version", item.added_at_version), ...stamp("changed_at_version", item.changed_at_version) });
 
 function normalizeColumns(value: readonly DatasetColumnInput[]): DatasetColumn[] {
-  if (!Array.isArray(value)) throw datasetErrors.invalid("列须是列表");
+  if (!Array.isArray(value)) throw datasetErrors.invalid("Dataset columns must be an array", { key: "common.error.invalid" });
   return value.map((column: DatasetColumnInput, index) => ({
     id: column.id || crypto.randomUUID(),
     name: normalizeColumnName(column.name, index),
@@ -563,7 +563,7 @@ function mergeRows(current: readonly DatasetRow[], input: readonly DatasetRowInp
   edited: ReadonlySet<string> | undefined, editedCells: readonly DatasetEditedCell[] | undefined, version: number): DatasetRow[] {
   let rows: readonly DatasetRow[] = current;
   if (input !== undefined) {
-    if (!Array.isArray(input)) throw datasetErrors.invalid("行须是列表");
+    if (!Array.isArray(input)) throw datasetErrors.invalid("Dataset rows must be an array", { key: "common.error.invalid" });
     const body = input.map((row: DatasetRowInput) => ({ id: row.id || crypto.randomUUID(), cells: Object.fromEntries(Object.entries(row.cells ?? {}).map(([key, value]) => [key, String(value ?? "")])), ...stamps(row) }));
     const fresh = body.filter((_, index) => !input[index]?.id).map(row => row.id);
     const cellsOf = new Map<string, string[]>();
@@ -589,7 +589,7 @@ function normalizeColumnName(value: string | undefined, index: number): string {
 }
 
 function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly DatasetColumn[]): DatasetRow[] {
-  if (!Array.isArray(rows)) throw datasetErrors.invalid("行须是列表");
+  if (!Array.isArray(rows)) throw datasetErrors.invalid("Dataset rows must be an array", { key: "common.error.invalid" });
   return rows.map((row: DatasetRowInput) => ({
     id: row.id || crypto.randomUUID(),
     cells: Object.fromEntries(columns.map((column) => [column.id, String(row.cells?.[column.id] ?? "")])),
@@ -601,7 +601,7 @@ function normalizeRows(rows: readonly DatasetRowInput[], columns: readonly Datas
 function carriedDataset(record: PlacementRecord): { title: string; description: string; columns: DatasetColumnInput[]; rows: DatasetRowInput[]; created_at: string;
   updated_at: string; version: number; versions: Array<{ id: string; note: string; snapshot: DatasetRecord; created_at: string }> } {
   const { title, description, columns_json, rows_json, created_at, updated_at, version, versions } = record;
-  const invalid = () => datasetErrors.invalid("带来的数据表内容不完整");
+  const invalid = () => datasetErrors.invalid("Invalid dataset placement record", { key: "common.error.invalid" });
   if (typeof title !== "string" || typeof description !== "string" || typeof columns_json !== "string" || typeof rows_json !== "string"
     || typeof created_at !== "string" || typeof updated_at !== "string" || !Number.isSafeInteger(version) || (version as number) < 1
     || !Array.isArray(versions) || versions.some(row => typeof row !== "string")) throw invalid();

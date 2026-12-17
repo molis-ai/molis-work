@@ -16,12 +16,13 @@ import { extractFencedMaterials } from "./fixtures/fenced-materials.js";
 import { organizedCard } from "./fixtures/knowledge-organize.js";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { installProducers } from "./fixtures/installed-producers.js";
-import { LINGGUANG_CLIENT_FACTORY_SCRIPT } from "@molis-ai/molis-work-plugin-lingguang";
 import { openLingguangStore, openPagesStore, openWorkflowsStore } from "./fixtures/plugin-home-stores.js";
 import { buildInboxUiEntries } from "@molis-ai/molis-work-plugin-inbox";
-import { WORKFLOWS_CLIENT_FACTORY_SCRIPT, WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
+import { readFileSync } from "node:fs";
+import { WORKFLOWS_PLUGIN_ID, WORKFLOWS_ACTIONS, applyFunctionRule, directHandoffLink, insertStation, linkReadiness, manualLink, moveStation, newStation, parseChain, removeStation, setLink, workflowsActions, workflowsManifest, type Workflow, type WorkflowChain, type WorkflowInstance, type WorkflowLink } from "@molis-ai/molis-work-plugin-workflows";
 import { createLocalFeedApplication, createLocalFeedSourceService } from "./fixtures/feed-library.js";
 import { assertPageWords, pageText, withPageText } from "./fixtures/page-text.js";
+import { noWorkflowModel } from "./fixtures/workflows-actions.js";
 
 const fn = (body: string, title = ""): WorkflowLink => ({ kind: "function", title_template: title, body_template: body, instructions: "" });
 const ai = (instructions: string): WorkflowLink => ({ kind: "ai", title_template: "", body_template: "", instructions });
@@ -57,24 +58,22 @@ test("链的编辑：加站、拿掉、调顺序时，每段衔接跟着它连�
   const action = { ref: { provider_id: "test-provider", capability_id: "example.save" }, mapping };
   const saved = parseChain({ stations: [{ plugin: "feed" }, { plugin: "action", action }] }).stations[1]!.action!;
   assert.deepEqual({ ...saved.mapping }, mapping);
-  assert.throws(() => parseChain({ stations: [{ plugin: "action", action: { ...action, mapping: { ...mapping, last: { from: "unknown" } } } }] }), { code: "workflows.invalid" });
-  assert.throws(() => parseChain({ stations: [{ plugin: "../feed" }] }), /站点插件无效/);
+  assert.throws(() => parseChain({ stations: [{ plugin: "action", action: { ...action, mapping: { ...mapping, last: { from: "unknown" } } } }] }),
+    { code: "workflows.invalid", text_key: "workflows.error.field-source", text_args: { field: "last" } });
+  assert.throws(() => parseChain({ stations: [{ plugin: "../feed" }] }), { code: "workflows.invalid", text_key: "common.error.invalid" });
   assert.deepEqual(kinds(parseChain({ stations: [{ plugin: "feed" }, { plugin: "inbox" }], links: [{ kind: "bogus" }] })), ["manual"]);
 });
 
 test("没配好的衔接不算接上：Function 要有规则，AI 要有要求且有模型", () => {
-  // The Host's answer about the text model; when there is none, its reason is what the link says (D4-c).
+  // A preview shows the reason for this link, including a model service refusal (D4-c).
   const model = { available: true } as const;
-  const none = { available: false, code: "actions.connection_required", reason: "还没有可用的文字模型" } as const;
-  const unreadable = { available: false, code: "catalog.unknown_database", reason: "文字模型的设置读不了，请检查模型设置" } as const;
+  const none = noWorkflowModel;
+  const unreadable = { available: false, code: "catalog.unknown_database", reason: "Cannot read settings", text_key: "common.error.unavailable" } as const;
   assert.deepEqual(linkReadiness(manualLink(), none), { ready: true, reason: "" });
   assert.deepEqual(linkReadiness(directHandoffLink(), none), { ready: true, reason: "" }, "PF-A13: direct pass-through handoff is immediately ready without model or judgment rule");
   assert.deepEqual(applyFunctionRule(directHandoffLink(), { title: "标题", body: "原文正文", url: null, source: null }), { title: "标题", body: "原文正文", url: null, source: null }, "PF-A13: direct pass-through keeps title and body unchanged");
   assert.equal(linkReadiness(fn(" "), model).ready, false);
   assert.equal(linkReadiness(fn("{body}"), none).ready, true);
-  assert.equal(linkReadiness(ai(""), model).reason, "还没写 AI 要整理成什么");
-  assert.equal(linkReadiness(ai("整理"), none).reason, "还没有可用的文字模型");
-  assert.deepEqual(linkReadiness(ai("整理"), unreadable), { ready: false, reason: "文字模型的设置读不了，请检查模型设置" }, "unreadable settings are not called no model");
   assert.equal(linkReadiness(ai("整理"), model).ready, true);
   const savedLink = (preset: string, instructions: string) => parseChain({
     stations: [{ plugin: "inbox" }, { plugin: "pages" }],
@@ -82,7 +81,13 @@ test("没配好的衔接不算接上：Function 要有规则，AI 要有要求�
   }).links[0]!;
   const example = savedLink("one-page-brief", "");
   assert.equal(linkReadiness(example, model).ready, true);
-  assert.equal(linkReadiness(example, none).reason, none.reason);
+  for (const locale of ["zh", "en", "ja"] as const) withPageText(locale, ["workflows"], () => {
+    const words = pageText(locale, "workflows");
+    assert.deepEqual(linkReadiness(ai(""), model), { ready: false, reason: words("workflows.ready.no-instructions") });
+    assert.deepEqual(linkReadiness(ai("整理"), none), { ready: false, reason: words(none.text_key) });
+    assert.deepEqual(linkReadiness(example, none), { ready: false, reason: words(none.text_key) });
+    assert.deepEqual(linkReadiness(ai("整理"), unreadable), { ready: false, reason: words(unreadable.text_key) }, "unreadable settings are not called no model");
+  });
   assert.equal(linkReadiness(savedLink("unknown", ""), model).ready, false);
   assert.deepEqual(savedLink("one-page-brief", "  合同原文  "), ai("  合同原文  "));
 });
@@ -105,7 +110,7 @@ test("Function 按规则填占位", () => {
   assert.equal(filled.body, `前言\n\n${body}\n\n后记`);
 });
 
-test("工作流程是分区插件（第 107 批起），排在左边栏，客户端脚本能解析，英文词条齐", () => {
+test("工作流程是分区插件（第 107 批起），排在左边栏，英文词条齐", () => {
   parsePluginManifest(workflowsManifest);
   assert.deepEqual(inspectActionCrossReferences(WORKFLOWS_ACTIONS), [], "every declared result object is in the output");
   // A write to a run names the run's workflow, the one kind of object Workflows' pages and search know, so pages can skip what did not change.
@@ -119,17 +124,13 @@ test("工作流程是分区插件（第 107 批起），排在左边栏，客户
   const entry = withPageText("zh", ["workflows"], () => railEntries([builtinPluginUuid("workflows")]).find((item) => item.surface === WORKFLOWS_PLUGIN_ID));
   assert.equal(entry?.label, "工作流程");
   assert.equal(entry?.glyph, "workflow");
-  assert.doesNotThrow(() => new Function("return " + WORKFLOWS_CLIENT_FACTORY_SCRIPT));
-  assert.doesNotMatch(WORKFLOWS_CLIENT_FACTORY_SCRIPT, /window\.confirm/);
+  const module = readFileSync("plugins/native/workflows/dist/client.mjs", "utf8");
+  assert.doesNotMatch(module, /window\.confirm/);
   const used = new Set<string>();
   // The bundle carries its copy as double-quoted stable keys, and every one of them is defined.
-  for (const match of WORKFLOWS_CLIENT_FACTORY_SCRIPT.matchAll(/"(workflows\.[a-z.-]+)"/g)) used.add(match[1]!);
+  for (const match of module.matchAll(/"(workflows\.[a-z.-]+)"/g)) used.add(match[1]!);
   assert.ok(used.size > 80, `found only ${used.size} keys; the pattern no longer matches the client`);
   assertPageWords("workflows", used);
-  // Every station a run can reach opens the item handed to it, not just its list.
-  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /molis-work:select-item/);
-  assert.match(LINGGUANG_CLIENT_FACTORY_SCRIPT, /onOpenRecord/);
-  assert.doesNotThrow(() => new Function("return " + LINGGUANG_CLIENT_FACTORY_SCRIPT));
 });
 
 /**
@@ -207,6 +208,7 @@ test("AI 交接沿用输入标题，结构不合或夹带说明的回答按原�
     reply = "  \r\n  ";
     const blank = await call("POST", (await start()) + "/continue");
     assert.equal(blank.body.code, "workflows.invalid", "a blank answer hands nothing over");
+    assert.equal(blank.body.text_key, "workflows.error.handoff-empty");
   }, () => reply);
 });
 
@@ -285,7 +287,8 @@ test("一次实例按每段衔接走完 Feed → Inbox → Pages → 灵光，�
     // A Function link without a rule is not connected, and says so instead of handing over.
     const blocked = await continueFrom(afterAi, {});
     assert.equal(blocked.status, 400);
-    assert.match(String(blocked.body.error), /这一段还没接上：还没写交接规则/);
+    assert.deepEqual([blocked.body.code, blocked.body.text_key], ["workflows.not_ready", "workflows.ready.no-template"]);
+    assert.equal(blocked.body.error, pageText("zh", "workflows")("workflows.ready.no-template"));
 
     // Configuring the link lets the waiting run go on; handoffs it already crossed keep their record.
     const path = `/workflows/${workflow.workflow_id}`;
@@ -388,14 +391,15 @@ test("成果库里的一版可以作为一次运行的起点，带着 owner 预�
     } finally { releasePages(); }
     const stations = (await call("GET", "/workflows")).body.stations as Array<{ plugin: string; supported: boolean; receives?: boolean }>;
     assert.deepEqual(stations.find(station => station.plugin === "artifacts"), { plugin: "artifacts", label: "成果", icon: "package", supported: true,
-      provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "workbench.provider.artifacts" } },
+      provider: { kind: "system", provider_id: "system.artifacts", title_text: { owner: "workbench", key: "common.provider.artifacts" } },
       can_start_blank: false, receives: false });
     assert.equal(stations.find(station => station.plugin === "pages")?.receives, true);
 
     // Nothing is handed to the 成果库: it can only start a run.
     const second = await call("POST", "/workflows", { title: "x", chain: { stations: [{ plugin: "pages" }, { plugin: "artifacts" }], links: [manualLink()] } });
     assert.equal(second.status, 400);
-    assert.match(String(second.body.error), /「成果」只能作为第一站/);
+    assert.deepEqual([second.body.code, second.body.text_key, second.body.text_args], ["workflows.invalid", "workflows.error.source-first", { station: "成果" }]);
+    assert.equal(second.body.error, pageText("zh", "workflows")("workflows.error.source-first", { station: "成果" }));
 
     const created = await call("POST", "/workflows", { title: "从成果开始", chain: { stations: [{ plugin: "artifacts" }, { plugin: "lingguang" }], links: [manualLink()] } });
     assert.equal(created.status, 200, JSON.stringify(created.body));

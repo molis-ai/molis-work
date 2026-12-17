@@ -117,7 +117,7 @@ test("RAC-2501 RAC-2502 RAC-2503 the page and its redraw take Schedule's stage f
   // RAC-2503: a project that does not show Schedule is refused before anything is drawn or read.
   const refused = await fetch(`${base(bare.project_id)}/api/stage/${builtinPluginUuid("schedule")}`);
   assert.equal(refused.status, 403);
-  assert.equal((await refused.json() as { code: string }).code, "actions.plugin_disabled");
+  assert.partialDeepStrictEqual(await refused.json(), { code: "actions.plugin_disabled", text_key: "common.error.plugin-disabled" });
   // A plugin whose stage declares no read, or a path below a plugin, is not this route's: the page has no such redraw.
   for (const path of [`/api/stage/${builtinPluginUuid("pages")}`, `/api/stage/${builtinPluginUuid("schedule")}/tasks`, "/api/stage/no-such-plugin"]) {
     const response = await fetch(base(scheduled.project_id) + path);
@@ -287,16 +287,16 @@ test("RAC-2508 finite automatic surfaces share one model, skip already drawn pai
   const calls: string[] = [], data = { owner: "same result" }, model = { data };
   const contribution = { descriptor: { contribution_id: "surface-owner", kind: "embedded" as const, label: "Surface owner", slots: [], surfaces: [
     ...["workbench", "source-workbench", "persisted-detail", "frame-block", "workbench-fragment"].map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })),
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" }, { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
+    { surface_id: "overlay", target_slot_id: "workbench.overlay", format: "declarative-html" },
   ] }, render(request: { surface: string; model: unknown }) { assert.equal((request.model as typeof model).data, data); calls.push(request.surface); return `<div data-surface="${request.surface}"></div>`; } };
   const selected = { ...manifest, ui: { ...manifest.ui, views: [{ view_id: "stage", title: "Stage", slot: "stage" as const, stage_surfaces: ["workbench", "source-workbench"] }] } };
   const result = renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected });
-  assert.deepEqual(calls, ["workbench", "source-workbench", "directory", "overlay"]);
+  assert.deepEqual(calls, ["workbench", "source-workbench", "overlay"]);
   assert.deepEqual(result.surfaces.map(row => row.surface), calls);
-  assert.match(result.panels, /data-surface="directory"/); assert.match(result.overlays, /data-surface="overlay"/);
+  assert.match(result.overlays, /data-surface="overlay"/);
   calls.length = 0;
   renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: selected, rendered: [{ contribution_id: "surface-owner", surface: "workbench" }] });
-  assert.deepEqual(calls, ["source-workbench", "directory", "overlay"]);
+  assert.deepEqual(calls, ["source-workbench", "overlay"]);
   calls.length = 0;
   assert.throws(() => renderStagePage(contribution, model, "surface-owner", false, undefined, { manifest: { ...selected, ui: { ...selected.ui,
     views: [{ ...selected.ui.views[0]!, stage_surfaces: ["workbench", "overlay"] }] } } }), /Stage main surface/);

@@ -1,7 +1,7 @@
 import { listArg, escapeHtml, icon, renderBadge, renderSwitch } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPermitNote, renderPermitRow, type MwPermitNote } from "@molis-ai/molis-work-design-system/session-sources";
 import type { ExternalSessionDirectoryScope, ExternalSessionProjectAiRead, ExternalSessionScopeSource } from "@molis-ai/molis-work-contracts/services/sessions";
-import { copyPlainText, currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
+import { currentProjectId, sessionsApi, type SessionScopeWithMeta, type SessionToolMeta } from "./api.js";
 import { nextRovingTab } from "./poll.js";
 
 const uiText = globalThis.t;
@@ -25,7 +25,7 @@ function renderConnectedRow(meta: SessionToolMeta, src: ExternalSessionScopeSour
       ? src?.connect_service_id
         ? `<a class="mw-btn mw-btn--secondary mw-btn--sm" href="/settings/connectors?connector=${encodeURIComponent(src.connect_service_id)}" data-scope-go-connect>${uiText("workbench.sessions.go-connect-settings")}</a>`
         : `<span class="mw-badge">${uiText("workbench.sessions.no-connection")}</span>`
-      : `<select class="mw-input" data-scope-conn="${id}" aria-label="${escapeHtml(meta.display_name)}">${conns.map((c) =>
+      : `<select class="mw-select" data-scope-conn="${id}" aria-label="${escapeHtml(meta.display_name)}">${conns.map((c) =>
         `<option value="${escapeHtml(c.connection_id)}"${c.connection_id === chosenConn ? " selected" : ""}>${escapeHtml(c.account_label ? `${c.display_name} (${c.account_label})` : c.display_name)}</option>`).join("")}</select>`
     : "";
   return `<div class="sessions-tool-row" data-scope-tool="${id}"><label class="sessions-tool-main"><input class="mw-check" type="checkbox" data-scope-allow="${id}"${checked ? " checked" : ""}${noConn ? " disabled" : ""}><span class="sessions-tool-copy"><strong>${escapeHtml(meta.display_name)}</strong><small>${escapeHtml(meta.vendor)} · ${uiText(isCloud ? "workbench.sessions.surface-cloud" : "workbench.sessions.surface-local")}</small></span></label><div class="sessions-tool-side">${side}</div></div>`;
@@ -166,7 +166,7 @@ async function runSaveToolsScope(dlg: HTMLDialogElement, st: ScopeInternalState,
       repaint();
       if (notice) notice.textContent = uiText.text("workbench.sessions.scope-conflict-reloaded");
     } else if (notice) {
-      notice.textContent = (err as Error)?.message || uiText.text("workbench.sessions.scope-save-failed");
+      molisWorkRequest.show(notice, err, uiText.text("workbench.sessions.scope-save-failed"));
     }
   }
 }
@@ -180,7 +180,7 @@ function bindScopeDialogEvents(dlg: HTMLDialogElement, st: ScopeInternalState, s
     if (tabBtn?.dataset.sessionsScopeTab) { st.activeTab = tabBtn.dataset.sessionsScopeTab as ScopeTabId; syncTabs(); return; }
     if (target.closest("[data-sessions-scope-save]")) { void runSaveToolsScope(dlg, st, paint); return; }
     const copyBtn = target.closest<HTMLElement>("[data-scope-copy]");
-    if (copyBtn?.dataset.scopeCopy) { void copyPlainText(copyBtn.dataset.scopeCopy); return; }
+    if (copyBtn?.dataset.scopeCopy) { void window.molisCopy!(copyBtn, copyBtn.dataset.scopeCopy, { done: uiText.text("workbench.sessions.copied-command") }); return; }
     const retry = target.closest<HTMLElement>("[data-permit-retry]");
     if (retry?.dataset.permitRetry) void runPermitToggle(dlg, st, retry.dataset.permitRetry, retry.dataset.permitWant === "true");
   });

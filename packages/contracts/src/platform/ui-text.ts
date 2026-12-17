@@ -4,7 +4,7 @@ import type { JsonSchema } from "./json.js";
 // subpath. `plugin-manifest.ts` and the other contracts that only name the shape import these types from this file.
 
 export const TEXT_NUMBER_STYLES = ["decimal", "percent", "compact"] as const;
-export const TEXT_DATE_STYLES = ["date", "time", "datetime", "time-with-seconds", "datetime-with-seconds", "relative", "weekday", "weekday-narrow", "month-day", "weekday-month-day", "year-month"] as const;
+export const TEXT_DATE_STYLES = ["date", "time", "datetime", "datetime-numeric", "time-with-seconds", "datetime-with-seconds", "relative", "weekday", "weekday-narrow", "month-day", "month-day-time", "weekday-month-day", "year-month"] as const;
 
 export type TextNumberStyle = (typeof TEXT_NUMBER_STYLES)[number];
 export type TextDateStyle = (typeof TEXT_DATE_STYLES)[number];
@@ -88,6 +88,24 @@ export type TextArgValue =
   | ({ readonly kind: "date"; readonly at: string; readonly style: TextDateStyle } & TextDateOptions)
   | { readonly kind: "list"; readonly items: readonly string[] };
 export type TextArgs = Readonly<Record<string, TextArgValue>>;
+
+/** The arguments a failure or reference carried across a boundary, keeping each value `TextArgs` allows; a malformed one is dropped, so its placeholder stays unfilled. */
+export function readTextArgs(raw: unknown): TextArgs | undefined {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return undefined;
+  const kept = Object.entries(raw).filter(([, value]) => isTextArgValue(value));
+  return kept.length ? Object.fromEntries(kept) as TextArgs : undefined;
+}
+
+function isTextArgValue(value: unknown): value is TextArgValue {
+  if (typeof value === "string") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const arg = value as Record<string, unknown>;
+  if (arg.kind === "list") return Array.isArray(arg.items) && arg.items.every(item => typeof item === "string");
+  if (arg.kind === "number") return typeof arg.number === "number" && Number.isFinite(arg.number) && (arg.style === undefined || (TEXT_NUMBER_STYLES as readonly unknown[]).includes(arg.style));
+  if (arg.kind === "date") return typeof arg.at === "string" && (TEXT_DATE_STYLES as readonly unknown[]).includes(arg.style);
+  return false;
+}
 
 export interface UiTextTool {
   /** The result can go straight into HTML text and attributes. */

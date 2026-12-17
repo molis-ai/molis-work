@@ -18,7 +18,8 @@ import { withConnectorConnections, bindPersonalSpaceAuthority, discoverRuntimeSy
 
 const [mode, scratch, saved] = process.argv.slice(2);
 const home = join(scratch, mode);
-const restart = saved && JSON.parse(saved);
+const browser = saved === "--page";
+const restart = !browser && saved && JSON.parse(saved);
 const id = "5e20f0a3-18e4-472d-bdea-d804c0e6c437";
 const space = ensureStorageSpace(home, personalStorageSpace("https://auth.example.test", "work", "probe"));
 const release = bindPersonalSpaceAuthority(home, space.spaceId, () => {});
@@ -43,24 +44,29 @@ async function page(prefix, surface, record) {
   assert.equal(shell.status, 200);
   const section = html => html.split('data-work-surface="' + surface + '"')[1]?.split("</section>")[0];
   const label = section(html)?.match(/data-work-surface-label="([^"]+)"/)?.[1];
-  assert.ok(html.includes(`data-side-tab="plugin:${id}/aside"`));
+  assert.ok(html.includes(`data-side-tool="plugin:${id}/aside"`));
   const side = prefix + "/side/" + id + "/aside";
   const aside = await request(side);
   assert.ok(aside.body.includes(`data-work-surface="${id}"`));
   const source = section(html)?.match(/data-plugin-page-source="([^"]+)"/)?.[1]?.replaceAll("&amp;", "&");
   const frame = source && await fetch(origin + source);
   const body = section(frame ? await frame.text() : html);
-  const document = JSON.parse(body.match(/data-plugin-document>(.*?)<\/script>/s)[1]);
+  const initial = JSON.parse(body.match(/data-plugin-initial>(.*?)<\/script>/s)[1]);
   const bundle = body.match(/data-plugin-client="([^"]+)"/)[1];
-  const style = document.match(/href="([^"]+\.css)"/)?.[1];
+  const style = "/assets/molis-work-plugin-base.css";
+  for (const sheet of initial.styles) {
+    assert.equal(sheet, id);
+    assert.equal((await request("/assets/molis-work-plugins/" + sheet + ".css")).status, 200);
+  }
   const script = "/assets/molis-work-plugins/" + bundle + ".js";
-  const bundleResponse = await request(script);
   const session = html.match(/name="molis-work-page-session" content="([^"]+)"/)?.[1];
   const cookie = shell.headers.getSetCookie().find(row => row.startsWith("molis-work-web-"))?.split(";")[0];
   const projection = source && await fetch(origin + source, { headers: { accept: "application/json", cookie, "x-molis-work-page-session": session } });
-  const client = projection && (await projection.json()).page?.client;
-  const module = client && await fetch(origin + client, { headers: { origin: "null", "sec-fetch-dest": "script" } });
-  const marker = "Probe notebook";
+  const client = projection ? (await projection.json()).page.client : script;
+  const module = await fetch(origin + client, { headers: { origin: "null", "sec-fetch-dest": "script" } });
+  assert.equal(module.headers.get("access-control-allow-origin"), "null");
+  assert.match(module.headers.get("content-type"), /javascript/);
+  await module.arrayBuffer();
   const address = path => {
     const url = new URL(path, origin);
     if (url.searchParams.has("installation")) {
@@ -77,10 +83,9 @@ async function page(prefix, surface, record) {
   return {
     stage: address(stage), side: [address(side), aside.status], label,
     frame: source ? [address(source), frame.status, projection.status] : null,
-    style: style ? [style, (await request(style)).status] : null,
-    script: [script, bundleResponse.status],
-    client: client ? [address(client), module.status] : null,
-    marker: { document: document.includes(marker), script: bundleResponse.body.includes(marker), module: module ? (await module.text()).includes(marker) : false },
+    style: [style, (await request(style)).status],
+    client: [address(client), module.status],
+    query: initial.query,
   };
 }
 
@@ -177,6 +182,11 @@ async function walk() {
   if (!restart) {
     out.before = await visible();
     await install("initial.json");
+    if (browser) {
+      const { exercisePage } = await import("./probe-page.mjs");
+      const create = async title => assert.equal((await request(notes, "POST", { title })).status, 200);
+      return exercisePage(home, origin + prefix, id, create, () => membership("DELETE"));
+    }
     out.enabled = (await request(notes)).status;
     out.installation = await installation();
     const views = await actions();

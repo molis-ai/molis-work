@@ -80,7 +80,7 @@ test("WORK-02/UAS-25/26: anonymous defaults, trusted bootstrap, safe view and re
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.equal(h.calls.length, 0); assert.equal(h.store.record, null);
   const view = await h.login(); assert.equal(view.state, "AUTHENTICATED");
   assert.ok(!JSON.stringify(view).includes(h.tokens.accessToken)); assert.ok(!JSON.stringify(view).includes(h.tokens.refreshToken));
-  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
+  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict", text_key: "workbench.account.error.sign-out-first" });
   const persisted = structuredClone(h.store.record); await h.manager.close(); assert.deepEqual(h.store.record, persisted);
   const resumed = h.create(); assert.equal((await resumed.readSession(control())).state, "AUTHENTICATED");
   assert.equal(refreshes(h.calls).length, 0); assert.equal(logouts(h.calls).length, 0);
@@ -91,7 +91,7 @@ test("WORK-02/UAS-25/26: anonymous defaults, trusted bootstrap, safe view and re
 test("WORK-02/UAS-11/26: attempts are exclusive, single-use and tied to the original bootstrap identity", async () => {
   const h = harness(), first = h.manager.beginLogin(control()), second = h.manager.beginLogin(control());
   assert.equal(first.signal.aborted, true);
-  await assert.rejects(h.manager.completeLogin(first, h.tokens, control()), { code: "account.invalid_request" });
+  await assert.rejects(h.manager.completeLogin(first, h.tokens, control()), { code: "account.invalid_request", text_key: "workbench.account.error.login-ended" });
   const forged = { ...second, assertCurrent() { assert.fail("foreign attempt must never run"); } };
   await assert.rejects(h.manager.completeLogin(forged, h.tokens, control()), { code: "account.invalid_request" });
   await assert.rejects(h.manager.completeLogin(second, { ...h.tokens, session: { ...h.tokens.session, clientId: "another-client" } }, control()), { code: "account.upstream_invalid" });
@@ -189,8 +189,9 @@ test("WORK-02/UAS-10/26: logout clears durable credentials before contacting Aut
   } return undefined; });
   const first = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()); await entered.promise;
   const second = h.manager.logout("CURRENT_LOGIN", idempotencyKey, control());
-  assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" }); assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
-  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict", details: { reason: "busy" } }); release.resolve();
+  assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" });
+  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict", text_key: "workbench.account.error.signing-out" });
+  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), { code: "account.conflict", text_key: "workbench.account.error.signing-out", details: { reason: "busy" } }); release.resolve();
   assert.deepEqual(await first, { localCleared: true, remoteRevocation: "CONFIRMED" }); assert.deepEqual(await second, await first);
   assert.equal(logouts(h.calls).length, 1); assert.ok(!JSON.stringify(h.store.record).includes(idempotencyKey));
   await h.manager.close(); const restored = h.create(); assert.deepEqual(await restored.logout("CURRENT_LOGIN", idempotencyKey, control()), await first);
@@ -215,8 +216,12 @@ test("WORK-02/UAS-10/26: server-expired Bearer can fall back to refresh proof in
 
 test("WORK-02/UAS-10/26: failed durable clear never reports success and a same-key retry can finish without allowing another login", async () => {
   const h = harness(); await h.login(); const idempotencyKey = key(); h.store.reject = record => stateOf(record) === "EMPTY";
-  await assert.rejects(h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()), { code: "account.unavailable" });
-  assert.equal(logouts(h.calls).length, 0); assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict" });
+  await assert.rejects(h.manager.logout("CURRENT_LOGIN", idempotencyKey, control()), { code: "account.unavailable", text_key: "common.error.account-credential-store" });
+  assert.equal(logouts(h.calls).length, 0);
+  assert.throws(() => h.manager.beginLogin(control()), { code: "account.conflict", text_key: "workbench.account.error.sign-out-incomplete" });
+  await assert.rejects(h.manager.logout("ALL_MOLIS_PRODUCTS", key(), control()), {
+    code: "account.conflict", text_key: "workbench.account.error.sign-out-incomplete", details: { reason: "busy" },
+  });
   assert.deepEqual(await h.manager.readSession(control()), { state: "ANONYMOUS" });
   h.store.reject = () => false; assert.equal((await h.manager.logout("CURRENT_LOGIN", idempotencyKey, control())).remoteRevocation, "CONFIRMED");
   assert.equal(stateOf(h.store.record), "EMPTY"); await h.manager.close();
@@ -268,10 +273,24 @@ test("WORK-02/UAS-25/26: cached identity never authorizes management and a write
   await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), { code: "account.unavailable" });
   assert.equal(h.calls.filter(call => call.path.endsWith("/profile")).length, 0);
   h.setHook(async call => call.path.endsWith("/profile") ? unauthorized() : undefined);
-  await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), { code: "account.login_required" });
+  await assert.rejects(h.manager.invoke("updateProfile", { body: { displayName: "Changed", expectedVersion: 0 }, idempotencyKey: key() }, control()), {
+    code: "account.login_required", text_key: "common.error.account-session-expired",
+  });
   assert.equal(h.calls.filter(call => call.path.endsWith("/profile")).length, 1); assert.equal(refreshes(h.calls).length, 0); await h.manager.close();
 });
 
+test("A password sign-in refused with 401 names the incorrect credentials, even though it shares the expired session code", async () => {
+  const h = harness(), auth = createAccountAuthentication(config(), h.manager, h.fetcher);
+  h.setHook(async call => call.path === "/api/v1/auth/login/password"
+    ? Response.json({ requestId: "request-aaaaaaaa", error: { code: "INVALID_CREDENTIALS" } }, { status: 401 }) : undefined);
+  await assert.rejects(auth.loginPassword({ identifier: "person@example.test", password: key() }, control()), {
+    code: "account.login_required", kind: "forbidden", text_key: "workbench.account.email-password-code-incorrect-please-try-again",
+    details: { authCode: "INVALID_CREDENTIALS", requestId: "request-aaaaaaaa" },
+  });
+  assert.equal((await h.manager.readSession(control())).state, "ANONYMOUS");
+  auth.close();
+  await h.manager.close();
+});
 
 test("WUA-06 WUA-09: beginLogin keeps its original cancellation and authority even if completion provides another control", async () => {
   for (const kind of ["cancel", "withdraw"] as const) {
@@ -396,7 +415,7 @@ test("F-horiz-runtime-28: finished management transactions evict cleanly for new
     leaked = origBegin(callControl);
     return leaked;
   });
-  await assert.rejects(auth2.create({ purpose: "LOGIN", method: "EMAIL_CODE" }, control()), { code: "account.conflict" });
+  await assert.rejects(auth2.create({ purpose: "LOGIN", method: "EMAIL_CODE" }, control()), { code: "account.conflict", text_key: "workbench.account.error.too-many-verifications" });
   assert.ok(leaked);
   assert.equal(leaked.signal.aborted, true, "capacity conflict must cancel the freshly begun login attempt");
   assert.equal(h2.calls.filter(call => call.path === "/api/v1/auth/transactions").length, 0);

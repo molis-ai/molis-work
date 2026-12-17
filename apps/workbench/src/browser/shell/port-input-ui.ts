@@ -22,7 +22,7 @@ export function bindPortInput(route: Route, refreshArtifactAfterWrite: (source: 
       });
       refresh();
     } catch (error) {
-      status.textContent = (error as Error).message;
+      molisWorkRequest.show(status, error, globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"));
       button.disabled = false;
     }
   });

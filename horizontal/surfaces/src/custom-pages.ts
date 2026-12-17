@@ -52,7 +52,7 @@ interface CustomPageControl {
   current(): void;
 }
 
-const invalid = (message: string) => new ActionError("actions.input_invalid", message);
+const invalid = (message: string) => new ActionError("actions.input_invalid", message, { text_key: "common.error.invalid" });
 const named = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 
 /** Validates shape only (no aesthetic / regex / size-cap rejection per Decision 70). */
@@ -60,7 +60,7 @@ export function homeCustomPageAssetOf(value: unknown): HomeCustomPageAsset {
   if (!isRecord(value) || !named(value.asset_id) || typeof value.title !== "string"
     || typeof value.html !== "string" || typeof value.css !== "string" || typeof value.js !== "string"
     || typeof value.updated_at !== "string" || !Number.isFinite(Date.parse(value.updated_at))) {
-    throw invalid("自定义首页块内容无效");
+    throw invalid("Invalid custom home block content");
   }
   return {
     asset_id: value.asset_id,
@@ -75,7 +75,7 @@ export function homeCustomPageAssetOf(value: unknown): HomeCustomPageAsset {
 function checkedInput(input: HomeCustomPageInput): { asset_id: string; title: string; html: string; css: string; js: string } {
   if (!isRecord(input) || !named(input.asset_id) || typeof input.title !== "string" || typeof input.html !== "string"
     || (input.css !== undefined && typeof input.css !== "string") || (input.js !== undefined && typeof input.js !== "string")) {
-    throw invalid("自定义首页块内容无效");
+    throw invalid("Invalid custom home block content");
   }
   return { asset_id: input.asset_id, title: input.title, html: input.html, css: input.css ?? "", js: input.js ?? "" };
 }
@@ -88,7 +88,7 @@ export function createHomeCustomPages(database: SurfaceCorrectionsDatabase, { ac
     ).get(actorId, assetId);
   return {
     read(assetId: string): HomeCustomPageAsset | null {
-      if (!named(assetId)) throw invalid("自定义首页块编号无效");
+      if (!named(assetId)) throw invalid("Invalid custom home block ID");
       const found = row(assetId);
       return found ? { ...found } : null;
     },
@@ -111,7 +111,7 @@ export function createHomeCustomPages(database: SurfaceCorrectionsDatabase, { ac
       }).immediate();
     },
     async remove(assetId: string, control: CustomPageControl): Promise<{ deleted: true }> {
-      if (!named(assetId)) throw invalid("自定义首页块编号无效");
+      if (!named(assetId)) throw invalid("Invalid custom home block ID");
       await control.beforeEffect();
       requireSynchronous(control.current());
       return database.transaction(() => {

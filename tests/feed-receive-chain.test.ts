@@ -103,9 +103,9 @@ test("FAS-01: rejected Signal drafts leave records, revisions and events unchang
     const records = signals.query.list(DEMO_PROJECT_ID), events = signals.events.list(DEMO_PROJECT_ID);
     const revisions = store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all();
     assert.throws(() => signals.query.get(DEMO_PROJECT_ID, "missing-fas-signal"), (error: unknown) => error instanceof ActionError
-      && error.code === "signals.not_found" && error.message === "找不到这个 Signal" && actionHttpStatus(error) === 400);
+      && error.code === "signals.not_found" && error.text_key === "common.error.invalid" && actionHttpStatus(error) === 400);
     assert.throws(() => signals.commands.submitDraft({ ...draft, kind: "" }), (error: unknown) => error instanceof ActionError
-      && error.code === "feed.signal_invalid_draft" && error.message === "Signal Draft 缺少可信身份、时间或结构化内容" && actionHttpStatus(error) === 400);
+      && error.code === "feed.signal_invalid_draft" && error.text_key === "common.error.invalid" && actionHttpStatus(error) === 400);
     assert.deepEqual(signals.query.list(DEMO_PROJECT_ID), records);
     assert.deepEqual(signals.events.list(DEMO_PROJECT_ID), events);
     assert.deepEqual(store.db.prepare("SELECT * FROM signal_revisions ORDER BY signal_id, revision").all(), revisions);
@@ -120,8 +120,8 @@ test("J3A-01: Sources owner refusals leave both the source and its durable event
   try {
     const sourceId = createSource(store), sources = new SourcesModule(fromProjectConnection(store.db));
     const before = sources.query.get(DEMO_PROJECT_ID, sourceId), events = sources.events.list(DEMO_PROJECT_ID, sourceId);
-    assert.throws(() => sources.query.get(DEMO_PROJECT_ID, "missing-source"), { code: "sources.not_found", message: /找不到/ });
-    assert.throws(() => sources.commands.save({ ...before, schedule: { mode: "interval", enabled: true, interval_minutes: 0, next_pull_at: null } }), { code: "sources.invalid_schedule", message: /来源计划/ });
+    assert.throws(() => sources.query.get(DEMO_PROJECT_ID, "missing-source"), { code: "sources.not_found", text_key: "feed.error.source-not-found" });
+    assert.throws(() => sources.commands.save({ ...before, schedule: { mode: "interval", enabled: true, interval_minutes: 0, next_pull_at: null } }), { code: "sources.invalid_schedule", text_key: "feed.error.source-schedule" });
     assert.deepEqual(sources.query.get(DEMO_PROJECT_ID, sourceId), before);
     assert.deepEqual(sources.events.list(DEMO_PROJECT_ID, sourceId), events);
     sources.commands.retire(DEMO_PROJECT_ID, sourceId, "retain_history");
@@ -373,7 +373,7 @@ test("Listener lease prevents two callers from consuming one Source concurrently
           // SOURCE-01: the second real poll cannot take an existing Listener lease.
           assert.ok(error instanceof ActionError);
           assert.equal(error.code, "listener.lease_busy");
-          assert.equal(error.message, "这个 Source 已有 Listener 正在处理");
+          assert.equal(error.text_key, "feed.error.pull-busy");
           assert.equal(error.kind, "invalid");
           assert.equal(actionHttpStatus(error), 400);
           return true;

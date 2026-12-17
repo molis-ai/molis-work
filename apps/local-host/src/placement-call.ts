@@ -3,11 +3,11 @@ import type { PlacementPorts } from "@molis-ai/molis-work-service-placement";
 
 /** Each invocation keeps its originating lifetime while opening the owner's authority over other partitions. */
 export function placementCallPorts(ports: PlacementPorts, origin: ActionExecutionContext, alive: () => boolean): PlacementPorts {
-  const assertAlive = () => { if (!alive()) throw new ActionError("actions.expired", "原放置服务已关闭"); };
+  const assertAlive = () => { if (!alive()) throw new ActionError("actions.expired", "Placement service closed", { text_key: "common.error.conflict" }); };
   const assertCurrent = () => {
     assertAlive();
     origin.signal?.throwIfAborted();
-    requireSynchronous(origin.assert_authority_current?.(), "最终授权检查必须同步完成");
+    requireSynchronous(origin.assert_authority_current?.(), "Final authority check must be synchronous");
   };
   return { ...ports,
     beforeEffect: async () => { await origin.beforeEffect(); assertCurrent(); },
@@ -24,7 +24,7 @@ export function placementCallPorts(ports: PlacementPorts, origin: ActionExecutio
         validate_authority: async reference => { await origin.beforeEffect(); await caller.validate_authority?.(reference); },
         assert_authority_current: (reference, permissions) => {
           assertCurrent();
-          requireSynchronous(caller.assert_authority_current?.(reference, permissions), "最终授权检查必须同步完成");
+          requireSynchronous(caller.assert_authority_current?.(reference, permissions), "Final authority check must be synchronous");
         },
       } };
     },
@@ -38,7 +38,7 @@ export function placementCallPorts(ports: PlacementPorts, origin: ActionExecutio
         validate_authority: async reference => { await caller.validate_authority?.(reference); },
         assert_authority_current: (reference, permissions) => {
           assertAlive();
-          requireSynchronous(caller.assert_authority_current?.(reference, permissions), "最终授权检查必须同步完成");
+          requireSynchronous(caller.assert_authority_current?.(reference, permissions), "Final authority check must be synchronous");
         },
       } };
     },

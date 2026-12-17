@@ -1,5 +1,5 @@
 import {
-  el, messageOf,
+  el,
   type CharacterRecord, type CharacterRequest, type ImportSnapshot, type Part,
   type SnapshotSkill,
 } from "./common.js";
@@ -20,6 +20,7 @@ export interface ImportHost {
   save: () => Promise<CharacterRecord | null>;
   dirty: () => boolean;
   note: (text: string) => void;
+  failure: (error: unknown) => void;
 }
 
 export interface ImportClient {
@@ -179,7 +180,7 @@ class ImportView {
       if (candidates.length) this.choose(candidates[0]);
       q("import-notice").textContent = candidates.length ? uiText.text("workbench.characters.import-originals") : uiText.text("workbench.characters.nothing-importable");
     } catch (error) {
-      q("import-notice").textContent = messageOf(error);
+      molisWorkRequest.show(q("import-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
       this.pending = false; q<HTMLButtonElement>("scan").disabled = false; this.count();
     }
@@ -206,7 +207,7 @@ class ImportView {
       this.dialog.close(); await host.load(); host.select(result.character.character_id);
       host.note(result.replayed ? uiText.text("workbench.characters.already-imported") : uiText.text("workbench.characters.character-saved"));
     } catch (error) {
-      q("import-notice").textContent = messageOf(error);
+      molisWorkRequest.show(q("import-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
       this.pending = false; this.count();
     }
@@ -233,7 +234,7 @@ class ImportView {
       target.replaceChildren(); q("native-section").hidden = !result.runs.length;
       for (const item of result.runs) target.append(this.runButton(item));
     } catch (error) {
-      host.note(messageOf(error));
+      host.failure(error);
     }
   }
 
@@ -317,7 +318,7 @@ class ImportView {
       host.note(busy ? globalThis.say.text("literal" in busy.text ? busy.text : { ...busy.text, args: [{ name: "plugin", kind: "text", text: globalThis.say.text(busy.plugin_text) }] }) : uiText.text("workbench.characters.run-in-terminal"));
       this.requestId = null;
     } catch (error) {
-      q("run-notice").textContent = messageOf(error);
+      molisWorkRequest.show(q("run-notice"), error, uiText.text("workbench.characters.request-failed"));
     } finally {
       this.pending = false; q<HTMLButtonElement>("run-native").disabled = !this.execution?.executable;
     }

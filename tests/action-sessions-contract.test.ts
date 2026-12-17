@@ -48,7 +48,7 @@ const row = (attribution: unknown): ExternalSessionRow => ({
   last_activity_at: "2026-11-07T00:00:00Z", activity: "unknown", attribution: attribution as ExternalSessionAttribution, attribution_revision: 0, forked_from: null, return_target: null,
 });
 const list = (sessions: readonly object[], sources: readonly object[] = [source]) =>
-  ({ sessions, sources, unfiled_count: 0, next_cursor: null, scope_revision: 1, trust: "untrusted" }) as ExternalSessionListOutput;
+  ({ sessions, sources, unfiled_count: 0, total: sessions.length, next_cursor: null, scope_revision: 1, trust: "untrusted" }) as ExternalSessionListOutput;
 const history: ExternalSessionHistoryOutput = { session_key: KEY, session: row({ state: "unfiled", reason: "no_relation", candidates: [], suggestion: null }), entries: [{ position: "p:1", role: "you", at: null, text: "你好", truncated: false }], older_cursor: null, newer_cursor: null,
   matches: [], search: null, read_state: "complete", stopped: null, activity: "idle", trust: "untrusted" };
 const permit: ExternalSessionProjectAiRead = { project: PROJECT, directories: ["/work/app"], current: true, allowed: false, revision: 0, decided_at: null, counts: null };
@@ -60,7 +60,7 @@ const scope: ExternalSessionScopeView = { project_ai_reads: [permit], scope_revi
 
 test("SRB-11: Sessions declares these actions and no control action", () => {
   assert.deepEqual(definitions.map(reference), ["sessions.list", "sessions.history.read", "sessions.history.authorize", "sessions.scope.read", "sessions.scope.set", "sessions.project_ai_read.set", "sessions.discovery.run",
-    "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages"]);
+    "sessions.attribution.set", "sessions.attribution.suggest", "sessions.search.entries", "sessions.subject.read", "sessions.tool.search", "sessions.connector.usages", "sessions.directory.list"]);
   assert.equal(SESSIONS_PROVIDER_ID, "system.sessions");
   assert.deepEqual([...SESSIONS_PERMISSIONS], ["sessions:read", "sessions:history", "sessions:manage"]);
   for (const definition of definitions) assert.doesNotMatch(definition.capability_id, /resume|send|stop|handoff/u);
@@ -341,6 +341,6 @@ test("SRB-13: the refusals are distinct codes of the sessions owner, none of the
     ["cursor_invalid", "sessions.cursor_invalid", "invalid"], ["too_many_groups", "sessions.too_many_groups", "too_large"],
     ["material_too_large", "sessions.material_too_large", "too_large"],
   ]);
-  const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", { next_step: "open_project_ai_read" });
+  const { details } = sessionsErrors.project_ai_read_off("这个项目的 AI 读取许可关着", undefined, { next_step: "open_project_ai_read" });
   assert.deepEqual(details, { next_step: "open_project_ai_read" });
 });

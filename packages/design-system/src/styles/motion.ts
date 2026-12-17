@@ -8,7 +8,7 @@ export const MOTION_STYLES = `
   /* Something arrives: a surface's first reveal, a reading, a result, a card or a step. 7px from 40%, so words never blink. */
   @keyframes craft-rise { from { opacity: .4; transform: translateY(7px); } to { opacity: 1; transform: none; } }
   /* Something shown again, or a layer that only appears: a cross-fade. */
-  @keyframes craft-fade-in { from { opacity: 0; } to { opacity: 1; } }
+  @keyframes craft-fade-in { from { opacity: var(--craft-fade-from, 0); } to { opacity: 1; } }
   /* A menu grows from its control: down from one above it, up from one below it (and from the bar); 4px and .97. */
   @keyframes craft-drop { from { opacity: 0; transform: translateY(-4px) scale(.97); } to { opacity: 1; transform: none; } }
   @keyframes craft-rise-from-bar { from { opacity: 0; transform: translateY(4px) scale(.97); } to { opacity: 1; transform: none; } }
@@ -65,17 +65,16 @@ export const PLUGIN_MOTION_STYLES = `
 
 /** Popovers and menus that drop from the control that opened them. */
 /** The menus whose closing plays back (the Assistant's composer, also in DROPDOWN, keeps its own motion). */
-const MENU_EXIT = ".mw-menu, .navigator-project-menu-popover, .plugin-market-project-popover, .tree-filter";
+const MENU_EXIT = ".mw-menu, .plugin-market-project-popover, .tree-filter";
 const DETAILS_MENU = `:is(${MENU_EXIT}):not([popover])`;
 // `.tree-filter.tree-filter` matches what `.tree-filter` does; it keeps the list's weight at two classes, as it was while Feed's two-class filter row
 // selector was in it, so the rules that use it still win where they did (BL-b44-feed-home-dir-and-styles).
-export const DROPDOWN = ":is(.mw-menu, .navigator-project-menu-popover, .plugin-market-project-popover, .tree-filter.tree-filter)";
+export const DROPDOWN = ":is(.mw-menu, .plugin-market-project-popover, .tree-filter.tree-filter)";
 
 /** Menu entry and exit share one motion owner; the final layer supplies its existing page scope and insertion point. */
 export function renderMenuMotion(pages: string): string {
   return `${pages} ${DROPDOWN} { transform-origin: top left; }
   ${pages} ${DROPDOWN}:is(:popover-open, [open], .is-open, :not([hidden])):where(:not(details > ${DETAILS_MENU})) { animation: craft-drop var(--dur-move) var(--ease-quint); }
-  ${pages} details[open] > .navigator-project-menu-popover { transform-origin: top left; }
   /* Closing plays the opening backwards on the short clock and a closing menu keeps its box, takes no pointer. Only closing holds the content (held on opening, an opening menu was undrawn and unclickable). The hold is a custom property on the menu's details, read by the closed-details rule at zero specificity so a disclosure's own transition wins: a :has() on a ::details-content subject cost every node put in the page 30 ms of style (VUX-36). */
   ${pages} details:has(> :is(${MENU_EXIT})) { --exit-hold: var(--dur-hover); }
   :where(details:not([open]))::details-content { transition: content-visibility var(--exit-hold, 0s) allow-discrete; }

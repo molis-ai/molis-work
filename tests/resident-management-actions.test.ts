@@ -1,3 +1,4 @@
+import { pageText } from "./fixtures/page-text.js";
 import { cliEntryProbe, REACHED_THE_PLATFORM } from "./fixtures/cli-entry-probe.js";
 import { proposeChildGoal } from "./fixtures/project-review-entry.js";
 import { managementGoals } from "./goal-management-caller.js";
@@ -167,7 +168,8 @@ test("W3-07-7-01 an online refusal preserves its code and details and never open
   t.after(() => fallbackHost.close());
   const draft = await proposeChildGoal(managementGoals(env.host.actionClient(env.reference), env.project.project_id), "refused");
   await assert.rejects(runV1Cli(["review-request", "--db", env.project.database_path, "--json", JSON.stringify({ project_id: env.project.project_id, ...draft })],
-    { homeDirectory: env.home, actionServiceUrl: env.origin, localHost: fallbackHost }), { code: "goals.test_refused", message: "常驻入口拒绝" });
+    { homeDirectory: env.home, actionServiceUrl: env.origin, localHost: fallbackHost }), { code: "goals.test_refused", message: pageText("zh")("common.error.invalid") });
+  // The refusal's own reason ("常驻入口拒绝") is the Host's diagnostic; the person gets the shared words for the refusal.
   assert.deepEqual(opened, []);
 });
 

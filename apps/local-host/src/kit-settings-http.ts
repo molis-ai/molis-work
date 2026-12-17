@@ -7,6 +7,7 @@ import { kitCatalogActions } from "@molis-ai/molis-work-contracts/services/kit";
 import { promptOverrideActions } from "./agent-definitions/prompt-overrides.js";
 import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { localWebActionContext } from "./local-web-actions.js";
+import { localizeActionErrorResponse } from "./ui-error-words.js";
 import { dispatchNativePluginJsonHttp } from "./native-plugin-http.js";
 import { PLUGIN_INSTALL_PROVIDER_ID } from "./plugin-install-actions.js";
 import { pluginPackageExport } from "./plugin-package-export.js";
@@ -34,14 +35,14 @@ const ROUTES = new Map<string, Route>([
 export async function handleKitSettingsHttp(request: IncomingMessage, response: ServerResponse, url: URL,
   host: MolisWorkLocalHost, project?: LocalHostProjectReference): Promise<boolean> {
   if (!url.pathname.startsWith("/api/kit/")) return false;
-  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "能力包请求已经结束"));
+  const controller = new AbortController(), cancel = () => controller.abort(new ActionError("actions.cancelled", "Kit request ended", { text_key: "common.error.cancelled" }));
   const disconnected = () => { if (!response.writableEnded) cancel(); };
   request.once("aborted", cancel); response.once("close", disconnected);
   try { return await dispatchNativePluginJsonHttp(request, response, url, { prefix: "/api/kit", maxBodyBytes: url.pathname === "/api/kit/prompt-overrides/preview" ? SKILL_LIMITS.packageBytes : MAX_BODY_BYTES,
     async handle({ method, pathname, body }) {
       const definition = ROUTES.get(pathname.slice("/api/kit/".length));
       if (!definition || method !== "POST") return null;
-      if (pluginPageRequest(request)) throw new ActionError("actions.forbidden", "插件页面不能代本人管理能力包");
+      if (pluginPageRequest(request)) return localizeActionErrorResponse(new ActionError("actions.forbidden", "Plugin pages cannot manage kits", { text_key: "workbench.kit.error.owner-required" }));
       const caller = { ...await localWebActionContext(host, project, LOCAL_OWNER_PERMISSIONS, controller.signal),
         user_action: { source: "web" as const, conversation_ref: `web:${project?.project_id ?? "home"}`, message_ref: `web:${randomUUID()}` } };
       const client = project ? host.actionClient(project) : host.homeActionClient();

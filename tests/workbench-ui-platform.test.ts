@@ -83,9 +83,9 @@ test("UI Host mounts only declared Plugin surfaces into compatible Workbench slo
   // UIERR-01 / UIERR-02: rejected duplicates and missing content preserve the current registry.
   const before = host.list();
   assert.throws(() => host.register(contribution), (error: unknown) => error instanceof ActionError
-    && error.code === "ui_host.contribution_conflict" && error.kind === "conflict" && actionHttpStatus(error) === 409);
+    && error.code === "ui_host.contribution_conflict" && error.text_key === "common.error.conflict" && error.kind === "conflict" && actionHttpStatus(error) === 409);
   assert.throws(() => host.render({ contribution_id: "missing-uierr", surface: "panel", model: { title: "Missing" } }), (error: unknown) => error instanceof ActionError
-    && error.code === "ui_host.contribution_not_found" && error.kind === "not_found" && actionHttpStatus(error) === 404);
+    && error.code === "ui_host.contribution_not_found" && error.text_key === "common.error.not-found" && error.kind === "not_found" && actionHttpStatus(error) === 404);
   assert.deepEqual(host.list(), before);
 
 
@@ -105,14 +105,14 @@ test("UI Host mounts only declared Plugin surfaces into compatible Workbench slo
   });
   assert.throws(
     () => host.mount({
-      slot: WORKBENCH_UI_SLOTS.directory,
+      slot: WORKBENCH_UI_SLOTS.overlay,
       contribution: {
         contribution_id: contribution.descriptor.contribution_id,
         surface: "panel",
         model: { title: "Wrong slot" },
       },
     }),
-    (error) => error instanceof ActionError && error.code === "ui_host.slot_incompatible" && error.kind === "invalid" && actionHttpStatus(error) === 400,
+    (error) => error instanceof ActionError && error.code === "ui_host.slot_incompatible" && error.text_key === "common.error.invalid" && error.kind === "invalid" && actionHttpStatus(error) === 400,
   );
   assert.throws(
     () => host.mount({
@@ -123,7 +123,7 @@ test("UI Host mounts only declared Plugin surfaces into compatible Workbench slo
         model: { title: "Missing surface" },
       },
     }),
-    (error) => error instanceof ActionError && error.code === "ui_host.surface_invalid" && error.kind === "invalid" && actionHttpStatus(error) === 400,
+    (error) => error instanceof ActionError && error.code === "ui_host.surface_invalid" && error.text_key === "common.error.invalid" && error.kind === "invalid" && actionHttpStatus(error) === 400,
   );
 });
 
@@ -154,7 +154,7 @@ test("W5-06 UI Host mounts a surface in the slot its contribution declares, and 
   // The surface names a slot this host was not given: refused, never mounted in another slot.
   assert.throws(
     () => host.mountDeclared({ contribution_id: id, surface: "elsewhere", model: { kind: "elsewhere", args: [], primitives: { tag: "p" } } }),
-    (error) => error instanceof ActionError && error.code === "ui_host.slot_incompatible" && error.kind === "invalid" && actionHttpStatus(error) === 400,
+    (error) => error instanceof ActionError && error.code === "ui_host.slot_incompatible" && error.text_key === "common.error.invalid" && error.kind === "invalid" && actionHttpStatus(error) === 400,
   );
   assert.throws(
     () => host.mountDeclared({ contribution_id: id, surface: "missing", model: { kind: "missing", args: [], primitives: { tag: "p" } } }),
@@ -252,7 +252,7 @@ test("Workbench registers Native Plugin surfaces against stable slots", () => {
   assert.ok(feed);
   assert.deepEqual(
     new Set(feed.surfaces?.map((surface) => surface.target_slot_id)),
-    new Set(["workbench.directory", "workbench.main", "workbench.overlay"]),
+    new Set(["workbench.main", "workbench.overlay"]),
   );
   const shelf = descriptors.find((item) => item.contribution_id === "io.molis.work.native.shelf.ui.v1");
   assert.ok(shelf);

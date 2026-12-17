@@ -61,5 +61,5 @@ function optional(value: unknown, check: (value: unknown) => boolean): boolean {
   return value === null || check(value);
 }
 function invalid(): never {
-  throw todoErrors.invalid("带来的待办内容不完整，没有放进来");
+  throw todoErrors.invalid("Invalid to-do placement record", { key: "common.error.invalid" });
 }

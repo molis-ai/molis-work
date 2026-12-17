@@ -71,7 +71,7 @@ export function textOwnerIndex(owners: Iterable<TextOwner>): TextOwnerIndex {
   for (const owner of byOwner.values()) {
     const existing = prefixes.get(owner.prefix);
     if (existing !== undefined && existing !== owner.owner && (isPlatformOwner(existing) || isPlatformOwner(owner.owner))) {
-      throw uiTextErrors.text_owner_conflict(`${existing} 和 ${owner.owner} 的键都以平台前缀 ${owner.prefix} 开头，不能占用平台前缀`);
+      throw uiTextErrors.text_owner_conflict(`Owners ${existing} and ${owner.owner} both claim platform prefix ${owner.prefix}`, { key: "common.error.conflict" });
     }
     prefixes.set(owner.prefix, owner.owner);
   }
@@ -102,6 +102,6 @@ export const providerTextOwner = (provider: { readonly kind: string; readonly pl
  */
 export function projectedTextOwner({ owner, prefix }: UiProjectedLocalePack): TextOwner {
   const sent = sentTextOwner(owner, prefix);
-  if (sent === null) throw uiTextErrors.text_ref_invalid(`宿主下发的语言包 ${String(owner).slice(0, 80)} 的前缀不合规`);
+  if (sent === null) throw uiTextErrors.text_ref_invalid(`Invalid locale prefix for ${String(owner).slice(0, 80)}`, { key: "common.error.invalid" });
   return sent;
 }

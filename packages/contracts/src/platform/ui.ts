@@ -1,5 +1,6 @@
+import type { JsonValue } from "./json.js";
 import type { InvalidateTarget, RefreshEvent } from "./refresh.js";
-import type { ActionAvailability, ActionReference, ActionSubject } from "./actions.js";
+import type { ActionAvailability, ActionRecovery, ActionReference, ActionSubject } from "./actions.js";
 import type { AgentRuntimeDescriptor, AgentStepBoard } from "../services/agent-host.js";
 import type { AgentInputQuestion, AgentTurnSteer } from "../services/agent-inputs.js";
 import type { UiConnectionNeedOutcome, UiConnectionNeedTarget, UiConnectionSlotChoice, UiConnectionSlotRequest } from "./ui-connections.js";
@@ -15,6 +16,7 @@ export * from "./ui-selection.js";
 export * from "./ui-files.js";
 export * from "./ui-text.js";
 export * from "./ui-state-rings.js";
+export * from "./ui-interaction.js";
 export * from "./ui-views.js";
 export * from "./ui-slots.js";
 export * from "./ui-help.js";
@@ -99,10 +101,71 @@ export function sanitizePluginFrameStyleFeatures(value: unknown): readonly Plugi
 
 type AgentStepState = AgentStepBoard["nodes"][number]["state"];
 
-/** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
-/** The current contribution only; the Host chooses its address and rechecks its installation. */
-/** Refreshing the shell always uses its current address; plugins cannot select a host URL. */
+/** Project facts for pages declaring the corresponding stage context. */
+export interface UiStageContext {
+  readonly artifacts?: UiStageArtifactContext;
+  readonly demo: boolean;
+  readonly creatable_kinds: readonly { readonly station: string; readonly title: string; readonly label?: string; readonly plugin_id: string }[];
+}
+
+/** A pinned version's display data. No raw file, storage path or private metadata. */
+export interface UiStageArtifact {
+  readonly version_uuid: string;
+  readonly selected?: {
+    readonly artifact_id: string;
+    readonly title: string;
+    readonly version: number;
+    readonly artifact_type_id: string;
+    readonly type_title: string;
+    readonly schema_version: number;
+    readonly producer_plugin_id: string;
+    readonly personal: boolean;
+    readonly created_at: string;
+    readonly notice: string;
+    readonly unavailable_reason?: string;
+    readonly document?: {
+      readonly content: string;
+      readonly source_url?: string;
+      readonly warnings: readonly string[];
+    };
+  };
+}
+
+export interface UiStageArtifactContext {
+  readonly subject_id: string;
+  readonly outputs: number;
+  readonly inputs: readonly {
+    readonly version_uuid: string;
+    readonly version: number | null;
+    readonly title: string | null;
+    readonly state: "available" | "unavailable" | "archived" | "missing";
+    readonly reason: string | null;
+  }[];
+  readonly items: readonly UiStageArtifact[];
+  readonly unavailable?: string;
+}
+
+/** Only this view's declared query result and inputs. No Host rendering functions or enclosing page. */
+export interface UiPageData<Data = JsonValue> {
+  readonly context?: UiStageContext;
+  readonly data?: Data;
+  readonly request?: Readonly<Record<string, string>>;
+  readonly object?: { readonly id: string; readonly surface: string };
+}
+
+/** The frame selects a declared read of its own page, never a Host URL. */
+export interface UiPageQuery {
+  readonly object?: UiPageData["object"];
+  readonly input?: UiPageData["request"];
+  readonly signal?: AbortSignal;
+}
+
 export interface UiPageView<Element = unknown> {
+  /** Initial data delivered to the authorized frame before its client mounts. */
+  readonly initial: UiPageData;
+  /** Re-read this stage or a declared object with its current page grant. A request failure carries the
+   * message, code, status, callId and recovery of UiRequestFailure. The HTTP body stays outside the frame. */
+  readData(query?: UiPageQuery): Promise<UiPageData>;
   /** Open this same authorized contribution in the existing task float. Input only locates content; it grants no access.
    * Closing restores the opening control's focus. Give that control a stable DOM id if rendering may replace it. */
   openTask(input: Readonly<Record<string, string>>): Promise<void>;
@@ -113,7 +176,7 @@ export interface UiPageView<Element = unknown> {
     close(): void;
   };
   /** An object's HTML uses this same owner and one declared main surface; the Host chooses its address. */
-  readDocument(query?: { object?: { id: string; surface: string }; input?: Readonly<Record<string, string>>; signal?: AbortSignal }): Promise<string>;
+  readDocument(query?: UiPageQuery): Promise<string>;
   /** Replace the current own-action cleanup; null cancels it. The Host runs it before revoking this page. */
   onClosing(action: { reference: ActionReference; input: unknown } | null): void;
   /** The shell displays another current-project object inside this slot; its DOM and authority stay outside this page. */
@@ -122,6 +185,7 @@ export interface UiPageView<Element = unknown> {
   surfaceSlot(element: Element, options: { slot_id: string; subjects: readonly ActionSubject[] }): { ready: Promise<void>; dispose(): void };
 }
 
+/** The isolated page calls only its installation's own or declared consumed actions. Identity and grants stay with the Host. */
 export interface UiPageActions {
   invokeAction<Output = unknown>(reference: ActionReference, input: unknown): Promise<Output>;
   /** Metadata under this page's actual caller, grants and provider; no action is executed. */
@@ -315,6 +379,10 @@ export interface UiSettingsAddressParamsDeclaration {
  */
 export interface UiStageDataDeclaration {
   readonly action: string;
+  /** Additional parameters for readData, never forwarded from a URL opened by a person. */
+  readonly read_input?: readonly string[];
+  /** Optional project facts. An artifact subject still requires the page's existing read permission. */
+  readonly context?: readonly ("creatable_kinds" | "artifacts")[];
   /** The same owner's read-only query for one object, called with exactly `{ object_id }`. */
   readonly object_action?: string;
   /**
@@ -333,6 +401,9 @@ export interface UiStageDataDeclaration {
  * route's own rejection and never cuts it: a cut identifier would name another object.
  */
 export const UI_PAGE_ROUTE_PARAM_LIMIT = 256;
+
+/** Maximum length of an optional tab label in openItem and openBeside, in UTF-16 code units. */
+export const UI_ITEM_TITLE_LIMIT = 1000;
 
 /** R8, C-10: only content rendered by the declared route owner can be returned to its frame. */
 export const PLUGIN_ROUTE_OWNER_HEADER = "x-molis-route-owner";
@@ -414,19 +485,10 @@ export interface StagePagePrimitives {
 }
 
 /** The model every plugin's stage is drawn with, whoever draws it: the page's place and plugins, and the answer of its `stage_data` action. */
-export interface StagePageModel<Data = unknown> {
+export interface StagePageModel<Data = unknown> extends Omit<UiPageData<Data>, "context"> {
   readonly route_prefix: string;
   /** The plugins the page shows. */
   readonly shown_plugins: readonly string[];
-  /** The `stage_data` action's answer; absent when the view declares none, or when the plugin is not there to answer. */
-  readonly data?: Data;
-  /**
-   * The request parameters the view's `stage_data.input` names that the request carried, as strings; never any other part of the request
-   * (T-116). Absent when the stage names none, or the page was not opened by one of the plugin's `page_routes`.
-   */
-  readonly request?: Readonly<Record<string, string>>;
-  /** One explicit main surface of the same actual owner; never a raw URL or arbitrary query. */
-  readonly object?: { readonly id: string; readonly surface: string };
   readonly primitives: StagePagePrimitives;
   readonly drawing?: StagePageDrawing;
   readonly context?: StagePageContext;
@@ -518,19 +580,24 @@ export interface UiMountResult {
   readonly html: string;
 }
 
-export interface UiContribution<TModel = unknown> {
+/** A plugin page returns its descriptor. Its browser client draws into host.root. */
+export interface UiPageContribution<TModel = unknown> {
   readonly descriptor: UiContributionDeclaration;
+  render?(request: UiRenderRequest<TModel>): string;
+}
+
+export interface UiContribution<TModel = unknown> extends UiPageContribution<TModel> {
   render(request: UiRenderRequest<TModel>): string;
 }
 
 /** A contribution in the platform's registry: the plugin's, with the owner the platform filled in. */
 export interface OwnedUiContribution<TModel = unknown> {
   readonly descriptor: UiContributionDescriptor;
-  render(request: UiRenderRequest<TModel>): string;
+  render?(request: UiRenderRequest<TModel>): string;
 }
 
 /** The registration the platform makes for `pluginId`, the plugin its trusted Manifest names. Callers refuse a declaration that names an owner (`declaresOwner`) first. */
-export function ownedContribution<TModel>(contribution: UiContribution<TModel>, pluginId: string): OwnedUiContribution<TModel> {
+export function ownedContribution<TModel>(contribution: UiPageContribution<TModel>, pluginId: string): OwnedUiContribution<TModel> {
   return { descriptor: { ...contribution.descriptor, plugin_id: pluginId }, render: contribution.render };
 }
 
@@ -658,6 +725,9 @@ export interface UiPluginClientHost<Element = unknown, Dialog = Element, Media =
   /** Public navigation parameters of the enclosing workbench; they grant no action or record access. */
   readonly search?: string;
   readonly view: UiPageView<Element>;
+  readonly messages: UiPageMessages;
+  /** True for a page in the workbench side panel. Placement confers no access. */
+  readonly side: boolean;
   openView(selection: UiViewSelection): void;
   /** Views declaring refresh register their handler at mount and release the subscription with the view. */
   onRefresh(handler: (event: RefreshEvent) => void | Promise<void>): () => void;
@@ -809,6 +879,11 @@ export interface UiRequestFailure extends Error {
   readonly callId: string | null;
   /** The parsed JSON of the answer; the text when it is not JSON; `null` when there is no body. */
   readonly body: unknown;
+  /**
+   * The next step the failure offers (the error body's `recovery`). The browser names its own: `retry` for a read that got no answer,
+   * `check_result` for a write that got none. `null` when there is none: the page offers no step it was not given.
+   */
+  readonly recovery: ActionRecovery | null;
 }
 
 /** The request half: what `createUiRequest` returns. */
@@ -850,16 +925,37 @@ export interface UiShowToastOptions {
 }
 
 export interface UiToastOptions {
-  /** How long a toast without a diagnostic ID stays, in milliseconds. One with an ID stays about eight seconds. */
+  /** How long a toast without a diagnostic ID or a step stays, in milliseconds. One with either stays about eight seconds. */
   readonly ms?: number;
+  /** The steps this page carries out itself (`UiFailureSteps`). */
+  readonly steps?: UiFailureSteps;
+}
+
+/**
+ * The next steps a page carries out itself for a failure it shows. A step is offered only when the failure names it (`recovery`)
+ * and the page gives it here, so nothing is offered the failure did not say is safe. The model settings (`open_model_settings`)
+ * and the service connections (`reconnect`) are the platform's: the view links to them by itself.
+ */
+export interface UiFailureSteps {
+  /** Run the same request again: the failure said nothing it was to do was done. The page sends what the person had, unchanged. */
+  readonly retry?: () => void;
+  /** Save the answer that is kept, without asking the model again. */
+  readonly retry_save?: () => void;
+  /** Look at the result before doing anything again: whether the write was done is not known. */
+  readonly check_result?: () => void;
+  /** Go back to what is sent (the materials) to make it smaller. */
+  readonly adjust_materials?: () => void;
 }
 
 /** The display half: what `createUiFailureView` returns. */
 export interface UiFailureView {
   /** What to show for a failure: a request failure's message, a page's own `Error`'s message, otherwise the fallback. */
   text(error: unknown, fallback?: string): string;
-  /** Writes the text into `target`, with a "diagnostic ID" button that copies the whole ID when the failure has one. */
-  show(target: UiFailureTarget, error: unknown, fallback?: string): void;
+  /**
+   * Writes the text into `target`, with a "diagnostic ID" button that copies the whole ID when the failure has one, and the next
+   * step the failure names: a link to the model settings or the service connections, or one of the page's own `steps`.
+   */
+  show(target: UiFailureTarget, error: unknown, fallback?: string, steps?: UiFailureSteps): void;
   /** `show` as an error toast: held while pointed at or focused when it carries an ID, otherwise gone after `ms`. */
   toast(target: UiToastTarget, error: unknown, fallback?: string, options?: UiToastOptions): void;
 }

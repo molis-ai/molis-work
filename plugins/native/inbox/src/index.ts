@@ -1,4 +1,4 @@
-export { INBOX_UI_CONTRIBUTION_ID, inboxUiContribution, inboxUiDescriptor, renderInboxDirectory, renderInboxWorkbench,
+export { INBOX_UI_CONTRIBUTION_ID, inboxUiContribution, inboxUiDescriptor, renderInboxWorkbench,
   type InboxUiModel, type InboxUiPrimitives, type InboxUiSurface } from "./ui.js";
 export { INBOX_STYLES } from "./styles.js";
 export { buildInboxUiEntries, inboxKindLabel, inboxReasonLabel, inboxStatusLabel, isActiveInboxStatus,

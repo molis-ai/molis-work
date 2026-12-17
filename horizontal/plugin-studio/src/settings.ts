@@ -59,12 +59,12 @@ export const STUDIO_STANDARDS: readonly StudioStandard[] = [
   { id: "core-path-tests", group: "sandbox", enabled: true,
     text: "Write `tests/*.test.ts` for the plugin's core actions, and use `plugin_builder.sandbox.invoke` to call them against the sandbox's own database; `plugin_builder.sandbox.reset` starts from an empty one." },
   { id: "preview-self-check", group: "sandbox", enabled: true,
-    text: "When the plugin has views, open them with `plugin_builder.sandbox.preview` and check them once yourself before handing over. A local browser is not required." },
+    text: "Open the draft with `plugin_builder.sandbox.preview` to check the client against sandbox data. The preview provides a root, sandbox actions and refresh events. Check page data, placement and visibility on an installed copy in an isolated Home. Report any checks you could not run." },
   // ⑥ Platform collaboration through the Manifest (`platformIntegration`, spec §5.7).
   { id: "manifest-capabilities", group: "platform", enabled: true,
     text: "Join the workbench's shared places (home cards, search, notifications, badges, quick create, settings…) only through the Manifest's opt-in blocks, and only those this plugin needs. Leaving a block out means the plugin takes no part in it." },
   { id: "refresh-discipline", group: "platform", enabled: true,
-    text: "Declare how each view refreshes (`manual`, `event`, `interval` or `push`) and implement the `refresh` action and `host.onRefresh`. After a write, invalidate only what changed with a scoped `services.ui.invalidate(target)`; commands list the topics they change in `invalidates`, queries list none. Subscribe to every event named in `refresh.triggers`, and keep intervals to a second or longer." },
+    text: "For a stage with `stage_data`, draw the first result from `host.view.initial` and use `host.view.readData({ signal })` on `host.onRefresh`. Declare extra refresh triggers or a refresh action only when needed. Commands list the topics they change in `invalidates`. Queries list none. Use `services.ui.invalidate(target)` for scoped changes outside a command." },
   { id: "pagination-and-streaming", group: "platform", enabled: true,
     text: "Page long lists with cursors, send large content as a stream or a `BlobHandle`, and clip long text visually with CSS instead of cutting the data." },
 ];

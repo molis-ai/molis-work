@@ -49,12 +49,12 @@ export function promptDispatch(resolver: AgentPromptResolver | undefined, plugin
   function select(prompt: OwnedPrompt | SupplementClause, side?: string, stage?: "tool") {
     const call = scope(side);
     const selection = stage === "tool" ? (call.tools ??= new PromptSelection()) : call.used;
-    if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("缺少已登记的内部提示词");
+    if (!resolver || prompt.class !== "internal") throw agentErrors.capability_unavailable("Registered internal prompt is missing", { key: "common.error.invalid" });
     const { owner_id, prompt_id } = prompt;
     // Repeated replies share one receipt, but every body must still match the declaration.
     const { use } = resolver.inForce(owner_id, prompt_id, "body" in prompt ? prompt : undefined);
     if (!("body" in prompt) && (use.hash !== prompt.hash || use.user_revision !== null)) {
-      throw agentErrors.capability_unavailable("补充的内部指令已变化，不能沿用原记录");
+      throw agentErrors.capability_unavailable("Supplemental directive changed since registration", { key: "common.error.invalid" });
     }
     // Validate the offer while a missing declaration can still stop the request. Only a wire
     // receipt releases a tool. In particular its parameter hints may be deferred indefinitely.

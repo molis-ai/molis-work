@@ -7,6 +7,8 @@
     "diff.directory.name": "Diff",
     "diff.directory.summary": "固定版を比較して、変更点を 1 つずつ確認できます。",
     "diff.error.unreadable": "プロジェクトフォルダーを読み込めませんでした",
+    "diff.error.choose-change": "今は差分を開けません。元の変更を選び直してください。",
+    "diff.error.keep-conversation": "この回の変更を今は読み込めません。元の会話を残したまま、しばらくしてからもう一度お試しください。",
     "diff.fold.reveal": "変更のない {count} 行を表示",
     "diff.help.advanced": "まだファイルを選んでいないときは、「資料を開く」から比較するファイル版を選べます。",
     "diff.help.advanced-summary": "資料や Git との連携",

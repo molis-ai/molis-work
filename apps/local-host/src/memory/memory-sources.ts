@@ -124,9 +124,9 @@ export function memorySources(home: string, ownerFor: () => MemorySourceOwner | 
   };
   return { resolve, capture(caller, request) {
     const owner = ownerFor(), lifecycle = owner?.adapter.sessionLifecycle;
-    if (!owner || !owner.adapter.withEffect || !lifecycle?.observeWrites || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted) throw memoryErrors.unavailable("当前来源会话写观察不可用");
+    if (!owner || !owner.adapter.withEffect || !lifecycle?.observeWrites || request.app_id !== PROLOGUE_APP_ID || request.signal?.aborted) throw memoryErrors.unavailable("Source session write observation is unavailable", { key: "common.error.unavailable" });
     const ids = request.refs.map(ref => readMemoryInputSource(ref));
-    if (ids.some(identity => !identity || identity.actor_id !== caller.actor_id)) throw memoryErrors.forbidden("来源会话身份不可核验");
+    if (ids.some(identity => !identity || identity.actor_id !== caller.actor_id)) throw memoryErrors.forbidden("Cannot verify source session identity", { key: "common.error.forbidden" });
     return lifecycle.observeWrites([...new Set(ids.map(identity => identity!.session_id))].map(session_id => ({ session_id, runtime_id: owner.adapter.descriptor.runtime_id })));
   }, async check(caller, request) {
     const identities = structuredClone(request.identities);

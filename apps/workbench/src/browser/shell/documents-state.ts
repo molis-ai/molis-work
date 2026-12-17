@@ -55,34 +55,6 @@ export function createDocuments(
     if (persist) page.queueSave();
   };
 
-  const setDirectoryCollapsed = (collapsed: boolean, persist = true) => {
-    const immersiveDesktop = document.body.classList.contains("immersive-workbench") && !matchMedia("(max-width: 600px)").matches;
-    const nextCollapsed = immersiveDesktop ? false : Boolean(collapsed);
-    if (nextCollapsed && !page.workspace.classList.contains("is-directory-collapsed")) {
-      const currentWidth = Math.round(page.treePane?.getBoundingClientRect().width || 0);
-      if (currentWidth > 44) page.workspace.style.setProperty("--tree-width", currentWidth + "px");
-    }
-    page.workspace.classList.toggle("is-directory-collapsed", nextCollapsed);
-    document.querySelectorAll<HTMLElement>("[data-directory-toggle]").forEach((button) => {
-      button.setAttribute("aria-expanded", String(!nextCollapsed));
-      button.setAttribute(
-        "aria-label",
-        nextCollapsed
-          ? globalThis.t.text("workbench.documents-state.expand-directory")
-          : globalThis.t.text("workbench.documents-state.collapse-directory"),
-      );
-      button.setAttribute(
-        "title",
-        nextCollapsed
-          ? globalThis.t.text("workbench.documents-state.expand-directory")
-          : globalThis.t.text("workbench.documents-state.collapse-directory"),
-      );
-    });
-    page.treeResizer?.setAttribute("aria-hidden", String(nextCollapsed));
-    page.immersiveNavigation?.sync();
-    if (persist) page.queueSave();
-  };
-
   const readUiState = () => {
     return {
       disclosures: [...document.querySelectorAll<HTMLDetailsElement>("[data-persist-open][open]")].map((item) => item.dataset.persistOpen!),
@@ -94,11 +66,11 @@ export function createDocuments(
       treeWidth:
         parseFloat(page.workspace.style.getPropertyValue("--tree-width")) ||
         (page.treePane.getBoundingClientRect().width > 44 ? page.treePane.getBoundingClientRect().width : 240),
-      mobileView: page.workspace.dataset.mobileView || "tree",
+      // The workbench remembers the docked directory per space. A floating list belongs only to this page.
+      mobileView: page.immersiveNavigation ? "document" : page.workspace.dataset.mobileView || "tree",
       navigatorView: page.navigatorView,
       navigationVersion: DESKTOP_NAVIGATION_STATE,
       directory: page.treePane?.dataset.desktopDirectory || "root",
-      directoryCollapsed: page.workspace.classList.contains("is-directory-collapsed"),
     };
   };
 
@@ -123,7 +95,6 @@ export function createDocuments(
       ? requestedDesktopSurface
       : "home";
     if (ui?.treeWidth) setTreeWidth(ui.treeWidth, false);
-    setDirectoryCollapsed(ui?.directoryCollapsed === true, false);
     if (page.desktopDirectoryPanels.length) {
       const restoredDirectoryRaw = ui?.navigationVersion === DESKTOP_NAVIGATION_STATE ? ui?.directory || "root" : "root";
       const restoredDirectory = page.navigation.directoryPanelFor(restoredDirectoryRaw);
@@ -163,7 +134,6 @@ export function createDocuments(
   return {
     openDefaultView,
     saveUiState,
-    setDirectoryCollapsed,
     setTreeWidth,
     revealDeepLinkTarget,
     noteSearchActivity,

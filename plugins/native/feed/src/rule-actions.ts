@@ -57,7 +57,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
   // Automatic admission writes to Inbox, so a save that makes or keeps it on through a change of its own needs `inbox:write`.
   const checkAdmission = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
     if (next.enabled && next.admission === "inbox" && (!current || "judgment" in patch || "match" in patch || "admission" in patch || patch.enabled === true)
-      && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "启用自动入箱需要 Inbox 写入权限");
+      && !caller.permissions.includes("inbox:write")) throw new ActionError("actions.forbidden", "Automatic admission requires inbox:write", { text_key: "feed.error.admission-permission" });
   };
   // A judgment is checked against the action directory when it is given, and when a rule using it is turned on.
   const needsCheck = (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, current?: FeedOutRuleRecord) =>
@@ -65,7 +65,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
   const select = async (next: FeedOutRuleRecord, patch: Partial<FeedOutRuleWrite>, caller: ActionCallContext, current?: FeedOutRuleRecord) => {
     checkAdmission(next, patch, caller, current);
     if (needsCheck(next, patch, current)) {
-      if (!judgments) throw new ActionError("actions.binding_invalid", "判断能力不可用，请重新选择");
+      if (!judgments) throw new ActionError("actions.binding_invalid", "Judgment selection is unavailable", { text_key: "feed.rule-authoring.original-judgment-capability-unavailable-choose-again" });
       next.judgment = await judgments.validate(next.judgment!, caller);
     }
     return next;
@@ -77,7 +77,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
   };
   const checkSource = (sourceId?: string) => {
     if (sourceId?.trim() && !feed.sources.list(projectId).some(source => source.source_id === sourceId.trim())) {
-      throw feedErrors.invalid_transition("请选择当前项目的来源");
+      throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });
     }
   };
   return [
@@ -91,7 +91,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
     }),
     // Not `async`: precondition checks and read run synchronously before awaiting hydration and preview.
     bindActionHandler(feedRuleActions.previewJudgment, (args, caller) => {
-      if (!judgments) throw new ActionError("actions.scene_missing", "捕捉判断服务未连接");
+      if (!judgments) throw new ActionError("actions.scene_missing", "Capture judgment service is missing", { text_key: "common.error.not-found" });
       const item = feed.getFeedItem(projectId, args.item_id);
       return Promise.resolve(hydrate(item)).then(hydrated => judgments.preview(args.judgment, feedCaptureContent(hydrated), caller));
     }),
@@ -116,7 +116,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
         checkAdmission(next, args.patch, caller, current);
         if ("judgment" in args.patch) next.judgment = checked.judgment;
         else if (needsCheck(next, args.patch, current)) {
-          if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "捕捉判断在保存期间被改了，请再启用一次");
+          if (!checkedAsked || JSON.stringify(next.judgment) !== JSON.stringify(asked)) throw new ActionError("actions.binding_changed", "Capture judgment changed during save", { text_key: "feed.error.judgment-changed" });
           next.judgment = checked.judgment;
         }
         return feed.outRules.saveUpdate(next);
@@ -125,7 +125,7 @@ export function createFeedRuleHandlers(feed: FeedApplication, projectId: string,
     bindActionHandler(feedRuleActions.delete, args => ({ rule: feed.outRules.delete(projectId, args.rule_id) })),
     bindActionHandler(feedRuleActions.evaluate, (args, caller) => feed.evaluateItems(projectId, args.item_ids, retainActionAuthority(caller, feedRuleActions.evaluate, caller.beforeEffect))),
     bindActionHandler(feedRuleActions.preview, async args => {
-      if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("请选择当前项目的来源");
+      if (!feed.sources.list(projectId).some(source => source.source_id === args.source_id)) throw feedErrors.invalid_transition("Capture rule source is outside this project", { key: "feed.error.rule-project-source" });
       const rule: FeedOutRuleRecord = { project_id: projectId, rule_id: "preview", name: "preview", enabled: true,
         match: { source_id: args.source_id, contains: args.contains?.trim() ?? "" }, judgment: null, revision: "preview", admission: "suggest", created_at: "", updated_at: "" };
       return { samples: await Promise.all(feed.reads.page(projectId, { source_id: args.source_id, limit: 5, offset: 0 }).map(async item => {

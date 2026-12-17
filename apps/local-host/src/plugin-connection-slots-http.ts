@@ -14,8 +14,7 @@ import { LOCAL_OWNER_PERMISSIONS } from "./local-owner-permissions.js";
 import { installedPluginEntries } from "./plugin-installation-directory.js";
 import { installedManifestMatches } from "./installed-stage-identity.js";
 import type { MolisWorkLocalHost } from "./project-host.js";
-import { localizeActionErrorResponse, readErrorWord, readWorkbenchText } from "./ui-error-words.js";
-import { readLocalWebBody, sendLocalWebJson as sendJson, writeLocalJson } from "./web-http.js";
+import { readLocalWebBody, sendLocalWebJson as sendJson, sendLocalWebRefusal } from "./web-http.js";
 
 // 服务连接 › 插件用的账号 (BL-350, S0b-2b): the installation slots that the Home's plugins and the chosen project's declare, each with
 // the account the person bound to it. Choosing goes through `connectors.plugin_slot.bind@1` as the person, which checks the
@@ -36,7 +35,7 @@ type TrustedPage = NonNullable<ReturnType<typeof pluginPageRequest>>;
 export function scopedContextPage(context: WebRequestContext, project: LocalHostProjectReference | undefined): TrustedPage {
   const page = pluginPageRequest(context.request);
   if (!page || !context.request.headers["x-molis-context-page"] || (project?.project_id ?? null) !== page.project_id) {
-    throw new ActionError("actions.forbidden", readWorkbenchText("workbench.plugin-slots.error.card-needs-trusted-control"), {
+    throw new ActionError("actions.forbidden", "Connection card requires the trusted page context", {
       text_key: "workbench.plugin-slots.error.card-needs-trusted-control",
     });
   }
@@ -45,7 +44,7 @@ export function scopedContextPage(context: WebRequestContext, project: LocalHost
 
 export function trustedPluginPage(context: WebRequestContext, project: LocalHostProjectReference | undefined): { page: TrustedPage; project: LocalHostProjectReference } {
   if (!project) {
-    throw new ActionError("actions.forbidden", readWorkbenchText("workbench.plugin-slots.error.account-picker-needs-project"), {
+    throw new ActionError("actions.forbidden", "Account picker requires a project page", {
       text_key: "workbench.plugin-slots.error.account-picker-needs-project",
     });
   }
@@ -70,7 +69,7 @@ export async function pageConnectionSlot(context: WebRequestContext, reference: 
   const { page, project } = trustedPluginPage(context, reference);
   if (!body || !["read", "bind"].includes(String(body.mode)) || typeof body.slot_id !== "string" || typeof body.record_key !== "string"
     || Object.keys(body).some(key => !["mode", "slot_id", "record_key", ...(body.mode === "bind" ? ["connection_id"] : [])].includes(key))) {
-    throw new ActionError("actions.input_invalid", readWorkbenchText("workbench.plugin-slots.error.invalid-slot-request"), {
+    throw new ActionError("actions.input_invalid", "Invalid plugin slot request", {
       text_key: "workbench.plugin-slots.error.invalid-slot-request",
     });
   }
@@ -80,7 +79,7 @@ export async function pageConnectionSlot(context: WebRequestContext, reference: 
   const record = { install_id, plugin_id, slot_id: slot.slot_id, record_key: body.record_key };
   if (body.mode === "bind") {
     if (typeof body.connection_id !== "string") {
-      throw new ActionError("actions.input_invalid", readWorkbenchText("workbench.plugin-slots.error.choose-account"), {
+      throw new ActionError("actions.input_invalid", "Slot binding lacks a connection ID", {
         text_key: "workbench.plugin-slots.error.choose-account",
       });
     }
@@ -127,33 +126,27 @@ export async function handlePluginSlotsHttp(request: IncomingMessage, response: 
   if (url.pathname === RECORD_PATH) return await handleRecordSlotHttp(request, response, url, host, projectReference);
   if (url.pathname !== SLOTS_PATH) return false;
   if (request.method !== "POST") {
-    sendJson(response, 405, { error: readErrorWord("common.error.method-not-allowed") });
+    sendJson(response, 405, { error: "Method not allowed" });
     return true;
   }
   try {
     const projectId = url.searchParams.get("project");
     const reference = projectId ? await projectReference(projectId) : undefined;
-    if (reference === null) {
-      sendJson(response, 404, { error: readWorkbenchText("workbench.plugin-slots.error.project-not-found") });
-      return true;
-    }
+    if (reference === null) throw projectMissing();
     // The action's schema checks every field; the page names nothing else.
     const body = await readLocalWebBody(request) as { install_id: string; plugin_id: string; slot_id: string; service_id: string; connection_id: string | null };
-    if (!body || !Object.hasOwn(body, "connection_id")) {
-      sendJson(response, 400, { error: readWorkbenchText("workbench.plugin-slots.error.invalid-request-body") });
-      return true;
-    }
+    if (!body || !Object.hasOwn(body, "connection_id")) throw invalidBody();
     sendJson(response, 200, await bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS).invoke(connectorPluginSlotActions.bind, {
       install_id: body.install_id, plugin_id: body.plugin_id, slot_id: body.slot_id, service_id: body.service_id, connection_id: body.connection_id }));
   } catch (error) {
-    const failure = localizeActionErrorResponse(error);
-    writeLocalJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }
 
 const exactly = (names: readonly string[], allowed: readonly string[]) => names.length === allowed.length && allowed.every(name => names.includes(name));
-type Refusal = { status: number; error: string };
+const projectMissing = () => new ActionError("actions.missing", "Connection slot project not found", { text_key: "workbench.plugin-slots.error.project-not-found" });
+const invalidBody = () => new ActionError("actions.input_invalid", "Invalid connection slot request body", { text_key: "workbench.plugin-slots.error.invalid-request-body" });
 
 /**
  * The installation of a plugin in the project the page names. There is one install table, the Home's (batch 109-3), and the project's
@@ -161,11 +154,12 @@ type Refusal = { status: number; error: string };
  * the request as unavailable. Two live installations of the same plugin there are refused rather than one picked, since the page cannot
  * say which record it showed.
  */
-async function recordSlotInstallation(host: MolisWorkLocalHost, reference: LocalHostProjectReference, plugin_id: string): Promise<string | Refusal> {
+async function recordSlotInstallation(host: MolisWorkLocalHost, reference: LocalHostProjectReference, plugin_id: string): Promise<string> {
   const live = (record: PluginInstanceRecord) => record.plugin_id === plugin_id && record.state !== "uninstalled";
   const found = await host.withProject(reference, runtime => pluginInstallRecords(runtime.store.db).list(plugin_id).filter(live));
-  if (found.length > 1) return { status: 409, error: readWorkbenchText("workbench.plugin-slots.error.duplicate-installation") };
-  return found[0]?.install_id ?? { status: 404, error: readWorkbenchText("workbench.plugin-slots.error.plugin-not-installed") };
+  if (found.length > 1) throw new ActionError("actions.conflict", "Multiple plugin installations match the record slot", { text_key: "workbench.plugin-slots.error.duplicate-installation" });
+  if (!found[0]) throw new ActionError("actions.missing", "No plugin installation for this record slot", { text_key: "workbench.plugin-slots.error.plugin-not-installed" });
+  return found[0].install_id;
 }
 
 /**
@@ -175,36 +169,33 @@ async function recordSlotInstallation(host: MolisWorkLocalHost, reference: Local
  */
 async function handleRecordSlotHttp(request: IncomingMessage, response: ServerResponse, url: URL, host: MolisWorkLocalHost,
   projectReference: (projectId: string) => Promise<LocalHostProjectReference | null>): Promise<true> {
-  const refuse = (refusal: Refusal): true => {
-    sendJson(response, refusal.status, { error: refusal.error });
+  if (request.method !== "GET" && request.method !== "POST") {
+    sendJson(response, 405, { error: "Method not allowed" });
     return true;
-  };
-  if (request.method !== "GET" && request.method !== "POST") return refuse({ status: 405, error: readErrorWord("common.error.method-not-allowed") });
-  const names = [...url.searchParams.keys()];
-  if (new Set(names).size !== names.length || !exactly(names, request.method === "GET" ? RECORD_QUERY : ["project"])) return refuse({ status: 400, error: readWorkbenchText("workbench.plugin-slots.error.invalid-query-params") });
+  }
   try {
+    const names = [...url.searchParams.keys()];
+    if (new Set(names).size !== names.length || !exactly(names, request.method === "GET" ? RECORD_QUERY : ["project"]))
+      throw new ActionError("actions.input_invalid", "Invalid record slot query parameters", { text_key: "workbench.plugin-slots.error.invalid-query-params" });
     const reference = await projectReference(url.searchParams.get("project") ?? "");
-    if (!reference) return refuse({ status: 404, error: readWorkbenchText("workbench.plugin-slots.error.project-not-found") });
+    if (!reference) throw projectMissing();
     const actions = bindLocalWebActions(host, reference, LOCAL_OWNER_PERMISSIONS);
     if (request.method === "GET") {
       const plugin_id = url.searchParams.get("plugin_id") ?? "";
       const install_id = await recordSlotInstallation(host, reference, plugin_id);
-      if (typeof install_id !== "string") return refuse(install_id);
       sendJson(response, 200, await actions.invoke(connectorPluginSlotActions.readRecord, { install_id, plugin_id,
         slot_id: url.searchParams.get("slot_id") ?? "", record_key: url.searchParams.get("record_key") ?? "" }));
       return true;
     }
     // The action's schema checks each value; the names are checked here, since a name the action does not take would otherwise be dropped.
     const body = await readLocalWebBody(request, 4_096);
-    if (!exactly(Object.keys(body), RECORD_BODY)) return refuse({ status: 400, error: readWorkbenchText("workbench.plugin-slots.error.invalid-request-body") });
+    if (!exactly(Object.keys(body), RECORD_BODY)) throw invalidBody();
     const input = body as { plugin_id: string; slot_id: string; service_id: string; record_key: string; connection_id: string | null };
     const install_id = await recordSlotInstallation(host, reference, String(input.plugin_id));
-    if (typeof install_id !== "string") return refuse(install_id);
     const record = { install_id, plugin_id: input.plugin_id, slot_id: input.slot_id, record_key: input.record_key };
     sendJson(response, 200, await actions.invoke(connectorPluginSlotActions.bindRecord, { ...record, service_id: input.service_id, connection_id: input.connection_id }));
   } catch (error) {
-    const failure = localizeActionErrorResponse(error);
-    writeLocalJson(response, failure.status, failure.body);
+    sendLocalWebRefusal(response, error);
   }
   return true;
 }

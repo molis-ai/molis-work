@@ -70,8 +70,9 @@ test("FSS-42: in a bound position a key needs its owner, and a literal still has
 test("FSS-43: a key has one rule, the prefix decides whose it is, and common goes to the platform's owner", () => {
   for (const key of ["notes", "Notes.a", "notes.A", "notes.中文", "notes.a.b.c.d.e", "notes..a"]) assert.notDeepEqual(textRefProblems({ key }), [], key);
   assert.deepEqual(textRefProblems({ key: "notes.a.b.c.d" }), []);
-  assert.throws(() => ownedTextRef({ key: "todo.a" }, WORDS), (error: Error & { code?: string }) => {
+  assert.throws(() => ownedTextRef({ key: "todo.a" }, WORDS), (error: Error & { code?: string; text_key?: string }) => {
     assert.equal(error.code, "ui.text_ref_invalid");
+    assert.equal(error.text_key, "common.error.invalid");
     assert.match(error.message, /notes/);
     return true;
   });

@@ -9,7 +9,7 @@ import { connectorMarkFallback as connectorMark } from "./connector-mark.js";
 import { retainedWords } from "./retained.js";
 import { pluginPage } from "./page.js";
 import { bindInstall } from "./install.js";
-import type { Plugin, PluginList } from "./types.js";
+import type { Plugin, PluginList, Preview } from "./types.js";
 interface Outcome {
   name: string;
   index: number;
@@ -242,7 +242,7 @@ export function mount(root: HTMLElement) {
             return;
           }
           // An uninstall that stopped part way is said and retried in its own row; anything else is the page's error.
-          broken = { install_id: plugin.install_id, message: (failure as Error)?.message, fresh: true };
+          broken = { install_id: plugin.install_id, failure, fresh: true };
           const refreshed = await refresh();
           if (refreshed === undefined) return;
           if (
@@ -260,26 +260,19 @@ export function mount(root: HTMLElement) {
       target = plugin.uninstall_target;
     // An uninstall whose clean-up did not finish (BL-915) is said in place and only retried, with the choice it was made with.
     if (plugin.pending_keep_data !== undefined) {
-      const said = broken && broken.install_id === plugin.install_id ? broken.message : "",
+      const said = broken && broken.install_id === plugin.install_id ? broken : null,
         alert = notice("danger", readText("workbench.settings-plugins.uninstall-didn-t-finish"), "alert"),
         actions = el("div", "mw-alert__actions");
-      alert.append(
-        el(
-          "p",
-          "",
-          said
-            ? said
-            : readText(
-                plugin.pending_keep_data
-                  ? "workbench.settings-plugins.last-uninstall-keeping-data-did-not-finish"
-                  : "workbench.settings-plugins.last-uninstall-deleting-data-did-not-finish",
-              ),
-        ),
-        actions,
-      );
+      const reason = el("p");
+      const fallback = readText(plugin.pending_keep_data
+        ? "workbench.settings-plugins.last-uninstall-keeping-data-did-not-finish"
+        : "workbench.settings-plugins.last-uninstall-deleting-data-did-not-finish");
+      if (said) molisWorkRequest.show(reason, said.failure, fallback);
+      else reason.textContent = fallback;
+      alert.append(reason, actions);
       step(
         readText("workbench.settings-plugins.retry-uninstall"),
-        "mw-btn--primary",
+        plugin.pending_keep_data ? "mw-btn--primary" : "mw-btn--danger",
         "uninstall",
         { keep_data: plugin.pending_keep_data, target },
         readText("workbench.settings-plugins.uninstalled"),
@@ -351,7 +344,7 @@ export function mount(root: HTMLElement) {
     );
     step(
       readText("workbench.settings-plugins.uninstall-delete-data"),
-      "mw-btn--ghost",
+      "mw-btn--danger",
       "uninstall",
       { keep_data: false, target },
       readText("workbench.settings-plugins.uninstalled"),
@@ -419,7 +412,6 @@ export function mount(root: HTMLElement) {
     }
     const body = el("div", "plugin-trust-body");
     if (compact) body.append(status);
-    body.append(el("span", "settings-muted", plugin.plugin_id));
     const pending = plugin.pending_keep_data !== undefined;
     if (pending) box.open = Boolean(broken && broken.install_id === plugin.install_id);
     else if (plugin.recovery_error)
@@ -494,7 +486,7 @@ export function mount(root: HTMLElement) {
     return item;
   };
   let outcome: Outcome | null = null,
-    broken: { install_id: string; message: string; fresh: boolean } | null = null;
+    broken: { install_id: string; failure: unknown; fresh: boolean } | null = null;
   // The result of an uninstall in place of its row: what was left, each with why, and that the rest is gone; 「知道了」 puts it away.
   const result = (shown: Outcome) => {
     const item = el("li", "plugin-trust-result"),
@@ -595,7 +587,7 @@ export function mount(root: HTMLElement) {
   };
   // A superseded read returns undefined. A failed one returns null, distinct from a confirmed empty list.
   const loading = { list: 0, home: 0 };
-  const readList = async (name: "list" | "home"): Promise<Plugin[] | null | undefined> => {
+  const readList = async (name: "list" | "home", added?: string): Promise<Plugin[] | null | undefined> => {
     const target = $(name),
       home = name === "home",
       revision = ++loading[name];
@@ -609,6 +601,7 @@ export function mount(root: HTMLElement) {
       const data = await (home ? homeApi("list") : api<PluginList>("/overview"));
       if (revision !== loading[name]) return;
       plugins = data.plugins;
+      let installedRow: HTMLElement | undefined;
       draw(
         target,
         readText(
@@ -617,8 +610,13 @@ export function mount(root: HTMLElement) {
             : "workbench.settings-plugins.no-plugins-installed-project",
         ),
         plugins,
-        (plugin) => installed(plugin, home ? homeApi : undefined),
+        (plugin) => {
+          const row = installed(plugin, home ? homeApi : undefined);
+          if (plugin.plugin_id === added) installedRow = row;
+          return row;
+        },
       );
+      if (installedRow) window.molisCraft?.land(installedRow);
       if (home) homeIds = new Set(plugins.filter((plugin) => !serviceOnly(plugin)).map((plugin) => plugin.plugin_id));
     } catch (failure) {
       if (revision !== loading[name]) return;
@@ -644,9 +642,9 @@ export function mount(root: HTMLElement) {
       target.querySelector<HTMLElement>("summary, [data-plugin-trust-retry]")?.focus({ preventScroll: true });
     return plugins;
   };
-  const load = () => {
-    void readList("list");
-    void readList("home");
+  const load = (added?: Preview) => {
+    void readList("home", added?.runtime_scope === "home" ? added.preview.plugin_id : undefined);
+    void readList("list", added?.runtime_scope === "project" ? added.preview.plugin_id : undefined);
   };
   bindInstall(page, load);
 }

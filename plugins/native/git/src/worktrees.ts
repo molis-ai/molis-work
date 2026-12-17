@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { compareCodeUnits } from "@molis-ai/molis-work-plugin-sdk";
 import type { PluginVcsClient, PluginVcsDirectory, PluginVcsWriteClient } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
-import { gitWorktreeErrors } from "./errors.js";
+import { gitFailureText, gitWorktreeErrors } from "./errors.js";
+import { gitSays } from "./review-text.js";
 import { uncertainGitResult } from "./operations.js";
 import type { WriterFileTarget, WriterWorktree } from "./types.js";
 import { folder, optionalGit, runFailure, runGit } from "./vcs.js";
@@ -29,7 +30,8 @@ export const derivedArgument = (name: string) => name;
 async function git(vcs: PluginVcsClient, directory: PluginVcsDirectory, args: readonly string[]): Promise<string> {
   try { return await runGit(vcs, directory, args, { presets: ["no-hooks"] }); }
   catch (error) {
-    if (runFailure(error)) throw gitWorktreeErrors.failed((error as Error).message);
+    const failed = runFailure(error);
+    if (failed) throw gitWorktreeErrors.failed(`Git worktree command exited with status ${failed.exit_code}`, { key: "git.error.command-failed" });
     throw error;
   }
 }
@@ -73,7 +75,7 @@ async function noFilters(vcs: PluginVcsClient, directory: PluginVcsDirectory) {
   // Paths go after `--` in batches; the executor refuses `check-attr --stdin` (S-git-plugin-command-scope 6).
   for (const source of [[], ["--cached"]]) for (let at = 0; at < files.length; at += 200) {
     const attrs = (await git(vcs, directory, ["check-attr", ...source, "-z", "filter", "--", ...files.slice(at, at + 200)])).split("\0");
-    if (attrs.some((value, index) => index % 3 === 2 && drivers.has(value))) throw gitWorktreeErrors.failed("仓库文件使用 Git 内容过滤器；工作树准备尚未接通这些命令的审查，未创建目录");
+    if (attrs.some((value, index) => index % 3 === 2 && drivers.has(value))) throw gitWorktreeErrors.failed("Worktree requires a Git content filter", { key: "git.error.worktree-filtered" });
   }
 }
 
@@ -88,11 +90,11 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
   const metadataKey = (branch: string) => `branch.${branch}.molisWorkOrigin`;
 
   async function preview(slotId: string, client: PluginVcsClient = vcs) {
-    if (!SAFE_NAME.test(slotId)) throw gitWorktreeErrors.failed(`写入者 id 不合法：${slotId}`);
+    if (!SAFE_NAME.test(slotId)) throw gitWorktreeErrors.failed("Invalid writer slot ID", { key: "common.error.invalid" });
     const ctx = await context(client);
     await noFilters(client, output);
     if (await git(client, output, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all"])) {
-      throw gitWorktreeErrors.dirty("主工作区有未提交内容，不能仅从 HEAD 分叉而遗漏当前工作；请先确定可用的提交起点");
+      throw gitWorktreeErrors.dirty("Main worktree has uncommitted changes", { key: "git.error.worktree-main-dirty" });
     }
     return { worktree_id: slotId, branch: BRANCH_PREFIX + slotId, base_commit: ctx.head };
   }
@@ -100,32 +102,32 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
   /** A registered worktree of the output is a writer when its branch, its recorded origin and this installation's derived directory agree. */
   async function readOwned(ctx: Awaited<ReturnType<typeof context>>, row: RegisteredWorktree): Promise<WriterWorktree> {
     const id = row.branch?.slice(BRANCH_PREFIX.length) ?? "";
-    if (!row.branch?.startsWith(BRANCH_PREFIX) || !SAFE_NAME.test(id)) throw gitWorktreeErrors.not_owned("工作树目录或分支不属于这个写入者");
+    if (!row.branch?.startsWith(BRANCH_PREFIX) || !SAFE_NAME.test(id)) throw gitWorktreeErrors.not_owned("Worktree branch does not identify a writer", { key: "git.error.worktree-branch-mismatch" });
     let origin: { version: number; owner: string; base: string };
     try { origin = JSON.parse(await git(vcs, output, ["config", "--get", metadataKey(row.branch)])); }
-    catch { throw gitWorktreeErrors.not_owned("工作树缺少原始来源，不能猜测基线或接管"); }
+    catch { throw gitWorktreeErrors.not_owned("Worktree origin is missing or unreadable", { key: "git.error.worktree-origin-missing" }); }
     if (origin?.version !== 1 || origin.owner !== ctx.root || !/^[0-9a-f]{40,64}$/u.test(origin.base)) {
-      throw gitWorktreeErrors.not_owned("工作树原始来源不属于当前工作区");
+      throw gitWorktreeErrors.not_owned("Invalid worktree origin for this repository", { key: "git.error.worktree-origin-mismatch" });
     }
     // The derived directory of this installation must be this very worktree: a directory another installation (or the Host before 109)
-    // made is not ours, and reads as "来源不再可用".
+    // made is not ours.
     let top: string;
     try { top = (await runGit(vcs, derived(workspaceId, id), ["rev-parse", "--show-toplevel"], { presets: ["no-hooks"] })).trimEnd(); }
-    catch { throw gitWorktreeErrors.not_owned("来源不再可用：这个目录不是本插件安装分配的派生目录"); }
-    if (top !== row.directory) throw gitWorktreeErrors.not_owned("工作树目录已变化，需要核对原目录");
+    catch { throw gitWorktreeErrors.not_owned("Derived worktree directory is unavailable", { key: "git.error.worktree-gone" }); }
+    if (top !== row.directory) throw gitWorktreeErrors.not_owned("Worktree root differs from its registered directory", { key: "git.error.worktree-moved" });
     await git(vcs, derived(workspaceId, id), ["cat-file", "-e", "--end-of-options", `${origin.base}^{commit}`]);
     return { worktree_id: id, branch: row.branch, base_commit: origin.base, directory: row.directory };
   }
 
   /** The writer a caller names, as Git records it now: the same id, branch, origin and directory, or a refusal saying which differs. */
   async function owned(worktree: WriterWorktree): Promise<WriterWorktree> {
-    if (!SAFE_NAME.test(worktree.worktree_id)) throw gitWorktreeErrors.not_owned("请求的目录不属于当前写入者");
+    if (!SAFE_NAME.test(worktree.worktree_id)) throw gitWorktreeErrors.not_owned("Invalid worktree ID for this writer", { key: "common.error.invalid" });
     const ctx = await context();
     const row = registeredWorktrees(await git(vcs, output, ["worktree", "list", "--porcelain", "-z"])).find(entry => entry.branch === BRANCH_PREFIX + worktree.worktree_id);
-    if (!row) throw gitWorktreeErrors.not_owned("原工作树已不在 Git 登记中");
+    if (!row) throw gitWorktreeErrors.not_owned("Worktree is no longer registered", { key: "git.error.worktree-gone" });
     const actual = await readOwned(ctx, row);
     if (actual.branch !== worktree.branch || actual.base_commit !== worktree.base_commit || actual.directory !== worktree.directory) {
-      throw gitWorktreeErrors.not_owned("工作树分支或原基线与请求不符");
+      throw gitWorktreeErrors.not_owned("Requested worktree differs from its registered branch, base or directory", { key: "git.error.worktree-changed" });
     }
     return actual;
   }
@@ -139,7 +141,8 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       try { owned.push(await readOwned(ctx, row)); }
       catch (error) {
         if ((error as { code?: unknown }).code !== "git.worktree.not_owned") throw error;
-        unavailable.push({ directory: row.directory, branch: row.branch ?? null, reason: (error as Error).message });
+        const text = gitFailureText(error, "git.error.worktree-gone");
+        unavailable.push({ directory: row.directory, branch: row.branch ?? null, reason: gitSays(text.text_key, text.text_args) });
       }
     }
     return { owned, unavailable };
@@ -153,9 +156,9 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
     },
     async create(writer, slotId, expectedBase) {
       const proposed = await preview(slotId, writer);
-      if (expectedBase && expectedBase !== proposed.base_commit) throw gitWorktreeErrors.failed("审查后主仓库提交已改变，请重新准备工作树");
+      if (expectedBase && expectedBase !== proposed.base_commit) throw gitWorktreeErrors.failed("Worktree base changed after review", { key: "git.error.worktree-changed" });
       const ctx = await context(writer), branch = BRANCH_PREFIX + slotId;
-      if (ctx.head !== proposed.base_commit) throw gitWorktreeErrors.failed("准备期间仓库提交已改变，请重新预览");
+      if (ctx.head !== proposed.base_commit) throw gitWorktreeErrors.failed("Worktree base changed during preparation", { key: "git.error.worktree-changed" });
       // The platform makes the directory in this installation's own namespace, with its lstat and real-path checks.
       const place = await writer.allocate({ workspace_id: workspaceId, name: slotId });
       await git(writer, output, ["worktree", "add", "-b", branch, derivedArgument(slotId), ctx.head]);
@@ -166,7 +169,8 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
         directory = (await git(writer, place, ["rev-parse", "--show-toplevel"])).trimEnd();
         await git(writer, output, ["config", "--local", metadataKey(branch), JSON.stringify({ version: 1, owner: ctx.root, base: ctx.head })]);
       } catch (error) {
-        throw uncertainGitResult("git.error.uncertain-worktree", { directory, branch, detail: error instanceof Error ? error.message : String(error) }, error);
+        throw uncertainGitResult(`Worktree ${slotId} created on ${branch} but origin was not recorded`,
+          { key: "git.error.uncertain-worktree", args: { directory, branch } }, error);
       }
       return { worktree_id: slotId, branch, base_commit: ctx.head, directory };
     },
@@ -195,7 +199,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       const ctx = await context();
       const head = (await optionalGit(vcs, source, ["symbolic-ref", "-q", "HEAD"], 1))?.trim() ?? "";
       const row = registeredWorktrees(await git(vcs, output, ["worktree", "list", "--porcelain", "-z"])).find(entry => entry.directory === top);
-      if (!row || `refs/heads/${row.branch ?? ""}` !== head) throw gitWorktreeErrors.not_owned("原子任务目录已不是本插件为这个目录建的独立工作树");
+      if (!row || `refs/heads/${row.branch ?? ""}` !== head) throw gitWorktreeErrors.not_owned("Source directory is no longer the registered worktree", { key: "git.error.writer.worktree-unavailable" });
       return readOwned(ctx, row);
     },
     async removalStatus(worktree) {
@@ -209,7 +213,7 @@ export function createGitWorktreePort(vcs: PluginVcsClient, workspaceId: string)
       const place = derived(workspaceId, tree.worktree_id);
       await noFilters(writer, place);
       if (!force && await git(writer, place, ["status", "--ignore-submodules=dirty", "--porcelain=v1", "-z", "--untracked-files=all", "--ignored=matching"])) {
-        throw gitWorktreeErrors.dirty("工作树仍有未提交或未跟踪内容，已保留目录；请先保存成果");
+        throw gitWorktreeErrors.dirty("Cannot remove a dirty worktree", { key: "git.error.worktree-dirty" });
       }
       await git(writer, output, ["worktree", "remove", ...force ? ["--force"] : [], "--", derivedArgument(tree.worktree_id)]);
       // The branch and its origin stay: clean commits may not have been integrated yet.

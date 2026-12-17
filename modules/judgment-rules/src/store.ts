@@ -105,7 +105,7 @@ export class FunctionsStore {
     const now = new Date().toISOString();
     const definition = readRuleDefinition({ ...input.definition, created_at: now });
     const samples = readSamples(input.samples);
-    if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("函数 key 已被占用");
+    if (this.getByKey(definition.function_key)) throw functionsErrors.key_conflict("Function key already in use", { key: "common.error.invalid" });
     return buildRecord({ ...definition, id: crypto.randomUUID(), updated_at: now, last_preview: null, samples });
   }
 
@@ -218,7 +218,7 @@ export class FunctionsStore {
       const current = view(this.require(id));
       const samples = current.samples.filter((item) => item.id !== sampleId);
       if (samples.length === current.samples.length) {
-        throw functionsErrors.sample_not_found("样例不存在");
+        throw functionsErrors.sample_not_found("Rule sample not found", { key: "common.error.not-found" });
       }
       return this.writeSamples(current, samples);
     });
@@ -238,14 +238,14 @@ export class FunctionsStore {
 
   require(id: string): JudgmentRuleRecord {
     const record = this.get(id);
-    if (!record) throw functionsErrors.not_found("函数不存在");
+    if (!record) throw functionsErrors.not_found("Function not found", { key: "common.error.not-found" });
     return record;
   }
 
   /** A rule someone wrote, which can be changed or deleted; a rule a plugin declared for its scene stays as declared. */
   requireOwn(id: string): JudgmentRuleRecord {
     const record = this.require(id);
-    if (record.declared_by !== null) throw functionsErrors.declared_fixed("插件提供的规则不能直接改，可以另存一条自己的");
+    if (record.declared_by !== null) throw functionsErrors.declared_fixed("Plugin-declared rules are read-only", { key: "common.error.invalid" });
     return record;
   }
 

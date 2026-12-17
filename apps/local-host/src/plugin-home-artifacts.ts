@@ -2,7 +2,7 @@ import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginArtifactClient, PluginManifest, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertActionInput } from "@molis-ai/molis-work-kernel";
 import { createPluginArtifactOperations, pluginArtifactErrors, type PluginArtifactOperationsInput } from "@molis-ai/molis-work-module-artifacts";
-import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { assertPluginActionCurrent, currentPluginInvocation, inPluginInstance, platformClient } from "@molis-ai/molis-work-plugin-runtime";
 import type { CopyOutTypes } from "./artifact-type-registry.js";
 
 /** The 成果库 and process items of one open project, as the Host holds them; undefined while that project is not open. */
@@ -22,11 +22,11 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
   const forCall = () => {
     assertActive();
     const scope = currentPluginInvocation();
-    if (!inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "项目成果只能在本插件正在执行的动作里读取");
+    if (!inPluginInstance(scope, context)) throw new ActionError("actions.forbidden", "Project artifacts require an active call from this plugin", { text_key: "common.error.forbidden" });
     const projectId = scope!.caller.project_id;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "读取项目成果需要调用方的项目");
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Project artifact read requires a caller project", { text_key: "common.error.forbidden" });
     const open = stores(projectId);
-    if (!open) throw new ActionError("actions.unavailable", "这个项目还没有打开");
+    if (!open) throw new ActionError("actions.unavailable", "Artifact project is not open", { text_key: "workbench.plugin-artifacts.error.project-closed" });
     const copy = copyOut?.();
     const manifest: PluginManifest = copy ? { ...declared, artifacts: { ...declared.artifacts, consumes: copy.artifacts },
       process_items: { produces: declared.process_items?.produces ?? [], consumes: copy.process_items } } : declared;
@@ -34,8 +34,8 @@ export function homePluginArtifactsFor(declared: PluginManifest, context: Plugin
       authorize: permission => context.requireGrant(permission), assertCallerCurrent: () => assertPluginActionCurrent(context) }).client;
     return { client, allows: copy ? copy.allows : () => true };
   };
-  const refused = (): never => { throw pluginArtifactErrors.plugin_denied("Home 插件只读取调用方项目的成果，不往项目里固定版本"); };
-  return Object.freeze<PluginArtifactClient>({
+  const refused = (): never => { throw pluginArtifactErrors.plugin_denied("Home plugins can only read project artifacts", { key: "common.error.forbidden" }); };
+  return platformClient<PluginArtifactClient>({
     // A version its producer did not mark reads as absent, as one of another project would.
     read: reference => {
       const { client, allows } = forCall(), record = client.read(reference);

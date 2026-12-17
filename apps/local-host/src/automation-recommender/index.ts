@@ -37,7 +37,7 @@ type SavedReport = {
 
 /** Verdicts kept in memory, so a project looked at again is not asked about again (a restart asks once more); past this many the oldest goes. */
 const MAX_FITS = 4096;
-const notHeld = () => new ActionError("actions.conflict", "这份建议已不在，请在原项目重新查看");
+const notHeld = () => new ActionError("actions.conflict", "Recommendation report missing", { text_key: "workbench.automation.error.report-missing" });
 
 export class AutomationRecommender {
   /** Each window can save its original report repeatedly (AUT-07). A new project incarnation or a service restart releases it. */
@@ -79,7 +79,7 @@ export class AutomationRecommender {
 
   async change(subject: Project, input: AutomationPreferenceInput, control: Control): Promise<NonNullable<AutomationReport["preferences"]>> {
     const held = this.#held(subject, input.save_token), title = held.offered.get(input.suggestion_id);
-    if (!title) throw new ActionError("actions.input_invalid", "这条建议不属于本次报告");
+    if (!title) throw new ActionError("actions.input_invalid", "Suggestion not in this report", { text_key: "workbench.automation.error.wrong-report" });
     return changeAutomationPreference(this.home, subject, input, title, {
       beforeEffect: control.beforeEffect, assertCurrent: () => { this.#held(subject, input.save_token); requireSynchronous(control.assertCurrent()); },
     });

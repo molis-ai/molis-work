@@ -1,3 +1,5 @@
+import { installTextForTest } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { shippedPagePack } from "./fixtures/page-text-packs.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
@@ -114,18 +116,22 @@ test("S-search-cross-project C-11 an agent, MCP client, workflow, plugin page or
 });
 
 test("S-search-cross-project C-11 only the person directly opens another project's hit", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const f = await fixture(t);
   const hit = (await f.search.query({ client: f.actions, caller: person("a") }, { query: "预算", scope: "everywhere" })).hits.find(candidate => candidate.project_id === "b")!;
   for (const [who, caller] of Object.entries(others)) {
     f.opened.length = 0;
     const refused = await f.search.open({ client: f.actions, caller: caller("a") }, { hit_id: hit.hit_id });
     assert.equal(refused.state, "unavailable", who);
-    assert.equal(refused.state === "unavailable" && refused.reason, "这条结果属于其他项目", who);
+    assert.equal(refused.state === "unavailable" && refused.reason, pack.messages["workbench.search.error.other-project"], who);
     assert.deepEqual(f.opened, [], `${who}: the other project was not read`);
   }
 });
 
 test("S-search-cross-project P0-03 personalSpace reachedFrom and openSearchHit require isDirectHuman", async t => {
+  const pack = shippedPagePack("workbench", "en");
+  t.after(installTextForTest({ locale: "en", packs: [pack] }));
   const home = await mkdtemp(join(tmpdir(), "search-personal-direct-human-"));
   const actions = new ActionService();
   const index = openTextSearchIndex({ homeDirectory: home });
@@ -165,7 +171,7 @@ test("S-search-cross-project P0-03 personalSpace reachedFrom and openSearchHit r
     assert.equal(opened.includes(PERSONAL_SPACE_PROJECT_ID), false, `${label}: personalSpace indexer must not be opened`);
     const openResult = await search.open({ client: actions, caller }, { hit_id: personalHit.hit_id });
     assert.equal(openResult.state, "unavailable", `${label}: openSearchHit must refuse personalSpace`);
-    assert.equal(openResult.state === "unavailable" && openResult.reason, "这条结果属于其他项目", label);
+    assert.equal(openResult.state === "unavailable" && openResult.reason, pack.messages["workbench.search.error.other-project"], label);
     assert.equal(opened.includes(PERSONAL_SPACE_PROJECT_ID), false, `${label}: openSearchHit must not invoke personalSpace owner`);
   }
 });

@@ -1,3 +1,4 @@
+import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { DiscussionObjectBridge } from "../../project-position-discussion.js";
 import type { Drafts } from "./drafts.js";
 import { el, type DiscussionState } from "./model.js";
@@ -8,22 +9,22 @@ export type DiscussionObjects = (container: HTMLElement) => DiscussionObjectBrid
 
 interface ViewActions {
   refreshRoom(): Promise<void>;
-  reloadAfterSend(): void;
   selectTarget(threadId: string): Promise<void>;
 }
 
 /** The bottom composer and the dock render one conversation, with independent focus and scroll. */
 export function createView(
   state: DiscussionState,
-  { draftKey, readDraft }: Drafts,
-  { refreshRoom, reloadAfterSend, selectTarget }: ViewActions,
+  { draftKey, readDraft, saveSubjects }: Drafts,
+  { refreshRoom, selectTarget }: ViewActions,
   discussionObjects?: DiscussionObjects,
 ) {
   const paintStatus = () => {
     const msg = state.error || "";
     const isErr = Boolean(msg);
     for (const status of document.querySelectorAll<HTMLElement>("[data-discussion-dock-status], [data-discussion-status]")) {
-      status.textContent = msg;
+      if (typeof msg === "string") status.textContent = msg;
+      else molisWorkRequest.show(status, msg.cause, globalThis.t.text("workbench.discussion.request-failed"));
       status.classList.toggle("is-error", isErr);
       if (status.hasAttribute("data-discussion-status")) status.hidden = !isErr;
       if (state.retryRefresh && isErr) {
@@ -31,14 +32,14 @@ export function createView(
         retry.type = "button";
         retry.addEventListener("click", () => {
           retry.disabled = true;
-          reloadAfterSend();
+          state.retryRefresh?.();
         });
         status.prepend(retry);
       }
     }
   };
 
-  const setError = (message: string, retryRefresh = false) => {
+  const setError = (message: DiscussionState["error"], retryRefresh: DiscussionState["retryRefresh"] = null) => {
     state.error = message || "";
     state.retryRefresh = retryRefresh;
     paintStatus();
@@ -67,7 +68,8 @@ export function createView(
   };
 
   // Amber pending approval card ("轮到你") ALWAYS keeps the page's sole mw-btn--primary over discussion Send.
-  const hasAmberPrimary = () => Boolean(document.querySelector<HTMLElement>("[data-work-stack] .work-stack-card .mw-btn--primary"));
+  const hasAmberPrimary = () =>
+    Boolean(document.querySelector<HTMLElement>("[data-work-stack] .work-stack-card .mw-btn--primary")?.checkVisibility());
   const syncPrimaryYield = () => {
     const yieldPrimary = hasAmberPrimary();
     const dockSend = document.querySelector<HTMLButtonElement>("[data-discussion-dock-send]");
@@ -84,7 +86,7 @@ export function createView(
       bottomSend.classList.toggle("mw-btn--secondary", yieldPrimary);
     }
   };
-  const stackRoot = document.querySelector<HTMLElement>("[data-work-stack]");
+  const stackRoot = document.querySelector<HTMLElement>("[data-work-pop]");
   if (stackRoot) new MutationObserver(syncPrimaryYield).observe(stackRoot, { childList: true, subtree: true, attributes: true });
 
   const bridges = new Map<HTMLElement, DiscussionObjectBridge>();
@@ -101,8 +103,7 @@ export function createView(
     bridgeFor(document.querySelector<HTMLElement>("[data-discussion-dock]")) ||
     bridgeFor(document.querySelector<HTMLElement>("[data-discussion-bottom]"));
 
-  const paintTopicsInto = (listEl: HTMLElement | null) => {
-    if (!listEl) return;
+  const paintTopicsInto = (listEl: HTMLElement) => {
     listEl.replaceChildren();
     const makeRow = (id: string, label: string, isUnread: boolean, active: boolean) => {
       const btn = el("button", "mw-disc-topic-item");
@@ -114,7 +115,8 @@ export function createView(
         const dot = el("i", "mw-disc-unread-dot");
         dot.dataset.discussionUnreadDot = "";
         dot.setAttribute("aria-hidden", "true");
-        btn.append(dot);
+        btn.dataset.unread = "";
+        btn.append(dot, el("span", "mw-sr-only", globalThis.t.text("common.presentation.state.unread")));
       }
       btn.addEventListener("click", () => {
         void selectTarget(id);
@@ -125,6 +127,11 @@ export function createView(
     for (const thread of sortTopics(state.threads, state.unread)) {
       listEl.append(makeRow(thread.id, thread.title, Boolean(state.unread?.[thread.id]), state.target.threadId === thread.id));
     }
+  };
+
+  const paintTopics = () => {
+    for (const list of document.querySelectorAll<HTMLElement>("[data-discussion-topics], [data-discussion-dock-topics]"))
+      paintTopicsInto(list);
   };
 
   const activeTitle = () => {
@@ -147,7 +154,7 @@ export function createView(
       document.querySelector<HTMLElement>("[data-discussion-empty]"),
       document.querySelector<HTMLElement>("[data-discussion-latest]"),
     );
-    paintTopicsInto(document.querySelector<HTMLElement>("[data-discussion-topics]"));
+    paintTopics();
 
     const membersEl = document.querySelector<HTMLElement>("[data-discussion-members]");
     if (membersEl) {
@@ -183,7 +190,6 @@ export function createView(
       document.querySelector<HTMLElement>("[data-discussion-dock-empty]"),
       document.querySelector<HTMLElement>("[data-discussion-dock-latest]"),
     );
-    paintTopicsInto(document.querySelector<HTMLElement>("[data-discussion-dock-topics]"));
     const dockSource = document.querySelector<HTMLElement>("[data-discussion-dock-source]"),
       dockSourceCopy = document.querySelector<HTMLElement>("[data-discussion-dock-source-copy]");
     if (dockSource && dockSourceCopy) {
@@ -203,7 +209,7 @@ export function createView(
     }
     const dockInput = document.querySelector<HTMLTextAreaElement>("[data-discussion-dock-input]");
     if (dockInput && dockInput.dataset.draftFor !== draftKey()) {
-      dockInput.value = readDraft();
+      dockInput.value = readDraft().text;
       dockInput.dataset.draftFor = draftKey();
       dockInput.toggleAttribute("data-draft-kept", true);
     }
@@ -211,14 +217,17 @@ export function createView(
     for (const bar of document.querySelectorAll<HTMLElement>("[data-discussion-subjects], [data-im-draft-objects]")) {
       bar.replaceChildren(
         ...state.subjects.map((subject, index) => {
-          const chip = el("span", "mw-disc-chip", subject.label || subject.id);
-          const remove = el("button", "mw-btn mw-btn--ghost mw-btn--sm", "×");
-          remove.type = "button";
-          remove.addEventListener("click", () => {
+          const chip = el("span", "mw-disc-chip");
+          chip.innerHTML = renderButton({
+            label: globalThis.t.text("workbench.discussion.remove-object", { name: subject.label }),
+            variant: "ghost", iconOnly: true, icon: "x",
+          });
+          chip.prepend(el("span", "", subject.label));
+          chip.querySelector("button")!.addEventListener("click", () => {
             state.subjects.splice(index, 1);
+            saveSubjects();
             paintAll();
           });
-          chip.append(remove);
           return chip;
         }),
       );
@@ -242,7 +251,7 @@ export function createView(
     emitState();
   };
 
-  return { paintAll, emitState, setError, syncPrimaryYield, activeTitle, totalUnreadCount, anyBridge };
+  return { paintAll, paintTopics, emitState, setError, syncPrimaryYield, activeTitle, totalUnreadCount, anyBridge };
 }
 
 export type DiscussionView = ReturnType<typeof createView>;

@@ -63,7 +63,7 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   // Folders are added in project settings (「文件夹」); the default working directory is the folder Git and Coding use when none is named.
   const showWorkspaceSettings = async () => {
     active = b;
-    await click('.navigator-project-settings');
+    await click('[data-project-panel] [data-directory-open=project-settings]');
     await waitFor("!!document.querySelector('[data-directory-panel=project-settings] [data-settings-section=workspaces]')");
     await click('[data-directory-panel=project-settings] [data-settings-section=workspaces]');
     await waitFor("!!document.querySelector('[data-directories-add]') && document.querySelector('[data-project-directories]')?.dataset.state==='ready'");
@@ -266,22 +266,20 @@ test("QEA-186: Coding tools open real stages, preserve session tabs and read fix
   // The drawer and the explicit main navigation, on a companion's page (Git's; Files', which this used, retired in batch 06).
   await open(GIT_PLUGIN_ID);
   await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]').disabled`);
-  await b.click('.navigator-directory-toggle');
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').dataset.mobileView`), "document", "the real directory control closes the Dock's drawer");
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), false);
-  await b.click('[data-directory-show]');
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), true);
+  const drawer = "document.querySelector('[data-workspace]').dataset.directory";
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`${drawer} === 'over'`);
   await b.evaluate(`molisWorkOpenPlugin('${GIT_PLUGIN_ID}')`);
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').dataset.mobileView`), "document", "explicit main navigation dismisses the actual open drawer");
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), false);
+  assert.equal(await b.evaluate(drawer), "closed", "explicit main navigation dismisses the floating directory");
   await b.evaluate("localStorage.setItem('molis-work:theme','dark');dispatchEvent(new StorageEvent('storage',{key:'molis-work:theme',newValue:'dark'}))");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, sessionId);
   assert.equal(await evaluate("document.scrollingElement.scrollWidth <= innerWidth"), true);
   await open(GIT_PLUGIN_ID);
   await waitFor(`!document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]').disabled`);
-  await b.click('.navigator-directory-toggle');
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').dataset.mobileView`), "document", "the real directory control closes the Git Dock's drawer");
-  assert.equal(await b.evaluate(`document.querySelector('[data-workspace]').classList.contains('is-directory-drawer-open')`), false);
+  await b.click("[data-directory-toggle]");
+  await b.waitFor(`${drawer} === 'over'`);
+  await b.click("[data-directory-toggle]");
+  assert.equal(await b.evaluate(drawer), "closed");
   await click(`[data-companion="${GIT_PLUGIN_ID}"] [data-git-history]`);
   assert.equal(await evaluate("document.activeElement.hasAttribute('data-git-close')"), true);
   assert.equal(await evaluate(`document.querySelector('[data-companion="${GIT_PLUGIN_ID}"] [data-git-results]').getAttribute('aria-busy')`), 'false');

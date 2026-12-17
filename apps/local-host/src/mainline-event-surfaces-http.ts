@@ -28,11 +28,11 @@ export function handleMainlineEventSurfacesHttp(request: IncomingMessage, respon
     if (Object.keys(body).some(name => !["subject", "expanded", "click", "offer", "correct", "recovery"].includes(name)) || body.expanded !== undefined && body.expanded !== true
       || [body.click, body.offer, body.correct, body.recovery].filter(value => value !== undefined).length > 1 || body.offer !== undefined && body.expanded !== undefined
       || !wanted || typeof wanted !== "object" || Object.keys(wanted).some(name => name !== "kind" && name !== "id") || !named(wanted.kind) || !named(wanted.id))
-      throw new ActionError("actions.input_invalid", "事件卡请求无效");
+      throw new ActionError("actions.input_invalid", "Invalid event card request", { text_key: "common.error.invalid" });
     const subject: ActionSubject = { kind: wanted.kind, id: wanted.id }, reads = mainlineAttention(request, host, reference);
     const membership = await reads?.contains(subject, signal);
     signal.throwIfAborted();
-    if (!membership?.on_line) throw new ActionError("actions.subject_unavailable", "事项线上没有这个事件，或你读不到它");
+    if (!membership?.on_line) throw new ActionError("actions.subject_unavailable", "Event missing or unreadable on this work item", { text_key: "workbench.mainline.error.event-missing" });
     const click = surfaceClick(body.click), intent = positionOfferIntent(body.offer), correction = positionCorrection(body.correct), recovery = positionRecovery(body.recovery);
     const scope = positionOfferScope(reference.project_id, "line-event", key(subject));
     if (intent) {

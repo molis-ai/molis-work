@@ -157,7 +157,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
     bindActionHandler(goalsActions.subject, (input, caller) => {
       const id = input.subject_id;
       const goal = readGoal(id);
-      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "当前目标已不存在或已归档");
+      if (!goal || !events.readDirectoryItem(projectId, id)) throw new ActionError("actions.subject_unavailable", "Goal is missing or archived", { text_key: "goals.error.goal-unavailable" });
       const state = events.readState(projectId, id);
       return subjectContextPage({ subject: { kind: "goal", id }, revision: `${goal.updated_at}:${state.goal_event_cursor}`, title: goal.title,
         content: goalSubjectText(goal, state), open: { surface: GOALS_PLUGIN_ID, id } }, input, caller);
@@ -237,7 +237,7 @@ export function createGoalsActionHandlers({ events, acknowledgements, projectId,
       // the channel they called); any other caller is a Runtime.
       const person = personAsked(caller, payload.source_kind);
       if (!person && payload.source_kind !== undefined && payload.source_kind !== "runtime") {
-        throw new ActionError("actions.input_invalid", "只有本人可以指定 Goal 的创建渠道");
+        throw new ActionError("actions.input_invalid", "Only a direct user action may set the goal creation channel", { text_key: "goals.error.creation-channel-person-only" });
       }
       return events.createIntent({ ...payload, project_id: projectId,
         source_kind: person ? payload.source_kind ?? "web" : "runtime",

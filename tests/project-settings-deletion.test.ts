@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readWorkbenchText } from "../apps/local-host/dist/ui-error-words.js";
 import { once } from "node:events";
 import { existsSync, promises as fs } from "node:fs";
 import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
@@ -203,8 +204,9 @@ test("RAC-1330 RAC-2568 project deletion refuses a live plugin terminal and succ
     const body = { delete_confirmed: true, idempotency_key: "live-terminal-delete" };
     const blocked = await post(deletePath, body);
     assert.equal(blocked.status, 409);
-    const blockedBody = await blocked.json() as { error: string; code?: string };
-    assert.match(blockedBody.error, /关闭.*终端/);
+    const blockedBody = await blocked.json() as { error: string; code?: string; text_key: string };
+    assert.equal(blockedBody.text_key, "workbench.project-deletion-service.close-running-terminals-project-before-deleting");
+    assert.equal(blockedBody.error, readWorkbenchText(blockedBody.text_key));
     assert.equal(blockedBody.code, "catalog.project_terminal_live");
     assert.equal(existsSync(project.database_path), true);
     socket.send(JSON.stringify({ type: "kill", panelId: panel.panel_id }));

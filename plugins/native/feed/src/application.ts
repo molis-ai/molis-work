@@ -292,7 +292,7 @@ export class FeedApplication {
   /** An ignored item comes back through restore, never by being admitted, reopened or reported on in the Inbox. */
   private assertNotIgnored(projectId: string, itemId: string): void {
     if (this.isArchived(projectId, itemId)) {
-      throw feedErrors.invalid_transition("请先恢复这条已忽略的 Feed Item");
+      throw feedErrors.invalid_transition("The Feed item is ignored", { key: "feed.error.item-ignored" });
     }
   }
 
@@ -304,6 +304,6 @@ function isFeedEntry(entry: AttentionEntryRecord): boolean {
 }
 
 function requireFeedEntry(entry: AttentionEntryRecord): AttentionEntryRecord {
-  if (!isFeedEntry(entry)) throw feedErrors.entry_not_found("找不到这个 Inbox Entry");
+  if (!isFeedEntry(entry)) throw feedErrors.entry_not_found("Inbox entry not found", { key: "feed.error.entry-not-found" });
   return entry;
 }

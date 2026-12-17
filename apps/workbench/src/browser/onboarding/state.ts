@@ -1,7 +1,7 @@
 import type { Config, Journey, NotTaken, SourceKind } from "./types.js";
 import type { Scan, Grant, UploadFile } from "./files.js";
 
-export type Problem = string | (object & { callId: unknown });
+export type Problem = string | object;
 export type Intro = "opening" | "language" | "appearance" | null;
 export interface SessionCounts {
   allowed: boolean;
@@ -25,7 +25,6 @@ export class Selection {
 
 export class Progress {
   counting: { done: number; total: number; kept: number; bytes: number; nativeDir?: boolean; saving?: boolean } | null = null;
-  preparing = "";
   readingLocal = "";
   uploading: { k: number; n: number; done: number; total: number } | null = null;
   pausedScan: Scan | null = null;

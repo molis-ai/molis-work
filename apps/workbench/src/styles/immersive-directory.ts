@@ -8,52 +8,7 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
   body.immersive-workbench .tree-resizer::before { inset: 0; }
   body.immersive-workbench .tree-resizer::after { inset: 0 auto 0 3px; background: transparent; }
   body.immersive-workbench .tree-resizer:is(:hover, :focus-visible, .is-dragging)::after { width: 2px; background: var(--blue); }
-  body.immersive-workbench .is-directory-collapsed > .tree-resizer,
-  body.immersive-workbench .is-plugin-directory-empty > .tree-resizer { display: none; }
   body.immersive-workbench .immersive-workspace.is-tree-resizing { cursor: col-resize; user-select: none; }
-
-  body.immersive-workbench .tree-pane .tree-row { min-height: 28px; padding: 0; align-items: center; }
-  body.immersive-workbench .tree-pane .tree-entry { min-height: 28px; height: 28px; box-shadow: none; }
-  body.immersive-workbench .tree-pane .tree-entry:hover { background: var(--nav-hover); }
-  body.immersive-workbench .tree-pane .tree-node { display: block; min-width: 0; height: 28px; min-height: 28px; padding: 0 4px; box-shadow: none; text-align: left; }
-  body.immersive-workbench .tree-pane .tree-node:is(:hover, .is-selected) { background: transparent; box-shadow: none; }
-  body.immersive-workbench .tree-pane .tree-copy { min-width: 0; display: block; overflow: hidden; }
-  body.immersive-workbench .tree-pane .tree-title-line { display: block; min-width: 0; }
-  body.immersive-workbench .tree-pane .tree-title-line strong { display: block; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; letter-spacing: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  body.immersive-workbench .tree-pane .tree-toggle,
-  body.immersive-workbench .tree-pane .tree-guide { width: 16px; height: 28px; min-height: 28px; flex: 0 0 16px; }
-  body.immersive-workbench .tree-pane .tree-children { margin-left: 8px; padding-left: 8px; }
-  body.immersive-workbench .tree-pane .tree-entry > .directory-row-state { display: inline-flex; align-items: center; flex: none; width: auto; height: 22px; min-height: 0; margin: 0 4px 0 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-  body.immersive-workbench .tree-pane .tree-entry .mw-object-status { padding: 0; border: 0; background: transparent; box-shadow: none; gap: 4px; font-size: 12px; line-height: 18px; white-space: nowrap; }
-  body.immersive-workbench .tree-pane .tree-entry .mw-object-status > span { position: static; width: auto; height: auto; overflow: visible; clip-path: none; }
-
-
-  body.immersive-workbench .tree-pane [data-directory-list-actions] { position: static; display: flex; align-items: center; justify-content: flex-start; flex-wrap: nowrap; gap: 4px; margin: 0; padding: 0 8px; background: transparent; border: 0; width: 100%; box-sizing: border-box; }
-  body.immersive-workbench .tree-pane .mw-collection-fold { margin: 0; border-top: 0; }
-  body.immersive-workbench .tree-pane .mw-collection-fold > summary { height: var(--dir-row-h, 28px); min-height: var(--dir-row-h, 28px); padding: 0 4px; border-radius: 5px; color: var(--muted); }
-  body.immersive-workbench .tree-pane .mw-collection-fold > summary:hover { color: var(--ink); background: var(--nav-hover); }
-  body.immersive-workbench .tree-pane .mw-collection-fold > summary[aria-current="page"] { color: var(--ink); }
-  body.immersive-workbench .tree-pane .mw-collection-fold > summary strong { font-size: 11px; font-weight: var(--weight-control, 500); }
-  body.immersive-workbench .tree-pane .mw-collection-empty { padding: 4px 8px 8px 24px; font-size: 11px; }
-  body.immersive-workbench .tree-pane .mw-collection-fold .mw-tree { padding-inline-start: 16px; }
-  body.immersive-workbench .tree-pane .mw-collection-fold > .mw-collection-empty { padding: 4px 8px 8px 24px; }
-  body.immersive-workbench .tree-pane .tree-filter-control { position: static; }
-  body.immersive-workbench .tree-pane .tree-tool:hover { color: var(--ink); background: var(--nav-active); }
-  body.immersive-workbench .tree-pane .tree-tool[aria-expanded="true"],
-  body.immersive-workbench .tree-pane .tree-tool.is-active { background: var(--nav-active); color: var(--ink); }
-  body.immersive-workbench .tree-pane .tree-filter {
-    position: absolute; top: calc(var(--dir-row-h, 28px) + var(--control-h, 28px) + 4px); left: 8px; right: 8px; bottom: auto; z-index: 30;
-    width: auto; max-width: none; min-width: 0; max-height: min(280px, 42vh); box-sizing: border-box;
-    margin: 0; padding: 12px; border: 0; border-radius: 8px; background: var(--paper); color: var(--ink);
-    box-shadow: var(--lift-3); overflow: auto;
-  }
-
-  body.immersive-workbench .tree-pane :is(.tree-scroll, .mw-dir__list, .mw-dir__body, [data-artifact-directory]) { min-height: 0; height: auto; overflow: visible; padding: 0; }
-  body.immersive-workbench .tree-pane .artifact-empty { flex: none; margin: 0; padding: 16px 8px; border: 0; border-radius: 0; background: transparent; display: grid; align-content: start; justify-items: start; gap: 8px; color: var(--muted); text-align: left; }
-  body.immersive-workbench .tree-pane p.artifact-empty { max-width: 32ch; margin: 0; font-size: 11px; line-height: 1.6; }
-
-  body.immersive-workbench .tree-pane :is(.tree-footer, [data-tree-footer]) { display: none !important; }
-  body.immersive-workbench .tree-pane .artifact-version-list .mw-dir-row,
   body.immersive-workbench .plugin-stage-list .artifact-version-list .mw-stage-entry { width: 100%; }
 
   body.immersive-workbench .mw-stage-tree { display: flex; flex-direction: column; gap: 4px; width: 100%; min-width: 0; flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; padding: 8px clamp(16px, 3vw, 40px) 24px; }
@@ -95,10 +50,6 @@ export const IMMERSIVE_DIRECTORY_STYLES = `
   body.immersive-workbench .mw-stage-entry .mw-entry-status > span { overflow: visible; text-overflow: clip; }
   @media (max-width: 600px) {
     body.immersive-workbench .tree-resizer { display: none; }
-    body.immersive-workbench .directory-content-scroll { padding-right: 0; }
-    body.immersive-workbench .tree-pane .tree-node,
-    body.immersive-workbench .tree-pane .tree-toggle { height: 40px; min-height: 40px; }
-    body.immersive-workbench .tree-pane .tree-tool { width: 36px; height: 40px; min-height: 40px; }
   }
   @media (max-width: 760px) {
     body.immersive-workbench .mw-stage-entry {

@@ -22,12 +22,16 @@ export function pluginSyncForVerifiedLibrary(options: {
   const space = () => {
     assertActive();
     const bound = readDatabaseSpace(replicaDb);
-    if (!bound) throw new ActionError('actions.forbidden', '同步库没有已验证的空间归属');
+    if (!bound) throw new ActionError('actions.forbidden', 'Sync library has no verified space', { text_key: 'common.error.forbidden' });
     return bound;
   };
   return pluginSyncLibrary({home, manifest, databasePath: options.databasePath, ...(options.approvalDb ? { approvalDb: options.approvalDb } : {}), inTransaction, tables: pluginSyncBusinessTables(declaration), assertActive, authorize: options.authorize, readPermission: declaration.read_permission, writePermission: declaration.write_permission,
     actorId: () => space().ownerUserId ?? '',
-    projectId: () => { assertActive(); if (!options.projectId) throw new ActionError('actions.project_required', '同步集合需要当前项目库'); return options.projectId; },
+    projectId: () => {
+      assertActive();
+      if (!options.projectId) throw new ActionError('actions.project_required', 'Sync collection requires the current project library', { text_key: 'common.error.invalid' });
+      return options.projectId;
+    },
     database: collectionId => { space(); return pluginSyncDatabase(replicaDb, pluginSyncNamespace(manifest, collectionId)); },
     businessDatabase: authorize => pluginSyncBusinessDatabase(db, inTransaction, () => { assertActive(); authorize(); }, (sql, parameters, mode) => {
       // R8 C-11: borrowed domain SQL uses the installation's corresponding grant even inside a journal read transaction.

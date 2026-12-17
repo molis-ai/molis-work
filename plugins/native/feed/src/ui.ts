@@ -149,10 +149,8 @@ export interface PersistedFeedDetailModel {
 }
 
 export type FeedUiSurface =
-  | "directory"
   | "workbench"
   | "workbench-fragment"
-  | "source-directory"
   | "source-workbench"
   | "overlays"
   | "persisted-detail"
@@ -163,10 +161,8 @@ export const feedUiDescriptor: UiContributionDeclaration = {
   kind: "primary-page",
   label: "Feed",
   surfaces: [
-    { surface_id: "directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "workbench-fragment", target_slot_id: "workbench.main", format: "declarative-html" },
-    { surface_id: "source-directory", target_slot_id: "workbench.directory", format: "declarative-html" },
     { surface_id: "source-workbench", target_slot_id: "workbench.main", format: "declarative-html" },
     { surface_id: "overlays", target_slot_id: "workbench.overlay", format: "declarative-html" },
     { surface_id: "persisted-detail", target_slot_id: "workbench.main", format: "declarative-html" },
@@ -184,14 +180,10 @@ export const feedUiContribution: UiContribution<FeedUiModel | PersistedFeedDetai
     const model = "entries" in request.model || "item" in request.model ? request.model : request.model.object
       ? buildFeedReaderUiModel(request.model as StagePageModel<FeedReaderData>) : buildFeedStageUiModel(request.model as StagePageModel<FeedStageData>);
     switch (request.surface as FeedUiSurface) {
-      case "directory":
-        return renderFeedDirectory(model as FeedUiModel);
       case "workbench":
         return renderFeedWorkbench(model as FeedUiModel);
       case "workbench-fragment":
         return renderFeedWorkbenchFragment(model as FeedUiModel);
-      case "source-directory":
-        return renderSourceDirectory(model as FeedUiModel);
       case "source-workbench":
         return renderSourceWorkbench(model as FeedUiModel);
       case "overlays":
@@ -208,10 +200,6 @@ export const feedUiContribution: UiContribution<FeedUiModel | PersistedFeedDetai
 
 function entrySourceId(entry: FeedUiEntry): string {
   return entry.item?.source_id || "";
-}
-
-export function renderFeedDirectory(_model: FeedUiModel): string {
-  return "";
 }
 
 export function renderFeedWorkbench(model: FeedUiModel): string {
@@ -400,12 +388,6 @@ export function renderPersistedFeedItemDetail(model: PersistedFeedDetailModel, s
     ${item.materials.length ? `<details class="feed-materials"><summary>${p.icon("link")}<span>${uiText("feed.ui.attachments")}</span><small>${uiText("feed.ui.count-count-2", { count: item.materials.length })}</small>${p.icon("chevron-down")}</summary><ul>${materials}</ul>${model.material_next_cursor != null ? `<button type="button" class="mw-btn mw-btn--secondary" data-feed-material-page="${p.escape(model.material_next_cursor)}">${uiText("feed.ui.show-more")}</button>` : ""}</details>` : ""}
     <footer class="feed-reader-footer"><section class="feed-destination-strip" data-destination-state="${p.escape(model.inbox_active ? "inbox" : effectiveDisposition)}"><span>${p.icon("rss")}${uiText("feed.ui.current-destination")}</span><strong>${p.escape(destination[0])}</strong><small>${p.escape(destination[1])}</small></section><div class="mw-detail-actions" data-feed-actions>${actions}</div><p class="mw-action-status" data-feed-action-status role="status" hidden></p></footer>
   </article>`;
-}
-
-export function renderSourceDirectory(model: FeedUiModel): string {
-  const p = model.primitives;
-  const rows = model.sources.map((source, index) => `<button class="source-list-item directory-list-row${index === 0 ? " is-selected" : ""}" type="button" role="option" aria-selected="${index === 0}" tabindex="${index === 0 ? "0" : "-1"}" data-source-entry-id="${p.escape(source.source_id)}" data-source-kind="${p.escape(source.ui_kind)}" data-source-status="${p.escape(source.status_kind)}"><span class="source-list-icon">${p.icon(sourceIconName(source.ui_kind))}</span><span class="source-list-copy"><span><em>${p.escape(source.type_label)}</em></span><strong>${p.escape(source.name)}</strong><p>${p.escape(source.account_label || uiText.text("feed.ui.public-source"))}</p><small>${p.escape(`${uiText.text("feed.ui.last")} ${source.last_fetch_label} · ${uiText.text("feed.ui.next")} ${source.next_fetch_label}`)}</small></span><span class="source-list-state directory-row-state" data-source-status="${p.escape(source.status_kind)}" data-mw-state="${source.status === "disconnected" ? "disconnected" : feedTaskStatusMark(source.status_kind).state}">${p.escape(source.status_label)}</span></button>`).join("");
-  return `<section class="desktop-directory-panel source-directory" data-directory-panel="sources" data-source-directory hidden><header class="desktop-directory-heading source-directory-heading"><button class="mw-btn mw-btn--ghost mw-btn--icon-only" type="button" data-directory-back aria-label="${uiText("feed.ui.go-up-one-level")}">${p.icon("back")}</button><span><strong>${uiText("feed.ui.source")}</strong><small>${uiText("feed.ui.accounts-connected-sources-pull-schedules")}</small></span><button class="mw-btn mw-btn--ghost mw-btn--icon-only source-add-trigger" type="button" data-feed-sources-open aria-label="${uiText("feed.ui.add-source")}">${p.icon("plus")}</button></header><div class="source-directory-tools" data-directory-list-actions><details class="source-filter-menu"><summary aria-label="${uiText("feed.ui.source-filters")}" title="${uiText("feed.ui.source-filters")}">${p.icon("filter")}</summary><div class="mw-toggle-group source-filter-row" data-slot="toggle-group" role="group" aria-label="${uiText("feed.ui.source-filters")}"><button class="mw-toggle is-current is-active" type="button" data-source-filter="all" aria-pressed="true">${uiText("feed.ui.all")}</button><button class="mw-toggle" type="button" data-source-filter="account" aria-pressed="false">${uiText("feed.ui.accounts")}</button><button class="mw-toggle" type="button" data-source-filter="public" aria-pressed="false">${uiText("feed.ui.public-feeds")}</button><button class="mw-toggle" type="button" data-source-filter="attention" aria-pressed="false">${uiText("feed.ui.needs-attention")}</button></div></details><button class="mw-btn mw-btn--ghost mw-btn--icon-only source-mobile-add" type="button" data-feed-sources-open aria-label="${uiText("feed.ui.add-source")}">${p.icon("plus")}</button></div><div class="source-list" data-source-list role="listbox" aria-label="${uiText("feed.ui.source-list")}">${rows}<div class="feed-list-empty source-list-empty" data-source-empty hidden>${p.icon("search")}<strong>${uiText("feed.ui.no-sources-match-these-filters")}</strong><button class="mw-btn mw-btn--link" type="button" data-source-filter-reset>${uiText("feed.ui.clear-filters")}</button></div></div><footer class="feed-directory-footer"><span data-source-result-count>${uiText("feed.ui.count-count-3", { count: model.sources.length })}</span></footer></section>`;
 }
 
 export function renderSourceWorkbench(model: FeedUiModel): string {

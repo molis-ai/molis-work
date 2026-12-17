@@ -7,13 +7,14 @@ import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { PluginUiClient } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { pageFields, pageOutput } from "./pagination.js";
 import { deleteTopics, notifyingWrites } from "./refresh.js";
-import { createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { bindDirectoryListHandler, createActionDefinition, nullableSchema as nullable, objectSchema as object, arraySchema as array, type ActionShape, type InferActionInput } from "@molis-ai/molis-work-plugin-sdk";
 import { bindActionHandler, FRAGMENT_ANY_OBJECT, PERSONAL_SPACE_PROJECT_ID, defineFragmentOffersAction, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, type FragmentActionOffer, type FragmentOffersInput, type ActionCallContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
 import { TODO_PLUGIN_ID, TODO_SUBJECT_KIND, todoSourceRef, type TodoChange, type TodoItem, type TodoView } from "./contract.js";
 import { tryUiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isTodoDate, localDate } from "./dates.js";
 import type { TodoAccess, TodoStores } from "./store.js";
-import { todoFlags, type TodoFlag } from "./views.js";
+import { selectView, todoFlags, type TodoFlag } from "./views.js";
 import { createTodoSearchHandlers, todoSearchActions } from "./search.js";
 import { createTodoWorkEventsHandler, todoWorkEventsAction } from "./work-events.js";
 import { createTodoOrganizeHandlers, todoOrganizeActions } from "./organize-actions.js";
@@ -21,7 +22,7 @@ import { createTodoDateHandlers, todoDateActions } from "./date-actions.js";
 import { TodoOrganizer } from "./organize.js";
 import { TODO_BATCH_SUBJECT_KIND } from "./batch-kind.js";
 import { todoOnboardingActions } from "./onboarding-drafts.js";
-import { todoErrors } from "./error.js";
+import { todoErrors, todoModelRequired } from "./error.js";
 import type { ActionAvailability } from "@molis-ai/molis-work-contracts/platform/actions";
 
 const TODO_READ = ["todo:read"] as const;
@@ -123,6 +124,7 @@ export const todoActions = {
   workEvents: described(todoWorkEventsAction,
     "Reads notable to-do activity and links for the current window to show on Home and in briefs, without running any actions."),
   searchEntries: todoSearchActions.entries,
+  directoryList: defineDirectoryListAction("todo.directory.list", TODO_READ),
   subject: todoSearchActions.subject,
   composerPick: todoSearchActions.pick,
   fragmentOffers: described(defineFragmentOffersAction("todo.fragment.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以记成待办", [...TODO_READ], []),
@@ -189,7 +191,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   const { read } = ports;
   const write = notifyingWrites(ports, ports.ui);
   const deleteItem = notifyingWrites(ports, ports.ui, deleteTopics);
-  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" });
+  const modelAvailability = (): ActionAvailability => ports.modelAvailability?.() ?? (ports.complete ? { available: true } : todoModelRequired());
   const publication = todoPublication.bind(ports.fixedVersions!, {
     snapshot: (id, caller) => read(store => publishedTodo(store.get(id, todoAccess(caller)))),
     preview: todo => ({ media_type: "text/plain", text: [todo.title, todo.notes, todo.status, todo.important ? "★" : "", todo.due_date, todo.due_time,
@@ -201,6 +203,11 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
   });
   return [
     ...publication,
+    bindDirectoryListHandler(todoActions.directoryList, caller => read(store => {
+      // A waiting to-do is waiting on someone else.
+      const items = selectView(store.list(todoAccess(caller)), "all", today());
+      return [{ rows: items.map(item => ({ id: item.id, title: item.title, ...(item.status === "doing" ? { state: "running" as const } : {}) })) }];
+    })),
     bindActionHandler(todoActions.list, (input, caller) => read(store => {
       const access = todoAccess(caller);
       const day = today(input.today);
@@ -234,7 +241,7 @@ export function createTodoActionHandlers(ports: TodoActionPorts): ActionHandlerB
     bindActionHandler(todoActions.placementExport, input => read(store => input.subject.kind === TODO_BATCH_SUBJECT_KIND
       ? new TodoOrganizer(store).exportBatch(input.subject.id) : store.exportRecord(input.subject.id))),
     bindActionHandler(todoActions.placementPut, (input, caller) => {
-      if (input.kind !== TODO_SUBJECT_KIND && input.kind !== TODO_BATCH_SUBJECT_KIND) throw todoErrors.invalid("这里只能放待办");
+      if (input.kind !== TODO_SUBJECT_KIND && input.kind !== TODO_BATCH_SUBJECT_KIND) throw todoErrors.invalid("Unsupported to-do placement kind", { key: "common.error.invalid" });
       const project_id = caller.project_id ?? PERSONAL_SPACE_PROJECT_ID;
       return write(caller, store => {
         if (input.kind === TODO_BATCH_SUBJECT_KIND) {

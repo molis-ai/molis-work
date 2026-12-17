@@ -108,7 +108,7 @@ test("BCDR-02 Cognia pages every Unicode match and keeps paging directories when
     assert.equal(page.context_complete, cursor === null);
   } while (cursor !== null);
   assert.deepEqual(domains, ["A", "B", "C"]);
-  await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid" });
+  await assert.rejects(f.bound.invoke(actions.search, { ...query, cursor: "invalid" }), { code: "cognia.invalid", text_key: "common.error.invalid" });
 });
 
 test("PRR-02 the Cognia directory actions stay user-only with the platform directory service", () => {
@@ -176,7 +176,8 @@ test("uploaded and directory imports use original preview receipts, bytes and fi
   const again = await f.bound.invoke(actions.previewDirectory, { grant_id: secondGrant.grant_id, path: ".", kind: "markdown", locator: vaultLocator });
   assert.equal(again.preview.source.id, committed.receipt.source_id, "a new grant for the same directory keeps the same source identity");
   assert.equal(again.preview.entries.find(entry => entry.path === "local.md")!.status, "unchanged", "and the same file is unchanged, not imported again");
-  await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }), /授权|目录/);
+  await assert.rejects(f.bound.invoke(actions.scan, { grant_id: "missing", path: "." }),
+    { code: "cognia.directory_unavailable", text_key: "cognia.error.directory-unreadable" });
   await f.bound.invoke(actions.deleteSource, { id: a.receipt.source_id });
   assert.ok(!(await f.read()).items.some(m => m.id === material.id));
   assert.equal((await f.bound.invoke(actions.read, { id: material.id, revision: 2 })).material.body, "Changed");
@@ -196,7 +197,8 @@ test("conflicting previews roll back all files, cancellation removes preview, an
   const stale = await f.bound.invoke(actions.preview, { ...importInput, files: [file("new.md", "must roll back"), file("a.md", "stale")] });
   const next = await f.bound.invoke(actions.preview, { ...importInput, files: [file("a.md", "latest")] });
   await f.bound.invoke(actions.commit, { preview_id: next.preview.id });
-  await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.conflict" });
+  await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }),
+    { code: "cognia.conflict", text_key: "cognia.error.preview-changed", text_args: { path: "a.md" } });
   assert.equal((await f.read()).items.length, 1);
   await f.bound.invoke(actions.cancel, { preview_id: stale.preview.id });
   await assert.rejects(f.bound.invoke(actions.commit, { preview_id: stale.preview.id }), { code: "cognia.not_found" });
@@ -344,7 +346,7 @@ for (const mode of ["query", "synthesize"] as const) test(`Cognia ${mode} replay
   const graph = { domains: [], sources: [], materials: [], versions: [], drafts: [{ draft: reopened.draft, archived: 0 }] };
   assert.deepEqual(validateKnowledgeGraph(graph).drafts[0]!.draft, result.draft);
   const bad = { ...reopened.draft, truncated: "true" };
-  assert.throws(() => validateKnowledgeGraph({ ...graph, drafts: [{ draft: bad, archived: 0 }] }), { code: "cognia.invalid" });
+  assert.throws(() => validateKnowledgeGraph({ ...graph, drafts: [{ draft: bad, archived: 0 }] }), { code: "cognia.invalid", text_key: "common.error.invalid" });
   const { material } = await bound.invoke(actions.saveDraft, { id });
   const saved = await bound.invoke(actions.read, { id: material.id });
   assert.equal(saved.material.body, raw);
@@ -597,8 +599,10 @@ test("published Cognia domains, upload sources, text and attachment bytes remain
   const before = (await project.invoke(actions.read, { id: pdfId })).material;
   assert.equal((await project.invoke(actions.download, { id: pdfId })).data, pdf.data);
   const edit = { id: pdfId, title: "Invoice", domain_id: domainId, body: before.body };
-  await assert.rejects(project.invoke(actions.updateMaterial, { ...edit, body: "overwrite" }), { code: "cognia.invalid" });
-  await assert.rejects(personal.invoke(actions.updateMaterial, { ...edit, id: original.id, domain_id: domain.id }), { code: "cognia.invalid" });
+  await assert.rejects(project.invoke(actions.updateMaterial, { ...edit, body: "overwrite" }),
+    { code: "cognia.invalid", text_key: "cognia.error.attachment-fields-only" });
+  await assert.rejects(personal.invoke(actions.updateMaterial, { ...edit, id: original.id, domain_id: domain.id }),
+    { code: "cognia.invalid", text_key: "cognia.error.attachment-edit-source" });
   const updated = await project.invoke(actions.updateMaterial, edit);
   assert.deepEqual(updated.previous, before);
   assert.equal((await me.invoke(publishingActions.saveCopy, request)).object.id, pdfId);

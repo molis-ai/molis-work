@@ -199,7 +199,7 @@ for (const changed of ["runtime", "connection"] as const) {
     const server = new MolisWorkServer("runtime", undefined, host, undefined, f.origin, f.starter.ensure);
     t.after(() => server.close());
     const result = server.callTool("molis_work_v1_context_resolve", {});
-    const rejected = assert.rejects(result, changed === "runtime" ? { code: "mcp.context_changed" } : /MCP 项目连接已变化/);
+    const rejected = assert.rejects(result, { code: changed === "runtime" ? "mcp.context_changed" : "actions.conflict", text_key: "workbench.mcp-access.error.rediscover" });
     await entered;
     if (changed === "runtime") server.runtimeContextHost = { ...host, homeDirectory: join(f.home, "another-home") };
     else server.runtimeConnection = { projectId: "changed-project", databasePath: join(f.home, "never-open.sqlite"), webBaseUrl: f.origin };

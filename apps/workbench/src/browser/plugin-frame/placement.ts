@@ -168,7 +168,7 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
       void molisWorkRequest(route(postPath), {
         method: "POST",
         body: JSON.parse(rawBody),
-        fallback: postBtn.dataset.placementInputFail || "Request failed",
+        fallback: postBtn.dataset.placementInputFail || globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again"),
       }).then(() => {
         const row = postBtn.closest("article"), done = postBtn.dataset.placementInputDone;
         if (done) {
@@ -180,8 +180,13 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
         }
       }, error => {
         postBtn.disabled = false;
-        const message = error instanceof Error && error.message ? error.message : (postBtn.dataset.placementInputFail || "Request failed");
-        port.postMessage({ type: "ui", name: "showToast", args: [message, true] } satisfies FrameUp);
+        const toast = document.querySelector<HTMLElement>("[data-failure-toast]");
+        const fallback = postBtn.dataset.placementInputFail || globalThis.t.text("common.request-client.can-t-do-that-right-now-try-again");
+        if (toast) molisWorkRequest.toast(toast, error, fallback);
+        else {
+          const line = postBtn.closest("article")?.querySelector("[data-placement-input-state]");
+          if (line) molisWorkRequest.show(line, error, fallback);
+        }
       });
       return;
     }
@@ -415,6 +420,8 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
       if (!entry) {
         const node = document.createElement("span"); node.toggleAttribute(value.target ? "data-placement-target" : "data-placement-slot", true);
         if (!value.saved) node.dataset.placementSaved = "off";
+        // Measure the proxy here, but leave keyboard interaction to the button inside the frame.
+        node.inert = true;
         node.setAttribute("aria-hidden", "true"); node.style.cssText = "position:absolute;opacity:0;pointer-events:none";
         root.append(node); entry = { node, html: "" }; slots.set(value.id, entry);
       }

@@ -31,7 +31,7 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
     register(agentHostCapabilities.readWriteChecks, async (context, [session, runId, writeIds]) => {
       await requireRun(context, session, { session_id: session.session_id, run_id: runId });
       const adapter = ports.agentHost(context).adapter(session.runtime_id);
-      if (!adapter.readWriteChecks) throw agentErrors.capability_unavailable("当前运行时未接通写后检查回执");
+      if (!adapter.readWriteChecks) throw agentErrors.capability_unavailable("Runtime does not provide write check receipts", { key: "common.error.invalid" });
       return adapter.readWriteChecks(session, runId, writeIds);
     }),
 
@@ -53,8 +53,8 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
         found = { session, owner_plugin_id: view.owner.plugin_id };
         break;
       }
-      if (!found && unread !== undefined) throw agentErrors.capability_unavailable("读不到调用方的会话，无法核对这一轮执行");
-      if (!found) throw agentErrors.run_unknown("调用方自己的会话里找不到这一轮执行");
+      if (!found && unread !== undefined) throw agentErrors.capability_unavailable("Cannot read the caller's session to verify the run", { key: "workbench.agent-host.error.session-unreadable" });
+      if (!found) throw agentErrors.run_unknown("Run not found in the caller's session", { key: "workbench.agent-host.error.run-missing" });
       const adapter = host.adapter(found.session.runtime_id), run = await adapter.read({ session_id: sessionId, run_id: input.run_id });
       const kept = new Set((run.command_outputs ?? []).map(output => output.call_id)), cited = new Set(input.command_call_ids);
       const commands = await Promise.all(input.command_call_ids.map(async call_id => {
@@ -79,17 +79,17 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
     register(agentHostCapabilities.inspectRecovery, async (context, [session]) => {
       await readScopedSession(context, session);
       const recovery = ports.agentHost(context).adapter(session.runtime_id).recovery;
-      if (!recovery) throw agentErrors.capability_unavailable("当前运行时未接通中断核对");
+      if (!recovery) throw agentErrors.capability_unavailable("Runtime does not support recovery inspection", { key: "common.error.invalid" });
       return recovery.inspect(session);
     }),
     register(agentHostCapabilities.recoverRun, async (context, [session, run, expectedVersion]) => {
       const view = await readScopedSession(context, session);
       const recovery = ports.agentHost(context).adapter(session.runtime_id).recovery;
-      if (!recovery) throw agentErrors.capability_unavailable("当前运行时未接通中断恢复");
+      if (!recovery) throw agentErrors.capability_unavailable("Runtime does not support recovery", { key: "common.error.invalid" });
       // The session's own round, or the interrupted round of one of its subtasks as this session's recovery lists it.
       const own = run.session_id === session.session_id && view.runs.some(entry => entry.run_id === run.run_id && entry.session_id === session.session_id);
       if (!own && (run.session_id !== session.session_id || !(await recovery.inspect(session)).runs.some(entry => entry.run_id === run.run_id && entry.subagent))) {
-        throw agentErrors.run_unknown("当前会话找不到这一轮执行");
+        throw agentErrors.run_unknown("Run not found in this session", { key: "workbench.agent-host.error.run-missing" });
       }
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       return recovery.close(session, run.run_id, expectedVersion);
@@ -98,7 +98,7 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
       await readScopedSession(context, session);
       const authority = await ports.authority(context);
       const checkpoints = ports.agentHost(context).adapter(session.runtime_id).checkpoints;
-      if (!checkpoints) throw agentErrors.capability_unavailable("当前运行时未接通检查点");
+      if (!checkpoints) throw agentErrors.capability_unavailable("Runtime does not provide checkpoints", { key: "common.error.invalid" });
       const allowed = checkpointPlaces(authority), listed = await checkpoints.list(session);
       const kept = await Promise.all(listed.map(async item => Boolean(item.directory?.realpath_verified && await allowed(item.directory.canonical_path))));
       return listed.filter((_item, index) => kept[index]);
@@ -107,11 +107,11 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
       await readScopedSession(context, session);
       const authority = await ports.authority(context);
       const role = authority.manifest.roles.find(role => role.role_id === roleId);
-      if (!role || !["text-edit", "operate"].includes(role.execution ?? "read-only")) throw agentErrors.capability_unavailable("当前方式不能回退文件，请选择修改文件或执行");
+      if (!role || !["text-edit", "operate"].includes(role.execution ?? "read-only")) throw agentErrors.capability_unavailable("Current execution mode cannot rewind files", { key: "workbench.agent-host.error.rewind-mode" });
       const checkpoints = ports.agentHost(context).adapter(session.runtime_id).checkpoints;
-      if (!checkpoints) throw agentErrors.capability_unavailable("当前运行时未接通检查点回退");
+      if (!checkpoints) throw agentErrors.capability_unavailable("Runtime does not support checkpoint rewind", { key: "common.error.invalid" });
       const checkpoint = (await checkpoints.list(session)).find(item => item.checkpoint_id === checkpointId);
-      if (!checkpoint?.directory?.realpath_verified || !await checkpointPlaces(authority)(checkpoint.directory.canonical_path)) throw agentErrors.directory_unauthorized("检查点不属于当前授权工作区");
+      if (!checkpoint?.directory?.realpath_verified || !await checkpointPlaces(authority)(checkpoint.directory.canonical_path)) throw agentErrors.directory_unauthorized("Checkpoint is outside the authorized workspace", { key: "workbench.agent-host.error.rewind-folder" });
       await context.invocation.beforeEffect(); context.invocation.assertAuthorityCurrent();
       return checkpoints.prepareRewind(session, checkpointId);
     }),

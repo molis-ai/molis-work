@@ -77,7 +77,7 @@ export class CharacterRoles {
   /** A live member of this project, or `not_found`: another project's member is not told apart from one that never existed. */
   private liveMember(projectId: string, memberId: string): MemberRow {
     const row = this.memberRow(projectId, memberId);
-    if (!row || row.state === "removed") throw characterErrors.not_found("本项目里没有这个角色");
+    if (!row || row.state === "removed") throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
     return row;
   }
 
@@ -113,9 +113,9 @@ export class CharacterRoles {
 
   /** A new member of this project following the original in both sections. One live member per original per project. */
   addMember(projectId: string, characterId: string, origin: BlueprintPartOrigin | null = null): Extract<CharacterRole, { layer: "project" }> {
-    if (!this.personalRole(characterId)) throw characterErrors.not_found("找不到这个角色");
+    if (!this.personalRole(characterId)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
     if (this.db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'").get(this.actorId, projectId, characterId)) {
-      throw characterErrors.conflict("这个角色已经在本项目里");
+      throw characterErrors.conflict("Character is already a project member", { key: "workbench.characters.error.already-member" });
     }
     const memberId = randomUUID(), at = this.now();
     this.db.prepare("INSERT INTO character_members (member_id, owner_actor_id, project_id, character_id, state, sections, origin, created_at, updated_at) VALUES (?, ?, ?, ?, 'active', ?, ?, ?, ?)")
@@ -130,7 +130,7 @@ export class CharacterRoles {
 
   saveMember(projectId: string, memberId: string, values: Partial<SectionValue>, follow: readonly CharacterRoleSection[] = []): Extract<CharacterRole, { layer: "project" }> {
     const row = this.liveMember(projectId, memberId), original = this.records.get(row.character_id);
-    if (!original || original.state === "tombstoned") throw characterErrors.not_found("这个角色跟随的原件已删除");
+    if (!original || original.state === "tombstoned") throw characterErrors.not_found("The original for this role was deleted", { key: "workbench.characters.error.original-deleted" });
     values = normalizeMemberSections(values);
     const sections = { ...row.sections }, { work_style, capabilities } = values;
     // The caller's transaction holds the member row and its text together (`CharactersService.transaction`).
@@ -155,7 +155,7 @@ export class CharacterRoles {
     const row = this.liveMember(projectId, memberId), stored = row.sections[section];
     if (stored.mode === "follow") {
       const role = this.memberRole(projectId, memberId);
-      if (!role) throw characterErrors.not_found("角色已删除");
+      if (!role) throw characterErrors.not_found("Character deleted", { key: "workbench.characters.error.deleted" });
       return role;
     }
     return to === "follow" ? this.saveMember(projectId, memberId, {}, [section]) : this.saveMember(projectId, memberId, { [section]: this.sectionValue(row, section) });
@@ -163,11 +163,11 @@ export class CharacterRoles {
 
   setMemberState(projectId: string, memberId: string, state: MemberRow["state"], restore = false): Extract<CharacterRole, { layer: "project" }> | null {
     const row = restore ? this.memberRow(projectId, memberId) : this.liveMember(projectId, memberId);
-    if (!row) throw characterErrors.not_found("本项目里没有这个角色");
+    if (!row) throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
     if (restore) {
       if (row.state !== "removed" || state === "removed" || !this.personalRole(row.character_id)
         || this.db.prepare("SELECT 1 FROM character_members WHERE owner_actor_id = ? AND project_id = ? AND character_id = ? AND state != 'removed'").get(this.actorId, projectId, row.character_id))
-        throw characterErrors.conflict("这个角色已变化，无法撤销移出");
+        throw characterErrors.conflict("Role changed after removal", { key: "workbench.characters.error.undo-unavailable" });
     }
     if (row.state !== state) this.writeMember(row, row.sections, state);
     return state === "removed" ? null : this.memberRole(projectId, memberId);
@@ -177,9 +177,9 @@ export class CharacterRoles {
   content(project: string | null, ref: PersonalCharacterRef | ProjectCharacterMemberRef | ProjectCharacterRef): { content: CharacterRoleContent; saved_at: string; character_id: string } {
     const member = ref.kind === "project" && project ? this.liveMember(project, ref.member_id) : null;
     if (ref.kind === "project" && (!member || ("original" in ref && ref.original.character_id !== member.character_id)))
-      throw characterErrors.not_found("本项目里没有这个角色");
+      throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
     const original = this.records.get(ref.kind === "personal" ? ref.character_id : member!.character_id);
-    if (!original || original.state === "tombstoned") throw characterErrors.not_found("找不到本人的角色");
+    if (!original || original.state === "tombstoned") throw characterErrors.not_found("Personal character not found", { key: "workbench.characters.error.not-found" });
     let content = roleContentOf(original);
     if (member) for (const section of SECTIONS) {
       const value = this.sectionValue(member, section);
@@ -200,9 +200,9 @@ export class CharacterRoles {
 
   /** The personal layer takes an original only; the project layer a member of this project, the Assistant itself, or null to inherit. */
   setDefault(project: string | null, selection: CharacterDefaultSelection): void {
-    if (selection.layer === "project" && !project) throw characterErrors.invalid("这里没有分区，无法设置分区默认角色");
+    if (selection.layer === "project" && !project) throw characterErrors.invalid("Project default role needs a project", { key: "workbench.characters.error.project-required" });
     const chosen = selection.selection;
-    if (chosen?.kind === "personal" && !this.personalRole(chosen.character_id)) throw characterErrors.not_found("找不到这个角色");
+    if (chosen?.kind === "personal" && !this.personalRole(chosen.character_id)) throw characterErrors.not_found("Character not found", { key: "workbench.characters.error.not-found" });
     if (chosen?.kind === "project") this.liveMember(project!, chosen.member_id);
     const key = selection.layer === "personal" ? "" : project!;
     if (chosen === null) this.db.prepare("DELETE FROM character_defaults WHERE owner_actor_id = ? AND project_id = ?").run(this.actorId, key);
@@ -219,8 +219,8 @@ export class CharacterRoles {
     if (selection) {
       if (selection.kind === "assistant") return { kind: "assistant", source: "task" };
       const role = this.roleFor(project, selection);
-      if (!role) throw characterErrors.disabled("所选角色已移出或删除，请重新选择。", undefined, { key: "common.error.character-removed" });
-      if (role.state !== "active") throw characterErrors.disabled("所选角色已停用，请重新选择。", undefined, { key: "common.error.character-disabled" });
+      if (!role) throw characterErrors.disabled("Selected role removed or deleted", { key: "common.error.character-removed" });
+      if (role.state !== "active") throw characterErrors.disabled("Selected role disabled", { key: "common.error.character-disabled" });
       return { kind: "role", source: "task", role: role.current };
     }
     const defaults = this.defaults(project);
@@ -291,19 +291,19 @@ export class CharacterRoles {
    * `createOriginal` saves the current role in the caller's transaction.
    */
   adopt(project: string | null, input: CharacterTemplateAdoptionInput, createOriginal: (content: CharacterRoleContent) => CharacterRecord): CharacterTemplateAdoptionResult {
-    if (input.layer === "project" && !project) throw characterErrors.invalid("这里没有分区，无法采用分区角色");
+    if (input.layer === "project" && !project) throw characterErrors.invalid("Project role adoption needs a project", { key: "workbench.characters.error.project-required" });
     const scope = input.layer === "personal" ? "" : project!, digest = requestDigest(input);
     const stored = this.db.prepare("SELECT request_digest, receipt FROM character_adoptions WHERE owner_actor_id = ? AND scope = ? AND request_id = ?")
       .get(this.actorId, scope, input.request_id) as { request_digest: string; receipt: string } | undefined;
     if (stored) {
-      if (stored.request_digest !== digest) throw characterErrors.conflict("这个采用请求已用于另一份内容");
+      if (stored.request_digest !== digest) throw characterErrors.conflict("Adoption request reused for different content", { key: "common.error.conflict" });
       return JSON.parse(stored.receipt) as CharacterTemplateAdoptionResult;
     }
     let role: CharacterRole;
     // Only a creation carries a template: the action service keeps no field its branch does not declare.
     if ("template" in input) {
       const { template } = input;
-      if (!("literal" in template.title)) throw characterErrors.invalid("角色标题须先按调用方的语言取出文字");
+      if (!("literal" in template.title)) throw characterErrors.invalid("Template title was not localized by the caller", { key: "common.error.invalid" });
       const skills = template.skills ?? [];
       const draft = createOriginal({ title: template.title.literal.trim(), instructions: template.instructions, host_tools: template.host_tools ?? null,
         ...(template.action_tools === undefined ? {} : { action_tools: template.action_tools }), ...(skills.length ? { skills } : {}) });
@@ -314,11 +314,11 @@ export class CharacterRoles {
       const chosen = input.selection.role;
       if (chosen.kind === "personal") {
         const current = this.personalRole(chosen.character_id);
-        if (!current) throw characterErrors.not_found("找不到本人的角色");
+        if (!current) throw characterErrors.not_found("Personal character not found", { key: "workbench.characters.error.not-found" });
         role = current;
       } else {
         const current = this.memberRole(project!, chosen.member_id);
-        if (!current) throw characterErrors.not_found("本项目里没有这个角色");
+        if (!current) throw characterErrors.not_found("Project role not found", { key: "workbench.characters.error.member-missing" });
         role = current;
       }
     }
@@ -354,26 +354,26 @@ export function normalizeMemberSections(values: Partial<SectionValue>): Partial<
   const result: Partial<SectionValue> = {};
   if (values.work_style !== undefined) {
     if (!values.work_style || typeof values.work_style.instructions !== "string") {
-      throw characterErrors.invalid("角色指令须为文字");
+      throw characterErrors.invalid("Role instructions must be text", { key: "common.error.invalid" });
     }
     result.work_style = { instructions: values.work_style.instructions };
   }
   if (values.capabilities !== undefined) {
     if (!values.capabilities || typeof values.capabilities !== "object") {
-      throw characterErrors.invalid("角色能力配置无效");
+      throw characterErrors.invalid("Invalid role capabilities", { key: "common.error.invalid" });
     }
     let host_tools: string[] | null;
     try { host_tools = parseCharacterTools(values.capabilities.host_tools); }
-    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    catch { throw characterErrors.invalid("Invalid role tool selection", { key: "workbench.characters.error.tools-invalid" }); }
     let action_tools: CharacterRoleContent["action_tools"];
     try {
       if (values.capabilities.action_tools !== undefined) {
         action_tools = values.capabilities.action_tools === null ? null : parseExactActionReferences(values.capabilities.action_tools);
       }
-    } catch (error) { throw characterErrors.invalid((error as Error).message); }
+    } catch { throw characterErrors.invalid("Invalid role action references", { key: "workbench.characters.error.actions-invalid" }); }
     let skills: CharacterRoleContent["skills"];
     try { if (values.capabilities.skills !== undefined) skills = parseSkillRefs(values.capabilities.skills); }
-    catch (error) { throw characterErrors.invalid((error as Error).message); }
+    catch { throw characterErrors.invalid("Invalid role skill references", { key: "workbench.characters.error.skills-invalid" }); }
     result.capabilities = { host_tools, ...(action_tools === undefined ? {} : { action_tools }), ...(skills?.length ? { skills } : {}) };
   }
   return result;

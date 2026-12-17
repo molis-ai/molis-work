@@ -7,8 +7,8 @@ import type { CogniaApi, CogniaClientHost } from "./types.js";
  * Host's `code` and `status`, and its message is what the person reads (translated where the Host's message has an English).
  */
 export function cogniaApi(host: CogniaClientHost): CogniaApi {
-  return <T>(path: string, body?: unknown, signal?: AbortSignal) =>
-    molisWorkRequest<T>(libraryUrl(host, path), { body, signal, scope: host.scope });
+  return <T>(path: string, body?: unknown, signal?: AbortSignal, key?: string) =>
+    molisWorkRequest<T>(libraryUrl(host, path), { body, signal, scope: host.scope, ...(key ? { key } : {}) });
 }
 
 /** The address of one library route (also what a download link points at). */

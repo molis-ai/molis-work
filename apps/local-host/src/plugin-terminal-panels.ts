@@ -98,7 +98,7 @@ export class PluginTerminalPanels {
    * session it starts by resuming is kept as its session; it answers to it once the runtime reports it.
    */
   insert(input: Omit<PluginTerminalPanelRecord, "tab_index" | "created_at" | "updated_at" | "host_session_id"> & { host_session_id?: string | null }, cwd: string): PluginTerminalPanelRecord {
-    if (input.host_session_id != null && !isTerminalSessionId(input.host_session_id)) throw new ActionError("actions.input_invalid", "终端启动参数无效");
+    if (input.host_session_id != null && !isTerminalSessionId(input.host_session_id)) throw new ActionError("actions.input_invalid", "Invalid terminal session ID", { text_key: "common.error.invalid" });
     const now = this.now();
     const { tab_index } = this.db.prepare(`
       SELECT COALESCE(MAX(tab_index), -1) + 1 AS tab_index FROM plugin_terminal_panels
@@ -133,9 +133,9 @@ export class PluginTerminalPanels {
    */
   aliasSession(input: { panel_id: string; runtime_id: string; host_session_id: string }): PluginTerminalPanelRecord {
     const current = this.get(input.panel_id.trim());
-    if (!current) throw new ActionError("actions.missing", "找不到这个终端面板");
+    if (!current) throw new ActionError("actions.missing", "Terminal panel not found", { text_key: "workbench.plugin-terminal.error.not-found" });
     const session = input.host_session_id.trim(), runtime = input.runtime_id.trim();
-    if (!session || !runtime) throw new ActionError("actions.input_invalid", "Runtime 与它的 Session 标识不能为空");
+    if (!session || !runtime) throw new ActionError("actions.input_invalid", "Terminal alias requires runtime and session IDs", { text_key: "common.error.invalid" });
     if (!isTerminalSessionId(session)) return current;
     const now = this.now();
     this.addAlias(current.panel_id, runtime, session, now);
@@ -168,7 +168,7 @@ function record(row: Record<string, unknown>): PluginTerminalPanelRecord {
   } catch {
     args = null;
   }
-  if (!Array.isArray(args) || !args.every(arg => typeof arg === "string")) throw new ActionError("actions.execution_failed", "终端面板的启动参数记录无效");
+  if (!Array.isArray(args) || !args.every(arg => typeof arg === "string")) throw new ActionError("actions.execution_failed", "Invalid stored terminal launch arguments", { text_key: "common.error.internal" });
   return {
     panel_id: String(row.panel_id), install_id: String(row.install_id), project_id: row.project_id == null ? null : String(row.project_id),
     actor_id: String(row.actor_id), key: String(row.key), subject: row.subject == null ? null : String(row.subject), runtime: String(row.runtime),

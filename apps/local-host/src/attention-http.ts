@@ -1,14 +1,13 @@
 import { resolveActionSubject } from "@molis-ai/molis-work-plugin-sdk";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { READ_ONLY_EFFECTS, narrowAllowedEffects } from "@molis-ai/molis-work-contracts/platform/actions";
+import { ActionError, READ_ONLY_EFFECTS, narrowAllowedEffects } from "@molis-ai/molis-work-contracts/platform/actions";
 import { isSurfaceFallbackReader } from "@molis-ai/molis-work-service-surfaces";
 import { withObservationSource } from "@molis-ai/molis-work-service-observation";
 import type { MolisWorkLocalHost } from "./project-host.js";
 import type { HomeBackgroundTasksReadResult } from "@molis-ai/molis-work-contracts/services/mainline";
-import { sendLocalWebJson } from "./web-http.js";
+import { sendLocalWebJson, sendLocalWebRefusal } from "./web-http.js";
 import { matchingActions } from "./local-host-types.js";
-import { readErrorWord } from "./ui-error-words.js";
 import { pluginPageRequest } from "./plugin-page-authority.js";
 import { repeatingFailure } from "./host-log.js";
 
@@ -122,7 +121,7 @@ export function shellSubjectReader(host: MolisWorkLocalHost): CheckSubjects {
 export function serveShellEvents(request: IncomingMessage, response: ServerResponse, events: Pick<ShellEvents, "subscribe">,
   canReadPartition: (id: string) => boolean, assertAccountCurrent?: () => void): void {
   if (pluginPageRequest(request) || request.headers["x-molis-plugin-page"] !== undefined || request.headers["x-molis-context-page"] !== undefined) {
-    sendLocalWebJson(response, 403, { error: readErrorWord("common.error.forbidden"), code: "actions.forbidden" }); return;
+    sendLocalWebRefusal(response, new ActionError("actions.forbidden", "Attention stream access denied", { text_key: "common.error.forbidden" })); return;
   }
   const sessionCurrent = captureWebSessionAuthority(), session = webSurfaceSession();
   const current = () => { sessionCurrent(); assertAccountCurrent?.(); };

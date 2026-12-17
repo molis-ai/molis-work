@@ -23,7 +23,7 @@ export class FeedDispositions {
       }
       // An ignored item is brought back by restore, never by admitting it to the Inbox or by another disposition.
       if (current.disposition === "archived") {
-        throw feedErrors.invalid_transition("请先恢复这条已忽略的 Feed Item");
+        throw feedErrors.invalid_transition("The Feed item is ignored", { key: "feed.error.item-ignored" });
       }
       if (disposition === "inbox") {
         this.openManualAttention(projectId, itemId);
@@ -104,7 +104,7 @@ export class FeedDispositions {
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
       if (current.disposition === "archived") {
-        throw feedErrors.invalid_transition("请先恢复这条已忽略的 Feed Item");
+        throw feedErrors.invalid_transition("The Feed item is ignored", { key: "feed.error.item-ignored" });
       }
       if (current.linked_goal_id === goalId && current.disposition === disposition) return current;
       const at = this.records.now().toISOString();
@@ -135,7 +135,7 @@ export class FeedDispositions {
   attachGoal(projectId: string, itemId: string, goalId: string): FeedItemRecord {
     return this.records.db.transaction(() => {
       const current = this.records.get(projectId, itemId);
-      if (current.disposition !== "archived") throw feedErrors.invalid_transition("只有已忽略的 Feed Item 只记关联");
+      if (current.disposition !== "archived") throw feedErrors.invalid_transition("Link-only updates require an ignored item", { key: "common.error.invalid" });
       if (current.linked_goal_id === goalId) return current;
       const at = this.records.now().toISOString();
       this.records.goalLinks.set(projectId, itemId, goalId, at);

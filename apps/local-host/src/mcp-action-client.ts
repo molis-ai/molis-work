@@ -27,7 +27,7 @@ export function requirePersonalConfirmation(host: PermissionsHost, caller: Actio
 /** Every path below authorizes the actual partition opened by the Host, including at subsequent revocation checks. */
 function resolvedCaller(caller: ActionCallContext, reference?: LocalHostProjectReference): ActionCallContext {
   const projectId = reference?.project_id ?? caller.project_id;
-  if (projectId !== null && (!projectId || projectId !== projectId.trim())) throw new ActionError("actions.input_invalid", "Invalid project ID");
+  if (projectId !== null && (!projectId || projectId !== projectId.trim())) throw new ActionError("actions.input_invalid", "Invalid MCP project ID", { text_key: "common.error.invalid" });
   return projectId === caller.project_id ? caller : { ...caller, project_id: projectId };
 }
 
@@ -77,9 +77,9 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
   // An external Runtime with no stable Session says so on its context; dispatch then refuses every action that declares
   // `authorship: "session"`, whether the client calls it or a wrapper (an offer, a workflow step) does.
   const authorized = resolveMcpActionContext(caller, currentCatalog, permissions(), fence);
-  const heldPermissions = (required: readonly string[], message: string) => {
+  const heldPermissions = (required: readonly string[]) => {
     const granted = resolveMcpActionContext(caller, currentCatalog, permissions(), fence).permissions;
-    if (!required.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked(message);
+    if (!required.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked("MCP scene permission revoked", { key: "workbench.mcp-access.error.revoked" });
   };
   const context: ActionCallContext = { ...authorized,
     ...(backgroundHostCurrent ? { retain_background_authority: mcpBackgroundAuthority(authorized, permissions, currentCatalog, inspectCatalog, backgroundHostCurrent, fence) } : {}),
@@ -87,7 +87,7 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
     validate_permissions: async required => {
       await checkTransport?.();
       currentCatalog = await inspectCatalog(caller);
-      heldPermissions(required, "This client's scene permissions were revoked; check the External access settings again");
+      heldPermissions(required);
       await checkTransport?.();
     },
     validate_authority: async action => {
@@ -101,7 +101,7 @@ export async function authorizeMcpActions(host: McpInspectHost, caller: ActionCa
       requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");
       requireSynchronous(caller.assert_authority_current?.(action, requiredPermissions), "The final authority check must complete synchronously");
       if (action) assertMcpActionAuthority(caller, currentCatalog, permissions(), action, fence);
-      if (requiredPermissions) heldPermissions(requiredPermissions, "This client's scene permissions were revoked; check the External access settings again");
+      if (requiredPermissions) heldPermissions(requiredPermissions);
       caller.signal?.throwIfAborted();
       requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");
     },
@@ -151,7 +151,7 @@ export async function authorizeMcpAction(
       if (target) assertMcpActionAuthority(caller, currentCatalog, permissions(), target, fence);
       if (requiredPermissions) {
         const granted = resolveMcpActionContext(caller, currentCatalog, permissions(), fence).permissions;
-        if (!requiredPermissions.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked("This client's scene permissions were revoked; check the External access settings again");
+        if (!requiredPermissions.every(permission => granted.includes(permission))) throw mcpGrantErrors.permission_revoked("MCP scene permission revoked", { key: "workbench.mcp-access.error.revoked" });
       }
       caller.signal?.throwIfAborted();
       requireSynchronous(assertTransportCurrent?.(), "The final transport check must complete synchronously");

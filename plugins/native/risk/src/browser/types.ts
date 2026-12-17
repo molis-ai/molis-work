@@ -1,5 +1,5 @@
 import type { ActionSubject } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { UiClientScope, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { UiClientScope, UiFailureSteps, UiPluginClientHost } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DraftStore, FormDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import type { RiskEvent, RiskLevel, RiskLink, RiskRecord, RiskRow, RiskStatus } from "../model.js";
 import type { RiskReview } from "../review.js";
@@ -13,7 +13,7 @@ export interface Scope extends UiClientScope {
 
 /** What the workbench hands the risk page's client. */
 export type RiskHost = Pick<UiPluginClientHost<HTMLElement, HTMLDialogElement>,
-  "onRefresh" | "root" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
+  "onRefresh" | "root" | "side" | "mount" | "drafts" | "invokeAction" | "openItem" | "openPlugin" | "surfaceFor" | "view" | "confirm" | "readRefusal" | "projectTitle"> & {
   mountPluginClient(root: HTMLElement): Scope | null;
 };
 
@@ -37,12 +37,12 @@ export interface RiskPageState {
   owners: string[];
   next: string | null;
   /** The overview could not be read: says so, never shows zero risks. */
-  overviewError: string;
+  overviewError: { error: unknown } | null;
   loading: boolean;
   record: { risk: RiskRecord; links: RiskLink[]; events: RiskEvent[] } | null;
-  recordError: string;
+  recordError: { error: unknown } | null;
   review: { state: "ok" | "unavailable"; review: RiskReview | null } | null;
-  reviewError: string;
+  reviewError: { error: unknown } | null;
   /** The record last asked for, so a failed read can be tried again. */
   recordId: string;
   editing: boolean;
@@ -75,6 +75,10 @@ export interface RiskPage {
   /** A risk action, refused or failed in the person's words. */
   call<O>(capability: string, input: unknown): Promise<O>;
   toast(message: string, failed?: boolean): void;
+  /** A failure as the platform shows one: its words, its diagnostic ID and the next step it names that `steps` can take. */
+  failure(error: unknown, steps?: UiFailureSteps): void;
+  /** Reads what is on screen again (the open risk, or the overview): how a write whose outcome is not known is checked. */
+  recheck?: () => Promise<void>;
   /** Runs work; a failure becomes a toast. */
   run(work: () => Promise<unknown>): void;
 }

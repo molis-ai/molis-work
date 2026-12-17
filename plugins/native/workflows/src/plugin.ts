@@ -23,13 +23,13 @@ export function createWorkflowsPlugin(): PluginDefinition {
     prompt_bodies: promptBodies, async start(context) {
     // Permissions are checked lazily by each platform service on use (P1-34 / Decision 70 & 87).
     const projectId = context.project_id;
-    if (!projectId) throw new ActionError("actions.scope_mismatch", "工作流程只属于一个项目");
+    if (!projectId) throw new ActionError("actions.scope_mismatch", "Workflows runs only inside a project", { text_key: "common.error.forbidden" });
     const database = context.services?.database, directory = context.services?.actions?.directory;
-    if (!database) throw new ActionError("actions.unredeemed", "宿主未提供流程库");
-    if (!directory) throw new ActionError("actions.unredeemed", "宿主未提供动作目录");
+    if (!database) throw new ActionError("actions.unredeemed", "Workflows needs its plugin database", { text_key: "common.error.unavailable" });
+    if (!directory) throw new ActionError("actions.unredeemed", "Workflows needs the action directory", { text_key: "common.error.unavailable" });
     const stores: WorkflowsStores = {
       read: run => run(new WorkflowsStore({ get: (sql, parameters) => database.get(sql, parameters), all: (sql, parameters) => database.all(sql, parameters),
-        run: () => { throw new ActionError("actions.execution_failed", "流程的读取不写入"); } }, projectId)),
+        run: () => { throw new ActionError("actions.execution_failed", "A workflow read attempted a write", { text_key: "common.error.internal" }); } }, projectId)),
       write: (caller, run) => database.transaction(() => caller.beforeEffect(), transaction => run(new WorkflowsStore(transaction, projectId))),
     };
     const model = context.services?.model, ui = context.services?.ui;
@@ -37,7 +37,7 @@ export function createWorkflowsPlugin(): PluginDefinition {
       content: caller => createWorkflowContentPorts(delegated(directory, caller)),
       actions: caller => ({ discover: () => directory.discover(), invoke: (reference, input) => directory.invoke(reference, input, controlOf(caller)),
         check: (reference, input) => directory.check(reference, input) }),
-      textModel: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.connection_required", reason: "请先配置可用的文字模型" },
+      textModel: (): ActionAvailability => model?.availability() ?? { available: false, code: "actions.model_required", reason: "No text model service for the handoff", text_key: "common.error.model-required" },
       ...(ui ? { invalidate: target => ui.invalidate(target) } : {}),
       ...(context.services?.actions ? { report: stepReport(context.services.actions) } : {}),
       ...(model ? { complete: async (prompt, options) => { await options.beforeDispatch(); return model.complete(prompt, options); } } : {}) };

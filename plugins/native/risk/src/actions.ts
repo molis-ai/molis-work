@@ -1,5 +1,6 @@
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
-import { arraySchema as array, createActionDefinition, pageCaller, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+import { arraySchema as array, bindDirectoryListHandler, createActionDefinition, pageCaller, nullableSchema, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { ActionError, ACTION_SUBJECT_SCHEMA, bindActionHandler, type ActionCallContext, type ActionExecutionContext, type ActionHandlerBinding, type ActionSchema,
   type ActionReference, type ActionSubject, type ActionSubjectContext, type InferActionInput } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginDatabaseTransaction } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -42,6 +43,7 @@ const define = <O>() => <const S extends ActionSchema>(name: string, title: stri
 };
 
 export const riskActions = {
+  directoryList: defineDirectoryListAction("risk.directory.list", RISK_READ),
   list: define<Page<RiskRow> & { owners: string[] }>()("list", "风险列表",
     `List project risks. The default open filter includes mitigating and accepted risks. Filter by keyword in title, statement or treatment, by impact, owner, linked object (kind and id) or link presence (unlinked). Results include owner choices. Default page_size is ${RISK_PAGE_SIZE}. Use next_cursor for the next page.`,
     "query", listInput, object({ items: array(row), owners: array(text), next_cursor: nullableSchema(text) })),
@@ -94,11 +96,14 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
     catch (error) {
       if (error instanceof ActionError && (error.code === "actions.forbidden" || error.code === "actions.dependency_missing"
         || error.code === "actions.missing" || error.code.endsWith(".not_found")))
-        throw riskErrors.invalid("要关联的内容不存在或读不到", { subject: linked });
+        throw riskErrors.invalid("Linked subject is missing or unreadable", { key: "risk.error.link-unreadable" }, { subject: linked });
       throw error;
     }
   };
   return [
+    bindDirectoryListHandler(riskActions.directoryList, () => read(store => [{
+      rows: store.all().filter(risk => risk.status !== "closed").map(risk => ({ id: risk.risk_id, title: risk.title })),
+    }])),
     bindActionHandler(riskActions.list, ({ page_size, cursor, ...filter }, caller) => read(store => ({ ...store.list(filter, { page_size, cursor }, pageCaller(caller)), owners: store.owners() }))),
     bindActionHandler(riskActions.get, ({ risk_id }) => read(store => ({ risk: store.get(risk_id), links: store.links(risk_id), events: store.events(risk_id) }))),
     bindActionHandler(riskActions.create, async ({ links, ...fields }, caller) => {
@@ -115,7 +120,7 @@ export function createRiskActionHandlers(ports: RiskActionPorts): ActionHandlerB
       return { risk, ...(left ? { review_left: left } : {}) };
     }),
     bindActionHandler(riskActions.addLink, async ({ risk_id, subject: linked }, caller) => {
-      if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("风险不能关联它自己");
+      if (linked.kind === RISK_KIND && linked.id === risk_id) throw riskErrors.invalid("A risk cannot link to itself", { key: "risk.error.link-self" });
       read(store => store.get(risk_id));
       await checkSubject(linked, caller);
       return write(caller, (store, tx) => { store.link(tx, risk_id, linked, caller.actor_id, ports.now()); return { risk_id, links: store.links(risk_id, tx) }; });

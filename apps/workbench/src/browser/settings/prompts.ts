@@ -60,29 +60,6 @@ export function mount(root: HTMLElement, context?: { search: string }) {
   };
   const api = <T = { prompt: PromptView }>(path: string, payload?: object) =>
     molisWorkRequest<T>("/api/agent-definitions" + path, payload ? { body: payload } : undefined);
-  const board = () =>
-    document.querySelector<HTMLElement>("[data-settings-toast]")! || document.querySelector<HTMLElement>(".toast")!;
-  let toastTimer = 0;
-  const toast = (text: string, onUndo?: (() => Promise<void>) | null) => {
-    const node = board();
-    if (!node) return;
-    clearTimeout(toastTimer);
-    node.replaceChildren(document.createTextNode(text));
-    if (onUndo) {
-      const undo = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("common.control.undo"));
-      undo.type = "button";
-      undo.dataset.promptUndo = "";
-      undo.addEventListener("click", () => {
-        clearTimeout(toastTimer);
-        node.classList.remove("is-visible");
-        void onUndo();
-      });
-      node.append(document.createTextNode(" "), undo);
-    }
-    node.classList.remove("is-error");
-    node.classList.add("is-visible");
-    toastTimer = window.setTimeout(() => node.classList.remove("is-visible"), onUndo ? 6000 : 2600);
-  };
   // Rows and groups are the SDK's markup, drawn once by the page in templates; this script only fills in the words.
   const fromTemplate = (selector: string) =>
     root.querySelector<HTMLTemplateElement>(selector)!.content.firstElementChild!.cloneNode(true) as HTMLElement;
@@ -135,7 +112,7 @@ export function mount(root: HTMLElement, context?: { search: string }) {
       if (error) {
         molisWorkRequest.show(error, failure);
         error.hidden = false;
-      } else if (board()) molisWorkRequest.toast(board()!, failure, undefined, { ms: 5000 });
+      } else window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
     } finally {
       trigger.disabled = false;
     }
@@ -150,9 +127,9 @@ export function mount(root: HTMLElement, context?: { search: string }) {
       if (index >= 0) prompts[index] = result.prompt;
       open = null;
       paint(key);
-      toast(say("common.control.undo"));
+      window.molisToast?.(say("common.control.undo"));
     } catch (failure) {
-      if (board()) molisWorkRequest.toast(board()!, failure, undefined, { ms: 5000 });
+      window.molisToast?.(molisWorkRequest.text(failure), { tone: "error" });
     }
   };
   const drafts = new Map<string, string>();
@@ -163,10 +140,9 @@ export function mount(root: HTMLElement, context?: { search: string }) {
       drafts.delete(prompt.key);
       open = null;
       paint(prompt.key);
-      toast(
-        say("workbench.settings-prompts.restored-default-toast"),
-        prevEffective === "user" ? restorePrevious(prompt.key, prevEffective, prevBody) : null,
-      );
+      window.molisToast?.(say("workbench.settings-prompts.restored-default-toast"), {
+        undo: prevEffective === "user" ? restorePrevious(prompt.key, prevEffective, prevBody) : undefined,
+      });
     });
   };
   const editor = (prompt: PromptView) => {
@@ -211,10 +187,9 @@ export function mount(root: HTMLElement, context?: { search: string }) {
         if (drafts.get(prompt.key) === submitted) drafts.delete(prompt.key);
         if (open === prompt.key && !drafts.has(prompt.key)) open = null;
         paint(prompt.key);
-        toast(
-          say("workbench.settings-prompts.saved-takes-effect-next-turn"),
-          restorePrevious(prompt.key, prevEffective, prevBody),
-        );
+        window.molisToast?.(say("workbench.settings-prompts.saved-takes-effect-next-turn"), {
+          undo: restorePrevious(prompt.key, prevEffective, prevBody),
+        });
       });
     });
     actions.append(reset, cancel, save);

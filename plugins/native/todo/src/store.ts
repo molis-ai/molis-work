@@ -8,7 +8,7 @@ import { todoErrors } from "./error.js";
 import { TODO_DATABASE } from "./database.js";
 export { TODO_DATABASE };
 import { TodoStoreWrites } from "./store-writes.js";
-import { changeFromRow, changeRows, fromRow, invalid, restore, type ItemRow } from "./store-support.js";
+import { changeFromRow, changeRows, fromRow, restore, type ItemRow } from "./store-support.js";
 import { writeTodoOverview } from "./overview.js";
 import { carriedTodo, todoRecord } from "./carry.js";
 import type { TodoAccess } from "./store-types.js";
@@ -54,11 +54,11 @@ export class TodoStore extends TodoStoreWrites {
   /** “知道了”: this reminder stops showing. Not a change to the todo itself, so its revision stays. */
   acknowledgeReminder(id: string, observedAt: string, access: TodoAccess): TodoItem {
     const current = this.get(id, access);
-    if (current.remind_at !== observedAt) throw todoErrors.conflict("提醒时间已经改变，请刷新后再确认");
+    if (current.remind_at !== observedAt) throw todoErrors.conflict("Reminder time changed before acknowledgment", { key: "todo.error.reminder-changed" });
     if (current.reminder_acknowledged_at) return current;
     const at = this.now().toISOString();
     const written = this.db.run("UPDATE todo_items SET reminder_acknowledged_at = ? WHERE id = ? AND remind_at = ? AND revision = ? AND reminder_acknowledged_at IS NULL", [at, id, observedAt, current.revision]);
-    if (Number(written.changes) !== 1) throw todoErrors.conflict("提醒已经改变，请刷新后再确认");
+    if (Number(written.changes) !== 1) throw todoErrors.conflict("Reminder changed during acknowledgment", { key: "todo.error.reminder-changed" });
     const acknowledged = { ...current, reminder_acknowledged_at: at };
     writeTodoOverview(this.db, acknowledged);
     this.itemChanged(current, acknowledged);
@@ -99,10 +99,10 @@ export class TodoStore extends TodoStoreWrites {
     const rows = target.batch_id
       ? changeRows(this.db.all("SELECT * FROM todo_changes WHERE batch_id = ? ORDER BY revision_after, rowid", [target.batch_id]))
       : changeRows(this.db.all("SELECT * FROM todo_changes WHERE change_id = ?", [target.change_id ?? ""]));
-    if (!rows.length) throw todoErrors.not_found("找不到要撤销的修改");
+    if (!rows.length) throw todoErrors.not_found("Change to undo not found", { key: "todo.error.change-not-found" });
     const changes = rows.map(changeFromRow);
-    if (changes.some(change => change.reverted_by)) throw todoErrors.conflict("这次修改已经撤销过了");
-    if (changes.some(change => change.kind === "revert")) throw invalid("撤销本身不能再撤销，请直接修改");
+    if (changes.some(change => change.reverted_by)) throw todoErrors.conflict("Change already reverted", { key: "todo.error.already-undone" });
+    if (changes.some(change => change.kind === "revert")) throw todoErrors.invalid("Cannot revert an undo", { key: "todo.error.undo-of-undo" });
     // One todo may have several changes in a batch (created, then linked); they are undone together, newest first.
     const groups = new Map<string, TodoChange[]>();
     for (const change of changes) groups.set(change.item_id, [...(groups.get(change.item_id) ?? []), change]);
@@ -112,7 +112,8 @@ export class TodoStore extends TodoStoreWrites {
       for (const [itemId, group] of groups) {
         const current = this.get(itemId, access);
         const latest = Math.max(...group.map(change => change.revision_after));
-        if (current.revision !== latest) throw todoErrors.conflict(`「${current.title}」之后又被改过，不能撤销这次修改`);
+        if (current.revision !== latest) throw todoErrors.conflict("Later edits prevent undo",
+          { key: "todo.error.undo-later-edits", args: { title: current.title } });
         if (group.some(change => change.kind === "create")) {
           this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [current.id]);
           this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [current.id]);
@@ -142,7 +143,7 @@ export class TodoStore extends TodoStoreWrites {
   exportRecord(id: string): PlacementExport {
     const item = this.get(id, { actor: "other", actorId: "" });
     // As the subject reader says (search.ts): an archived todo is gone from use, so placement neither moves nor copies it.
-    if (item.archived_at) throw todoErrors.not_found("这件待办已归档");
+    if (item.archived_at) throw todoErrors.not_found("To-do is archived", { key: "todo.error.archived" });
     const changes = changeRows(this.db.all("SELECT * FROM todo_changes WHERE item_id = ? ORDER BY revision_after, at, rowid", [id])).map(changeFromRow);
     return { subject: { kind: "todo_item", id }, revision: String(item.revision), record: todoRecord(item, changes) };
   }
@@ -170,7 +171,7 @@ export class TodoStore extends TodoStoreWrites {
           result = here;
           return;
         }
-        throw todoErrors.conflict("目标位置已经有这件待办，而且内容不同；没有覆盖它");
+        throw todoErrors.conflict("Destination has a different version of the to-do", { key: "todo.error.destination-conflict" });
       }
       this.insert(carried.item);
       this.adoptedItemChanged(carried.item.id);
@@ -188,7 +189,7 @@ export class TodoStore extends TodoStoreWrites {
     this.transaction(() => {
       const current = this.find(id);
       if (!current) return;
-      if (String(current.revision) !== revision) throw todoErrors.conflict("这件待办刚被修改，请重新打开后再移动");
+      if (String(current.revision) !== revision) throw todoErrors.conflict("To-do changed during move", { key: "todo.error.move-changed" });
       this.db.run("DELETE FROM todo_changes WHERE item_id = ?", [id]);
       this.db.run("DELETE FROM todo_requests WHERE item_id = ?", [id]);
       removed = Number(this.db.run("DELETE FROM todo_items WHERE id = ? AND revision = ?", [id, current.revision]).changes) === 1;

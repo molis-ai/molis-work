@@ -18,7 +18,7 @@ const portErrors = defineErrorCodes("goals.ports", { project_mismatch: "forbidde
  * a caller names that is not this library's is refused, and the platform's service decides the rest.
  */
 function same(projectId: string, wanted: string): void {
-  if (projectId !== wanted) throw portErrors.project_mismatch("这个项目库只属于一个项目，不能代别的项目读写");
+  if (projectId !== wanted) throw portErrors.project_mismatch("Goal database access crossed project boundaries", { key: "common.error.forbidden" });
 }
 
 /** The partition's journal as `GoalsJournal` and `GovernanceJournal` take it: this plugin's own events and idempotency records, in the window's transaction. */
@@ -28,13 +28,13 @@ export function journalOver(sqlite: PluginSqlite, projectId: string): GoalsJourn
     appendEvent(input: GoalsEventInput) {
       same(input.projectId, projectId);
       const { eventId, actorId, type, objectType, objectId, reason, payload, at } = input;
-      return sqlite.journalWriter("写入日志").appendEvent({ eventId, actorId, type, objectType, objectId, reason, payload, at });
+      return sqlite.journalWriter("append a journal entry").appendEvent({ eventId, actorId, type, objectType, objectId, reason, payload, at });
     },
     getIdempotency(wanted, actorId, operation, key) { same(wanted, projectId); return sqlite.journalReader().getIdempotency(actorId, operation, key); },
     putIdempotency(input: GoalsIdempotencyInput) {
       same(input.projectId, projectId);
       const { actorId, operation, key, requestHash, outcome, at } = input;
-      sqlite.journalWriter("写入幂等记录").putIdempotency({ actorId, operation, key, requestHash, outcome, at });
+      sqlite.journalWriter("record an idempotent result").putIdempotency({ actorId, operation, key, requestHash, outcome, at });
     },
   };
 }
@@ -46,7 +46,7 @@ export function journalOver(sqlite: PluginSqlite, projectId: string): GoalsJourn
  */
 export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionClient, projectId: string): GoalDecisionAttentionPort {
   const own = (owner: string): string => {
-    if (owner !== GOALS_PLUGIN_ID) throw new ActionError("actions.forbidden", "Goals 只能处理自己的提醒");
+    if (owner !== GOALS_PLUGIN_ID) throw new ActionError("actions.forbidden", "Goals cannot modify another owner’s reminder", { text_key: "common.error.forbidden" });
     return owner;
   };
   const toRecord = (entry: Omit<AttentionEntryRecord, "project_id" | "owner_plugin_uuid">): AttentionEntryRecord => ({
@@ -75,13 +75,13 @@ export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionCl
         same(input.project_id, projectId);
         own(input.owner_plugin_uuid);
         const { subject_type, subject_id, reason, detail, entry_id } = input;
-        const result = attentionEntries(sqlite.joined("写入提醒"), goalsManifest.attention)
+        const result = attentionEntries(sqlite.joined("create a reminder"), goalsManifest.attention)
           .create({ subject_type, subject_id, reason, ...(detail ? { detail } : {}), ...(entry_id ? { entry_id } : {}) });
         return { entry: toRecord(result.entry), created: result.created };
       },
       setStatus(wanted, entryId, status) {
         same(wanted, projectId);
-        return toRecord(attentionEntries(sqlite.joined("改提醒状态"), goalsManifest.attention).setStatus(entryId, status));
+        return toRecord(attentionEntries(sqlite.joined("update a reminder"), goalsManifest.attention).setStatus(entryId, status));
       },
     },
   };
@@ -90,7 +90,7 @@ export function attentionOver(sqlite: PluginSqlite, attention: PluginAttentionCl
 /** The Context Ledger over `services.contextLedger`: keys are stored under Goals' id, the scope is this project, the actor is the call's. */
 export function ledgerOver(sqlite: PluginSqlite, ledger: PluginContextLedgerClient, projectId: string): ContextLedgerApi {
   const scoped = (access: ContextAccess) => {
-    if (access.scope.kind !== "personal" || access.scope.id !== projectId) throw portErrors.project_mismatch("这个项目库只属于一个项目，不能代别的项目读写");
+    if (access.scope.kind !== "personal" || access.scope.id !== projectId) throw portErrors.project_mismatch("Goal database access crossed project boundaries", { key: "common.error.forbidden" });
   };
   return {
     query: {
@@ -99,8 +99,8 @@ export function ledgerOver(sqlite: PluginSqlite, ledger: PluginContextLedgerClie
       history: (access, key) => { scoped(access); return ledger.history(key); },
     },
     commands: {
-      put: (access, input) => { scoped(access); return ledger.join(sqlite.joined("记引用"), writer => writer.put(input)); },
-      remove: (access, key, cause, recordedAt) => { scoped(access); return ledger.join(sqlite.joined("撤引用"), writer => writer.remove(key, cause, recordedAt)); },
+      put: (access, input) => { scoped(access); return ledger.join(sqlite.joined("add a reference"), writer => writer.put(input)); },
+      remove: (access, key, cause, recordedAt) => { scoped(access); return ledger.join(sqlite.joined("remove a reference"), writer => writer.remove(key, cause, recordedAt)); },
     },
   };
 }

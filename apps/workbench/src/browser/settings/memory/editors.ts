@@ -22,7 +22,7 @@ export function textEditor(page: MemoryPage, text: string, save: (value: string)
   ok.type = "submit";
   const cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
   cancel.addEventListener("click", () => paint());
-  row.append(ok, cancel);
+  row.append(cancel, ok);
   form.append(area, row);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -106,7 +106,9 @@ function classificationFields(page: MemoryPage, item: ClassificationInput) {
   }
   const date = el("input", "mw-input");
   date.type = "datetime-local";
+  date.dataset.mwDate = "";
   date.step = "1";
+  date.dataset.mwDateClear = "false";
   date.disabled = true;
   date.hidden = true;
   date.setAttribute("aria-label", readText("workbench.settings-memory.expiry-time-local-time"));
@@ -116,6 +118,7 @@ function classificationFields(page: MemoryPage, item: ClassificationInput) {
     date.required = expiry.value === "set";
   });
   fields.append(lifecycle, expiry, date);
+  window.molisEnhanceDateInputs?.(fields);
   host.append(
     fields,
     el(
@@ -180,6 +183,7 @@ export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSa
   const form = el("form", "memory-editor");
   const date = el("input", "mw-input");
   date.type = "datetime-local";
+  date.dataset.mwDate = "";
   date.step = "1";
   date.required = true;
   date.setAttribute("aria-label", readText("workbench.settings-memory.new-expiry-time-local-time"));
@@ -189,7 +193,7 @@ export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSa
     cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
   ok.type = "submit";
   cancel.addEventListener("click", () => paint());
-  row.append(ok, cancel);
+  row.append(cancel, ok);
   form.append(
     el(
       "p",
@@ -206,6 +210,7 @@ export function renewalEditor(page: MemoryPage, item: MemoryManagementItem, onSa
     date,
     row,
   );
+  window.molisEnhanceDateInputs?.(form);
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
     if (state.busy || ok.disabled) return;
@@ -253,7 +258,7 @@ export function itemEditor(page: MemoryPage, item: MemoryManagementItem | null, 
   ok.type = "submit";
   const cancel = button(readText("workbench.settings-memory.cancel"), "mw-btn--ghost");
   cancel.addEventListener("click", () => paint());
-  row.append(ok, cancel);
+  row.append(cancel, ok);
   const correction = item
     ? classificationFields(page, item)
     : state.session

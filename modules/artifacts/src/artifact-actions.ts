@@ -12,8 +12,9 @@ import { linkKindOf, type ArtifactLinkKind, type ArtifactLinkKinds } from "./art
 import { DOCUMENT_ARTIFACT_TYPE } from "./artifact-document-type.js";
 import type { ConnectorConnectionView } from "@molis-ai/molis-work-contracts/services/connector-host";
 import { OWNED_TEXT_REF_SCHEMA, type OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 
-import { bindFileEntriesHandler, bindSearchEntriesHandler, workflowStartPage, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, workflowStartPage, arraySchema as array, createActionDefinition, nullableSchema as nullable, objectSchema as object, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import { text, id, version, reference, consumerTypes, record } from "./plugin-action-schemas.js";
 import { externalImportInput, fileImportInput, projectReferenceInput, type ArtifactExternalImport, type ArtifactFileImport, type ArtifactProjectReferenceInput } from "./action-schema.js";
 export type { ArtifactExternalImport, ArtifactFileImport } from "./action-schema.js";
@@ -73,6 +74,7 @@ export const artifactsActions = {
   subject,
   searchEntries,
   fileEntries,
+  directory: defineDirectoryListAction("artifacts.directory.list", read),
   browser: define<ArtifactBrowserView>()("browse", "浏览项目成果", "Read project artifact versions, including specified pinned revisions. Preserve each producer, body and availability status.", "query",
     object({ reference: nullable(reference), supported_types: consumerTypes }, []), browser),
   read: define<Omit<ArtifactBrowserView, "versions">>()("read", "读取固定成果版本", "Read an artifact and compatibility by exact version ID. Never silently substitute the latest revision. Plugin-owned versions return metadata only unless with_content is true.", "query",
@@ -163,7 +165,7 @@ export interface ArtifactReferences {
 /** A version people can still hand on: in the 成果库, readable and not archived. */
 function requireUsable(ports: ArtifactActionPorts, reference: ArtifactReference): ArtifactVersionRecord {
   const artifact = ports.artifacts.query.getArtifactVersion(ports.projectId, reference);
-  if (!artifact || artifact.availability !== "available" || artifact.lifecycle_state === "archived") throw new ActionError("actions.subject_unavailable", "这一版不存在或不可用");
+  if (!artifact || artifact.availability !== "available" || artifact.lifecycle_state === "archived") throw new ActionError("actions.subject_unavailable", "Artifact version missing or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
   return artifact;
 }
 /**
@@ -187,7 +189,7 @@ async function referringPlugins(ports: ArtifactActionPorts, references: Readonly
     for (let start = 0; start < ids.length; start += batchSize) {
       const batch = ids.slice(start, start + batchSize);
       const answer = await ports.linkSubjects?.(pluginId, batch, caller).catch((error: unknown) => {
-        throw new ActionError("artifacts.link_subjects_failed", "成果引用方的名称读取失败", { kind: "internal", details: { plugin_id: pluginId }, cause: error });
+        throw new ActionError("artifacts.link_subjects_failed", "Failed to read artifact link labels", { text_key: "common.error.internal", kind: "internal", details: { plugin_id: pluginId }, cause: error });
       });
       for (const id of batch) { const subject = answer?.get(id); if (subject) named.set(id, subject); }
     }
@@ -200,11 +202,23 @@ async function referringPlugins(ports: ArtifactActionPorts, references: Readonly
   return groups.sort((a, b) => a.plugin_title.localeCompare(b.plugin_title));
 }
 
+/** The newest active, readable version of each 成果, in the project's own order. */
+function newestReadable(ports: ArtifactActionPorts): ArtifactVersionRecord[] {
+  ports.refreshKeptVersions?.();
+  const latest = new Map<string, ArtifactVersionRecord>();
+  for (const record of ports.artifacts.query.listArtifacts(ports.projectId)) {
+    if (record.lifecycle_state !== "active" || record.availability !== "available") continue;
+    const current = latest.get(record.artifact_id);
+    if (!current || record.version > current.version) latest.set(record.artifact_id, record);
+  }
+  return [...latest.values()];
+}
+
 export function createArtifactActionHandlers(ports: ArtifactActionPorts): ActionHandlerBinding[] {
   return [
     bindArtifactPreview(artifactsActions.preview, DOCUMENT_ARTIFACT_TYPE, artifact => {
       const file = importedFileOf(artifact);
-      if (!file) throw new ActionError("artifacts.unavailable", "这一版的内容不可用");
+      if (!file) throw new ActionError("artifacts.unavailable", "Artifact file unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
       // An original in the store (over 6 MB) previews by the text read out of it; its bytes are its file route's.
       if (file.stored) return { title: file.filename, media_type: "text/plain", text: file.text };
       const text = /^text\//u.test(file.mime);
@@ -212,7 +226,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     }),
     bindActionHandler(artifactsActions.subject, async (input, caller) => {
       const reference = parseArtifactSubjectId(input.subject_id);
-      if (!reference) throw new ActionError("actions.input_invalid", "成果事项必须提供准确的成果版本编号");
+      if (!reference) throw new ActionError("actions.input_invalid", "Artifact subject lacks a valid version UUID", { text_key: "common.error.invalid" });
       const artifact = requireArtifactAnalysisRecord(ports.artifacts.query.getArtifactVersion(ports.projectId, reference),
         { project_id: ports.projectId, reference });
       // A version its owner keeps is read as the owner shows it (a document as Markdown), else as its content.
@@ -228,14 +242,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       return artifactAnalysisContext(artifact, attached, { request: input, caller }, kept);
     }),
     bindSearchEntriesHandler(artifactsActions.searchEntries, async caller => {
-      ports.refreshKeptVersions?.();
-      const latest = new Map<string, ArtifactVersionRecord>();
-      for (const record of ports.artifacts.query.listArtifacts(ports.projectId)) {
-        if (record.lifecycle_state !== "active" || record.availability !== "available") continue;
-        const current = latest.get(record.artifact_id);
-        if (!current || record.version > current.version) latest.set(record.artifact_id, record);
-      }
-      return Promise.all([...latest.values()].map(async (record): Promise<SearchEntry> => {
+      return Promise.all(newestReadable(ports).map(async (record): Promise<SearchEntry> => {
         // A version whose owner cannot hand over its content now is still found by its title.
         const content = isOwnerKeptVersion(record) ? await keptContentOf(ports, record, caller).catch(() => null) : record.payload;
         const summary = cutHead(payloadText(content, searchText(record.title), searchableFields(ports.searchableFields?.(record.artifact_type_id, record))).join("\n"), 4000);
@@ -248,17 +255,12 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       }));
     }),
     bindFileEntriesHandler(artifactsActions.fileEntries, () => {
-      ports.refreshKeptVersions?.();
-      const latest = new Map<string, ArtifactVersionRecord>();
-      for (const record of ports.artifacts.query.listArtifacts(ports.projectId)) {
-        if (record.lifecycle_state !== "active" || record.availability !== "available") continue;
-        const current = latest.get(record.artifact_id);
-        if (!current || record.version > current.version) latest.set(record.artifact_id, record);
-      }
-      return [...latest.values()].map(record => ({ subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
+      return newestReadable(ports).map(record => ({ subject: { kind: ARTIFACT_SUBJECT_KIND, id: artifactSubjectId(record) },
         revision: `${record.version}:${record.content_digest}`, title: record.title, folder: [ports.typeTitle?.(record.artifact_type_id, record) ?? record.artifact_type_id],
         media_type: record.media_type, size: record.size_bytes ?? null, updated_at: record.created_at, open: { surface: "artifacts", id: artifactVersionPath(record) } }));
     }),
+    // The workbench directory: the newest readable version of each 成果, in the project's order; the page itself groups them by type.
+    bindDirectoryListHandler(artifactsActions.directory, () => [{ rows: newestReadable(ports).map(record => ({ id: artifactVersionPath(record), title: record.title })) }]),
     bindActionHandler(artifactsActions.browser, input => {
       ports.refreshKeptVersions?.();
       return readArtifactBrowser(ports.artifacts.query, ports.projectId, input.reference ?? null, input.supported_types);
@@ -276,7 +278,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
     bindActionHandler(artifactsActions.pluginInputs, async input => ({ inputs: await ports.pluginInputs?.(requireUsable(ports, input.reference)) ?? [] })),
     bindActionHandler(artifactsActions.bindPluginInput, async (input, caller) => {
       const artifact = requireUsable(ports, input.reference);
-      if (!ports.bindPluginInput) throw new ActionError("artifacts.unavailable", "这里没有运行中的插件，不能改插件的输入");
+      if (!ports.bindPluginInput) throw new ActionError("artifacts.unavailable", "No running plugin can bind the artifact input", { text_key: "workbench.artifacts.error.input-unavailable" });
       return { inputs: await ports.bindPluginInput(artifact, { plugin_id: input.plugin_id, port: input.port, restore: input.restore === true }, caller) };
     }),
     bindActionHandler(artifactsActions.links, async (input, caller) => {
@@ -294,7 +296,7 @@ export function createArtifactActionHandlers(ports: ArtifactActionPorts): Action
       read: async ({ item_id }, caller) => {
         const reference = parseArtifactSubjectId(item_id);
         const record = reference ? ports.artifacts.query.getArtifactVersion(ports.projectId, reference) : null;
-        if (!record || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "这一版不存在或不可用");
+        if (!record || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "Artifact version missing or unavailable", { text_key: "workbench.artifacts.error.version-unavailable" });
         const text = await ports.previewText?.(record, caller) ?? importedDocumentFile(record)?.text ?? null;
         return { title: record.title, body: text ?? record.title, url: artifactVersionPath(record), source: "成果库" };
       },
@@ -308,7 +310,7 @@ function exportedVersionNumber(query: ArtifactsQueryApi, projectId: string, refe
 }
 
 async function keptContentOf(ports: ArtifactActionPorts, record: ArtifactVersionRecord, caller: ActionCallContext): Promise<unknown> {
-  if (!ports.keptContent || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "这一版由插件自己保存，现在读不到");
+  if (!ports.keptContent || record.availability !== "available") throw new ActionError("actions.subject_unavailable", "Owner-kept artifact content unavailable", { text_key: "workbench.artifacts.error.owner-unavailable" });
   return ports.keptContent(record, caller);
 }
 

@@ -77,64 +77,6 @@ function craftFinish(): void {
     if (row) requestAnimationFrame(() => settleOpened(document.querySelector(".immersive-home .home-erow-wrap.is-open .home-erow__slot")));
   });
 
-  /* Tools zone: the three used last stay on the rail; 全部工具 opens the rest in place and closes
-   * again once one is chosen. Presentation only — opening a tool is still the rail's own click. */
-  const RECENT_KEY = "molis-work:rail-recent-tools";
-  const railList = document.querySelector<HTMLElement>(".plugin-rail-items");
-  if (railList) {
-    const readRecent = (): string[] => {
-      try {
-        const value: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) || "[]");
-        return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-      } catch {
-        return [];
-      }
-    };
-    const paintRecent = () => {
-      const recent = new Set(readRecent().slice(0, 3));
-      railList.querySelectorAll<HTMLElement>('[data-rail-zone="tool"][data-plugin-id]').forEach((node) => node.classList.toggle("is-recent", recent.has(node.dataset.pluginId ?? "")));
-    };
-    const remember = (id: string | undefined) => {
-      if (!id) return;
-      const list = readRecent();
-      if (list[0] === id) return;
-      try {
-        localStorage.setItem(RECENT_KEY, JSON.stringify([id, ...list.filter((item) => item !== id)].slice(0, 8)));
-      } catch {
-        /* Ignore localStorage write failure for recent plugin list. */
-      }
-      paintRecent();
-    };
-    const toggle = railList.querySelector<HTMLElement>("[data-rail-tools-toggle]");
-    const toggleLabel = toggle?.querySelector<HTMLElement>("span") ?? null;
-    const openText = toggleLabel?.textContent ?? "";
-    const closeText = toggleLabel?.dataset.railToggleLabel || openText;
-    const setOpen = (open: boolean) => {
-      railList.classList.toggle("is-tools-open", open);
-      if (!toggle) return;
-      const text = open ? closeText : openText;
-      toggle.setAttribute("aria-expanded", String(open));
-      toggle.setAttribute("aria-label", text);
-      toggle.title = text;
-      if (toggleLabel) toggleLabel.textContent = text;
-    };
-    if (toggle) toggle.addEventListener("click", () => setOpen(!railList.classList.contains("is-tools-open")));
-    railList.addEventListener("click", (event) => {
-      const chosen = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-rail-zone="tool"][data-plugin-id], [data-rail-zone="extend"]') : null;
-      if (!chosen) return;
-      if (chosen.matches("[data-plugin-id]") && chosen.dataset.railZone === "tool") remember(chosen.dataset.pluginId);
-      if (railList.classList.contains("is-tools-open")) requestAnimationFrame(() => setOpen(false));
-    });
-    // A tool opened any other way — search, a link, a restored tab — counts as used too.
-    new MutationObserver((records) => {
-      for (const record of records) {
-        const node = record.target;
-        if (node instanceof HTMLElement && node.matches('[data-rail-zone="tool"][data-plugin-id][aria-current]')) remember(node.dataset.pluginId);
-      }
-    }).observe(railList, { subtree: true, attributes: true, attributeFilter: ["aria-current"] });
-    paintRecent();
-  }
-
   /* Presentation of drag: the source leaves a faded hole; drop areas become visible. */
   const endDrag = () => {
     document.querySelectorAll("[data-craft-drag-source]").forEach((node) => node.removeAttribute("data-craft-drag-source"));

@@ -29,7 +29,7 @@ import { createFunctionsService } from "@molis-ai/molis-work-module-judgment-rul
 import {
   datasetManifest,
 } from "@molis-ai/molis-work-plugin-dataset";
-import { FORM_CLIENT_FACTORY_SCRIPT, formManifest } from "@molis-ai/molis-work-plugin-form";
+import { formManifest } from "@molis-ai/molis-work-plugin-form";
 import { FUNCTIONS_CLIENT_FACTORY_SCRIPT } from "../apps/workbench/dist/judgment-rules/client.js";
 import { lingguangManifest } from "@molis-ai/molis-work-plugin-lingguang";
 import {
@@ -38,7 +38,7 @@ import {
   pagesManifest,
   PAGES_SUBJECT_KIND,
 } from "@molis-ai/molis-work-plugin-pages";
-import { pptManifest, renderPptWorkbench } from "@molis-ai/molis-work-plugin-ppt";
+import { pptManifest } from "@molis-ai/molis-work-plugin-ppt";
 import { ensureStorageSpace, homeSqlitePath, pluginLibraryFile } from "@molis-ai/molis-work-storage";
 import { homeStores, hostCompleteText } from "@molis-ai/molis-work-app-local-host";
 import { MolisWorkUninstallService } from "../apps/local-host/dist/installer/uninstall.js";
@@ -211,11 +211,11 @@ test("客户端使用当前插件路径", () => {
   // The bundled page carries the shared request: it builds the path with `pluginRoute` and is handed "/pages" + tail.
   const sharedRoute = /\?\w+\.route\(\w+\):\w+\.pluginRoute\(\w+\)/;
   assert.match(PAGES_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+\)/);
+  // 104-2: Pages hands it the write's own request id as the one-time key, so a retried save is the same save.
+  assert.match(PAGES_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/pages"\+\w+,\w+,\w+,/);
   assert.ok(pagesManifest.routes?.some(route => route.method === "GET" && route.path === "/pages"), "and the Manifest declares that collection route");
-  // RAC-132: Forms uses the Manifest route supplied by the shared client host (W4-04).
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, sharedRoute);
-  assert.match(FORM_CLIENT_FACTORY_SCRIPT, /\w+\(\w+,"\/forms"\+\w+,\w+,\w+\)/);
+  // The placement test drives RAC-132 through the actual module with distinct shell and plugin paths.
+  assert.ok(formManifest.routes?.some(route => route.method === "GET" && route.path === "/forms"));
   assert.ok(datasetManifest.routes?.some(route => route.method === "GET" && route.path === "/datasets"), "and the Manifest declares that collection route");
   assert.ok(pptManifest.routes?.some(route => route.method === "GET" && route.path === "/ppt"), "and the Manifest declares that collection route");
   assert.ok(lingguangManifest.routes?.some(route => route.method === "GET" && route.path === "/sparks"), "and the Manifest declares that collection route");
@@ -292,17 +292,6 @@ test("再次打开库不改已有内置规则的 instructions", async () => {
       again.close();
     }
   });
-});
-
-test("PPT 用色板，没有系统 color input", () => {
-  const html = renderPptWorkbench({
-    primitives: {
-      escape: (value) => String(value ?? ""),
-      text: (value) => value,
-    },
-  });
-  assert.match(html, /data-ppt-swatch/);
-  assert.doesNotMatch(html, /type="color"/);
 });
 
 test("Host 文本补全口暂无模型；注入后 Pages AI 返回模型的候选文字，不带占位标记", async t => {

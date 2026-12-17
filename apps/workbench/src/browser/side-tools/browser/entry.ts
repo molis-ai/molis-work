@@ -25,7 +25,6 @@ function mountBrowser() {
     ready = false,
     state: BrowserPageState | null = null;
   let shown = false,
-    panelOpen = false,
     retry = 0,
     retryTimer: ReturnType<typeof setTimeout> | undefined;
   let pending: ArrayBuffer | null = null,
@@ -54,7 +53,7 @@ function mountBrowser() {
       dpr: Math.min(2, Math.max(1, devicePixelRatio || 1)),
     };
   };
-  const visible = () => shown && panelOpen && document.visibilityState === "visible";
+  const visible = () => shown && document.visibilityState === "visible";
   const connect = () => {
     if (socket) return;
     clearTimeout(retryTimer);
@@ -104,7 +103,7 @@ function mountBrowser() {
       }
       if (message.type === "error") {
         invalidateCopy();
-        say(message.message, true);
+        fail(message);
       }
     });
     socket.addEventListener("close", () => {
@@ -366,13 +365,14 @@ function mountBrowser() {
   connect();
   document.addEventListener("molis:side-shown", (event) => {
     const { detail } = event as SideShown<{ url?: string }>;
-    panelOpen = detail?.open !== false;
-    const now = detail?.tab === "browser" && panelOpen;
-    if (now && !shown) {
-      shown = true;
+    if (detail?.tab !== "browser") return;
+    const now = detail.open !== false,
+      came = now && !shown;
+    shown = now;
+    if (came) {
       connect();
       attach();
-    } else shown = now && shown;
+    }
     if (now && detail?.target?.url) {
       navigate(detail.target.url);
     }

@@ -21,7 +21,7 @@ export interface PluginRouteRequest {
 export type PluginRouteStreamLine =
   | ({ type: "progress" } & import("./actions.js").ActionProgressEvent)
   | { type: "result"; result: unknown }
-  | { type: "error"; status: number; code: string; error: string; call_id?: string; details?: Readonly<Record<string, unknown>> };
+  | { type: "error"; status: number; code: string; error: string; call_id?: string; details?: Readonly<Record<string, unknown>>; recovery?: import("./action-errors.js").ActionRecovery };
 
 export type PluginExecutionControl = Pick<import("./actions.js").ActionExecutionContext, "signal" | "beforeEffect" | "page_context" | "locale" | "assert_authority_current" | "retainBackgroundAuthority" | "query_only" | "assert_memory_sources_current"> & {
   /**

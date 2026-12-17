@@ -1,7 +1,8 @@
 import { UUID_PATTERN } from "@molis-ai/molis-work-contracts/platform/uuid";
+import { defineDirectoryListAction } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { documentExtensions, materialFormatOf } from "@molis-ai/molis-work-contracts/services/materials";
 import { pagesDisplayTitle } from "./presentation.js";
-import { callerProject, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
+import { callerProject, bindDirectoryListHandler, bindFileEntriesHandler, bindSearchEntriesHandler, subjectContextPage, objectSchema as object, arraySchema as array, createActionDefinition, type InferActionInput, type ActionShape } from "@molis-ai/molis-work-plugin-sdk";
 import type { PromptCall } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { createHash, randomUUID } from "node:crypto";
 import { actionAvailabilityForCaller, type KeptVersionReader, DOCUMENT_GENERATION_MODE, DOCUMENT_GENERATION_PROTOCOL, bindActionHandler, retainActionAuthority, FRAGMENT_ANY_OBJECT, bindArtifactPreview, defineArtifactPreviewAction, defineArtifactPinAction, defineArtifactCompareAction, defineArtifactContinueAction, bindArtifactContinue, defineArtifactReferrersAction, linksToArtifactVersion, bindArtifactCompare, objectOrMissing, sameArtifactFields, actionFieldValue, defineFileContentAction, defineFileEntriesAction, defineFragmentOffersAction, fileContentOf, defineObjectExportAction, defineObjectPutAction, defineObjectRemoveAction, defineSearchEntriesAction, defineSubjectContextAction, type ActionAvailability, type ActionCallContext, type ActionExecutionContext, type ActionDefinition, type ActionHandlerBinding, type ActionSchema } from "@molis-ai/molis-work-contracts/platform/actions";
@@ -38,6 +39,7 @@ import { comparePagesFixedVersions, type PagesFixedVersion, type PagesVersionCho
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pageFields, pageOutput, pageSize } from "./pagination.js";
 import { PAGES_GENERATION_KIND } from "./refresh.js";
+import { listArg } from "@molis-ai/molis-work-plugin-sdk/ui";
 export { PAGES_FOLDER_KIND, PAGES_SUBJECT_KIND } from "./presentation.js";
 
 const creationToken = { type: "string", minLength: 1, maxLength: 160, pattern: "\\S" } as const;
@@ -105,6 +107,8 @@ export const pagesActions = {
   intakeOffers: defineFragmentOffersAction("pages.intake.offers", [FRAGMENT_ANY_OBJECT], "选中的内容可以存为文档", read, []),
   /** System search: every document of the project by version; its text is read back through `subject`. */
   searchEntries: searchRefresh(defineSearchEntriesAction("pages.search.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID, glyph: "note" }], "documents", read)),
+  /** The workbench directory: loose documents, then each folder by name. */
+  directoryList: defineDirectoryListAction("pages.directory.list", read),
   /** The side panel's file tab (specs/archive/side-panel): documents by folder; the preview reads the same `subject` text. */
   fileEntries: defineFileEntriesAction("pages.files.entries", [{ kind: PAGES_SUBJECT_KIND, title: "文档", surface: PAGES_PLUGIN_ID }], "Pages 文档", read),
   /** The document as Markdown, the same conversion Pages uses when it hands a page to another plugin. */
@@ -188,7 +192,7 @@ function bodyFromMarkdown(markdown: string): PagesBody {
 
 function checkMarkdownSize(markdown: string): void {
   if (exceedsCharacters(markdown, MAX_MARKDOWN_CHARS)) {
-    throw pagesErrors.body_too_large("Markdown 超过转换器一次能缓冲的 1,000,000 个字符，无法转换为一篇文档");
+    throw pagesErrors.body_too_large("Markdown exceeds the conversion limit", { key: "pages.error.markdown-too-large", args: { limit: MAX_MARKDOWN_CHARS } });
   }
 }
 export const PAGES_ACTIONS: readonly ActionDefinition[] = [...Object.values(pagesCommentActions), ...Object.values(pagesLandingActions), ...Object.values(pagesActions), pagesOnboardingDocuments];
@@ -209,14 +213,14 @@ export interface PagesActionPorts extends PagesStores {
 
 async function diffFixedVersions(ports: PagesActionPorts, input: InferActionInput<typeof artifactDiffInput>): Promise<PagesVersionDiffResult> {
   ports.read(store => store.get(input.id));
-  if (input.before_version === input.after_version) throw pagesErrors.invalid("请选择两个不同的固定版本");
+  if (input.before_version === input.after_version) throw pagesErrors.invalid("Comparing a fixed version with itself", { key: "pages.version.different" });
   const before = await ports.readFixedVersion?.(input.id, input.before_version);
   const after = await ports.readFixedVersion?.(input.id, input.after_version);
-  if (!before || !after) throw pagesErrors.not_found("找不到指定的固定版本，请刷新后重试");
+  if (!before || !after) throw pagesErrors.not_found("Fixed version for comparison not found", { key: "pages.version.missing" });
   try {
     return comparePagesFixedVersions({ page_id: input.id, before_version: input.before_version, after_version: input.after_version, before, after });
   } catch (error) {
-    if (error instanceof RangeError) throw pagesErrors.invalid("这个固定版本的正文无法读取");
+    if (error instanceof RangeError) throw pagesErrors.invalid("Cannot parse fixed version for comparison", { key: "common.error.invalid" });
     throw error;
   }
 }
@@ -226,7 +230,11 @@ async function diffFixedVersions(ports: PagesActionPorts, input: InferActionInpu
  * the text read out of it, as Markdown.
  */
 function continuedFiles(file: ReturnType<typeof importedDocumentFile>): PagesImportFile[] {
-  if (!file || !(file.stored ? file.text?.trim() : materialFormatOf(file.filename)?.document)) throw pagesErrors.unsupported(`Pages 读不了这一版。可导入的文件类型为 ${documentExtensions.join("、")}`);
+  if (!file || !(file.stored ? file.text?.trim() : materialFormatOf(file.filename)?.document)) {
+    throw pagesErrors.unsupported("No readable document in the imported version", {
+      key: "pages.error.version-unsupported", args: { formats: listArg(documentExtensions) },
+    });
+  }
   return [file.stored ? { name: file.filename.replace(/\.[^.]*$/u, "") + ".md", data: Buffer.from(file.text!, "utf8").toString("base64") }
     : { name: file.filename, data: file.data_base64 ?? Buffer.from(file.text ?? "", "utf8").toString("base64") }];
 }
@@ -243,10 +251,13 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       availability ? { availability } : undefined);
   const promote = (id: string, caller: ActionExecutionContext, goalId?: string) => {
     callerProject(caller);
-    if (!ports.promote) throw pagesErrors.unavailable("当前环境不能发出成果");
+    if (!ports.promote) throw pagesErrors.unavailable("Fixed version publishing is unavailable", { key: "pages.error.publish-unavailable" });
     return ports.promote(id, goalId, caller);
   };
-  const publishable = () => ports.promote ? { available: true as const } : { available: false as const, code: "pages.unavailable", kind: "conflict" as const, reason: "当前环境不能发出成果" };
+  const publishable = () => ports.promote ? { available: true as const } : {
+    available: false as const, code: "pages.unavailable", kind: "conflict" as const,
+    reason: "Fixed version publishing is unavailable", text_key: "pages.error.publish-unavailable",
+  };
   return [...createPagesCommentHandlers(ports), ...createPagesLandingHandlers(pagesLandingActions, ports),
     bindPresentationValuesHandler(pagesActions.presentation, (input) => ports.read(store => store.presentationValues(input))),
     // The whole document (整篇) is prepared from its stored text; preparing never writes.
@@ -257,7 +268,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.subject, (input, caller) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject_id); }
-      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
+      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       return subjectContextPage({ subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document),
         content: actionFieldValue("body", document.body), attached_to: document.goal_id ? [{ kind: "goal", id: document.goal_id }] : [], open: { surface: PAGES_PLUGIN_ID, id: document.id } }, input, caller);
     })),
@@ -267,13 +278,19 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     })),
     bind(pagesActions.generationSubject, (input, caller) => ports.read(store => {
       const record = store.generation(input.subject_id);
-      if (!record) throw pagesErrors.not_found("找不到这次文稿生成记录");
+      if (!record) throw pagesErrors.not_found("Generation record not found", { key: "pages.error.generation-not-found" });
       return subjectContextPage({ subject: { kind: PAGES_GENERATION_KIND, id: record.request_id }, revision: record.updated_at,
         title: record.title, content: record.status }, input, caller);
     })),
     bindSearchEntriesHandler(pagesActions.searchEntries, () => ports.read(store => store.list().map(document => ({
       subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, revision: String(document.version), title: pagesDisplayTitle(document), summary: "",
       updated_at: document.updated_at, content: "context" as const, open: { surface: PAGES_PLUGIN_ID, id: document.id } })))),
+    bindDirectoryListHandler(pagesActions.directoryList, () => ports.read(store => {
+      const documents = store.list(), folders = store.listFolders(), named = new Set(folders.map(folder => folder.id));
+      const rows = (folder: string | null) => documents.filter(item => (item.folder_id && named.has(item.folder_id) ? item.folder_id : null) === folder)
+        .map(item => ({ id: item.id, title: pagesDisplayTitle(item) }));
+      return [{ rows: rows(null) }, ...folders.map(folder => ({ title: folder.title, rows: rows(folder.id) }))];
+    })),
     bindFileEntriesHandler(pagesActions.fileEntries, () => ports.read(store => {
       const folders = new Map(store.listFolders().map(folder => [folder.id, folder.title]));
       return store.list().map(document => ({
@@ -291,7 +308,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.fileContent, (input) => ports.read(store => {
       let document: PagesRecord;
       try { document = store.get(input.subject.id); }
-      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("文档不存在或已删除") : error; }
+      catch (error) { throw (error as { code?: string }).code === "pages.not_found" ? pagesErrors.not_found("Document not found", { key: "pages.error.not-found" }) : error; }
       const nodes: Array<Parameters<typeof nodesToMarkdown>[0][number]> = [];
       nodeFromUnknown(document.body).forEach(node => { nodes.push(node); });
       const title = pagesDisplayTitle(document);
@@ -302,7 +319,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       return ports.read(store => store.exportRecord(input.subject.id));
     }),
     bind(pagesActions.placementPut, (input, caller) => {
-      if (input.kind !== PAGES_SUBJECT_KIND) throw pagesErrors.invalid("这里只能放文档");
+      if (input.kind !== PAGES_SUBJECT_KIND) throw pagesErrors.invalid("Placement requires a document", { key: "pages.error.document-only" });
       return ports.write(caller, store => {
         const document = store.putRecord(input.record, input.request_id, input.target_id);
         return { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, project_id: callerProject(caller), revision: String(document.version) };
@@ -345,7 +362,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
     bind(pagesActions.import, async (input, caller) => {
       const prepared = await prepareImport(input.files, caller);
       const byKey = new Set(prepared.documents.map(document => document.key));
-      if (input.selected_keys.some(key => !byKey.has(key))) throw pagesErrors.invalid("选择的文档不在这批文件中，请重新预览");
+      if (input.selected_keys.some(key => !byKey.has(key))) throw pagesErrors.invalid("Import selection is missing from the batch", { key: "pages.error.import-selection-missing" });
       const documents = prepared.documents.filter(document => input.selected_keys.includes(document.key));
       const folder_id = input.folder_id?.trim() ?? "";
       const request_hash = createHash("sha256").update(JSON.stringify({ files: input.files, selected_keys: [...input.selected_keys].sort(), folder_id })).digest("hex");
@@ -362,7 +379,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
       const files = continuedFiles(importedDocumentFile(artifact));
       const prepared = await prepareImport(files, caller);
       const documents = prepared.documents;
-      if (!documents.length) throw pagesErrors.invalid("这一版没有可以继续的正文");
+      if (!documents.length) throw pagesErrors.invalid("Version has no content to continue from", { key: "pages.error.version-empty" });
       const request_hash = createHash("sha256").update(JSON.stringify({ files, selected_keys: documents.map(document => document.key).sort(), folder_id: "" })).digest("hex");
       const [first] = await ports.write(caller, store => store.importDocuments({ request_id: request_id ? request_id.toLowerCase() : randomUUID(), request_hash, folder_id: "", documents }));
       return { surface: PAGES_PLUGIN_ID, id: first!.id, title: first!.title };
@@ -418,7 +435,7 @@ export function createPagesActionHandlers(ports: PagesActionPorts): ActionHandle
 function written<T extends PagesCreate | PagesUpdate>(input: T, caller: ActionCallContext, creating = false) {
   const { markdown, ...rest } = input;
   if (markdown !== undefined) {
-    if (rest.body !== undefined) throw pagesErrors.invalid("markdown 与 body 只给一个");
+    if (rest.body !== undefined) throw pagesErrors.invalid("Received both markdown and body", { key: "pages.error.body-sources" });
     checkMarkdownSize(markdown);
     const converted = convertImportContent({ name: rest.title ?? "", format: "markdown", content: markdown });
     // Only a new document takes its title from the Markdown; rewriting a body must not rename what the person titled.
@@ -426,9 +443,9 @@ function written<T extends PagesCreate | PagesUpdate>(input: T, caller: ActionCa
   }
   if (rest.body === undefined || caller.audience === "user" || !rest.body.content?.length) return rest;
   try { pagesSchema.nodeFromJSON(rest.body).check(); }
-  catch (error) {
-    const names = Object.keys(pagesSchema.nodes).filter(name => name !== "doc" && name !== "text").join("、");
-    throw pagesErrors.invalid(`正文不是 Pages 能显示的结构（${error instanceof Error ? error.message : String(error)}），没有保存。节点用 Pages 自己的名字（${names}），或改用 markdown 字段给出正文，由 Pages 转换。`);
+  catch {
+    const names = Object.keys(pagesSchema.nodes).filter(name => name !== "doc" && name !== "text");
+    throw pagesErrors.invalid(`Invalid body. Use markdown or these nodes: ${names.join(", ")}`, { key: "pages.error.body-format" });
   }
   return rest;
 }

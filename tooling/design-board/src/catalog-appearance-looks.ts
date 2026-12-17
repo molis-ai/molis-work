@@ -64,7 +64,7 @@ function sampleSkin({ id, paint, corners }: SampleRecipe): UiResolvedSkin {
   });
   const parsed = parseSkinFile(source, BASELINE_SPEC, { file });
   const resolved = parsed.ok ? resolveSkin(BASELINE_SPEC, BASELINE_FILE, parsed.value) : parsed;
-  if (!resolved.ok) throw new Error(`组件板的示例外观有问题：${resolved.problems.map((problem) => `${problem.file} ${problem.path}：${problem.reason}`).join("；")}`);
+  if (!resolved.ok) throw new Error(`Invalid board sample skin ${id}: ${resolved.problems.map(problem => `${problem.file} ${problem.path} ${problem.code}`).join(", ")}`);
   return resolved.value;
 }
 

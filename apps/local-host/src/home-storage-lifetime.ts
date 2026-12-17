@@ -22,7 +22,7 @@ function closeHomeAttempt(state: CleanupAttempt, dispose: () => Promise<void>): 
   let timer: ReturnType<typeof setTimeout>;
   const waiting = new Promise<void>((resolve, reject) => {
     timer = setTimeout(() => {
-      const error = hostErrors.close_timeout("Home 关闭尚未完成，仍保留所有权；可再次明确关闭以等待或重试");
+      const error = hostErrors.close_timeout("Home close timed out with storage ownership retained", { key: "workbench.home.error.close-timeout" });
       hostLog.warn("host", "home_close_timeout", error, { timeout_ms: CLOSE_WAIT_MS, pending: true }); reject(error);
     }, CLOSE_WAIT_MS);
     void work.then(resolve, reject);
@@ -37,8 +37,9 @@ export function retainInitializationCleanup(reason: unknown, dispose: () => Prom
   if (reason instanceof Error && Object.isExtensible(reason) && !("close" in reason)) failure = reason;
   else {
     failure = reason instanceof ActionError
-      ? new ActionError(reason.code, reason.message, { ...(reason.kind ? { kind: reason.kind } : {}), ...(reason.details ? { details: reason.details } : {}), cause: reason })
-      : new AggregateError([reason], reason instanceof Error ? reason.message : typeof reason === "string" ? reason : "Home 初始化失败", { cause: reason });
+      ? new ActionError(reason.code, "Home initialization failed", { kind: reason.kind, details: reason.details, cause: reason,
+        text_key: reason.text_key ?? "common.error.internal", text_args: reason.text_args, recovery: reason.recovery })
+      : new AggregateError([reason], "Home initialization failed", { cause: reason });
     const code = reason instanceof Error ? Object.getOwnPropertyDescriptor(reason, "code") : undefined;
     if (!(failure instanceof ActionError) && typeof code?.value === "string") Object.defineProperty(failure, "code", { value: code.value });
   }
@@ -52,8 +53,8 @@ const owners = new WeakMap<object, { home: string; owner: StorageOwner; released
 /** A live effect may use only the lease that this Host already holds. */
 export function assertCurrentHomeStorageOwner(host: object, directory: string): StorageOwner {
   const held = owners.get(host);
-  if (!held || held.released) throw hostErrors.closed("Local Host 未持有 Home 存储所有权");
-  if (realpathSync(directory) !== held.home) throw new ActionError("actions.home_mismatch", "Host 不能绑定到另一个 Home");
+  if (!held || held.released) throw hostErrors.closed("Host does not own Home storage", { key: "common.error.invalid" });
+  if (realpathSync(directory) !== held.home) throw new ActionError("actions.home_mismatch", "Host cannot bind to another Home", { text_key: "common.error.forbidden" });
   const lockDirectory = agentRuntimeDirectory(held.home);
   assertStorageOwner(lockDirectory, held.owner);
   return held.owner;
@@ -80,11 +81,11 @@ export function acquireHomeOwner(home: string, beforeAcquire?: (home: string) =>
 export function ensureHomeStorageOwner(host: object, homeDirectory: string, beforeAcquire?: (home: string) => void): StorageOwner {
   const requested = path.resolve(homeDirectory), held = owners.get(host);
   if (held) {
-    if (held.released) throw hostErrors.closed("Local Host 的存储所有权已释放");
+    if (held.released) throw hostErrors.closed("Home storage ownership released", { key: "common.error.invalid" });
     let canonical: string;
     try { canonical = realpathSync(requested); }
-    catch { throw new ActionError("actions.home_mismatch", "Host 的原 Home 不再可用"); }
-    if (canonical !== held.home) throw new ActionError("actions.home_mismatch", "Host 不能绑定到另一个 Home");
+    catch { throw new ActionError("actions.home_mismatch", "Original Home no longer available", { text_key: "common.error.forbidden" }); }
+    if (canonical !== held.home) throw new ActionError("actions.home_mismatch", "Host cannot bind to another Home", { text_key: "common.error.forbidden" });
     assertStorageOwner(agentRuntimeDirectory(held.home), held.owner);
     return held.owner;
   }
@@ -106,7 +107,7 @@ export function catalogCallGate() {
   const idle = new Set<() => void>();
   return {
     async run<T>(call: () => Promise<T>): Promise<T> {
-      if (closed) throw hostErrors.closed("Local Host 已关闭");
+      if (closed) throw hostErrors.closed("Local Host closed", { key: "common.error.invalid" });
       active++;
       try { return await call(); }
       finally { if (--active === 0) { for (const resolve of idle) resolve(); idle.clear(); } }
@@ -121,7 +122,7 @@ export function catalogCallGate() {
 /** A transport's storage resources belong to the same Host lifetime, including when the Web entry borrows that Host. */
 export function retainHomeStorageResources(host: object, close: () => Promise<void>): () => void {
   const held = owners.get(host);
-  if (!held || held.released) throw hostErrors.closed("Local Host 未持有 Home 存储所有权");
+  if (!held || held.released) throw hostErrors.closed("Host does not own Home storage", { key: "common.error.invalid" });
   held.resources.add(close);
   return () => { held.resources.delete(close); };
 }
@@ -134,7 +135,7 @@ export async function closeHomeStorageResources(host: object): Promise<void> {
     try { await close(); resources.delete(close); } catch (error) { failures.push(error); }
   }
   if (failures.length === 1) throw failures[0];
-  if (failures.length) throw new AggregateError(failures, "Web 存储资源尚未全部关闭，仍保留 Home 所有权");
+  if (failures.length) throw new AggregateError(failures, "Web storage close incomplete, Home ownership retained");
 }
 
 /** The Home's release boundary: an explicit attempt shares pending work and never turns a failed close into success. */
@@ -149,7 +150,7 @@ export function closeHomeStorageLifetime(host: object, state: CleanupAttempt & {
     ]);
     const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
     if (failures.length === 1) throw failures[0];
-    if (failures.length) throw new AggregateError(failures, "Home 的关闭尚未完成，仍保留存储所有权");
+    if (failures.length) throw new AggregateError(failures, "Home close incomplete, storage ownership retained");
     await closeCatalog();
     releaseHomeStorageOwner(host);
   });
@@ -175,5 +176,5 @@ export async function closeHostResourceSteps(completed: Set<string>, steps: Read
     try { await close(); completed.add(name); } catch (error) { if(!failureReportedByCaller)hostLog.warn("host", "resource_close_failed", error, { resource: name }); failures.push(error); }
   }
   if (failures.length === 1) throw failures[0];
-  if (failures.length) throw new AggregateError(failures, "Home 的部分资源尚未关闭，仍保留原存储所有权；可再次明确关闭");
+  if (failures.length) throw new AggregateError(failures, "Home resources still open, storage ownership retained");
 }

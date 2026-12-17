@@ -1,6 +1,6 @@
 import { createActionDefinition } from "@molis-ai/molis-work-plugin-sdk";
 import { draftTextOwner, tryOwnedTextRef } from "@molis-ai/molis-work-plugin-sdk/ui";
-import type { OwnedTextRef } from "@molis-ai/molis-work-contracts/platform/ui";
+import type { OwnedTextRef, TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import { pluginArtifactErrors } from "./plugin-errors.js";
 import type {
   PluginArtifactClient, PluginArtifactWriter, PluginStartContext, PluginProcessItemClient,
@@ -92,19 +92,23 @@ export function createPluginArtifactClient(input: Omit<PluginArtifactOperationsI
 }
 
 /** Only the provider and the full capability id belong to an installation. */
-function action<Operation extends keyof typeof pluginArtifactContracts>(operation: Operation, title: string) {
+function action<Operation extends keyof typeof pluginArtifactContracts>(operation: Operation, title: string, title_text: TextRef) {
   const read = operation !== "publish" && operation !== "record";
   const contract = pluginArtifactContracts[operation];
   return createActionDefinition<InferActionInput<typeof pluginArtifactContracts[Operation]["input"]>>(operation, read ? "query" : "local_write", {
-    title, description: "使用当前安装实例的类型合同和生产者身份访问成果",
+    title, title_text, description: "使用当前安装实例的类型合同和生产者身份访问成果",
     audiences: ["plugin"], permissions: [read ? "artifact:read" : "artifact:write"], subject_kinds: ["artifact"],
     input_schema: contract.input, output_schema: contract.output,
   });
 }
 
 const actions = {
-  read: action("read", "读取插件成果"), head: action("head", "读取插件成果线的最新版本"), own: action("own", "读取插件自己固定的版本"),
-  publish: action("publish", "发布插件成果"), record: action("record", "记下插件过程项"),
-  processHead: action("process-head", "读取插件过程项的最新版本"), processOwn: action("process-own", "读取插件自己的过程项"),
-  list: action("list", "列出插件可消费的固定版本"),
+  read: action("read", "读取插件成果", { key: "workbench.capability-library.sdk-artifacts--read.title" }),
+  head: action("head", "读取插件成果线的最新版本", { key: "workbench.capability-library.sdk-artifacts--head.title" }),
+  own: action("own", "读取插件自己固定的版本", { key: "workbench.capability-library.sdk-artifacts--own.title" }),
+  publish: action("publish", "发布插件成果", { key: "workbench.capability-library.sdk-artifacts--publish.title" }),
+  record: action("record", "记下插件过程项", { key: "workbench.capability-library.sdk-artifacts--record.title" }),
+  processHead: action("process-head", "读取插件过程项的最新版本", { key: "workbench.capability-library.sdk-artifacts--process-head.title" }),
+  processOwn: action("process-own", "读取插件自己的过程项", { key: "workbench.capability-library.sdk-artifacts--process-own.title" }),
+  list: action("list", "列出插件可消费的固定版本", { key: "workbench.capability-library.sdk-artifacts--list.title" }),
 };

@@ -6,6 +6,8 @@ import { composerDraftKey } from "@molis-ai/molis-work-design-system";
 import { ActionService } from "@molis-ai/molis-work-kernel";
 import { inspectActionCrossReferences, inspectActionDeclarations } from "@molis-ai/molis-work-plugin-sdk";
 import { runningPluginPlatform } from "@molis-ai/molis-work-app-local-host";
+import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
+import type { AssistantHandoffPreview, AssistantSendResult, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { pluginLocaleReader } from "@molis-ai/molis-work-plugin-runtime";
 import { registerPluginText } from "@molis-ai/molis-work-ui-host";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
@@ -13,6 +15,8 @@ import { NOTE_KIND, composerMountPlugin, composerSourcePlugin } from "./fixtures
 import { homeProbe, serveHomeRuntime } from "./fixtures/home-runtime.js";
 import { servePartition } from "./fixtures/partition-plugin-fixture-b.js";
 import { testPluginUuid } from "./fixtures/plugin-uuids.js";
+import { connectorAssistantModel, untilSetup } from "./fixtures/connector-assistant-model.js";
+import { write } from "./fixtures/assistant-gateway.js";
 
 // S-composer-source-call (docs/system/security-invariants/S-composer-source-call.md; specs/unified-input-voice/implementation-plan.md
 // §4 items 1 and 2, slice K0): a source in the unified input's `+` menu gets only this call's query, and a declaration that is not one
@@ -337,24 +341,52 @@ test("S-composer-source-call B10-R4: a source cannot return another kind among i
   assert.equal(valid.status, 200); assert.deepEqual(valid.body.items, [own]);
 });
 
-test("a plugin page cannot send or answer with a one-round folder or invoke works.handoff", async t => {
+test("a plugin page cannot send or answer with a one-round folder or invoke works.handoff", { timeout: 60_000 }, async t => {
   const probe = homeProbe("folderpage", undefined, "project");
   const f = await servePartition(t, [probe.definition], {}, "Folder page");
   await f.grant(probe);
   const opened = await f.request("/api/host/plugin-pages", { method: "POST", body: { plugin_id: probe.id } });
   assert.equal(opened.status, 200);
   const headers = { "x-molis-plugin-page": (await opened.json()).page_id as string };
-  const work = "/api/assistant/works/old";
+  const entered = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+  t.after(f.host.actionRegistry(f.space.reference).registerProvider({ provider: { provider_id, kind: "plugin", title: "Notes" },
+    definitions: [write], handlers: [{ ...write, async handle(context) {
+      await context.beforeEffect?.();
+      entered.resolve();
+      await finish.promise;
+      return { saved: true };
+    } }] }));
+  t.after(() => finish.resolve());
+  await connectorAssistantModel(t, f.home, (_body, turn) => turn === 1
+    ? { name: "change-capability", input: { capability_id: write.capability_id, provider_id, input: { text: "Venue" } } }
+    : "Done.", undefined, f.host.configurePersonalPlanning(f.home, withMolisWorkProjectCatalog));
+  const sent = await f.web.post<AssistantSendResult>(f.prefix + "/api/assistant/send", { request_id: crypto.randomUUID(), text: "Save the venue" });
+  const work = "/api/assistant/works/" + sent.work.work_id;
+  const review = await untilSetup(async () => (await f.web.get<AssistantWorkView>(f.prefix + work)).reviews[0], "note review");
+  await f.web.post(f.prefix + work + "/reviews/" + review.review_id, { decision: "approve", version: review.version });
+  await entered.promise;
+  await f.web.post(f.prefix + work + "/control", { kind: "stop" });
+  const preview = await f.web.get<AssistantHandoffPreview>(f.prefix + work + "/handoff");
+  const choice = { revision: preview.revision, omit: [] };
   for (const [path, body] of [
     ["/api/assistant/send", { request_id: "send-folder", text: "Read it", workspace_id: "venue" }],
-    [work + "/answer", { run_id: "run", pending_id: "question", pending_revision: 1, workspace_id: "venue" }],
-    [work + "/handoff", { revision: "prior", omit: [] }],
-    [work + "/handoff-check", { index: 0 }],
+    [work + "/answer", { run_id: sent.run_id, pending_id: "question", pending_revision: 1, workspace_id: "venue" }],
+    [work + "/handoff", choice],
   ] as const) {
     const response = await f.request(path, { method: "POST", body, headers });
     assert.equal(response.status, 403, path + " " + await response.text());
   }
   assert.equal((await f.request("/api/assistant/folders", { headers })).status, 403);
   assert.equal((await f.request(work + "/handoff", { headers })).status, 403);
-  assert.deepEqual((await (await f.request("/api/assistant/works")).json() as { items: unknown[] }).items, []);
+  const next = await f.web.post<{ work_id: string }>(f.prefix + work + "/handoff", choice);
+  const successor = "/api/assistant/works/" + next.work_id;
+  assert.equal((await f.web.get<AssistantWorkView>(f.prefix + successor)).handoff_checks?.[0]?.state, "pending");
+  const check = successor + "/handoff-check", body = { index: 0 };
+  assert.equal((await f.request(check, { method: "POST", body, headers })).status, 403);
+  assert.deepEqual(await f.web.post(f.prefix + check, body), { state: "pending" });
+  finish.resolve();
+  await untilSetup(async () => (await f.web.get<AssistantWorkView>(f.prefix + successor)).handoff_checks?.[0]?.state === "completed" || undefined, "original receipt");
+  const { items } = await f.web.get<{ items: { work_id: string }[] }>(f.prefix + "/api/assistant/works");
+  assert.deepEqual(items.map(item => item.work_id), [next.work_id]);
 });

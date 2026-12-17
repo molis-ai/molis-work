@@ -5,7 +5,7 @@ import { attentionErrors, type AttentionEntryRecord, type AttentionSubjectType }
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
   ATTENTION_ENTRIES_TABLE,
-  type PluginArtifactClient, type PluginArtifactWriter, type PluginAttentionClient, type PluginAttentionEntryInput,
+  type PluginAttentionClient, type PluginAttentionEntryInput,
   type PluginContextLedgerClient, type PluginContextLedgerWriter, type PluginDatabase, type PluginDatabaseTransaction,
 } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { assertAttentionEntryInput, attentionEntries } from "@molis-ai/molis-work-plugin-sdk";
@@ -15,19 +15,18 @@ import { feedManifest } from "./manifest.js";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import { fromPluginReader, fromPluginTransaction, type FeedAttentionPort, type FeedLedgerPort, type FeedSql } from "./store/index.js";
 
-/** One item and its matched capture rules queued during a WAL commit for post-commit artifact registration (`113-4`). */
+/** One item and its matched capture rules queued during a WAL commit to be kept as a fixed version after it. */
 export interface PendingFeedCapture {
   readonly item: FeedItemRecord;
   readonly matched: readonly FeedOutRuleRecord[];
 }
 
-/** What the platform gives a Feed installation for one partition: its own WAL library, merged Attention, Context Ledger and 成果库. */
+/** What the platform gives a Feed installation for one partition: its own WAL library, merged Attention and Context Ledger. */
 export interface FeedRuntimeServices {
   readonly projectId: string;
   readonly database: PluginDatabase;
   readonly attention: PluginAttentionClient;
   readonly contextLedger: PluginContextLedgerClient;
-  readonly artifacts: PluginArtifactClient;
 }
 
 /** The ports `assembleFeedApplication` takes, over the platform's services, and the one way to write through them. */
@@ -42,8 +41,6 @@ export interface FeedRuntimePorts extends Pick<FeedAssemblyPorts, "sql" | "atten
    * Rebuild Feed's `overview_rows` at the end of a transaction that changed its projection. Set after the application is assembled.
    */
   summarizeWith(summarize: (transaction: PluginDatabaseTransaction) => void): void;
-  /** Adapts the public `PluginArtifactClient` (`head` + `readOwn` + `publish`) for post-commit artifact capture (`113-4`). */
-  artifactWriter(): PluginArtifactWriter;
 }
 
 interface Bound {
@@ -252,15 +249,5 @@ export function createFeedRuntimePorts(services: FeedRuntimeServices): FeedRunti
       } finally { bound = null; }
     },
     summarizeWith: value => { summarize = value; },
-    artifactWriter: () => ({
-      head(artifactId) {
-        const head = services.artifacts.head(artifactId);
-        if (!head) return null;
-        const own = services.artifacts.readOwn({ artifact_id: artifactId, version: head.version });
-        const origin_revision = own?.origin.kind === "pinned" ? own.origin.revision : null;
-        return { ...head, origin_revision };
-      },
-      publish: input => services.artifacts.publish(input),
-    }),
   };
 }

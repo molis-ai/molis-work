@@ -3,24 +3,15 @@ import type { FeedOutRuleMatch, FeedOutRuleWrite } from "./action-schema.js";
 import type { PageRequest } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { cursorPair, pageOf, pageSize } from "./pagination.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { feedErrors } from "./contract/feed.js";
 import type { ArtifactJsonValue } from "@molis-ai/molis-work-contracts/modules/artifacts";
-import type { PluginArtifactWriter } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginFixedVersionsClient } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import type { FeedItemRecord, FeedOutRuleRecord } from "./projection.js";
 import type { FeedSql } from "./store/sql.js";
 
 import { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
 export { FEED_CAPTURE_ARTIFACT_TYPE_ID, FEED_CAPTURE_SCHEMA_VERSION } from "./identity.js";
-
-/**
- * Where Feed pins what its out rules capture: `capture` runs `write` with the 成果库 inside Feed's current write transaction
- * (`services.artifacts.join`), so a capture is committed with its item or rolled back with it. The platform stamps the producer
- * (Feed's Manifest) and the author (the original caller); Feed names neither.
- */
-export interface FeedArtifactProducer {
-  capture<T>(projectId: string, write: (writer: PluginArtifactWriter) => T): T;
-}
 
 export type FeedOutRulePatch = Partial<Omit<FeedOutRuleWrite, "judgment"> & Pick<FeedOutRuleRecord, "judgment">>;
 
@@ -43,10 +34,6 @@ export const FEED_OUT_RULES_SCHEMA_SQL = `
     CREATE INDEX IF NOT EXISTS feed_out_rules_project_enabled_idx
       ON feed_out_rules(enabled, created_at, rule_id);
 `;
-
-export function feedCaptureArtifactId(itemId: string, ruleId: string): string {
-  return `feed-capture:${itemId}:${ruleId}`;
-}
 
 export class FeedOutRuleStore {
   /** The table is already there: the platform made it when the project's library opened with Feed. */
@@ -181,32 +168,13 @@ function feedCapturePayload(item: FeedItemRecord): ArtifactJsonValue {
   };
 }
 
-function registerFeedCaptureVersion(
-  artifacts: PluginArtifactWriter,
-  item: FeedItemRecord,
-  rule: FeedOutRuleRecord,
-): void {
-  const artifactId = feedCaptureArtifactId(item.item_id, rule.rule_id);
-  const payload = feedCapturePayload(item);
-  const revision = createHash("sha256").update(JSON.stringify(payload)).digest("hex").slice(0, 16);
-  const latest = artifacts.head(artifactId);
-  // The pinned revision describes the captured content across producer upgrades.
-  if (latest?.origin_revision === revision) return;
-
-  artifacts.publish({
-    artifact_id: artifactId,
-    version: (latest?.version ?? 0) + 1,
-    artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
-    schema_version: FEED_CAPTURE_SCHEMA_VERSION,
-    content: { kind: "inline", payload },
-    metadata: {
-      feed_item_id: item.item_id,
-      rule_id: rule.rule_id,
-    },
-    origin: { kind: "pinned", subject: { kind: "feed_item", id: item.item_id }, revision },
-    title: item.title || artifactId, media_type: "application/json",
-    supersedes_version: latest?.version ?? null,
-  });
+/**
+ * Keeps an item as its capture rules found it, as a fixed version of the item in Feed's own library. The words decide the version: two rules
+ * that match one message keep it once, and a message pulled again unchanged keeps nothing new.
+ */
+export async function captureFeedItem(versions: Pick<PluginFixedVersionsClient, "fix">, item: FeedItemRecord): Promise<void> {
+  await versions.fix({ object_kind: "feed_item", object_id: item.item_id, artifact_type_id: FEED_CAPTURE_ARTIFACT_TYPE_ID,
+    schema_version: FEED_CAPTURE_SCHEMA_VERSION, title: item.title || item.item_id, content: { json: feedCapturePayload(item) } });
 }
 
 /**
@@ -238,21 +206,6 @@ export function feedCaptureFailure(error: unknown): string {
   throwIfCallRefused(error);
   const code = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : "";
   return code || "feed_artifact_register_failed";
-}
-
-/** Pins each matched rule's capture in `writer`; a rule whose capture failed is listed with its code (`feedCaptureFailure`). */
-export function captureFeedRules(writer: PluginArtifactWriter, item: FeedItemRecord, rules: readonly FeedOutRuleRecord[]): { failedRuleIds: string[]; errorCodes: string[] } {
-  const failedRuleIds: string[] = [];
-  const errorCodes: string[] = [];
-  for (const rule of rules) {
-    try {
-      registerFeedCaptureVersion(writer, item, rule);
-    } catch (error) {
-      errorCodes.push(feedCaptureFailure(error));
-      failedRuleIds.push(rule.rule_id);
-    }
-  }
-  return { failedRuleIds, errorCodes };
 }
 
 const requestMatch = (body: Readonly<Record<string, unknown>>): FeedOutRuleMatch => ({

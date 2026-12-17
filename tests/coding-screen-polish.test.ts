@@ -174,15 +174,15 @@ test("POLISH-23 目录行：常态的状态词只留给读屏，等你和失败�
 });
 
 test("POLISH-23 图标页签：每个都有名字，样式只让当前项显示出来", () => {
-  const html = renderCodingDirectory(model({ face: "taskboard" }));
+  const html = renderCodingDirectory(model({ face: "goals" }));
   const faces = [...html.matchAll(/<button type="button" class="mw-toggle coding-face"[^>]*aria-pressed="(true|false)"[^>]*>[\s\S]*?<span class="coding-face-name">([^<]+)<\/span><\/button>/g)].map(match => [match[2], match[1]]);
-  assert.equal(faces.length, 5);
-  assert.deepEqual(faces.filter(([, pressed]) => pressed === "true").map(([name]) => name), ["任务板"]);
+  assert.equal(faces.length, 4);
+  assert.deepEqual(faces.filter(([, pressed]) => pressed === "true").map(([name]) => name), ["目标"]);
   assert.match(CODING_STYLES, /\.coding-face-name \{ display:none;/);
   assert.match(CODING_STYLES, /\.coding-face\[aria-pressed=true\] \.coding-face-name \{ display:block; \}/);
 });
 
-test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯ 里（平台的菜单，带勾）；任务图没有重复的「回到对话」", () => {
+test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯ 里（平台的菜单，带勾）", () => {
   const html = renderCodingWorkbench(model());
   const chip = /<p class="coding-workspace-chip"[^>]*>([\s\S]*?)<\/p>/.exec(html)?.[1] ?? "";
   assert.equal(plain(chip), "goalboard", "头部只写目录名");
@@ -191,9 +191,6 @@ test("6.4、POLISH-27 头部：路径只写目录名，「标为优先」在 ⋯
   assert.match(more, /aria-label="更多"/);
   assert.match(more, /role="menuitemcheckbox"[^>]*data-coding-priority/, "「标为优先」是 ⋯ 菜单里的一项");
   assert.doesNotMatch(html.replace(more, ""), /data-coding-priority[ =>]/, "头部不再单独摆一个「标为优先」");
-  assert.match(html, /class="mw-toggle-group coding-view-switch"[^>]*data-slot="toggle-group"/, "「对话 / 任务图」是设计系统的分段控件");
-  assert.doesNotMatch(html, /data-coding-board-close/, "分段控件已经能回到对话");
-  assert.doesNotMatch(html, /TaskBoard/, "任务图的标题走词条");
 });
 
 test("POLISH-27 结果与审查：先是改了什么，再是命令、成果、检查点，运行详情在最后", () => {

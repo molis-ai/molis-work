@@ -66,11 +66,8 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     await frame.waitFor(`document.querySelector(${JSON.stringify(link + '[aria-current=true] time')})?.title`, 30_000);
     assert.equal(await frame.evaluate(`window.firstSession === document.querySelector(${JSON.stringify(link)})`), true,
       "the first full directory refresh must preserve the row the person clicked");
-    const open = "[data-coding-subagents-of] [data-coding-child-conversation]";
-    await frame.waitFor(`document.querySelector('${open}')?.checkVisibility() && document.querySelector('[data-coding-subagents-of]').textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
-    const result = "[data-coding-subagents-of] .coding-child-result .coding-turn";
-    assert.equal(await frame.evaluate(`document.querySelector('${result} strong')?.textContent`), "Reviewed");
-    assert.equal(await frame.evaluate(`document.querySelector('${result} img, ${result} [onerror]') === null`), true);
+    const open = "[data-coding-handed] [data-coding-child-conversation]";
+    await frame.waitFor(`document.querySelector('${open}')?.checkVisibility()`, 30_000);
     const id = await frame.evaluate<string>(`document.querySelector('${open}').dataset.codingChildConversation`);
     const child = await home.call<AgentSubagentConversation>(project, sessionPath + "/runs/" + ref.run_id + "/subagents/" + encodeURIComponent(id) + "/conversation");
     assert.equal(child.status, 200, JSON.stringify(child.body));
@@ -80,8 +77,6 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     const block = ".coding-turn pre[data-enriched] code.language-ts";
     await frame.waitFor(`document.querySelector('${block} [class^=tok-]')?.checkVisibility()`);
     assert.equal(await frame.evaluate(`document.querySelector('${block}').textContent`), snippet);
-    const role = await frame.evaluate<string>("document.querySelector('.coding-child-role').textContent");
-    assert.ok(role);
     await page.viewport(390, 900);
     await frame.waitFor("innerWidth <= 390");
     const buttonVisible = `(() => {
@@ -94,7 +89,9 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
       const turns = document.querySelector('[data-coding-turns]');
       return turns.dataset.follow === 'following' && turns.scrollTop > turns.clientHeight;
     })()`);
-    await frame.evaluate("document.querySelector('.coding-child-result summary').focus({ preventScroll: true })", undefined, "person");
+    // From the control just before it, as the keyboard comes to it.
+    await frame.evaluate(`(() => { const all = [...document.querySelectorAll('button, summary, a[href], textarea, [tabindex]:not([tabindex="-1"])')].filter(node => node.checkVisibility() && !node.disabled);
+      all[all.indexOf(document.querySelector('${open}')) - 1].focus({ preventScroll: true }); })()`, undefined, "person");
     for (const type of ["rawKeyDown", "keyUp"]) await page.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
     await frame.waitFor(`document.activeElement.matches('${open}:focus-visible')`);
     assert.equal(await frame.evaluate("document.querySelector('[data-coding-turns]').dataset.follow"), "detached");
@@ -109,20 +106,20 @@ test("129-2 Coding reopens a saved session and returns from its child conversati
     const input = `document.querySelector(${JSON.stringify(CODING_BOX)}).value`;
     assert.equal(await page.evaluate(input), draft);
 
-    const projection = "[data-work-task-float] iframe[data-plugin-frame]";
-    const childFrame = await pluginFrameBrowser(t, host, CODING_PLUGIN_ID, undefined, projection);
-    for (const close of ["[data-subtask-close]", "[data-subtask-back]"]) {
+    // The subtask opens in a tab of the conversation; each way out of it leaves the reader on the line it was opened from.
+    for (const close of ["[data-coding-record-close]", "[data-coding-record-path] [data-record-tab]"]) {
       await frame.click(open, 1, "center", 30_000);
-      await page.wait(`document.querySelector('${projection}')?.checkVisibility()`, { timeoutMs: 30_000 });
-      await childFrame.waitFor(`document.querySelector('[data-subtask-live=ready] [data-subtask-messages]')?.textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
-      assert.equal(await childFrame.evaluate("document.querySelector('[data-subtask-head] > strong').textContent"), role);
-      assert.equal(await childFrame.evaluate("!!document.querySelector('[data-coding-workbench], [data-coding-directory]')"), false);
-      assert.equal(await frame.evaluate("!!document.querySelector('[data-subtask-thread]')"), false);
-      await childFrame.click(close, 1, "center", 30_000);
-      await page.wait("!document.querySelector('[data-work-task-float]')", { timeoutMs: 30_000 });
-      await frame.waitFor(`document.activeElement?.dataset.codingChildConversation === ${JSON.stringify(id)}`, 30_000);
-      await frame.waitFor(buttonVisible);
-      assert.equal(await page.evaluate(input), draft);
+      await frame.waitFor(`document.querySelector('[data-subtask-live=ready] [data-subtask-messages]')?.textContent.includes(${JSON.stringify(childAnswer)})`, 30_000);
+      // The subtask's own words never become the page's markup.
+      assert.equal(await frame.evaluate("document.querySelector('[data-subtask-messages] img, [data-subtask-messages] [onerror]') === null"), true);
+      assert.equal(await frame.evaluate("document.querySelector('[data-coding-turns]').checkVisibility()"), false);
+      assert.equal(await frame.evaluate("document.querySelectorAll('[data-coding-records] [role=tab]').length"), 2);
+      // The subtask is named by its role in the reader's words, never by its internal id.
+      const named = await frame.evaluate<string>("document.querySelector('[data-subtask-head] > strong')?.textContent ?? ''");
+      assert.ok(named && named !== child.body.child.role_id, named);
+      await frame.click(close, 1, "center", 30_000);
+      await frame.waitFor("document.querySelector('[data-coding-turns]').checkVisibility() && !document.querySelector('[data-subtask-messages]')?.checkVisibility()", 30_000);
+      await page.wait(input + " === " + JSON.stringify(draft), { timeoutMs: 30_000 });
     }
   } finally { await browser.close(); }
 });

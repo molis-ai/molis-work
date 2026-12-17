@@ -102,7 +102,7 @@ export const CODING_POLISH_STYLES = `
 .coding-result .coding-run-details > summary h3 { color:var(--muted); font-size:12px; }
 
 /* 6.6 Task graph: nothing yet is the shared empty state, without the column heads of a table that has no rows. */
-.coding-board-empty.mw-empty { padding:32px 8px; }
+
 .coding-board:has(.coding-board-empty) :is(.coding-board-columns,.coding-board-note) { display:none; }
 @media not ((hover:hover) and (pointer:fine)) { .coding-changed-file { min-height:44px; } .coding-head-more > summary { width:44px; height:44px; } }
 /* 6.3 The reply reads across its column: prose to 76 characters (the frame's own panels stop at 52), code to the column's edge. */

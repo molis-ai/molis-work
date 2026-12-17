@@ -6,6 +6,7 @@ import { refreshState } from "./configuration.js";
 import { loadArchivedDirectory } from "./directory.js";
 import { startRound } from "./composer.js";
 import { askOverlap } from "./overlap.js";
+import { stopBoard } from "./board.js";
 import { stopLive } from "./live.js";
 import type { Page } from "./page.js";
 import { renderPriority } from "./queued.js";
@@ -81,7 +82,7 @@ export function mountRefresh(page: Page) {
   lifetime.whenVisible(signal => {
     s.viewSignal = signal;
     void Promise.all([refreshState(page), readCurrent(page)]).catch(error => { if (!signal.aborted) status(page, { error }); });
-    return () => stopLive(page);
+    return () => { stopLive(page); stopBoard(page); };
   });
   const off = host.onRefresh?.(async ({ target, signal }) => {
     if (!lifetime.visible) return;

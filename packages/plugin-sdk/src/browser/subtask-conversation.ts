@@ -16,7 +16,7 @@ export function createSubtaskConversation(root: HTMLElement, options: SubtaskCon
   let target: string | undefined, view: MwSubtaskConversationView | undefined, readFailed = false, dead = false;
   let backFocus: { parent: string; child: string; from: HTMLElement } | undefined;
   const changed = (key: string) => { if (target === key && !dead) { paint(); void reader.refresh(); } };
-  const composer = subtaskComposer(dom.composer, options.source, changed, dom.laidOut);
+  const composer = subtaskComposer(dom.composer, options.source, changed, dom.laidOut, options.input === "bar");
   const actions = subtaskActions(options.source, changed, composer.reload);
   const reader = subtaskReader(options.source, accept, () => { readFailed = true; paint(); });
   function feedback(message: string, control?: "retry" | "check", label?: string) {

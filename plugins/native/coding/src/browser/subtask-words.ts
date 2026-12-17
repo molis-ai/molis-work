@@ -22,6 +22,7 @@ const words: Readonly<Record<string, (values?: Parameters<typeof text>[1]) => st
   "extend-budget": () => text("coding.card.extend-budget"),
   "budget-exhausted": values => text("coding.card.budget.count", values),
   "continue-note": () => text("coding.subtask.continue-note"),
+  "input": () => text("coding.subtask.input"),
   "latest": () => text("coding.subtask.latest"),
   "loading": () => text("coding.subtask.loading"),
   "messages": () => text("coding.subtask.messages"),

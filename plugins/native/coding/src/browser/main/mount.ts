@@ -1,5 +1,6 @@
 import type { CodingHost } from "./host.js";
-import { mountBoard } from "./mount-board.js";
+import { mountBoard } from "./board.js";
+import { mountRecords } from "./records.js";
 import { mountComposerParts } from "./mount-composer.js";
 import { createPage, mountFoundations } from "./mount-core.js";
 import { mountControlEvents, mountSessionEvents } from "./mount-events.js";
@@ -19,6 +20,7 @@ export function mountCoding(host: CodingHost): void {
   page.refs.filesFace = mountFilesFace(page);
   mountComposerParts(page);
   mountBoard(page);
+  mountRecords(page);
   mountWork(page);
   mountSessionEvents(page);
   mountControlEvents(page);

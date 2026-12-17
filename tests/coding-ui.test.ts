@@ -35,30 +35,23 @@ function model(overrides: Partial<CodingUiModel> = {}): CodingUiModel {
   };
 }
 
-test("目录栏顶部有五个导航面，当前面被标记", () => {
-  const html = renderCodingDirectory(model({ face: "taskboard" }));
-  for (const face of ["sessions", "taskboard", "goals", "artifacts", "files"]) {
+test("目录栏顶部有四个导航面，当前面被标记", () => {
+  const html = renderCodingDirectory(model({ face: "goals" }));
+  for (const face of ["sessions", "goals", "artifacts", "files"]) {
     assert.match(html, new RegExp(`data-coding-face="${face}"`));
   }
-  assert.match(html, /data-coding-face="taskboard" aria-pressed="true"/);
-  assert.match(html, /class="mw-dir__label">任务板<\/span>/);
-  const english = withPageText("en", ["coding"], () => drawCodingDirectory(model({ face: "taskboard", primitives: { ...primitives, text: pageText("en", "coding") } })));
-  assert.match(english, /class="mw-dir__label">TaskBoard<\/span>/);
+  assert.match(html, /data-coding-face="goals" aria-pressed="true"/);
 });
 
-// Every face draws in the directory column: the task outline, the Goal and the saved results each have a panel there,
-// hidden until their face is chosen. The full-width board is the main area's own view, switched from its header.
-test("每个导航面都在左栏有自己的面板；任务图是主区域的视图，由标题栏切换", () => {
+// Every face draws in the directory column, hidden until it is chosen. The conversation's tasks are not one of them: they
+// belong to the open conversation and stand beside it (conversation-execution-ui 91-4).
+test("每个导航面都在左栏有自己的面板；任务板不在目录里", () => {
   const directory = renderCodingDirectory(model());
-  assert.match(directory, /<section class="coding-face-panel" data-coding-board-outline hidden/);
-  assert.match(directory, /data-coding-board-expand/);
+  assert.doesNotMatch(directory, /data-coding-face="taskboard"/);
   assert.match(directory, /<section class="coding-face-panel" data-coding-goal-face hidden/);
   assert.match(directory, /data-coding-goal-face-open/);
   assert.match(directory, /<section class="coding-face-panel" data-coding-artifact-directory hidden/);
   const workbench = renderCodingWorkbench(model());
-  assert.match(workbench, /data-coding-view="dialogue" aria-pressed="true"/);
-  assert.match(workbench, /data-coding-view="board" aria-pressed="false"/);
-  assert.match(workbench, /data-coding-view-board-count/);
   assert.match(workbench, /data-coding-results-index/);
 });
 

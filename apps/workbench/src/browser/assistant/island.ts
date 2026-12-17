@@ -71,7 +71,8 @@ export function createAssistant(host: Host) {
   const keyless = window.matchMedia ? window.matchMedia("(hover: none), (max-width: 600px)") : null;
 
   const STATE_LABELS: Record<string, string> = { idle: "workbench.assistant-island.not-started", running: "workbench.assistant-island.progress", "waiting-input": "workbench.assistant-island.needs-answer", "waiting-review": "workbench.assistant-island.needs-approval", paused: "workbench.assistant-island.paused",
-    completed: "workbench.assistant-island.done", failed: "workbench.assistant-island.not-finished", stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
+    // Only this turn ended. Tasks can still be running or waiting for a decision.
+    completed: "workbench.subtask-conversation.phase.completed", failed: "workbench.assistant-island.not-finished", stopped: "workbench.assistant-island.stopped", "needs-check": "workbench.assistant-island.needs-checking",
     unreadable: "workbench.assistant-island.unreadable" };
   const store: Store = {
     get(key) { try { return localStorage.getItem(key); } catch { return null; } },

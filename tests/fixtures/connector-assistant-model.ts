@@ -1,4 +1,4 @@
-import { parseFencedMaterials } from "./fenced-materials.js";
+import { compactionAnswer } from "./compaction.js";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import type { TestContext } from "node:test";
@@ -9,28 +9,14 @@ import { cogniaScriptedResponse } from "./cognia-model-response.js";
 import { endingReviewAnswer } from "./ending-review.js";
 import { isKnowledgeOrganize, organizedCardFor } from "./knowledge-organize.js";
 import { isMemoryExtract, MEMORY_EXTRACT_EMPTY } from "./memory-extract.js";
-import { platformPromptBody } from "./prompt-body.js";
 import { memorySelectionAnswer } from "./memory-selection-answer.js";
 import { isWorkTitle, WORK_TITLE_ANSWER } from "./work-title.js";
 
 export type ScriptedCall = { name: string; input: unknown };
 type ScriptedModelOptions = { includeMemoryExtract?: boolean; retainToolText?: string };
 
-const compactionPrompt = platformPromptBody("assistant-compaction");
+export { compactionAnswer };
 
-export function compactionAnswer({ system, messages }: { system?: unknown; messages?: unknown }, retainToolText?: string, { context = false }: { context?: boolean } = {}): string | undefined {
-  const texts = typeof system === "string" ? [system] : Array.isArray(system) ? system.map(block => block?.text) : [];
-  if (!texts.some(text => typeof text === "string" && text.includes(compactionPrompt))) return undefined;
-  const content = Array.isArray(messages) ? messages.find(message => message.role === "user")?.content : undefined;
-  const input = Array.isArray(content) ? content.find(block => block.type === "text")?.text : content;
-  assert.equal(typeof input, "string", "the compactor receives its history as JSON");
-  const { older } = parseFencedMaterials(input) as { older: Array<{ record: number; source: string; partCount: number; parts: { text: string }[] }> };
-  // The model can retain the requested passage only if a real tool returned it, or, when asked (`context`), the round's own context data
-  // holds it. It submits coordinates in the original history.
-  return JSON.stringify({ selections: older.filter(row => row.partCount > 0 && (row.source === "user" || ((row.source === "tool-result" || context && row.source === "context-data")
-      && retainToolText && row.parts.map(part => part.text).join("").includes(retainToolText))))
-    .map(row => ({ record: row.record, startPart: 1, endPart: row.partCount })) });
-}
 /**
  * A wait belongs to a step the round holds, and a round binds only its conversation's board: `steps` are board-open calls the model makes
  * right before the reply turn each is keyed by. `reply` keeps counting as if they were not there.

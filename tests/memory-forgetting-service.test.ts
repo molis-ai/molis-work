@@ -28,7 +28,7 @@ test(`A4-M core: ${selection_mode} keeps its own candidate association semantics
   const candidate = { candidate_id: note.candidate_id, version: note.version };
   assert.equal(note.memory_id, kept.memory.memory_id);
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "coding", title: "Only the formal memory moves to Session" });
+    install_id: "coding", role_id: "coding", title: "Only the formal memory moves to Session" });
   const who = { ...caller("session-delete"), project_id: "project-a", session_id: session.session_id, current_scene: "coding" as const };
   const raw = f.raw(who), original = (await raw.list(where.scope, where.owner)).find(one => one.memory_id === kept.memory!.memory_id)!;
   const formal = await raw.setMeta({ ...where, memory_id: original.memory_id, expected_version: original.version, operation_id: "classify-formal",
@@ -293,7 +293,7 @@ test("MEM-40: the same owner observes an actual in-flight Memory write, settles 
 
   const beforeSession = await memory.observeWrites();
   const session = await f.adapter().createSession({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "project-a", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8",
-    install_id: "coding", workspace: "none", role_id: "reader", title: "Independent Session write" });
+    install_id: "coding", role_id: "reader", title: "Independent Session write" });
   assert.ok(session.session_id);
   assert.doesNotThrow(beforeSession, "Session records do not invalidate the Memory-only observation");
 });

@@ -98,7 +98,7 @@ for (const graph of ["project", "work"] as const) test(`PA-23: after a yield on 
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
     const directory = { canonical_path: world.root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [world.root] };
-    const session = await adapter.createSession({ ...owner, directory, title: "P3a yield" });
+    const session = await adapter.createSession({ ...owner, title: "P3a yield" });
     if (graph === "work") await adapter.collaboration!.boards!.open({ session_id: session.session_id, title: "Work waiting for its child" });
     const first = await host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Ask one child to read README, then wait for it." }, authority);
     const ended = await terminal(adapter, first.ref, world.queue);
@@ -146,7 +146,7 @@ test("PA-07: a child is not dispatched once the round's own check fails: the Hos
     const host = new AgentHost({ prompts: declaredPrompts, reviews: world.queue }); host.register(adapter);
     const owner = { project_id: "project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "person" };
     const directory = { canonical_path: world.root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "P3a dispatch check" });
+    const session = await adapter.createSession({ ...owner, title: "P3a dispatch check" });
     const run = await host.start("prologue", { ...owner, directory, session, role_id: "coordinator", task: "Ask one child to read README." },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [world.root],
         beforeDispatch: () => { if (revoked) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } });

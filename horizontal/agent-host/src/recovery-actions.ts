@@ -107,7 +107,7 @@ export function registerRecoveryActions<C extends Call>(register: Register<C>, p
       await readScopedSession(context, session);
       const authority = await ports.authority(context);
       const role = authority.manifest.roles.find(role => role.role_id === roleId);
-      if (!role || !["text-edit", "workspace-write"].includes(role.execution ?? "read-only")) throw agentErrors.capability_unavailable("Current execution mode cannot rewind files", { key: "workbench.agent-host.error.rewind-mode" });
+      if (!role || !["text-edit", "operate"].includes(role.execution ?? "read-only")) throw agentErrors.capability_unavailable("Current execution mode cannot rewind files", { key: "workbench.agent-host.error.rewind-mode" });
       const checkpoints = ports.agentHost(context).adapter(session.runtime_id).checkpoints;
       if (!checkpoints) throw agentErrors.capability_unavailable("Runtime does not support checkpoint rewind", { key: "common.error.invalid" });
       const checkpoint = (await checkpoints.list(session)).find(item => item.checkpoint_id === checkpointId);

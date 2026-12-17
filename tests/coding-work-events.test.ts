@@ -119,7 +119,7 @@ test("Recent uses persisted rounds: starting again and editing a session preserv
   const original = await f.adapter.readSession({ runtime_id: "prologue", session_id: first.ref.session_id });
   assert.ok(original.owner);
   for (const changed of [{ project_id: "other-project" }, { install_id: "other-installation" }]) {
-    const foreign = await f.adapter.createSession({ ...original.owner!, ...changed, title: "Foreign", workspace: "none", role_id: "test" });
+    const foreign = await f.adapter.createSession({ ...original.owner!, ...changed, title: "Foreign", role_id: "test" });
     await f.create(foreign.session_id);
     await f.sessions.setRuntimeSession(noEffect, DEMO_PROJECT_ID, foreign.session_id, foreign.session_id, later);
     await assert.rejects(events(), { code: "agent.session_unknown" });

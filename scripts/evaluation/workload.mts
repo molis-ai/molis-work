@@ -102,7 +102,7 @@ async function runModelSummaryRound(
   };
   const session = await adapter.createSession({
     ...owner,
-    workspace: "business",
+    
     role_id: "eval-summarizer",
     title: "最小真实评测路径摘要",
   });
@@ -110,7 +110,7 @@ async function runModelSummaryRound(
     {
       ...owner,
       session,
-      workspace: "business",
+      
       role_id: "eval-summarizer",
       task: "请根据提供的批次说明输出一句中文总结，必须包含「留存豁免」与「隔离回放」两个词语，不要调用工具。",
       text_materials: [
@@ -123,7 +123,7 @@ async function runModelSummaryRound(
       role: {
         role_id: "eval-summarizer",
         version: REV,
-        workspace: "business",
+        
         execution: "read-only",
         host_tools: [],
         prompts: [{ prompt_id: "eval.summary", version: REV, body: "你只根据材料做简短准确的中文事实总结。" }],

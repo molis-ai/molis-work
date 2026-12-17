@@ -89,7 +89,7 @@ export function pluginStudioAgentPort(ports: PluginStudioAgentPorts): StudioAgen
       const directory = { canonical_path: round.directory, realpath_verified: true };
       const held = authority(round);
       const session = round.session_id ? { runtime_id: runtimeId, session_id: round.session_id }
-        : await ports.agentHost.createSession(runtimeId, { ...owner, title: round.title, directory, role_id: PLUGIN_STUDIO_ROLE_ID }, held);
+        : await ports.agentHost.createSession(runtimeId, { ...owner, title: round.title, role_id: PLUGIN_STUDIO_ROLE_ID }, held);
       const { agent } = round.settings;
       const handle = await ports.agentHost.start(runtimeId, {
         ...owner, session, role_id: PLUGIN_STUDIO_ROLE_ID, directory, task: round.task, session_title: round.title, history: "session",

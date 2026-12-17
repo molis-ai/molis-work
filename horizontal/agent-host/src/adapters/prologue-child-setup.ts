@@ -5,31 +5,26 @@ import { READ_ROLE_PROMPT, promptInstruction, rolePromptDelivery } from "./prolo
 import type { PrologueWorkDelegation } from "./prologue-delegations.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
-import type { ExactRef, Runtime, SubagentHandle } from "@prologue/sdk";
+import type { DynamicTool, ExactRef, Runtime, SubagentHandle } from "@prologue/sdk";
 import { AGENT_TOOLS } from "../tool-catalog.js";
 import { agentErrors } from "../errors.js";
 import { assertChildRoleTools } from "../child-role-tools.js";
-import { businessChildTools } from "./prologue-action-gateway.js";
+import { childGatewayTools } from "./prologue-action-gateway.js";
+import { ROUND_TEXT_READER } from "@molis-ai/molis-work-contracts/text-range";
+import { roundTextReader } from "./prologue-text-reader.js";
+import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
+import { roundGateway } from "./prologue-round-gateway.js";
+import { bindRoundTools } from "./prologue-action-tools.js";
+import { ensureStopGuard } from "./prologue-stop-guard.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-run.js";
 import type { PrologueStartInput } from "./prologue.js";
 import { TASKBOARD_PROMPT } from "../taskboard-prompt.js";
-import { CHILD_BUSINESS, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
+import { CHILD_NO_FOLDER, CHILD_SHARED, CHILD_ISOLATED, CHILD_ROLES, DUTIES, modelPersona } from "../run-prompts.js";
 import { composePrompt, fillPrompt, instructionBudgetText } from "@molis-ai/molis-work-service-prompts";
 type ChildRole = NonNullable<PrologueStartInput["subagents"]>[number];
 
-/** What a parent that hands its children their own directories may hold: reading, dispatching, asking the person, the board (its plan included),
- * the project's sessions, and the tools its children write with. A child is never handed a tool its parent does not hold (the
- * runtime's narrowing-only cap), so the parent holds them; its own directory is read-only in the runtime (`prologue-run.ts`),
- * which refuses any write, edit or command of the parent there.
- * The names are read from the Agent Host's one tool set (`AGENT_TOOLS`), so this can never name a tool the set no longer has. */
-const WORKSPACE_PARENT_TOOL_NAMES: readonly string[] = ["read-file", "list", "search", "find-symbol", "context-remaining", "dispatch-subagent", "await-subagents", "steer-subagent", "ask-user", "board-read", "board-open", "board-plan", "board-report", "session-send", "write", "edit-file", "run-command"];
-const WORKSPACE_PARENT_TOOLS: readonly string[] = WORKSPACE_PARENT_TOOL_NAMES.map(name => {
-  const entry = AGENT_TOOLS.find(tool => tool.name === name);
-  if (!entry) throw new Error(`workspace parent tool ${name} is not in AGENT_TOOLS`);
-  return entry.name;
-});
 
 const isChildTailPrompt = (prompt: ChildRole["prompts"][number]): boolean =>
   ("position" in prompt && prompt.position === "round_tail") || prompt.prompt_id === "reply-language";
@@ -114,7 +109,7 @@ async function publishChildRole(runtime: Runtime, id: string, role: ChildRole, t
 
 /** The Host can re-register only the frozen role it originally registered for this exact child. */
 export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_BUDGETS) {
-  return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, business: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
+  return async (ref: ExactRef<"character">, role: ChildRole, child: SubagentHandle, gateway: boolean, delivery: ReturnType<typeof childPromptDelivery>): Promise<void> => {
     if (ref.revision !== 1 || !ref.id.startsWith("molis-child-")) throw agentErrors.role_not_declared("Cannot verify the original child role", { key: "common.error.invalid" });
     try {
       const one = runtime.characters.resolve(ref);
@@ -124,7 +119,7 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
     } catch (error) {
       if (!(error instanceof Error && "code" in error && error.code === "CHARACTER_NOT_FOUND")) throw error;
     }
-    const tools = [...role.host_tools.map(prologueToolName), ...(business ? businessChildTools(child.tools ?? [], role.execution) : [])];
+    const tools = [...role.host_tools.map(prologueToolName), ...(gateway ? childGatewayTools(child.tools ?? [], role.execution) : [])];
     const one = await ensurePublishedChildRole(runtime, ref.id, role, tools, delivery, budgets);
     if (!sameRef(one.ref, ref)) throw agentErrors.role_not_declared("Unexpected child role reference", { key: "common.error.invalid" });
   };
@@ -134,7 +129,6 @@ export function childRoleRestorer(runtime: Runtime, budgets = DEFAULT_ASSISTANT_
 export async function childSetup(deps: RunDeps, input: PrologueStartInput, actionNames: readonly string[], work?: PrologueWorkDelegation) {
   const { runtime } = deps;
   const childRoots: PrologueSubagentRoot[] = [];
-  if (input.subagent_workspaces?.length && input.character.tools.some(tool => !WORKSPACE_PARENT_TOOLS.includes(tool))) throw agentErrors.role_execution_exceeded("Workspace coordinator has execution tools", { key: "workbench.agent-host.error.coordinator-tools" });
   for (const grant of input.subagent_workspaces ?? []) {
     const overlaps = (a: string, b: string) => { const relative = path.relative(a, b); return !relative || !relative.startsWith(`..${path.sep}`) && relative !== ".." && !path.isAbsolute(relative); };
     // Allow isolated worktrees nested inside the main workspace (e.g. `.worktrees/`, `.claude/worktrees/`), while still
@@ -150,8 +144,9 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   let roleless: { tools: readonly string[]; instructions: string } | undefined;
   const prepared = await Promise.all((input.subagents ?? []).map(async role => {
     if (work && work.permission.mode !== "original" && (role.execution !== "read-only" || role.host_tools.some(tool => AGENT_TOOLS.some(entry => entry.name === tool && entry.writes)))) return;
-    assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, input.character.tools, input.workspace === "business");
-    const tools = [...role.host_tools.map(prologueToolName), ...(input.workspace === "business" ? businessChildTools(actionNames, role.execution) : [])];
+    assertChildRoleTools(role.execution, role.host_tools, childRoots.length > 0, { tools: input.character.tools, execution: input.provenance.frozen.execution, folder: input.root_path !== undefined });
+    // Through the gateway a child changes nothing its parent may not change, even in its own folder (C-11).
+    const tools = [...role.host_tools.map(prologueToolName), ...(input.action_gateway ? childGatewayTools(actionNames, input.provenance.frozen.execution === "operate" ? role.execution : "read-only") : [])];
     const delivery = childPromptDelivery(role, input.provenance.frozen.model_context?.window_tokens, deps.options.budgets);
     const id = childRoleId(role, tools, delivery);
     return { role, delivery, registered: await ensurePublishedChildRole(runtime, id, role, tools, delivery, deps.options.budgets) };
@@ -165,7 +160,7 @@ export async function childSetup(deps: RunDeps, input: PrologueStartInput, actio
   }
   let childInstructions = "";
   if (childRoles.size) {
-    const scope = input.workspace === "business" ? CHILD_BUSINESS : childRoots.length ? CHILD_ISOLATED : CHILD_SHARED;
+    const scope = childRoots.length ? CHILD_ISOLATED : input.root_path !== undefined ? CHILD_SHARED : CHILD_NO_FOLDER;
     input.selectPrompt?.(scope);
     input.selectPrompt?.(CHILD_ROLES);
     const roles = [...childRoles].map(([character, role]) => {
@@ -191,4 +186,37 @@ export function limitRolelessTools(runtime: Runtime, session: string, tools: rea
     return { kind: "rewrite", input: { ...args, tools: requested ? tools.filter(name => requested.includes(name)) : tools } };
   } });
   done.addEventListener("abort", () => runtime.hooks.unregister(id), { once: true });
+}
+
+/** Bind a gateway round's child Session to a gateway of its own before its first model dispatch. */
+export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" | "options" | "index">, ref: ExactRef<"session">,
+  role: NonNullable<PrologueStartInput["subagents"]>[number], gateway: NonNullable<PrologueStartInput["action_gateway"]>, requested: readonly string[], authority: { assertCurrent(): void; stopping(): boolean; work?: PrologueWorkDelegation; windowTokens?: number; selectPrompt?: PrologueStartInput["selectPrompt"] }, promptReader?: DynamicTool) {
+  // The child is a round of its own on the parent's model: it gets that window's text budget for the Skills it picks (D-15), counted
+  // apart from the parent's. Without a known window there is no budget, and the child reads no Skill of its own choice.
+  if (authority.windowTokens) gateway.client.budgetSkills?.(skillAutoChars(authority.windowTokens));
+  const parts = roundGateway(deps, { session_id: ref.id, action_gateway: gateway, selectPrompt: authority.selectPrompt,
+    assertBeforeDispatch: authority.assertCurrent, character: { tools: role.host_tools } }, false, authority.stopping, authority.work, undefined);
+  const tools = parts.actionTools;
+  if (!tools) throw agentErrors.capability_unavailable("Subtask has no bound gateway tools", { key: "common.error.invalid" });
+  // The SDK grants these two for the child's assigned step, independently of the Character's own tool declaration.
+  const allowed = [...role.host_tools.map(prologueToolName), ...childGatewayTools(tools.names, role.execution), "board-read", "board-report", ...(promptReader ? [promptReader.registration.name] : [])];
+  if (requested.some(tool => !allowed.includes(tool))) throw agentErrors.role_execution_exceeded("Subtask requested unauthorized action tools", { key: "workbench.agent-host.error.subtask-tools" });
+  // Never bind the parent's original-text reader. Each child can only read the results of its own grants.
+  const readers = promptReader ? [promptReader] : [];
+  if (requested.includes(ROUND_TEXT_READER)) readers.push(roundTextReader(async (id, offset, length) => {
+    authority.assertCurrent();
+    const page = await parts.results.read(id, offset, length);
+    authority.assertCurrent();
+    return page;
+  }, ref.id, authority.selectPrompt));
+  const session = await deps.runtime.sessions.open(ref, { tools: [...bindRoundTools(tools.tools, tools.executors, parts.parameterBranches), ...readers] });
+  if (!session) throw agentErrors.session_unknown("Child session not found", { key: "workbench.agent-host.error.session-missing" });
+  deps.state.sessions.set(ref.id, ref);
+  deps.state.actionToolSessions.add(ref.id);
+  deps.state.childActionControllers.get(ref.id)?.abort();
+  deps.state.childActionControllers.set(ref.id, parts.actionController);
+  ensureStopGuard(deps.runtime, deps.state, ref.id);
+  deps.state.stopGuards.set(ref.id, { writing: role.execution === "operate", actions: true, reader: "work", task: "", materials: [],
+    signal: parts.actionController.signal, runs: new Map() });
+  return tools.effects;
 }

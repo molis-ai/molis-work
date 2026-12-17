@@ -34,9 +34,9 @@ const DIRECTORY = { canonical_path: "/tmp/workspace", realpath_verified: true } 
 
 const MANIFEST: AgentManifest = {
   roles: [
-    { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["p"], host_tools: [] },
-    { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["p"], host_tools: [] },
-    { role_id: "builder", name: "Builder", execution: "workspace-write", prompts: ["p"], host_tools: [] },
+    { role_id: "reader", name: "Reader", execution: "read-only", prompts: ["p"], host_tools: ["read-file"] },
+    { role_id: "writer", name: "Writer", execution: "text-edit", prompts: ["p"], host_tools: ["edit-file"] },
+    { role_id: "builder", name: "Builder", execution: "operate", prompts: ["p"], host_tools: ["run-command"] },
   ],
 };
 
@@ -147,7 +147,7 @@ test("挂上审批桥之后写入才算支持；命令不跟着变，因为回�
 
 test("没挂桥时改文件的角色被拒；挂上之后它才能起跑", async () => {
   const bare = adapterFor();
-  await bare.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
+  await bare.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", title: "改重试次数" });
   const withoutBridge = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   withoutBridge.register(bare.adapter);
   await assert.rejects(
@@ -157,7 +157,7 @@ test("没挂桥时改文件的角色被拒；挂上之后它才能起跑", async
   );
 
   const wired = adapterFor(bridgeFor());
-  await wired.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
+  await wired.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", title: "改重试次数" });
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(wired.adapter);
   const handle = await host.start("prologue", startRequest("writer"), AUTHORITY);
@@ -166,13 +166,13 @@ test("没挂桥时改文件的角色被拒；挂上之后它才能起跑", async
 
 test("要跑命令的角色，挂了桥也照样被拒——命令回执没有来源", async () => {
   const wired = adapterFor(bridgeFor());
-  await wired.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
+  await wired.adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", title: "改重试次数" });
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(wired.adapter);
   await assert.rejects(
     () => host.start("prologue", startRequest("builder"), AUTHORITY),
     (error: unknown) => (error as { code?: string }).code === "agent.capability_unavailable",
-    "workspace-write 需要 command，而 command 这一侧并没有接通",
+    "run-command 需要 command，而 command 这一侧并没有接通",
   );
 });
 
@@ -183,7 +183,7 @@ test("Run 停下来等的副作用，会先出现在宿主审查队列里", asyn
     queue, pendings: ledger.port,
   });
   const { adapter, emit } = adapterFor(bridge);
-  await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "改重试次数" });
+  await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", title: "改重试次数" });
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });
   host.register(adapter);
   // 经宿主起跑，角色才是冻结过的——adapter 自己不发明角色
@@ -230,7 +230,7 @@ test("command requires both review and receipts; capability overrides cannot wid
   assert.equal(bare.descriptor.capabilities.subagents, "unsupported");
   assert.equal(bare.descriptor.capabilities["command.receipts"], "supported");
   const adapter = make(bridgeFor());
-  const session = await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "执行检查" });
+  const session = await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", title: "执行检查" });
   const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);
   const handle = await host.start("prologue", startRequest("builder"), AUTHORITY);
   double.emit({ type: "command-receipt", callId: "check", commandId: "command", effectRef: { kind: "effect", id: "e", revision: 1 }, receiptRef: { kind: "resource", id: "r", revision: 1 } });
@@ -251,7 +251,7 @@ test("a long command stops saying awaiting-review only after SDK accepts the dec
     const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store, now: () => new Date("2026-09-19T00:00:00Z") });
     const bridge = new PrologueApprovalBridge({ queue, pendings: ledger.port });
     const { adapter, emit } = adapterFor(bridge);
-    await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", directory: { ...DIRECTORY }, title: "long command" });
+    await adapter.createSession({ project_id: BOARD, plugin_id: PLUGIN, install_id: "install", actor_id: "user", title: "long command" });
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);
     const handle = await host.start("prologue", startRequest("writer"), AUTHORITY);
     emit({ type: "awaiting-approval", effectRef: ledger.pending.effectRef!, pendingRef: ledger.pending.ref, why: "waiting" });

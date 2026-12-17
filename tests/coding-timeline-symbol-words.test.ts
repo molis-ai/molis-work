@@ -29,7 +29,7 @@ test("91-2: the timeline names the child and the execution report distinguishes 
     }));
     const report = createCodingExecutionReport({ session_id: "s1", runtime_id: "prologue", title: "Review", commands: [],
       run: { ref: { session_id: "s1", run_id: "r1" }, phase: "completed", turns: [], activity, awaiting_input: [], command_outputs: [],
-        frozen: { role_id: "builder", execution: "workspace-write", model_id: "fixture-model", prompts: [], skills: [],
+        frozen: { role_id: "builder", execution: "operate", model_id: "fixture-model", prompts: [], skills: [],
           mcp_tools: [], host_tools: [], text_materials: [], budget: null, directory: { canonical_path: "/work", realpath_verified: true } },
         usage: { tokens: { input: 0, output: 0 }, unavailable_reason: "unreported" },
         started_at: "2026-09-21T00:00:00Z", ended_at: "2026-09-21T00:01:00Z" } });

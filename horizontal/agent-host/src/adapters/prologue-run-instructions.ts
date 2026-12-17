@@ -13,8 +13,8 @@ const CUT = /\n…\[truncated: this instruction file was cut at \d+ characters\]
  * the runtime packed as project instructions, each with the length and hash of the packed text, never the file on disk. A round that
  * was not trusted records `files: []`; a round without a directory records nothing.
  */
-export function roundInstructions(input: Pick<PrologueStartInput, "workspace" | "project_trusted">, pack: Packed | undefined): AgentRunInstructions | undefined {
-  if (input.workspace === "none" || input.workspace === "business" || !pack) return undefined;
+export function roundInstructions(input: Pick<PrologueStartInput, "root_path" | "project_trusted">, pack: Packed | undefined): AgentRunInstructions | undefined {
+  if (input.root_path === undefined || !pack) return undefined;
   const trusted = input.project_trusted === true;
   return { trusted, files: trusted ? pack.items.filter(item => item.source === "project-instructions").map(item => ({
     path: item.origin, chars: item.chars, truncated: item.truncated || CUT.test(item.text), sha256: createHash("sha256").update(item.text).digest("hex"),

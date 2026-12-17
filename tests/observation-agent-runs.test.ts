@@ -54,12 +54,12 @@ async function round(t: test.TestContext, observeRun: (start: { owner: typeof ow
     await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve()));
     await rm(home, { recursive: true, force: true });
   });
-  const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Work records" });
+  const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Work records" });
   const skill = { source: { kind: "plugin" as const, plugin_id: plugin }, skill_id: "release-notes",
     install_id: owner.install_id };
-  const handle = await adapter.start({ ...owner, session, workspace: "business", role_id: "reader", task: "Summarise the release notes", skills: [skill],
+  const handle = await adapter.start({ ...owner, session, role_id: "reader", task: "Summarise the release notes", skills: [skill],
     text_materials: [{ material_id: "m1", title: "Release notes", text: "v2: faster sync; fixed login", source_version_uuid: "e560a65c-956d-4321-b7e7-3b31fb123a47" }],
-    role: { role_id: "reader", workspace: "business", execution: "read-only", host_tools: ["context-remaining"],
+    role: { role_id: "reader", execution: "read-only", host_tools: ["context-remaining"],
       prompts: [resolvedPrompt("reader.base", "Read carefully; answer in one line.")],
       skills: [{ ref: skill, origin: "own", name: "Release notes", tools: [], named: true, body: "Group the notes by area." }] } }, { call_id: "call-start-1" });
   return { home, handle, received, view: await finished(adapter, handle) };
@@ -169,7 +169,7 @@ test("OCL-01 OCL-05 OCL-09: a subagent's start, end and every request it sent ar
   t.after(async () => { await adapter.close(); layer.close(); await rm(home, { recursive: true, force: true }); });
   const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Parent" });
+  const session = await adapter.createSession({ ...owner, title: "Parent" });
   const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Delegate one read." },
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
   const decided = new Set<string>();
@@ -238,7 +238,7 @@ test("OCL-01 OCL-05: a nested grandchild subagent's model request routes along i
       ...(start.call_id ? { call_id: start.call_id } : {}),
     }),
   });
-  await adapter.createSession({ ...owner, directory: { canonical_path: "/tmp/ws", realpath_verified: true }, title: "Nested lineage" });
+  await adapter.createSession({ ...owner, title: "Nested lineage" });
   await adapter.start({
     ...owner, session: { session_id: "session-parent", runtime_id: "prologue" },
     directory: { canonical_path: "/tmp/ws", realpath_verified: true },

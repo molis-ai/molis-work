@@ -102,7 +102,7 @@ export type PermissionGrantRecord = ({ readonly lifespan: "permanent" } | { read
   readonly source?: GrantSource;
   /** The subject's display name when the grant was recorded, so the row still reads once the subject is gone. */
   readonly subjectLabel?: TextRef;
-  /** The Prologue SDK's coverage (match, kinds, escalation, sandbox grants, upload), stored and returned as is; Work never reads it. */
+  /** Owner-defined scope and attribution, including the target identity on an MCP trust switch. */
   readonly coverage?: Readonly<Record<string, unknown>>;
 };
 
@@ -121,6 +121,8 @@ export interface PermissionCheckRequest {
   readonly caller: PermissionCaller;
   /** The id `recordGrant` returned for an "only this time" answer; it lets this one call (`caller.call_id`) through once. */
   readonly once_grant_id?: string;
+  /** D-22. A server's trust belongs to its target and source, never to a replacement at the same id. */
+  readonly mcpIdentity?: string;
   readonly capability: string;
   /**
    * The resolved real path, for the floors only (C-03: links, roots, the credential list). Which folder a write goes to is the capability's
@@ -309,12 +311,15 @@ export interface UnifiedPermissionService {
   listGrants(caller: ActionCallContext, query: PermissionGrantQuery, page?: PageRequest): Promise<Page<PermissionGrantRecord>>;
 }
 
+// D-22. Reserve the switch itself without reserving the Manifest permission mcp:external.
+const MCP_TRUST_ANNOTATIONS = "mcp:trust-read-only-hint";
+
 /**
  * Capability prefixes only the platform writes. The SDK's Manifest parser refuses a permission under one of them (`plugin.permission_invalid`),
  * so a Manifest never grants itself one. `review:`, `surface:browser`, `vcs:run`, `workspace:read` and the like stay permissions a plugin may declare.
  */
 export const RESERVED_CAPABILITY_PREFIXES = [
-  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
+  "dir:", "local:", "asset:edit:", "asset:read:", "space:", "tool:", "action:", "mcp-tool:", MCP_TRUST_ANNOTATIONS, "exec:", "trust:", "sessions:", "operate:", "service:", "client:", "plugin:",
 ] as const;
 
 export function isReservedCapability(name: string): boolean {
@@ -363,6 +368,8 @@ export const capability = {
    * P3: no new names). Its effect is the Host's, set once in its service table, never the plugin's.
    */
   service: (permission: string) => `service:${permission}` as const,
+  /** D-22. Only the person's lasting switch can trust this server's hints. */
+  mcpTrustAnnotations: MCP_TRUST_ANNOTATIONS,
   mcpTool: (serverId: string, toolName: string) => `mcp-tool:${serverId}:${toolName}` as const,
   operateSurface: "operate:surface",
   /** Master switch for whether the Assistant may use the side-panel browser (on by default; explicit deny turns it off). */
@@ -397,6 +404,14 @@ export const capability = {
   /** Lasting consent for a successor plugin (`supersedes`) to read a predecessor plugin's partition library and owner files read-only (S14, C-10). */
   readPredecessor: (pluginUuid: PluginUuid) => `plugin:read-predecessor:${pluginUuid}` as const,
 } as const;
+
+/** D-22. Require the actual switch grant, never a scope default or the settings reader's human authority. */
+export function mcpReadTrust(service: Pick<UnifiedPermissionService, "check">, scope: PermissionScope, serverId: string, identity: string) {
+  const decision = service.check({ scope, subject: { kind: "mcp", serverId }, capability: capability.mcpTrustAnnotations,
+    caller: { principal: { kind: "system" }, project_id: scope.kind === "partition" ? scope.partitionId : null },
+    effect: "read", mcpIdentity: identity });
+  return decision.verdict === "allow" ? decision.grantId : undefined;
+}
 
 /** Reads only the provider-qualified form of an MCP action grant. */
 export function mcpActionReference(key: string): ExactActionReference | undefined {

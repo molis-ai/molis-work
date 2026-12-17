@@ -122,7 +122,7 @@ export function createConversation({
     if (!mounted) {
       mounted = reviews.mountWorkReview(card, review, {
         current: () => card.isConnected,
-        decide: (decision, version) => api("/works/" + encodeURIComponent(work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version }),
+        decide: (decision, version, remember) => api("/works/" + encodeURIComponent(work.work_id) + "/reviews/" + encodeURIComponent(review.review_id), "POST", { decision, version, ...(remember ? { remember } : {}) }),
         refresh: next => { if (adoptView(work.work_id, next)) poll(); }, error: (error) => showWorkError(work.work_id, error),
       });
       mountedReviews.set(card, mounted);

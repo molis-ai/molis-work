@@ -91,7 +91,7 @@ test("every built-in Agent is registered: its prompts named for the roles that u
   const roles = definitions.roles();
   const delegated = roles.filter(role => role.owner_id === ASSISTANT_PLUGIN_ID && role.role_id === ASSISTANT_DELEGATED_ROLE_ID);
   assert.equal(delegated.length, 1, "SAI-01: Work and SDK share one delegated role in Settings");
-  assert.equal(delegated[0]!.workspace, "business");
+  assert.equal(delegated[0]!.execution, "operate");
   assert.equal(delegated[0]!.subagent, true);
   assert.deepEqual(delegated[0]!.prompt_keys, [
     `${ASSISTANT_PLUGIN_ID}/assistant-base`, `${ASSISTANT_PLUGIN_ID}/assistant-delegated`,
@@ -519,7 +519,7 @@ test("an internal role prompt refuses edits, and English display words cover all
   const reg = agentRegistration(
     "system:protected-agent-test",
     { kind: "system", module: "protected-agent-test", title: "受保护角色测试" },
-    { roles: [{ role_id: "guard", name: "护栏", workspace: "none", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
+    { roles: [{ role_id: "guard", name: "护栏", execution: "read-only", prompts: ["guard-role"], host_tools: [] }] },
     [agentPrompt("guard-role", "固定护栏规则", { layer: "base", class: "internal" })],
   );
   const definitions = new AgentDefinitions(new DatabaseSync(":memory:"));

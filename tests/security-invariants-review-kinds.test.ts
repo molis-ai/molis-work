@@ -62,7 +62,7 @@ async function openHost(t: TestContext) {
   t.mock.method(globalThis, "fetch", async () => { throw new Error("this test sends nothing"); });
   let reads = 0, revokeAt = 0, revoke = async () => {};
   const f = await gitHomeHost(t, { readWorkspaces: async read => { if (++reads === revokeAt) await revoke(); return read(); } });
-  const { host, reference, repo, projectId, workspaceId, agent: composition } = f;
+  const { host, reference, projectId, workspaceId, agent: composition } = f;
   const plugins = reviewPlugins(host, reference, join(f.root, "plugins.sqlite"), { reviewPorts: () => composition.pluginReviews });
   return {
     runtime: plugins.runtime, projectId, workspaceId,
@@ -78,10 +78,10 @@ async function openHost(t: TestContext) {
     /** A plugin-audience call into the project that no plugin made: it carries no caller the Host issued. */
     noPlugin: { invoke: <Input, Output>(definition: ActionDefinition<Input, Output>, input: Input) => host.actionClient(reference).invoke({ actor_id: LOCAL_PERSON_ACTOR_ID,
       project_id: projectId, audience: "plugin", principal: { kind: "plugin", plugin_uuid: UNNAMED_TEST_PLUGIN }, permissions: [READ, "review:git-integration"] }, definition, input) },
-    /** A session in the project's workspace, recorded as owned by `owner`; the model is never asked. */
+    /** A project session owned by `owner`. The model is never asked. */
     async session(owner: { project_id: string; plugin_id: string; install_id: string; actor_id: string }) {
       await composition.ready;
-      return composition.agentHost.adapter("prologue").createSession({ ...owner, directory: { canonical_path: repo, realpath_verified: true }, title: "owned session" });
+      return composition.agentHost.adapter("prologue").createSession({ ...owner, title: "owned session" });
     },
     /** PW-4: the person denies `name` one action in the project. */
     deny: (name: string, capability_id: string) => denyAction(host, projectId, pluginId(name), capability_id),

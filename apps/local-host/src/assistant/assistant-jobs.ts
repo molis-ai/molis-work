@@ -204,7 +204,6 @@ export class AssistantJobs {
           install_id: ASSISTANT_INSTALL_ID,
           actor_id: this.ports.actorId,
           title: current.title,
-          workspace: "business" as const,
           role_id: role,
         };
         const created = typeof host.createSession === "function"

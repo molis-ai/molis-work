@@ -2,7 +2,7 @@ import { REJECTED_EDIT, hostNote } from "../coordination-prompts.js";
 import { DEFAULT_MODULE_CONFIG, WORKSPACE_COMMAND_KIND, isAfterWriteCheckOperationKey, type ExactRef, type Runtime } from "@prologue/sdk";
 import { GATEWAY_TOOLS } from "../gateway-prompts.js";
 import { actionToolReview, gatewayReview, isGatewayChange } from "./prologue-action-gateway.js";
-import { agentActionToolName, MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { ACTION_TOOL_PREFIX, actionToolRefs } from "./prologue-action-tools.js";
 import { PrologueApprovalBridge, type ProloguePendingPort } from "./prologue-approvals.js";
 import { mcpConnectionId } from "./prologue-mcp.js";
 import type { PrologueSurfaces } from "./prologue-surfaces.js";
@@ -17,7 +17,7 @@ import { writeCheckKey } from "./prologue-write-checks.js";
 import type { ReviewDecisionStore } from "../review-decisions.js";
 import { agentErrors } from "../errors.js";
 import { matchExactPermission, reusableInput, type ExactPermission } from "./prologue-exact-permission.js";
-import { commandPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
+import { commandPermission, mcpToolPermission, folderWritePermission, surfacePermission, type ReviewPermission } from "../review-permissions.js";
 import { reversibleAppAction } from "./prologue-surfaces.js";
 
 /**
@@ -69,10 +69,10 @@ async function actionCard(deps: ReviewDeps, pending: Pending, effect: Effect, su
     if (!selected) throw agentErrors.review_unreadable("Cannot read original action review authority", { key: "workbench.agent-review.unreadable" });
     return gatewayReview(subject.input, selected.view, subject.name, selected.control.accountSelection);
   }
-  if (subject.name.startsWith(MOLIS_ACTION_TOOL_PREFIX)) {
+  if (subject.name.startsWith(ACTION_TOOL_PREFIX)) {
     if (typeof subject.input !== "string") throw agentErrors.review_unreadable("Action arguments unavailable", { key: "workbench.agent-review.unreadable" });
     const { attempt } = await attemptOf(deps, pending);
-    const selected = attempt?.action_tool_scope && attempt.frozen.action_tools?.find(ref => agentActionToolName(ref, attempt.action_tool_scope!) === subject.name);
+    const selected = attempt && actionToolRefs(attempt.frozen.action_tools ?? []).get(subject.name);
     if (!selected) throw agentErrors.review_not_permitted("Action outside frozen tool selection", { key: "common.error.forbidden" });
     const args = jsonObject(subject.input, "Invalid action arguments");
     const held = deps.state.actionReviews.get(pending.origin!.session!)?.forEffect(effect);
@@ -216,13 +216,13 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       return once;
     },
     async answer(ref, answer, assertBeforeAnswer) { return runtime.effects.answer(ref, answer, { assertBeforeAnswer }); },
-    async approvalAuthority(pending) {
+    async approvalAuthority(pending, owner) {
       const run = pending.origin?.run && state.activeRuns.get(pending.origin.run);
       if (!run) throw agentErrors.review_unreadable("Original run grant is unreadable", { key: "workbench.agent-review.unreadable" });
       const effect = pending.effectRef && runtime.effects.get(pending.effectRef), subject = effect?.proposal.subject;
       const surfaceReview = surfaceReviews.get(pending);
       if (subject?.what === "surface" && !surfaceReview) throw agentErrors.review_unreadable("Original surface review not verified", { key: "workbench.agent-review.unreadable" });
-      const changesAction = subject?.what === "tool" && (isGatewayChange(subject.name) || subject.name.startsWith("molis-action-"));
+      const changesAction = subject?.what === "tool" && (isGatewayChange(subject.name) || subject.name.startsWith(ACTION_TOOL_PREFIX));
       const action = effect && changesAction
         ? state.actionReviews.get(pending.origin!.session!)?.forEffect(effect) : undefined;
       const nativeMcp = subject?.what === "tool" && subject.name.startsWith("mcp:");
@@ -234,24 +234,23 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       const app = effect && subject?.what === "surface" && subject.surface === "desktop" && !["app", "upload", "download"].includes(subject.action) && !run.workSelection
         && effect.proposal.kind === "external_send" && pending.origin?.session && pending.origin.run
         ? await attemptOf(deps, pending).then(({ index }) => index && options.reviewQueue?.matchDesktopApp(index.owner.project_id, index.owner.plugin_id, subject.scope)) : undefined;
-      const mcpInput = mcp && reusableInput(mcp.args), mcpIdentity = mcp?.transport.identity;
-      const mcpExact: ExactPermission | undefined = mcpInput && mcpIdentity && run.work
-        ? { title: mcp.tool, scope: { kind: "mcp-exact", source_id: mcp.transport.source, connection_identity: mcpIdentity,
-          tool: mcp.tool, tool_digest: mcp.digest, input_json: mcpInput }, control: mcp, work: run.work } : undefined;
-      const exact = mcpExact ?? exactPermissions.get(pending);
+      const exact = exactPermissions.get(pending);
       const rulesAllowed = Boolean(run.stop && run.usePolicy && !run.workSelection);
-      const permission = proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
-        ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
+      const facts = mcp?.facts ?? action?.mcp_tool;
+      const permission = facts ? mcpToolPermission(owner, facts, rulesAllowed && !action?.mcp_tool?.confirmationRequired(), !!mcp?.trusted_read)
+        : proposalPermissions.get(pending) ?? (subject?.what === "surface" && effect
+          ? surfacePermission(subject, rulesAllowed && surfaceReview!.reviewable() && reversibleAppAction(subject.action, effect.proposal.kind)) : undefined);
       // A command's one automatic answer: the person's lasting allow of this exact plan, or the efficient workspace tier while the
       // Host reports a working system sandbox (`runtime.capabilities`), which bounds what the command can write and reach. A write into the
       // round's own folder is answered by that folder's 「可读写」 switch (spec §5.9 item 38).
-      const rule = permission?.lasting || permission?.byFolder ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
-      const automatic = action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
+      const rule = permission?.lasting || permission?.byFolder || permission?.mcp?.trust && run.stop && run.usePolicy ? await options.reviewQueue?.matchRule(permission, runtime.capabilities.sandbox === "present") : undefined;
+      const automatic = !facts && action && run.policy && action.automatic(run.policy) || app && { ...app, activate: app.assertCurrent }
         || rule && { ...rule, activate: rule.assertCurrent }
-        || mcpExact && mcp && matchExactPermission(mcpExact, mcp.activate)
         || exact && run.useExact && matchExactPermission(exact, control => run.useExact!(pending.ref.id, control));
       const assertCurrent = () => {
         if (!run.live()) throw agentErrors.pending_not_open("Original run has ended", { key: "workbench.prologue.error.round-ended" }); run.assertAuthority(); selected?.assertCurrent();
+        if (facts && !mcp?.trusted_read && run.work?.permission.mode === "read-only") throw agentErrors.review_not_permitted("Work is read-only", { key: "workbench.agent-host.error.work-read-only" });
+        if (rule && action?.mcp_tool?.confirmationRequired()) throw agentErrors.review_not_permitted("Tool requires confirmation on every call", { key: "workbench.agent-review.error.remember-tool" });
       };
       assertCurrent();
       return { assertCurrent, ...(run.workSelection ? { workSelection: true } : {}),
@@ -273,8 +272,7 @@ export function createPendingPort(deps: ReviewDeps): ProloguePendingPort {
       if (!index || !attempt || !effect) throw agentErrors.review_unreadable("Frozen review owner unavailable", { key: "workbench.agent-review.unreadable" });
       state.reviewEffects.set(`prologue:${pending.ref.id}`, effect.ref);
       const subject = effect.proposal.subject;
-      const action = subject.what === "tool" && attempt.action_tool_scope
-        ? attempt.frozen.action_tools?.find(ref => agentActionToolName(ref, attempt.action_tool_scope!) === subject.name) : undefined;
+      const action = subject.what === "tool" ? actionToolRefs(attempt.frozen.action_tools ?? []).get(subject.name) : undefined;
       const mcp = subject.what === "tool" ? attempt.frozen.mcp_tools.find(ref => `mcp:${mcpConnectionId(ref)}/${ref.tool}` === subject.name) : undefined;
       return prologueReviewReference(index.owner, `prologue:${pending.ref.id}`, effect, {
         run: { session_id: pending.origin!.session, run_id: pending.origin!.run },
@@ -319,7 +317,7 @@ export function createApprovals(deps: ReviewDeps, pendings: ProloguePendingPort)
     },
     useRule(request, source, permission) {
       const run = request.run && deps.state.activeRuns.get(request.run.run_id);
-      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection) throw agentErrors.review_not_permitted("Run cannot reuse this grant", { key: "workbench.agent-review.authority-ended" });
+      if (!run?.live() || !run.stop || !run.usePolicy || run.workSelection && !permission?.mcp?.trust) throw agentErrors.review_not_permitted("Run cannot reuse this grant", { key: "workbench.agent-review.authority-ended" });
       run.assertAuthority();
       const held = queue.holdForRun(source, request, permission, run.stop);
       return { assertCurrent: () => { run.assertAuthority(); held.assertCurrent(); },

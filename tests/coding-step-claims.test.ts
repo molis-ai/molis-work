@@ -51,7 +51,7 @@ async function bench(t: { mock: { method: Function }; after(fn: () => unknown): 
   const prompts = await registeredCodingPrompts(root, owner.plugin_id);
   const host = new AgentHost({ prompts, reviews: queue }); host.register(adapter);
   const directory = { canonical_path: main, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Claims" });
+  const session = await adapter.createSession({ ...owner, title: "Claims" });
   const start = () => host.start("prologue", { ...owner, session, directory, role_id: "writers", task: "按计划执行。", execution_plan: plan, text_materials: [material],
     subagent_workspaces: [{ worktree_id: "writer-0", directory: { canonical_path: writer, realpath_verified: true } }] } as never,
     { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [main], worktrees: async () => [{ worktree_id: "writer-0", canonical_path: writer }] });

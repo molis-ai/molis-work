@@ -1,4 +1,6 @@
 import { resolve } from "node:path";
+import { canonicalJsonText, isRecord } from "@molis-ai/molis-work-plugin-sdk";
+import { mcpToolEffect, type AgentMcpToolFacts } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { createHash } from "node:crypto";
 import { capability, type EffectClass, type PermissionScope, type PermissionSubject } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -13,9 +15,10 @@ export interface ReviewPermission {
   readonly subject: PermissionSubject;
   readonly capability: string;
   readonly effect: EffectClass;
+  readonly mcp?: { project: string; trust?: { serverId: string; identity: string } };
   /**
    * Present when the person may keep this as a lasting allow, and the only case a standing rule or the workspace tier can answer it:
-   * a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
+   * an eligible MCP tool or a command inside the Host boundary that names no extra access (S-22), in a round without an explicit work selection.
    */
   readonly lasting?: { readonly label: string; readonly coverage: Readonly<Record<string, unknown>> };
   /** A write into the round's own read-write folder, answered by the folder (spec §5.9 item 38); never kept as an allow of its own. */
@@ -35,6 +38,54 @@ export const reviewSubject = (pluginId: string): PermissionSubject =>
 export function folderWritePermission(owner: { project_id: string; plugin_id: string }, folderId: string, byFolder: boolean): ReviewPermission {
   return { scope: projectScope(owner.project_id), subject: reviewSubject(owner.plugin_id), capability: capability.dirWrite(folderId), effect: "local_write",
     ...(byFolder ? { byFolder: true as const } : {}) };
+}
+
+/** D-22. Keep only required names and their types, including nested required members. Optional fields never enter the key. */
+function requiredShape(root: Record<string, unknown>) {
+  // JSON Schema local references can be recursive. Include each required definition once, never the whole $defs catalog.
+  const references = new Map<string, unknown>();
+  let resolved = true;
+  function visit(schema: unknown): unknown {
+    if (Array.isArray(schema)) return schema.map(visit);
+    if (!isRecord(schema)) return schema;
+    const properties = isRecord(schema.properties) ? schema.properties : {};
+    const names = Array.isArray(schema.required) ? schema.required.filter((name): name is string => typeof name === "string").sort() : [];
+    const ref = schema.$ref;
+    if (typeof ref === "string" && ref !== "#" && !references.has(ref)) {
+      references.set(ref, null);
+      let target: unknown = ref.startsWith("#/") ? root : undefined;
+      for (const part of ref.slice(2).split("/")) {
+        let key: string;
+        try { key = decodeURIComponent(part).replaceAll("~1", "/").replaceAll("~0", "~"); }
+        catch { target = undefined; break; }
+        target = isRecord(target) && Object.hasOwn(target, key) ? target[key] : undefined;
+      }
+      if (target === undefined) resolved = false;
+      else references.set(ref, visit(target));
+    }
+    return {
+      type: Array.isArray(schema.type) ? [...schema.type].sort() : schema.type,
+      required: names.map(name => [name, visit(properties[name])]),
+      items: visit(schema.items), prefixItems: visit(schema.prefixItems),
+      anyOf: visit(schema.anyOf), oneOf: visit(schema.oneOf), allOf: visit(schema.allOf), ref,
+    };
+  }
+  const shape = visit(root);
+  return { shape, references: [...references], resolved };
+}
+
+export function mcpToolPermission(owner: { project_id: string; plugin_id: string }, facts: AgentMcpToolFacts,
+  rulesAllowed: boolean, trustedRead: boolean): ReviewPermission {
+  const { server, tool, scope, connection_identity: identity, annotations } = facts;
+  const required = requiredShape(facts.input_schema);
+  const digest = createHash("sha256").update(canonicalJsonText([identity, required], "null")).digest("hex");
+  const effect = mcpToolEffect(annotations, trustedRead);
+  // C-08. An explicit destructive operation or outbound send still needs the person's confirmation.
+  const remember = rulesAllowed && required.resolved && effect !== "read" && effect !== "external_send"
+    && annotations?.destructiveHint !== true && annotations?.openWorldHint !== true;
+  return { scope, subject: reviewSubject(owner.plugin_id), capability: capability.mcpTool(server, `${tool}#${digest}`), effect,
+    mcp: { project: owner.project_id, ...(effect === "read" ? { trust: { serverId: server, identity } } : {}) },
+    ...(remember ? { lasting: { label: tool, coverage: { kind: "mcp-tool", server, tool } } } : {}) };
 }
 
 /** A command as the runtime published it for review (the SDK's `CommandReview`), with the round's original execution root. */

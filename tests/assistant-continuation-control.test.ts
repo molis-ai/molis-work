@@ -258,7 +258,7 @@ test("ASC-36: explicit keep-connections stops and withdraws business without can
     for (const keep of [true, false]) {
       const work = store.create({ actor_id: "user", title: "Waiting connection", scope: personalPartition.project_id, project_ref: personalPartition, origin: null }); workId = work.work_id;
       const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
-        directory: { canonical_path: home, realpath_verified: true }, title: work.title });
+        title: work.title });
       store.update("user", workId, null, { session_id: session.session_id }); events.length = 0;
       const stopped = await service.control(workId, { kind: "stop", ...(keep ? { keep_connections: true } : {}) });
       assert.equal(stopped.work.state, "stopped"); assert.equal(service.continuations.pending(), false);
@@ -314,7 +314,7 @@ for (const change of ["close", "latest-input"] as const) test(`ASC-18 ASC-34: a 
   t.mock.method(service.continuations, "state", async () => { entered.resolve(); await release.promise; return "completed" as const; });
   try {
     const session = await adapter.createSession({ project_id: "assistant-personal", plugin_id: "system.assistant", actor_id: "user", install_id: "assistant",
-      directory: { canonical_path: directory, realpath_verified: true }, title: change });
+      title: change });
     const work = store.create({ actor_id: "user", title: change, scope: personalPartition.project_id, project_ref: personalPartition, origin: null });
     const saved = store.update("user", work.work_id, null, { session_id: session.session_id });
     store.observed.set("user", work.work_id, "running");

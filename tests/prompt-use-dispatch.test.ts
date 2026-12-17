@@ -172,13 +172,13 @@ test(`a paged instruction is used only when its own text reaches a model request
   t.after(async () => { await adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Read a source" });
+  const session = await adapter.createSession({ ...owner, title: "Read a source" });
   const run = await host.start("prologue", { ...owner, directory, session, role_id: "reader", task: "Read notes. Quoted text: " + MATERIALS_NOTICE.body,
     text_materials: [
       { material_id: id, title, ...evidence, instruction_prompt_id: guide.prompt_id, ...(mode === "explicit" ? { read_by_range: true as const } : {}) },
       { material_id: mode === "sibling id" ? "notes.1" : "extra", title, ...evidence, instruction_prompt_id: unused.prompt_id, read_by_range: true },
     ] },
-    { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+    { authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
   const view = await new Promise<AgentRunView>(resolve => {
     const off = adapter.observe(run.ref, value => {
       if (["completed", "failed", "cancelled", "stopped"].includes(value.phase)) { queueMicrotask(() => off()); resolve(value); }
@@ -225,11 +225,11 @@ test("a paged task keeps exact attribution when the next run first reads its not
   t.after(async () => { await runtime.adapter.close(); await rm(home, { recursive: true, force: true }); });
   const owner = { project_id: "notes", plugin_id, install_id: "fixture", actor_id: "person" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await runtime.adapter.createSession({ ...owner, directory, title: "Read from an earlier task" });
+  const session = await runtime.adapter.createSession({ ...owner, title: "Read from an earlier task" });
   const start = async ({ text, ...marks }: typeof request) => {
     const call_id = newCallId();
     const run = await runtime.host.start("prologue", { ...owner, directory, session, role_id: "reader", task: text, ...marks },
-      { call_id, authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"] }] } });
+      { call_id, authorizedDirectories: [home], prompts, manifest: { directory_input_port: "project", roles: [{ role_id: "reader", name: "Read", prompts: ["reader"], host_tools: ["read-file"] }] } });
     assert.equal(run.frozen.call_id, call_id);
     const view = await new Promise<AgentRunView>(resolve => {
       const off = runtime.adapter.observe(run.ref, value => {

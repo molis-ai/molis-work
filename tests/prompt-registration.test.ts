@@ -66,6 +66,10 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
     sites: ["hostCompleteText -> send", "hostCompleteText -> hostTextGeneration", "hostTextForCommit -> hostTextGeneration", "hostHasTextModel -> hostTextGeneration", "completeTextRequest -> .completeTextResult"],
     reason: "Host 文字模型的传输层，发送调用方已解析好的文字",
   },
+  "horizontal/agent-host/src/adapters/prologue-compaction.ts": {
+    sites: ["boundedSessions -> .startRun"],
+    reason: "压缩快照的单独调用：原样转发 SDK 压缩器已登记的整理提示词，只加本轮输出上限；SDK 支持压缩器输出上限后删掉",
+  },
   "apps/local-host/src/model-provider-setup.ts": {
     sites: ["verifyModelConnection -> testConfiguredModel"],
     reason: "模型向导连通性检测入口，仅调用 testConfiguredModel 验证配置",
@@ -89,10 +93,6 @@ const LOW_LEVEL_MODEL_CALL_ALLOWLIST: Readonly<Record<string, { sites: readonly 
   "horizontal/agent-host/src/adapters/ending-review.ts": {
     sites: ["reviewEnding -> .startRun"],
     reason: "62-4A 退役前的 Prologue 收尾核对底层适配器，执行经 AgentHost 登记解析的收尾核对提示词",
-  },
-  "horizontal/agent-host/src/adapters/prologue-compaction.ts": {
-    sites: ["createPrologueCompactor -> .startRun"],
-    reason: "Prologue 上下文整理底层适配器，执行经 AgentHost 登记解析的整理提示词",
   },
   "horizontal/agent-host/src/adapters/prologue-inference.ts": {
     sites: ["createPrologueInference -> .startAgentRun", "createPrologueInference -> .startRun"],

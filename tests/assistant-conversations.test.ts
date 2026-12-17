@@ -96,3 +96,20 @@ test("a first Send that fails before any round (no model set up) leaves its conv
   assert.equal(view.rounds.length, 0);
   assert.equal(assistantUnderWay(view.work.state), false, `not under way, so not on the line (${view.work.state})`);
 });
+
+test("104-2 a Send again to a conversation none of whose words ever ran (still no model) leaves it as it was: not paused, not running", { timeout: 90_000 }, async t => {
+  const { service, store } = await fixture(t, [], false);
+  const board = { project_id: "board", storage_key: "memory:board" };
+  const noModel = (error: unknown) => error instanceof ActionError && error.code === "actions.model_required" && error.recovery === "open_model_settings";
+  await assert.rejects(service.send({ text: "帮我起草周报", request_id: "req-again-0001" }, { project_ref: board }), noModel);
+  const [first] = store.list("web-user");
+  assert.ok(first);
+  // The person sends again in the same conversation, which may by now hold a session its first start never ran in.
+  await assert.rejects(service.send({ text: "帮我起草周报，再试一次", work_id: first.work_id, request_id: "req-again-0002" }, { project_ref: board }), noModel);
+  const kept = store.get("web-user", first.work_id);
+  assert.equal(kept.continuation_hold, undefined, "not held for an input that never ran");
+  assert.equal(kept.draft, "帮我起草周报，再试一次", "the newer words are kept as its draft");
+  const view = await service.read(kept.work_id);
+  assert.equal(view.rounds.length, 0);
+  assert.equal(assistantUnderWay(view.work.state), false, `no round is open, so nothing shows it as running (${view.work.state})`);
+});

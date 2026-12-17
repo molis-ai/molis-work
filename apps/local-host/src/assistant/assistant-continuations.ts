@@ -99,11 +99,12 @@ export class AssistantContinuations {
         if (current() && this.ports.store.get(this.ports.actorId, work.work_id).continuation_hold === "input")
           this.ports.store.update(this.ports.actorId, work.work_id, null, { continuation_hold: to }, false);
       };
-      // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation with no session yet is as
-      // it was before, so one whose first words never ran is not left looking paused, and so on the line (it keeps the words as its
-      // draft). One with a session keeps the pause: the person's newer words stand over whatever it was waiting on, so that wait does
-      // not go on with the older intent (ASC-34).
-      return { work: updated, current, accept: () => settle(undefined), release: () => { if (!updated.session_id) settle(before); }, end };
+      // Taken: the round goes on. Not taken (the Send failed before a round took the words): a conversation none of whose words ever ran
+      // in a round (no session yet, or one whose first start failed, with no model set up, say) is as it was before, so it is not left
+      // looking paused, and so on the line (it keeps the words as its draft). One that has run keeps the pause: the person's newer words
+      // stand over whatever it was waiting on, so that wait does not go on with the older intent (ASC-34).
+      const ran = Boolean(updated.session_id) && this.ports.store.rounds(work.work_id, 1).length > 0;
+      return { work: updated, current, accept: () => settle(undefined), release: () => { if (!ran) settle(before); }, end };
     } catch (error) { end(); throw error; }
   }
   invalidateInput(id: string): void { this.inputs.delete(id); }

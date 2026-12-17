@@ -10,8 +10,8 @@ import type { ScheduleHost } from "./types.js";
 const OPEN_KEY = "mw-schedule-open";
 
 /**
- * The Schedule page: create, edit, pause or delete a conversation task, and review an alarm another plugin registered. The page
- * is drawn by the server; this opens its rows and reads it again after a change.
+ * The Schedule page: create, edit, pause or delete a conversation task, and review an alarm another plugin registered. The frame
+ * opens the authorized first page and refreshes its rows after a change.
  */
 export function scheduleClient(host: ScheduleHost): void {
   const page = createPage(host);
@@ -19,7 +19,15 @@ export function scheduleClient(host: ScheduleHost): void {
   const { list, workbench } = page;
   wireOperation(page);
   wireForm(page);
-  wireMore(page);
+  let pendingTask: { id: string; quiet: boolean; markRead: boolean } | undefined;
+  // The frame stops waiting for a quiet restore on user input. A late page may add rows but must not open one.
+  const interruptRestore = (event: Event) => {
+    if (event.isTrusted && pendingTask?.quiet) pendingTask = undefined;
+  };
+  for (const type of ["pointerdown", "keydown"]) {
+    document.addEventListener(type, interruptRestore, { capture: true, signal: page.scope.signal });
+  }
+  const nextPage = wireMore(page, () => reveal());
   // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
   // hidden is held by the host until it shows again.
   let pendingRefresh: AbortSignal | undefined, observer: MutationObserver | undefined;
@@ -44,7 +52,7 @@ export function scheduleClient(host: ScheduleHost): void {
   };
   const retry = () => { void apply().catch(error => page.failure(error)); };
   const off = host.onRefresh?.(({ signal }) => { pendingRefresh = signal; return apply(); });
-  host.scope.signal.addEventListener("abort", () => { observer?.disconnect(); off?.(); }, { once: true });
+  page.scope.own(() => { observer?.disconnect(); off?.(); });
   list.addEventListener("click", event => {
     const target = event.target as Element;
     if (target.closest("[data-schedule-new]")) return;
@@ -53,16 +61,34 @@ export function scheduleClient(host: ScheduleHost): void {
     const kind = row.dataset.scheduleKind === "task" ? "task" : "job";
     select(page, kind === "task" ? row.dataset.scheduleTaskId : row.dataset.scheduleJobId, kind);
   });
-  workbench.addEventListener("click", event => void onWorkbenchClick(page, event));
-  // Another page opens one task by its id (a risk's review sends the person here): its detail opens; a task this
-  // page does not hold (deleted, or another project's) is told to the workbench, which neither names it nor carries it.
+  workbench.addEventListener("click", event => {
+    if ((event.target as Element).closest("[data-schedule-list], [data-schedule-stage-workspace]")) pendingTask = undefined;
+    void onWorkbenchClick(page, event);
+  });
+  // The directory orders tasks by due time, the page by last change. Each appended page, including
+  // a successful retry, advances only the latest choice. Returning to the list cancels it.
+  const reveal = () => {
+    if (!pendingTask || !page.scope.alive) return;
+    const { id, markRead } = pendingTask;
+    if (detailOf(workbench, id)) {
+      pendingTask = undefined;
+      select(page, id, "task", markRead);
+      return;
+    }
+    // Pressing retry can itself cancel a quiet restore. The page is still wanted, just not the old selection.
+    if (nextPage(() => pendingTask ? reveal() : nextPage())) return;
+    pendingTask = undefined;
+    workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  };
   workbench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; intent?: unknown } | undefined>).detail;
     const itemId = detail?.itemId;
+    if (itemId === null && detail?.intent === "reset") pendingTask = undefined;
     if (typeof itemId !== "string" || !itemId) return;
     event.preventDefault();
-    if (detailOf(workbench, itemId)) select(page, itemId, "task", detail?.quiet !== true && detail?.intent !== "restore");
-    else workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
+    const quiet = detail?.quiet === true;
+    pendingTask = { id: itemId, quiet, markRead: !quiet && detail?.intent !== "restore" };
+    reveal();
   });
   const pending = sessionStorage.getItem(OPEN_KEY);
   if (pending) {

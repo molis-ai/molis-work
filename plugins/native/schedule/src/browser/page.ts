@@ -1,4 +1,6 @@
+import type { UiClientScope } from "@molis-ai/molis-work-contracts/platform/ui";
 import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { mountScheduleWorkbench } from "./workbench.js";
 import { required } from "./dom.js";
 import type { OperationReview, ScheduleHost, Translate } from "./types.js";
 
@@ -7,6 +9,7 @@ const uiText = globalThis.t;
 /** Everything the Schedule client shares between its parts: the page's elements and what is open on it. */
 export interface SchedulePage {
   readonly host: ScheduleHost;
+  readonly scope: UiClientScope;
   readonly readText: Translate;
   readonly failure: ReturnType<typeof createFailureToast>;
   readonly workbench: HTMLElement;
@@ -35,12 +38,14 @@ export interface SchedulePage {
   latestRefresh: Promise<boolean> | null;
 }
 
-/** The page of a mounted Schedule client, or null when this root has no Schedule workbench. */
+/** Claim the frame before drawing the initial list and connecting its controls. */
 export function createPage(host: ScheduleHost): SchedulePage | null {
-  const workbench = document.querySelector<HTMLElement>("[data-schedule-workbench]"), list = document.querySelector<HTMLElement>("[data-schedule-list]");
-  if (!workbench || !list) return null;
+  const workbench = host.root, scope = host.mountPluginClient(workbench);
+  if (!scope) return null;
+  mountScheduleWorkbench(host);
+  const list = required<HTMLElement>(workbench, "[data-schedule-list]");
   return {
-    host, readText: uiText.text, workbench, list, failure: createFailureToast(workbench, host.scope),
+    host, scope, readText: uiText.text, workbench, list, failure: createFailureToast(workbench, scope),
     pane: required(workbench, "[data-schedule-create-pane]"),
     form: required<HTMLFormElement>(workbench, "[data-schedule-create-form]"),
     errorEl: required(workbench, "[data-schedule-create-error]"),

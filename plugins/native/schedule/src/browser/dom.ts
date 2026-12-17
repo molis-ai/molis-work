@@ -1,7 +1,9 @@
 import type { UiFailureSteps } from "@molis-ai/molis-work-contracts/platform/ui";
+import { format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isAbort, requiredQuery } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { Translate } from "./types.js";
 
+export const scheduleDate = (at: string) => format.date(at, "month-day-time");
 export const required = requiredQuery(selector => `Schedule page: ${selector} is missing`);
 
 /** The detail on show for a row, by the id its `data-schedule-detail` carries. */

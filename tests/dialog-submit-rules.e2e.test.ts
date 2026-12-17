@@ -488,17 +488,22 @@ test("VUX-29: while a plugin's modal dialog is open the workbench outside its fr
 
   // Hidden frame: the cover goes with it (the workbench is not left dimmed behind a page nobody sees).
   await open(); await settle(true);
-  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = true`);
+  const surface = `section[data-work-surface="${builtinPluginUuid("todo")}"]`;
   const covers = () => evaluate<number>("document.querySelectorAll('.mw-modal-cover').length");
-  for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
-  assert.equal(await covers(), 0, "a hidden frame leaves nothing covered");
-  await evaluate(`document.querySelector('section[data-work-surface="${builtinPluginUuid("todo")}"]').hidden = false`);
-
-  // Showing the same frame again does not call showModal a second time.
-  await settle(true);
-  assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
-  assert.ok(covered(await seen()), "returning to the open dialog covers the workbench again");
-  assert.equal(await evaluate("document.querySelector('[data-bar-menu=plugins]').closest('[inert]') !== null"), true);
+  const blocked = () => evaluate<boolean>("document.querySelector('button[data-bar-menu=plugins]').closest('[inert]') !== null");
+  // Switching tabs hides the surface. Opening an owned preview hides only its underlying iframe.
+  for (const selector of [surface, surface + " iframe[data-plugin-frame]"]) {
+    await evaluate(`document.querySelector('${selector}').hidden = true`);
+    for (let wait = 0; wait < 40 && await covers(); wait++) await pause(100);
+    assert.equal(await covers(), 0, `hiding ${selector} leaves nothing covered`);
+    assert.equal(await blocked(), false);
+    await evaluate(`document.querySelector('${selector}').hidden = false`);
+    // Showing the same frame again does not call showModal a second time.
+    await settle(true);
+    assert.equal(await view.evaluate("document.getElementById('vux29-cover').matches(':modal')"), true);
+    assert.ok(covered(await seen()), "returning to the open dialog covers the workbench again");
+    assert.equal(await blocked(), true);
+  }
 
   // Motion allowed: the cover fades in (an animation is running or has just run), as the backdrop of a dialog does.
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);

@@ -51,7 +51,7 @@ The frame follows [decision 101](../../specs/post-anticorruption-roadmap/referen
 - **The sheet's foot has no edge.** Where it meets the bottom bar it fades into the same ground in one narrow strip just above the bar. The page itself ends above the bar, so a view never reserves room for it.
 - **Progress is said in one place.** A conversation's [task board](../../specs/conversation-execution-ui/spec.md#conversation-board-placement) has one line for a task and no totals, results or buttons. Pressing a line opens its record in a tab of the same conversation.
 
-When a plugin opens a modal, its own backdrop covers the page inside its frame. The workbench dims and blocks input only outside that frame. Check that a long dialog still scrolls with the wheel and that a click over the bar cannot open a menu. Hiding the frame releases the workbench. Returning to the same open dialog dims and blocks the workbench again.
+When a plugin opens a modal, its own backdrop covers the page inside its frame. The workbench dims and blocks input only outside that frame. Check that a long dialog still scrolls with the wheel and that a click over the bar cannot open a menu. Hiding the frame, including under a preview of another view, releases the workbench. Returning to the same open dialog dims and blocks the workbench again.
 
 ## Components
 

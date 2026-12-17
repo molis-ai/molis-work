@@ -52,7 +52,8 @@ export function childModal(port: MessagePort, scope: FrameScope): void {
  * looks as unavailable as it is. Only what it set inert and laid over is let go, when the dialog closes, the frame is hidden or
  * the page goes.
  */
-export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: unknown) => void {
+export function pageModal(scope: FrameScope, frame: HTMLIFrameElement, visible: () => boolean) {
+  let open = false;
   let aside: HTMLElement[] = [], cover: HTMLElement | null = null;
   let dimmed: Element | null = null;
   const release = () => { for (const element of aside) element.inert = false; aside = []; cover?.remove(); cover = null; dimmed?.removeAttribute("data-page-dialog"); dimmed = null; };
@@ -78,7 +79,11 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
     };
     follow();
   };
-  const show = () => {
+  scope.own(release);
+  // The frame can be behind a preview while its surface stays visible. Use the same visibility as its page reads.
+  const sync = (shown: boolean) => {
+    if (!open || !shown) return release();
+    if (cover) return;
     // The page dims its whole frame: the sheet's rounding and its fade at the foot step aside meanwhile (styles/workbench-frame.ts).
     dimmed = frame.closest("[data-work-surface]");
     dimmed?.setAttribute("data-page-dialog", "");
@@ -88,12 +93,12 @@ export function pageModal(scope: FrameScope, frame: HTMLIFrameElement): (open: u
       }
     }
     lay();
-    return release;
   };
-  // The child reports dialog transitions only. A hidden frame can return with the same dialog still open.
-  let stop: (() => void) | undefined;
-  return open => {
-    stop?.();
-    stop = open === true ? scope.whenVisible(show) : undefined;
+  return {
+    sync,
+    report(value: unknown) {
+      open = value === true;
+      sync(visible());
+    },
   };
 }

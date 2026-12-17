@@ -41,7 +41,7 @@ async function verified(phone){
  await browserCookie();await readControl();let state=await json('/api/personal/status');assert.ok(state.identity);assert.equal(state.ready,true);assert.equal(state.preparation,null);assert.equal(state.loginPending,false);
  const view=(await json('/api/account/session')).data;assert.equal(view.state,'AUTHENTICATED');assert.equal(view.user.userId,state.identity.userId);
  if(users.has(phone))assert.equal(state.identity.userId,users.get(phone));else users.set(phone,state.identity.userId);
- if(await page.evaluate("location.pathname==='/onboarding'")){await json('/api/onboarding/dismiss',{kind:'first_run',user_confirmed:true});const arrived=navigation(page,url=>url.origin===origin);await page.command('Page.navigate',{url:origin});await arrived;}
+ if(await page.evaluate("location.pathname==='/projects/personal/'")){await json('/api/onboarding/dismiss',{kind:'first_run',user_confirmed:true});const arrived=navigation(page,url=>url.origin===origin);await page.command('Page.navigate',{url:origin});await arrived;}
  await ready();
  if(!projects.has(phone)){const created=(await json('/api/settings/projects',{display_name:'rapid-'+users.size,user_confirmed:true},201)).project;projects.set(phone,created.project_id);}
  const visible=(await json('/api/settings/projects')).projects.map(p=>p.project_id);assert.ok(visible.includes(projects.get(phone)));for(const [other,id]of projects)if(other!==phone)assert.ok(!visible.includes(id),'another account project leaked');

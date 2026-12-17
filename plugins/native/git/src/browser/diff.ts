@@ -33,12 +33,13 @@ export async function fixed(page: GitPage, item: Selected, selection: ResultSele
 }
 
 /** Opens one changed file's diff in the result panel. */
-export async function open(page: GitPage, path: string[], side: string, button: HTMLElement | null): Promise<void> {
+export async function open(page: GitPage, path: string[], side: Selected["side"], button: HTMLElement): Promise<void> {
   const { q, result, diffNotice } = page;
-  page.opener = button || page.opener;
-  page.list.querySelectorAll<HTMLElement>("[data-git-path]").forEach((row) => row.classList.toggle("is-selected", row.dataset.gitPath === JSON.stringify([path, side])));
+  page.list.querySelectorAll<HTMLElement>("[data-git-path]").forEach(row => row.classList.toggle("is-selected", row === button));
   const id = page.workspace;
-  const selection = selectResult<DiffResult>(page, { kind: "diff", item: null, preparation: { phase: "ready" } }, button || page.opener);
+  const selection = selectResult<DiffResult>(page, { kind: "diff", item: null, preparation: { phase: "ready" } }, button);
+  page.host.root.setAttribute("data-assistant-context", JSON.stringify({ plugin_id: page.host.pluginId, surface_title: "Git",
+    object: { kind: "git", id: button.dataset.gitPath, title: path.join("/") } }));
   result.setAttribute("aria-busy", "true");
   q("[data-git-title]").textContent = path.join("/");
   q("[data-git-scope]").textContent = "";

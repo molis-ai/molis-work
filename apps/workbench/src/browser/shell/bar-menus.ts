@@ -54,7 +54,7 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     if (!shown) return;
     const path = event.composedPath();
     if (path.includes(circle(shown)!)) return;
-    const goes = path.some((node) => node instanceof Element && node.matches("a[href], [data-work-surface-open], [data-directory-open]"));
+    const goes = path.some((node) => node instanceof Element && node.matches("a[href], [data-work-surface-open], [data-directory-open], [data-global-search-open]"));
     if (goes || !path.includes(panel(shown)!)) close();
   });
   document.addEventListener("keydown", (event) => {

@@ -219,7 +219,8 @@ test("CCR-06 actual repository build measures all served workbench, plugin and /
   const result = run(repoRoot, "--report", "--json"); assert.equal(result.code, 0, result.out);
   const report = JSON.parse(result.out); assert.deepEqual(report.discoveryMisses, []);
   for (const asset of ["/assets/molis-work-workbench.css", "/assets/molis-work-plugin-base.css", "/assets/molis-work-workbench.js", "/assets/molis-work-arrival.css", "/assets/molis-work-settings.css", `/assets/molis-work-plugins/${builtinPluginUuid("pages")}.js`, "/desktop/pty-client.js"]) assert.ok(report.measured[asset] > 0, asset);
-  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 80_000, `102-1: plugin base stylesheet must stay <80 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
+  // 82 KB since 91B-1: decision 63's scroll seam under a list page's bar is served to every plugin page (about 0.8 KB).
+  assert.ok(report.measured["/assets/molis-work-plugin-base.css"] < 82_000, `102-1: plugin base stylesheet must stay <82 KB minified (got ${report.measured["/assets/molis-work-plugin-base.css"]} B)`);
   // The platform's own installed-package page (47-1, user 2026-11-22) is served beside the plugins' bundles.
   const frame = [`/assets/molis-work-plugins/${installed}.js`, `/assets/molis-work-plugins/${installed}.css`];
   const bundles = [...new Set([...Object.values(PLATFORM_SURFACE_CLIENT_PATHS), ...frame, ...pluginSurfaceClients().map(client => `/assets/molis-work-plugins/${client.bundle}.js`), ...pluginWorkbenchPacks().filter(pack => pluginFrameServedStylesheet(pack.plugin_uuid)).map(pack => `/assets/molis-work-plugins/${pack.plugin_uuid}.css`)])].sort();

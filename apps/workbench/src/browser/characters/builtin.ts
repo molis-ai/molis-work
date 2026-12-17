@@ -43,7 +43,7 @@ function roleRow(section: HTMLElement, role: BuiltinRole, model: AgentDisplayMod
   const meta = el("span", undefined, "characters-row-meta");
   meta.append(tag(EXECUTION[role.execution] ? uiText.text(EXECUTION[role.execution]!) : role.execution));
   if (role.subagent) meta.append(tag(uiText.text("workbench.characters.builtin-subagent"), "quiet"));
-  if (role.edited) meta.append(tag(uiText.text("workbench.characters.builtin-edited"), "attention"));
+  if (role.edited) meta.append(tag(uiText.text("workbench.characters.builtin-edited"), "quiet"));
   link.append(copy, meta, chevron());
   item.append(link);
   return item;

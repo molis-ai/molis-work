@@ -77,6 +77,8 @@ export interface MwHelpFirstVisitTipOptions {
   readonly actionLabel: string;
   readonly skipLabel: string;
   readonly topic?: string;
+  /** Which of several on one page comes first: higher first, then the first on the page. Only one shows at a time. */
+  readonly priority?: number;
   readonly className?: string;
   readonly attrs?: Record<string, AttrValue>;
 }
@@ -253,7 +255,7 @@ export function renderHelpContent(options: MwHelpContentOptions): string {
   return `<div class="${cx("mw-help-content", options.className)}" data-slot="help-content">${sections}${next}</div>`;
 }
 
-/** One-line skippable tip for first-time visits (VUX-55). Skipped state is remembered; Help button remains available. */
+/** One-line skippable tip for first-time visits (VUX-55). Skipped state is remembered; Help button remains available. A page shows one such tip at a time (decision 63 ③). */
 export function renderHelpFirstVisitTip(options: MwHelpFirstVisitTipOptions): string {
   const see = renderButton({
     variant: "secondary",
@@ -267,7 +269,7 @@ export function renderHelpFirstVisitTip(options: MwHelpFirstVisitTipOptions): st
     label: options.skipLabel,
     attrs: { "data-mw-help-tip-skip": true },
   });
-  return `<div class="${cx("mw-help-tip", options.className)}" role="status" data-mw-help-tip="${escapeHtml(options.storageKey)}"${renderAttrs(options.attrs)}><span aria-hidden="true">${icon("sparkles")}</span><span class="mw-help-tip__text">${escapeHtml(options.text)}</span><span class="mw-help-tip__actions">${see}${skip}</span></div>`;
+  return `<div class="${cx("mw-help-tip", options.className)}" role="status" data-mw-help-tip="${escapeHtml(options.storageKey)}"${options.priority ? ` data-mw-help-tip-priority="${options.priority}"` : ""}${renderAttrs(options.attrs)}><span aria-hidden="true">${icon("sparkles")}</span><span class="mw-help-tip__text">${escapeHtml(options.text)}</span><span class="mw-help-tip__actions">${see}${skip}</span></div>`;
 }
 
 /** Embeds structured resolved help topics safely inside a page for the Scheme A client controller. */

@@ -456,8 +456,14 @@ function sideFilesPage() {
     click({ target: { closest: () => ({ dataset: { sideCard: "edit" } }) } });
     return { brief: form.elements.brief, fields, save: () => submit({ target: form, preventDefault() {} }) };
   };
-  const root = fake({ querySelector: (selector: string) => selector === "[data-side-files-filter]" ? filter : selector === "[data-side-files-card]" ? card : fake(), addEventListener() {} });
+  const classes = new Set<string>();
+  const body = fake({ classList: { add: (name: string) => classes.add(name), remove: (name: string) => classes.delete(name) } });
+  const parts = new Map([["[data-side-files-filter]", filter], ["[data-side-files-card]", card], ["[data-side-files-body]", body]]);
+  const root = fake({ querySelector: (selector: string) => parts.get(selector) ?? fake(), addEventListener() {} });
+  let renderFile!: (file: { media_type: string; encoding: "base64" | "utf8"; data: string; raw?: string; title: string }) => void;
+  const zooms: string[] = [];
   const page = vm.createContext({
+    window: { molisMediaZoom() { zooms.push("open"); return { dispose() { zooms.push("dispose"); } }; } },
     document: { documentElement: {}, createElement, querySelector: (selector: string) => selector === "[data-side-files-root]" ? root : null, body: { hasAttribute: () => false }, addEventListener() {} },
     setTimeout: (fn: () => void) => { timers.push(fn); return timers.length; }, clearTimeout() {}, ResizeObserver: class { observe() {} },
     molisWorkRequest: async (path: string, options: { body: object }) => {
@@ -471,9 +477,25 @@ function sideFilesPage() {
   });
   vm.runInContext(pageTextScript("zh"), page);
   (vm.runInContext(`(${SIDE_FILES_FACTORY_SCRIPT})`, page) as (host: unknown) => void)({ readText: (key: string) => key, route: (path: string) => path,
-    kit: { renderFilePreview: () => "", materialsReader: () => fake() }, openRecord() {} });
-  return { asked, filter, typed, timers, card, edits, edit };
+    kit: { renderFilePreview: () => "", materialsReader: (options: { renderFile: typeof renderFile }) => {
+      renderFile = options.renderFile;
+      return fake();
+    } }, openRecord() {} });
+  return { asked, filter, typed, timers, card, edits, edit, renderFile, zooms, classes };
 }
+
+test("repainting the same side reader releases zoom before the next image and leaves frame mode with the PDF", () => {
+  const { renderFile, zooms, classes } = sideFilesPage();
+  const image = { title: "a.png", media_type: "image/png", encoding: "base64" as const, data: "iVBORw==" };
+  renderFile(image);
+  renderFile({ ...image, title: "b.png" });
+  assert.deepEqual(zooms, ["open", "dispose", "open"]);
+  renderFile({ title: "a.pdf", media_type: "application/pdf", encoding: "base64", data: "JVBERi0=", raw: "/api/side/files/raw?id=a" });
+  assert.deepEqual(zooms, ["open", "dispose", "open", "dispose"]);
+  assert.ok(classes.has("is-frame"));
+  renderFile({ title: "note", media_type: "text/plain", encoding: "utf8", data: "hello" });
+  assert.equal(classes.has("is-frame"), false);
+});
 
 test("saving only the brief in the side panel leaves punctuation inside a keyword intact", async () => {
   const { card, edits, edit } = sideFilesPage();
@@ -603,8 +625,13 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
       get: (target, key) => typeof key === "symbol" ? undefined : key in target ? target[key] : () => makeNode(),
     });
   };
-  const appended: Array<{ tagName?: string; alt?: string; src?: string }> = [];
-  const bodyNode = makeNode({ append: (...nodes: Array<{ tagName?: string; alt?: string; src?: string }>) => { appended.push(...nodes); } });
+  const image = {}, viewport = {};
+  let zooms = 0, disposed = 0;
+  const appended: unknown[] = [];
+  const bodyNode = makeNode({
+    append: (...nodes: unknown[]) => { appended.push(...nodes); },
+    querySelector: (sel: string) => sel === "img" ? image : sel === ".side-files-image" ? viewport : null,
+  });
   Object.defineProperty(bodyNode, "innerHTML", { get: () => bodyHtml, set: (v: string) => { bodyHtml = String(v); }, enumerable: true });
   const rootListeners: Record<string, (event: unknown) => void> = {};
   const root = makeNode({
@@ -614,6 +641,12 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   let contentReply: Record<string, unknown> = { content: null };
   const page = vm.createContext({
     URL,
+    window: { molisMediaZoom: (view: unknown, picture: unknown) => {
+      assert.equal(view, viewport);
+      assert.equal(picture, image);
+      zooms++;
+      return { dispose: () => disposed++ };
+    } },
     location: { origin: "http://127.0.0.1:4173" },
     document: {
       documentElement: {},
@@ -707,7 +740,6 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   // 5. Legitimate base64 PDF from openFile renders strictly same-origin /api/side/files/raw?... iframe.
   contentReply = { content: { title: "good.pdf", media_type: "application/pdf", encoding: "base64", data: "JVBERi0xLjQ=" } };
   bodyHtml = "";
-  appended.length = 0;
   await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
   assert.match(bodyHtml, /<iframe title="good\.pdf" src="\/projects\/p1\/api\/side\/files\/raw\?source=evil%7Cevil\.files\.entries&amp;kind=evil-doc&amp;id=x"><\/iframe>/u);
 
@@ -718,6 +750,9 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   appended.length = 0;
   await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
   assert.equal(appended.length, 0, "base64 image/svg+xml must not append an <img> element");
+  assert.equal(zooms, 1, "only the first raster image opened a zoom view");
+  assert.equal(disposed, 1, "changing files released the observer");
+  assert.doesNotMatch(bodyHtml, /<a\b|data:/u, "a non-previewable file offers no link built from plugin bytes");
   assert.equal(bodyHtml.includes("data:image/svg+xml"), false, "base64 image/svg+xml must not emit a data:image/svg+xml URL");
   assert.equal(bodyHtml.includes("<img"), false, "base64 image/svg+xml must not render <img>");
   assert.match(bodyHtml, /side-files-note.*image\/svg\+xml/u, "base64 image/svg+xml falls back to non-previewable note");
@@ -725,11 +760,17 @@ test("S-side-panel-file-url-xss (C-05/C-10): Host strips untrusted plugin url/ra
   // 7. P2-05: base64 raster images (e.g. image/png) continue to render <img> normally.
   contentReply = { content: { title: "ok.png", media_type: "image/png", encoding: "base64", data: "iVBORw==" } };
   bodyHtml = "";
-  appended.length = 0;
   await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
-  assert.equal(appended.length, 1, "base64 image/png appends an <img> element");
-  assert.equal(appended[0]?.tagName, "img");
-  assert.equal(appended[0]?.src, "data:image/png;base64,iVBORw==");
+  assert.equal(zooms, 2);
+  assert.match(bodyHtml, /<img alt="ok\.png" src="data:image\/png;base64,iVBORw==">/u);
+
+  for (const data of [undefined, null, ""]) {
+    contentReply = { content: { title: "empty.png", media_type: "image/png", encoding: "base64", data } };
+    bodyHtml = "";
+    await dispatchSideShown({ tab: "files", target: { source: "evil|evil.files.entries", subject: { kind: "evil-doc", id: "x" } } });
+    assert.match(bodyHtml, /side-files-note.*image\/png/u);
+    assert.doesNotMatch(bodyHtml, /<img|<a\b|data:/u);
+  }
 });
 
 test("P1-22: side-panel knowledge card save failure preserves Save/Cancel buttons and read failures are not silently swallowed", async () => {

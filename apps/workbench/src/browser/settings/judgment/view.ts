@@ -67,7 +67,7 @@ export function createView(context: Context, fields: Fields) {
     source === "mcp" ? "MCP" : source === "plugin" ? say("workbench.client-render.plugin") : say("workbench.client-render.system");
   const addPalette = (beh: Option, parent: HTMLElement) => {
     const row = document.createElement("div");
-    row.className = "functions-palette-row";
+    row.className = "capabilities-palette-row";
     const body = document.createElement("span");
     const title = document.createElement("strong");
     title.textContent = optionTitle(beh);
@@ -78,7 +78,7 @@ export function createView(context: Context, fields: Fields) {
     meta.textContent = bits.join(" · ");
     body.append(title, meta);
     const effect = document.createElement("span");
-    effect.className = "functions-effect";
+    effect.className = "capabilities-effect";
     if (beh.effect) effect.dataset.effect = beh.effect;
     effect.textContent = !beh.effect
       ? ""
@@ -111,7 +111,7 @@ export function createView(context: Context, fields: Fields) {
       );
     if (!fresh.length) {
       const hint = document.createElement("p");
-      hint.className = "functions-hint";
+      hint.className = "capabilities-hint";
       hint.textContent = query
         ? say("workbench.client-render.no-matching-capabilities-try-different-search")
         : !dst && !kinds.length
@@ -134,7 +134,7 @@ export function createView(context: Context, fields: Fields) {
       });
       groups.forEach((groupItems, label) => {
         const group = document.createElement("div");
-        group.className = "functions-option-group";
+        group.className = "capabilities-option-group";
         const name = document.createElement("span");
         name.textContent = label;
         group.append(name);
@@ -179,7 +179,7 @@ export function createView(context: Context, fields: Fields) {
           });
     rows.forEach((row) => {
       const line = document.createElement("label");
-      line.className = "functions-map-row";
+      line.className = "capabilities-map-row";
       const title = document.createElement("strong");
       title.textContent = row.label;
       const select = document.createElement("select");
@@ -224,12 +224,12 @@ export function createView(context: Context, fields: Fields) {
     if (kind === "noul") {
       critLabel.textContent = say("workbench.client-render.when-true");
       const wrap = document.createElement("div");
-      wrap.className = "functions-noul-fields";
+      wrap.className = "capabilities-noul-fields";
       wrap.innerHTML =
-        '<label class="functions-field">' +
+        '<label class="capabilities-field">' +
         say("workbench.client-render.when-true") +
         '<textarea class="mw-input" data-noul-true rows="2"></textarea></label>' +
-        '<label class="functions-field">' +
+        '<label class="capabilities-field">' +
         say("workbench.client-render.when-false") +
         '<textarea class="mw-input" data-noul-false rows="2"></textarea></label>';
       wrap.querySelector<HTMLTextAreaElement>("[data-noul-true]")!.value = rec.criteria?.true_description || "";
@@ -265,7 +265,7 @@ export function createView(context: Context, fields: Fields) {
     const kind = prim(rec);
     const dst = rec.scene_id || "";
     const kindSet = new Set(rec.subject_kinds || []);
-    const list = bench.querySelector<HTMLElement>(".functions-dest-list")!;
+    const list = bench.querySelector<HTMLElement>(".capabilities-dest-list")!;
     list.replaceChildren();
     const destinations: Destination[] = [
       {
@@ -281,7 +281,7 @@ export function createView(context: Context, fields: Fields) {
     destinations.forEach((destination) => {
       const btnEl = document.createElement("button");
       btnEl.type = "button";
-      btnEl.className = "functions-dest";
+      btnEl.className = "capabilities-dest";
       btnEl.dataset.functionsDestination = destination.destination_id;
       btnEl.dataset.kind = destination.kind;
       if (destination.scene_version) btnEl.dataset.sceneVersion = String(destination.scene_version);
@@ -290,7 +290,7 @@ export function createView(context: Context, fields: Fields) {
       title.textContent = destName(destination);
       const from = destFrom(destination);
       const source = document.createElement("small");
-      source.className = "functions-dest-from";
+      source.className = "capabilities-dest-from";
       source.textContent = from;
       const hint = document.createElement("small");
       hint.textContent =
@@ -305,7 +305,7 @@ export function createView(context: Context, fields: Fields) {
         )
       ) {
         const label = document.createElement("label");
-        label.className = "functions-chip";
+        label.className = "capabilities-chip";
         const input = document.createElement("input");
         input.type = "checkbox";
         input.className = "mw-check";
@@ -346,14 +346,14 @@ export function createView(context: Context, fields: Fields) {
       node.checked = kindSet.has(kindId);
       node.disabled = Boolean(rec.declared_by);
       const dest = destOf(dst);
-      node.closest<HTMLElement>(".functions-chip")?.classList.toggle("is-related", Boolean(dest?.subject_kinds?.includes(kindId)));
+      node.closest<HTMLElement>(".capabilities-chip")?.classList.toggle("is-related", Boolean(dest?.subject_kinds?.includes(kindId)));
     });
   };
   const renderSamples = (rec: Rule) => {
     samplesEl.replaceChildren();
     (rec.samples || []).forEach((sample) => {
       const row = document.createElement("div");
-      row.className = "functions-sample";
+      row.className = "capabilities-sample";
       row.dataset.sampleId = sample.id;
       const load = document.createElement("button");
       load.type = "button";
@@ -372,7 +372,7 @@ export function createView(context: Context, fields: Fields) {
   };
   const meter = (value: number) => {
     const bar = document.createElement("div");
-    bar.className = "functions-meter";
+    bar.className = "capabilities-meter";
     const fill = document.createElement("i");
     fill.style.width = Math.max(0, Math.min(100, Number(value) * 100)) + "%";
     bar.append(fill);
@@ -390,7 +390,7 @@ export function createView(context: Context, fields: Fields) {
     if (!sampleText.value) sampleText.value = peek.input || "";
     lastPreview.hidden = false;
     const head = document.createElement("div");
-    head.className = "functions-preview-head";
+    head.className = "capabilities-preview-head";
     const title = document.createElement("strong");
     const kind = peek.primitive || prim(rec);
     if (peek.outcome === "needs_review") title.textContent = say("workbench.client-render.needs-review");
@@ -410,7 +410,7 @@ export function createView(context: Context, fields: Fields) {
     if (kind === "choice") {
       Object.entries(peek.probabilities || {}).forEach(([key, value]) => {
         const row = document.createElement("div");
-        row.className = "functions-probability";
+        row.className = "capabilities-probability";
         const code = document.createElement("code");
         code.textContent = outputLabel(rec, key);
         code.title = key;
@@ -422,7 +422,7 @@ export function createView(context: Context, fields: Fields) {
     }
     if (kind === "score") {
       const legend = document.createElement("div");
-      legend.className = "functions-score-legend";
+      legend.className = "capabilities-score-legend";
       (peek.legend || []).forEach((label, index) => {
         const item = document.createElement("span");
         if (Number(peek.score) === index) item.className = "is-chosen";
@@ -543,7 +543,7 @@ export function createView(context: Context, fields: Fields) {
         const own = sameRule(aim.binding);
         const active = own && aim.binding!.enabled;
         const section = document.createElement("div");
-        section.className = "functions-usage-target";
+        section.className = "capabilities-usage-target";
         const summary = document.createElement("p");
         title(summary, aim);
         const state = say(

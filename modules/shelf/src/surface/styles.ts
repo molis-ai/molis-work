@@ -28,30 +28,32 @@ export const SHELF_STYLES = `
     --da-font: var(--font);
     --da-ease: var(--ease-quint);
     --da-spring: var(--ease-quint);
-    --da-t: 130ms;
+    --da-t: var(--dur-hover);
     --da-danger: var(--content-danger);
     --da-field: var(--content-field);
     color: var(--da-text);
     font-family: var(--da-font);
     -webkit-font-smoothing: antialiased;
   }
-  [data-shelf] :is(button, [role="button"], input) {
+  [data-shelf] :is(button, input) {
     appearance: none;
     -webkit-appearance: none;
   }
   /* Shelf is the side panel's tab (specs/context-program/side-shelf.md §3.2) and fills it. The list takes the whole tab; an open file takes
      it too at every width, with a back button above (36A-3: an open record is its own page). */
   [data-shelf-stage-shell] {
-    position: fixed; inset: 0; overflow: hidden; container: shelf / inline-size;
+    position: fixed; inset: 0; display: flex; flex-direction: column; overflow: hidden; container: shelf / inline-size;
     background: var(--paper); font-family: var(--da-font);
   }
-  [data-shelf-stage-shell] [hidden] { display: none !important; }
+  [data-shelf-admissions] { flex: none; max-height: 35%; overflow: auto; }
+  [data-shelf-admissions] > div, [data-shelf-read-error] { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; padding: 4px 12px; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+  [data-shelf-stage-shell][hidden], [data-shelf-stage-shell][data-shelf] [hidden] { display: none; }
   [data-shelf-stage-shell] > [data-shelf="directory"] {
-    position: absolute; inset: 0; display: flex; flex-direction: column;
+    position: relative; flex: 1; display: flex; flex-direction: column;
     min-height: 0; overflow: hidden; padding: 12px 12px 16px; background: var(--paper); color: var(--da-text);
   }
   [data-shelf-stage-shell] .plugin-stage-workspace {
-    position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; min-height: 0;
+    position: relative; flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0;
     background: var(--da-panel); overflow: hidden;
   }
   [data-shelf-stage-shell][data-expanded="true"] > [data-shelf="directory"] { display: none; }
@@ -108,15 +110,14 @@ export const SHELF_STYLES = `
     background: color-mix(in srgb, var(--da-panel) 70%, var(--da-side));
     border: 1px solid var(--da-line);
   }
-  @media (min-width: 761px) {
-    [data-shelf-stage-shell][data-expanded="false"] > .plugin-stage-list > .shelf-stage-chrome > .shelf-search { min-width: min(360px, 40vw); }
+  @container shelf (min-width: 761px) {
+    [data-shelf-stage-shell][data-expanded="false"] > .plugin-stage-list > .shelf-stage-chrome > .shelf-search { min-width: min(360px, 40cqi); }
   }
   [data-shelf] .shelf-search svg { width: 14px; height: 14px; stroke: var(--da-faint); fill: none; stroke-width: 2; }
   [data-shelf] .shelf-search input {
-    flex: 1; min-width: 0; border: 0 !important; background: transparent !important;
-    color: var(--da-text) !important; font-size: 12px; outline: none !important; box-shadow: none !important;
+    flex: 1; min-width: 0; border: 0; background: transparent;
+    color: var(--da-text); font-size: 12px; box-shadow: none;
   }
-  [data-shelf] .shelf-search input:focus { outline: none !important; box-shadow: none !important; }
   [data-shelf] .shelf-search input::placeholder { color: var(--da-faint); }
   [data-shelf="settings"] .settings-heading h1 { margin: 0; }
   [data-shelf="settings"] .shelf-hotkey-lead { margin: 0 0 12px; font-size: 11px; color: var(--da-faint); }
@@ -275,7 +276,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-editor {
     flex: 1; min-height: 0; width: 100%; resize: none; border: 0;
     background: transparent; color: var(--da-text); padding: 8px 4px;
-    font: 13px/1.7 var(--da-font); outline: none;
+    font: 13px/1.7 var(--da-font);
   }
   [data-shelf] .shelf-editor.is-code {
     font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -289,12 +290,6 @@ export const SHELF_STYLES = `
     font: inherit; font-size: 12px; cursor: pointer;
     display: inline-flex; align-items: center; gap: 8px;
     transition: background var(--da-t) var(--ease-quint), border-color var(--da-t) var(--ease-quint);
-  }
-  html[data-resolved-theme="dark"] [data-shelf] .shelf-paper {
-    color-scheme: dark;
-    background: var(--da-panel);
-    color: var(--da-text);
-    border-color: var(--da-line);
   }
   [data-shelf] .shelf-paper svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 2; }
   [data-shelf] .shelf-paper:hover { background: var(--da-hover); }
@@ -345,11 +340,9 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-source:hover { background: var(--da-hover); }
   [data-shelf] .shelf-source:active { background: var(--da-press); }
   [data-shelf] .shelf-source.is-on { background: var(--da-select); }
-  @media (max-width: 640px) {
+  @container shelf (max-width: 640px) {
     [data-shelf] .shelf-compare { grid-template-columns: 1fr; grid-template-rows: 44% 1px 1fr; }
   }
-  /* Under 640pt of content the comparison stacks, whatever the window is doing. */
-  [data-shelf] .shelf-stage.is-narrow .shelf-compare { grid-template-columns: 1fr; grid-template-rows: 44% 1px 1fr; }
   [data-shelf] .shelf-find {
     position: absolute; left: 0; right: 0; top: 100%; z-index: 25;
     margin: 4px 0 0; padding: 4px; list-style: none; display: flex; flex-direction: column; gap: 4px;
@@ -407,7 +400,7 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-actor { margin: 12px 0 0; font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-row.is-child { padding-left: 24px; }
   [data-shelf] .shelf-stage.is-run [data-shelf-back] { display: none; }
-  [data-shelf] .shelf-drawer-actions { display: flex; gap: 8px; margin-top: 12px; }
+  [data-shelf] .shelf-drawer-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 12px; }
   [data-shelf] .shelf-run-line { font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-stage.is-run [data-shelf-run],
   [data-shelf] .shelf-stage.is-fail [data-shelf-run] { display: none; }
@@ -465,6 +458,7 @@ export const SHELF_STYLES = `
   }
   [data-shelf] .shelf-more-menu[hidden] { display: none; }
   [data-shelf] .shelf-more-item {
+    width: 100%; background: transparent; border: 0;
     display: flex; align-items: center; height: 30px; padding: 0 12px; border-radius: 6px;
     font-size: 12px; color: var(--da-text); cursor: pointer;
   }
@@ -500,13 +494,8 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-drop-card b { font-size: 13px; font-weight: var(--weight-control, 500); }
   [data-shelf] .shelf-drop-card p { margin: 0; font-size: 12px; color: var(--da-muted); }
   [data-shelf] .shelf-pdf-frame { width: 100%; min-height: min(62vh, 640px); border: 0; background: var(--da-panel); }
-  [data-shelf] .shelf-image { max-width: 100%; max-height: min(62vh, 640px); border: 1px solid var(--da-line); border-radius: 8px; }
-  [data-shelf] :is(button, [role="button"], input):active:not(:disabled, [aria-disabled="true"]) {
-    filter: none !important;
-  }
-  [data-shelf] :focus-visible {
-    outline: 2px solid var(--da-accent); outline-offset: -2px;
-  }
+  [data-shelf] .shelf-zoom { height: min(62vh, 640px); }
+  [data-shelf] .shelf-row:focus-visible { outline: var(--focus-stroke); outline-offset: -2px; }
   [data-shelf] .shelf-settings-body { display: flex; flex-direction: column; gap: 0; min-width: 0; }
   /* POLISH-29: the first section sits as close under the heading as on every other settings page. */
   [data-shelf] .shelf-settings-body > .mw-settings-section:first-child { margin-top: 0; }
@@ -535,7 +524,7 @@ export const SHELF_STYLES = `
     color: var(--da-text); font: inherit; font-size: 12px; padding: 8px 12px;
   }
   [data-shelf] .shelf-field input:focus, [data-shelf] .shelf-field textarea:focus, [data-shelf] .shelf-field select:focus {
-    outline: none; border-color: var(--da-text);
+    border-color: var(--da-text);
   }
   [data-shelf] .shelf-kinds { display: flex; flex-wrap: wrap; gap: 8px 16px; border: 0; margin: 0; padding: 0; }
   [data-shelf] .shelf-kinds legend { padding: 0 0 8px; font-size: 12px; color: var(--da-muted); }
@@ -576,9 +565,17 @@ export const SHELF_STYLES = `
   [data-shelf] .shelf-act-wrap[data-dragging="1"] { opacity: .35; }
   [data-shelf] .shelf-act-wrap { position: relative; }
   @media (prefers-reduced-motion: reduce) {
-    [data-shelf] * { animation: none !important; transition: none !important; }
+    [data-shelf] * { animation: none; transition: none; }
   }
 
+  @container shelf (max-width: 440px) {
+    [data-shelf] .shelf-facts { grid-template-columns: minmax(0,1fr); overflow-wrap: anywhere; }
+  }
+  @media (pointer: coarse) {
+    [data-shelf] :is(button, .shelf-row, .shelf-stage-chrome, .shelf-stage-chrome .shelf-search, summary, select) { min-height: 44px; min-width: 44px; }
+    [data-shelf] .shelf-row:is(:hover, :focus-within, .is-on):not(.is-child) { padding-right: 136px; }
+    [data-shelf] .shelf-side-menu { top: 100%; }
+  }
   /* The one way in is named, and an empty shelf is a place to drop things. */
   [data-shelf] .shelf-side-op--add { width: auto; padding: 0 10px 0 8px; grid-auto-flow: column; column-gap: 6px; }
   [data-shelf] .shelf-side-op--add b { font-weight: 500; font-size: 12px; white-space: nowrap; }

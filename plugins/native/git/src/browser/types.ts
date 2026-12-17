@@ -2,6 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import type { OwnedTextRef, UiPluginClientHost, UiClientScope, UiClientTranslate, UiPageDrafts, UiPageReviews, UiPageWorkspaces } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { Page } from "@molis-ai/molis-work-contracts/platform/refresh";
 import type { WorkspaceGitResult } from "../types.js";
+import type { GitListKind } from "../changes.js";
 
 export type Translate = UiClientTranslate;
 
@@ -14,7 +15,7 @@ export interface GitLifetime extends Pick<UiClientScope, "alive" | "visible" | "
 export interface DecisionOutcome { readonly workspaceId?: string | null; readonly sessionId?: string | null; readonly state: string }
 
 /** What the Git bundle's factory gets on its own isolated `srcdoc` page. */
-export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId"> {
   readonly drafts: UiPageDrafts;
   readonly root?: ParentNode;
   mountPluginClient(root: Element): GitLifetime | null;
@@ -33,9 +34,9 @@ export interface GitFactoryHost extends Pick<UiPluginClientHost, "onRefresh"> {
 }
 
 /** What Git's client uses: the factory's host with the requests Git makes and the ports of the page it is mounted in. */
-export interface GitHost extends Pick<UiPluginClientHost, "onRefresh"> {
+export interface GitHost extends Pick<UiPluginClientHost, "onRefresh" | "pluginId"> {
   readonly drafts: UiPageDrafts;
-  readonly root?: ParentNode;
+  readonly root: HTMLElement;
   mountPluginClient(root: Element): GitLifetime | null;
   /** One request to Git's routes (a failure is an Error). */
   request(path: string, method?: "GET" | "POST", body?: unknown, signal?: AbortSignal): Promise<unknown>;
@@ -55,7 +56,7 @@ declare global {
 }
 
 export interface Upstream { readonly name: string; readonly ahead: number; readonly behind: number }
-export interface ListItem { readonly kind: "conflicts" | "staged" | "changes"; readonly path: string[]; readonly label: string }
+export interface ListItem { readonly kind: GitListKind; readonly path: string[]; readonly label: string }
 export interface View {
   readonly phase: string;
   readonly counts: Readonly<Record<ListItem["kind"], number>>;

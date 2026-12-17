@@ -35,34 +35,46 @@ test("copy preview inserts a new id and leaves the source in place", () => {
   assert.equal(ops.focused(state).tabs.length, 2);
 });
 
-test("strip reorder preview is a slot that opens and closes by width, not a pane overlay", () => {
+test("strip reorder preview is a slot the tabs slide around by transform, not a pane overlay", () => {
   assert.equal(TAB_REORDER_MS, 190);
   assert.match(TAB_WORKSPACE_STYLES, /\[data-tab-reorder-slot\]/);
   // The dragged tab, or a plugin's whole group, leaves the flow while its slot holds the place.
   assert.match(TAB_WORKSPACE_STYLES, /:is\(\.tab-item, \.tab-group\)\.is-tab-drag-source/);
-  let reduced = false, removed = false;
-  const frames: string[][] = [];
+  let reduced = false;
+  const removed: string[] = [];
   const {createDragSlot} = browserModule("shell/tab-drag-slot", {
-    matchMedia: () => ({ matches: reduced }), getComputedStyle: () => ({columnGap: "4px"}),
+    matchMedia: () => ({ matches: reduced }),
+    document: { documentElement: { hasAttribute: () => false }, querySelectorAll: () => [{ remove: () => removed.push("slot") }] },
   });
   const slot = createDragSlot({ms: TAB_REORDER_MS, ease: "ease-out"});
-  const node = {
-    dataset: {}, style: {}, isConnected: true, getAnimations: () => [], remove: () => { removed = true; },
-    getBoundingClientRect: () => ({width: 76, height: 26}),
-    animate(steps: {width:string}[], options: {duration:number; easing:string}) {
-      assert.equal(options.duration, 190);
-      assert.equal(options.easing, "ease-out");
-      frames.push(Array.from(steps, step => step.width));
-      return {};
-    },
+  // A strip of three tabs; the change puts a slot before the first, so the three are seen 80px further right than they will be laid.
+  const motions: Array<[string, unknown]> = [];
+  const node = (name: string, before: number, after: number, isSlot = false) => {
+    let left = before;
+    return { name, parentElement: null, set laid(done: boolean) { left = done ? after : before; },
+      getBoundingClientRect: () => ({ left }), getAnimations: () => [], matches: (selector: string) => isSlot && selector === "[data-tab-reorder-slot]",
+      animate(steps: unknown[], options: { duration: number; easing: string }) {
+        assert.equal(options.duration, 190);
+        assert.equal(options.easing, "ease-out");
+        motions.push([name, steps]);
+        return {};
+      } };
   };
-  slot.open(node);
-  slot.close(node);
-  assert.deepEqual(frames, [["0px","76px"], ["76px","0px"]]);
+  const tabs = [node("a", 80, 0), node("b", 160, 80), node("c", 240, 160)], newSlot = node("slot", 0, 0, true);
+  let shown: ReturnType<typeof node>[] = tabs;
+  const strip = { querySelectorAll: () => shown };
+  slot.move([strip], () => { for (const tab of tabs) tab.laid = true; shown = [newSlot, ...tabs]; });
+  assert.deepEqual(JSON.parse(JSON.stringify(motions)), [["slot", [{ opacity: 0 }, { opacity: 1 }]],
+    ...["a", "b", "c"].map(name => [name, [{ transform: "translateX(80px)" }, { transform: "none" }]])]);
+  // Reduced motion: the change lands at once and nothing moves.
   reduced = true;
-  slot.close(node);
-  assert.ok(removed);
-  assert.equal(frames.length, 2);
-  // PTG-03 the new slot opens and the old one, and the dragged tab's place, close by width, so the tabs around slide.
+  motions.length = 0;
+  let changed = false;
+  slot.move([strip], () => { changed = true; });
+  assert.equal(changed, true);
+  assert.deepEqual(motions, []);
+  slot.clear();
+  assert.deepEqual(removed, ["slot"]);
+  // PTG-03 the tabs around the slot slide by transform, from where they were seen to where they are now.
   assert.match(LINEAR_DENSITY_STYLES, /\[data-tab-reorder-slot\] \{ height: 26px/);
 });

@@ -1,12 +1,7 @@
 /** The search palette's content results: scope switch, status line, snippets and "more" (specs/archive/system-search §9). */
 export const GLOBAL_SEARCH_CONTENT_STYLES = `
-  .global-search-scopes { display: flex; gap: 4px; padding: 8px 12px 0; flex-wrap: wrap; }
+  .global-search-scopes { padding: 8px 12px 0; }
   .global-search-scopes[hidden] { display: none; }
-  .global-search-scope-option { border: 1px solid var(--line); background: transparent; color: var(--muted); font: inherit; font-size: 12px;
-    line-height: 1.4; padding: 4px 12px; border-radius: 999px; cursor: pointer; }
-  .global-search-scope-option:hover { background: var(--nav-hover); color: var(--ink, inherit); }
-  .global-search-scope-option[aria-pressed="true"] { background: var(--nav-hover); color: var(--ink, inherit); border-color: transparent; font-weight: 600; }
-  .global-search-scope-option:focus-visible { outline: 2px solid var(--focus, currentColor); outline-offset: 1px; }
   .global-search-scope[hidden] { display: none; }
   .global-search-hit.is-content { align-items: flex-start; }
   .global-search-hit-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1; }

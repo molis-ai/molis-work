@@ -256,7 +256,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   ${page?.before_global_search ?? ""}
   ${renderGlobalSearchOverlay(primitives)}
   ${page?.after_global_search ?? ""}
-  <div class="mw-toast toast" data-toast data-settings-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
+  <div class="mw-toast toast" data-toast role="status" aria-live="polite"></div>${renderProjectReferenceDialog(readText)}${renderAppearanceNotice(appearance)}
   ${bootstrap ? `<script id="${escapeHtml(bootstrap.id)}" type="application/json">${JSON.stringify(bootstrap.value).replaceAll("<", "\\u003c")}</script>` : ""}
   <script src="/assets/molis-work-mainline.js"></script><script src="/assets/molis-work-workbench.js"></script>${knowledgeClientTag()}`;
 }

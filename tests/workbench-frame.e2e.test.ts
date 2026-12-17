@@ -7,7 +7,8 @@ import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
 const chrome = sharedGoalChrome();
 const PAGES = builtinPluginUuid("pages"), TODO = builtinPluginUuid("todo");
-const settled = "new Promise(resolve => setTimeout(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished)).then(() => requestAnimationFrame(() => resolve(true)))), 60))";
+// Settled: every motion that runs in time has ended. A scroll-driven one (the seam under a bar) ends only with its scroll.
+const settled = "new Promise(resolve => setTimeout(() => requestAnimationFrame(() => Promise.allSettled(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity).map(a => a.finished)).then(() => requestAnimationFrame(() => resolve(true)))), 60))";
 type Box = { left: number; top: number; right: number; bottom: number; width: number; height: number };
 
 async function open(t: TestContext, width = 1440, height = 900) {

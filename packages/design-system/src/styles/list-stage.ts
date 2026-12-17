@@ -6,6 +6,25 @@
  */
 
 /** The one-line bar at the head of an open item: the way back, the title, at most one primary and one secondary action, and "more". */
+/**
+ * The seam under a bar that stays while what is under it scrolls (decision 63 ②): a hairline that comes in over the first 24px of
+ * scroll, driven by the scroll itself (no script, no listener). The scroller after the bar names the timeline; where the browser
+ * has no scroll-driven animation, or the scroller is deeper, the seam stays at nothing.
+ */
+const SCROLL_SEAM_STYLES = `
+  @property --mw-seam { syntax: "<number>"; inherits: false; initial-value: 0; }
+  @keyframes mw-seam { to { --mw-seam: 1; } }
+  :is(.plugin-stage-workspace, .mw-side-block) { timeline-scope: --mw-seam-scroll; }
+  :is(.plugin-stage-detail-bar, .mw-side-block > header) ~ * { scroll-timeline-name: --mw-seam-scroll; scroll-timeline-axis: block; }
+  :is(.plugin-stage-detail-bar, .mw-side-block > header) { box-shadow: 0 1px 0 color-mix(in srgb, var(--line) calc(var(--mw-seam) * 100%), transparent); }
+  @supports (animation-timeline: scroll()) {
+    :is(.plugin-stage-detail-bar, .mw-side-block > header) {
+      animation-name: mw-seam; animation-duration: auto; animation-fill-mode: both;
+      animation-timeline: --mw-seam-scroll; animation-range-start: 0; animation-range-end: 24px;
+    }
+  }
+`;
+
 export const STAGE_DETAIL_BAR_STYLES = `
   .plugin-stage-back {
     display: grid; place-items: center; width: 30px; height: 30px; padding: 0; flex: none; margin-left: -8px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer;
@@ -33,6 +52,7 @@ export const STAGE_DETAIL_BAR_STYLES = `
   }
   .plugin-stage-detail-bar h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   @container plugin-stage (max-width: 560px) { .plugin-stage-detail-bar { padding: 8px 12px 8px 16px; gap: 6px; } }
+  ${SCROLL_SEAM_STYLES}
 `;
 
 export const LIST_STAGE_STYLES = `

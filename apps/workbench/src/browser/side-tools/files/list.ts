@@ -16,7 +16,7 @@ interface FileList {
   current: Selection | null;
   found: SearchResult | null;
   fileIcon: string;
-  status(kind: string, id: string): string;
+  status(kind: string, id: string): { text: string; tone: "muted" | "problem" | "attention" } | null;
 }
 
 export const sizeText = (bytes?: number | null) =>
@@ -68,7 +68,7 @@ export function paintFileList(list: HTMLElement, query: string, { sources, entri
                   '">' +
                   esc(item.title) +
                   "</span>" +
-                  (state ? '<small class="side-files-state">' + esc(state) + "</small>" : "") +
+                  (state ? '<small class="side-files-state" data-tone="' + state.tone + '">' + esc(state.text) + "</small>" : "") +
                   "<small>" +
                   esc(sizeText(item.size)) +
                   "</small></button>"

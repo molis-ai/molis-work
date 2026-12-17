@@ -98,7 +98,7 @@ async function stablePicture(browser: Browser, label: string): Promise<Buffer> {
   const { command, evaluate, sessionId } = browser;
   let previous = "";
   for (let attempt = 0; attempt < 12; attempt++) {
-    await evaluate(`document.fonts.ready.then(() => Promise.all(document.getAnimations().filter(a => a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
+    await evaluate(`document.fonts.ready.then(() => Promise.all(document.getAnimations().filter(a => a.timeline === document.timeline && a.effect?.getTiming().iterations !== Infinity).map(a => a.finished.catch(() => {}))))
       .then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))`);
     const { data } = await command<{ data: string }>("Page.captureScreenshot", { format: "png" }, sessionId);
     if (data === previous) return Buffer.from(data, "base64");

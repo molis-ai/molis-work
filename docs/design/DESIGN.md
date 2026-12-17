@@ -119,6 +119,8 @@ Remove a line and look again. If the groups still read clearly and the action is
 
 Give each change one legible response. Let a menu open from its trigger, a selection slide to its new position and back navigation preserve direction. Interrupt a transition when the person changes course. Avoid replaying page entrances as text arrives. Use `transform` and `opacity` for movement and reveal with `--dur-hover`, `--dur-move`, `--dur-arrive` and `--ease-quint`. Reserve `--ease-spring` for small marks no larger than 32px on either axis. A trigger opening a layer stays still. Respect `prefers-reduced-motion` and keep the outcome visible without motion.
 
+**Step back, do not shout.** A window not in front lets its accent and primary action recede (`html[data-window-active="false"]`, set by the workbench and passed to plugin frames); amber, which means "your turn", keeps its strength. A bar that stays while content scrolls under it gains a hairline only once something is under it (the scroll-driven seam in [list-stage.ts](../../packages/design-system/src/styles/list-stage.ts)). A page shows one first-visit tip at a time; the next comes once that one is skipped ([`renderHelpFirstVisitTip`](../../packages/plugin-sdk/src/ui/on-demand-help.ts) `priority`).
+
 ### Focus and accessibility
 
 Complete the main path by keyboard. Keep `:focus-visible` and the shared `--focus-stroke` clear of clipping and overlays. Support Escape for dismissal, contain focus in modal dialogs and return it to the trigger or a sensible neighbor. Reflect real state through appropriate names, `aria-pressed`, `aria-expanded`, `aria-busy` and `role="status"`. Explain a disabled action when the remedy is unclear.

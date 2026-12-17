@@ -310,7 +310,7 @@ export function bindEvents(context: Context, fields: Fields, view: View, records
         showNote(globalThis.t.text("workbench.client-events.score-needs-least-two-levels"), true);
         return;
       }
-      removeScore.closest<HTMLElement>(".functions-criterion")!.remove();
+      removeScore.closest<HTMLElement>(".capabilities-criterion")!.remove();
       [...critEl.querySelectorAll<HTMLElement>("[data-score-index]")].forEach((node, index) => {
         node.textContent = String(index);
       });

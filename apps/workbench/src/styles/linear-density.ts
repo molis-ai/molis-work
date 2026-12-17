@@ -20,7 +20,6 @@ export const LINEAR_DENSITY_STYLES = `
   body.immersive-workbench .immersive-plugin-stage > .plugin-stage-shell { padding: 0; overflow: hidden; }
   body.immersive-workbench .plugin-market-body { padding: 16px clamp(16px, 3%, 28px) 32px; }
   body.immersive-workbench .plugin-market-heading h1 { font-size: 24px; }
-  body.immersive-workbench .plugin-market-list article { min-height: 48px; padding: 8px; }
   body.immersive-workbench .mw-stage-tree { padding: 4px 12px 16px; gap: 4px; }
   body.immersive-workbench .plugin-stage-shell > .plugin-stage-list.mw-stage-tree {
     padding: 52px 24px 32px;
@@ -59,6 +58,8 @@ export const LINEAR_DENSITY_STYLES = `
     grid-template-columns: minmax(0, 1fr) minmax(7rem, 12rem) max-content max-content;
     grid-template-rows: 28px; column-gap: 12px; align-items: center; border-radius: 6px;
   }
+  /* A narrow pane: the name comes first, what follows it takes only its own width. */
+  @container plugin-stage (max-width: 560px) { body.immersive-workbench .mw-stage-entry { grid-template-columns: minmax(0, 1fr) max-content max-content max-content; } }
   body.immersive-workbench .mw-stage-leading { display: flex; align-items: center; gap: 8px; min-width: 0; overflow: hidden; }
   body.immersive-workbench .mw-stage-leading strong { flex: 1; min-width: 0; font-size: 13px; font-weight: var(--weight-control, 500); line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   body.immersive-workbench .mw-stage-item.is-open .mw-stage-entry { height: 28px; min-height: 28px; overflow: visible; }

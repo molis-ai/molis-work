@@ -1,6 +1,7 @@
 /** Approved project/plugin chrome. Scoped to the workbench, so settings retain their own layout. */
 export const IMMERSIVE_NAVIGATION_STYLES = `
 .mw-dialog.account-dialog{width:min(420px,calc(100vw - 32px));padding:24px;max-height:calc(100dvh - 32px);overflow:auto}.account-dialog>button{position:absolute;right:16px;top:16px}.account-form,.account-form .mw-field{display:grid;gap:8px}.account-form{gap:16px;margin-top:20px}.account-form:has(>button[type=submit]){display:flex;flex-direction:column;min-height:244px}.account-form>button[type=submit]{margin-top:auto}.account-modes{display:flex;flex-wrap:wrap;gap:4px;margin-top:20px}.account-message{line-height:1.6;margin:12px 0}.account-message:empty{display:none}.account-dialog [hidden]{display:none!important}
+.account-form > .mw-form__footer { flex-wrap: wrap; }
 .account-social{display:grid;gap:8px;margin-top:20px;padding-top:16px;border-top:1px solid var(--line)}.account-social:empty{display:none}.account-back{justify-self:center}.account-form p{margin:0}.account-dialog h2{padding-right:56px}
 
   body.immersive-workbench {
@@ -48,8 +49,8 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .immersive-plugin-stage > .plugin-stage-shell { padding: 0; overflow: hidden; }
   body.immersive-workbench .immersive-plugin-stage > .document-pane { padding: 0; }
   body.immersive-workbench :is(.immersive-plugin-stage > .immersive-market, .tab-workspace-exclusive > .immersive-market, .tab-pane-body > .immersive-market) { overflow: hidden; display: flex; flex-direction: column; padding: 0; background: var(--paper); }
-  body.immersive-workbench .plugin-market-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; width: 100%; padding: 32px clamp(20px, 4%, 48px) 48px; }
-  body.immersive-workbench .plugin-market-body > * { width: 100%; max-width: 720px; margin-left: auto; margin-right: auto; }
+  body.immersive-workbench .plugin-market-body { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; container: market / inline-size; width: 100%; padding: 32px clamp(20px, 4%, 48px) 48px; }
+  body.immersive-workbench .plugin-market-body > * { width: 100%; max-width: 960px; margin-left: auto; margin-right: auto; }
   body.immersive-workbench .plugin-market-heading { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; }
   body.immersive-workbench .plugin-market-heading h1 { margin: 0; font-size: 30px; font-weight: var(--weight-title, 600); letter-spacing: -.03em; line-height: 1.15; }
   body.immersive-workbench .plugin-market-heading p { margin: 8px 0 0; color: var(--muted); font-size: 13px; line-height: 1.5; }
@@ -94,7 +95,6 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-status-row { display: flex; align-items: center; gap: 12px; min-height: 20px; margin-top: 12px; }
   body.immersive-workbench .plugin-market-status-row:not(:has([data-market-status]:not([hidden]):not(:empty), [data-market-retry]:not([hidden]))) { min-height: 0; margin-top: 0; }
   body.immersive-workbench .plugin-market-status { margin: 0; font-size: 12px; color: var(--muted); }
-  body.immersive-workbench .immersive-market [data-market-retry] { min-height: 28px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 12px; cursor: pointer; }
   body.immersive-workbench .plugin-market-installed { margin-top: 32px; }
   body.immersive-workbench .plugin-market-section-head { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 12px; }
   body.immersive-workbench .plugin-market-section-head h2 { margin: 0; font-size: 13px; font-weight: var(--weight-title, 600); }
@@ -102,18 +102,19 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-installed-item { appearance: none; width: 44px; height: 44px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--rail); color: var(--ink); display: grid; place-items: center; cursor: pointer; transition: background 130ms var(--ease-quint); }
   body.immersive-workbench .plugin-market-installed-item:hover { background: var(--nav-active); }
   body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 100%; height: 100%; background: transparent; }
-  body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 32px; margin-inline: max(0px, calc((100% - 720px) / 2)); }
+  body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 32px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
   body.immersive-workbench .plugin-market-catalog { margin-top: 24px; }
-  body.immersive-workbench .plugin-market-list { display: grid; grid-template-columns: 1fr 1fr; column-gap: 32px; row-gap: 4px; }
-  body.immersive-workbench .plugin-market-list article { display: flex; align-items: center; gap: 12px; min-height: 64px; padding: 8px; border-radius: 10px; }
+  body.immersive-workbench .plugin-market-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px 24px; }
+  body.immersive-workbench .plugin-market-list article:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 84px; padding: 12px; }
+  body.immersive-workbench .plugin-market-list article[hidden] { display: none; }
   body.immersive-workbench .plugin-market-list article:hover { background: var(--nav-hover); }
   body.immersive-workbench .plugin-market-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--rail); color: var(--plugin-tint, var(--ink)); }
   body.immersive-workbench .plugin-market-icon svg { width: 20px; height: 20px; stroke-width: 1.6; }
-  body.immersive-workbench .plugin-market-copy { min-width: 0; flex: 1; }
-  body.immersive-workbench .plugin-market-list h2, body.immersive-workbench .plugin-market-list p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.immersive-workbench .plugin-market-copy { min-width: 0; flex: 1 1 158px; overflow-wrap: anywhere; }
+  body.immersive-workbench .plugin-market-list h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   body.immersive-workbench .plugin-market-list h2 { margin: 0; font-size: 15px; font-weight: var(--weight-title, 600); }
-  body.immersive-workbench .plugin-market-list p { margin: 4px 0 0; font-size: 12px; line-height: 1.45; color: var(--muted); }
-  body.immersive-workbench .plugin-market-list .plugin-market-version { display: block; margin-top: 4px; color: var(--ink); font-size: 11px; line-height: 1.3; }
+  body.immersive-workbench .plugin-market-list p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
+  body.immersive-workbench .plugin-market-list .plugin-market-version:not([hidden]) { display: block; margin-top: 4px; color: var(--ink); font-size: 11px; line-height: 1.3; }
   body.immersive-workbench .plugin-market-list .plugin-market-sites { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }
   [data-plugin-events] { margin-block: 24px; color: var(--ink); }
   .plugin-event-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-block: 12px; border-bottom: 1px solid var(--line); }
@@ -123,9 +124,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   [data-plugin-events-history] { margin-block: 16px; font-size: 12px; overflow-wrap: anywhere; }
   [data-plugin-event-form] .mw-form__footer { flex-wrap: wrap; }
   @media (max-width: 600px) { .plugin-event-row { align-items: flex-start; flex-direction: column; } [data-plugin-events] .mw-btn { min-height: 44px; } }
-  body.immersive-workbench .plugin-market-list :is([data-market-add], [data-market-upgrade]) { appearance: none; flex: none; min-height: 32px; padding: 0 12px; border: 0; border-radius: 6px; background: transparent; color: var(--ink); font: inherit; font-size: 13px; font-weight: 400; cursor: pointer; }
-  body.immersive-workbench .plugin-market-list :is([data-market-add], [data-market-upgrade]):hover:not(:disabled) { background: var(--nav-active); }
-  body.immersive-workbench .plugin-market-list :is([data-market-add], [data-market-upgrade]):disabled { color: var(--muted); opacity: 1; }
+  body.immersive-workbench .plugin-market-list .mw-btn:not([hidden]) { flex: none; max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
   body.immersive-workbench .plugin-market-empty, body.immersive-workbench .plugin-market-note { margin-top: 24px; font-size: 12px; color: var(--muted); }
   body.immersive-workbench .plugin-market-note { margin-top: 32px; }
   body.immersive-workbench [data-artifact-directory] { flex: none; height: auto; min-height: 0; overflow: visible; }
@@ -202,11 +201,11 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
     body.immersive-workbench .global-search-dialog { width: calc(100vw - 16px); max-height: calc(100dvh - 24px); border-radius: 14px; }
     body.immersive-workbench .global-search-hit { min-height: 44px; }
   }
-  @container plugin-stage (max-width: 640px) {
+  @container market (max-width: 720px) {
     body.immersive-workbench .plugin-market-heading { flex-direction: column; align-items: stretch; }
     body.immersive-workbench .plugin-market-destination { width: 100%; }
     body.immersive-workbench .plugin-market-project-trigger { max-width: none; width: auto; flex: 1; min-width: 0; }
-    body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; }
+    body.immersive-workbench .plugin-market-list { grid-template-columns: 1fr; grid-auto-rows: auto; }
   }
   .global-search-scope { margin: 0; padding: 4px 16px 12px; color: var(--muted); font-size: 12px; line-height: 1.5; }
   @media (min-width: 761px) {
@@ -214,8 +213,7 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
 
   }
 
-  body.immersive-workbench .plugin-market-copy p { white-space:normal; overflow:visible; text-overflow:clip; line-height:1.6; }
-  body.immersive-workbench .plugin-market-list > article { min-height:84px; align-items:center; }
-  body.immersive-workbench .plugin-market-list [data-market-open] { flex:none; }
-  @media(max-width: 600px) { body.immersive-workbench .plugin-market-list > article { min-height:96px; } }
+  @media (pointer: coarse) {
+    body.immersive-workbench .plugin-market-body :is(.mw-btn, .mw-toggle, .plugin-market-project-trigger, .plugin-market-project-option, .plugin-market-search input) { min-height: 44px; }
+  }
 `;

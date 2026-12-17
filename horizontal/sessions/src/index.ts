@@ -6,8 +6,10 @@ import {
   type SubjectContextRequest,
 } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
+import type { DirectoryList, DirectoryListInput } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import type { ConnectorUsage, ConnectorUsagesInput } from "@molis-ai/molis-work-contracts/services/connector-host";
 import {
+  EXTERNAL_SESSION_LIST_MAX,
   sessionsErrors as errors,
   type ExternalSessionAttributionInput,
   ExternalSessionAttributionSuggestInput,
@@ -180,6 +182,14 @@ export class SessionsService {
 
   list(input: ExternalSessionListInput, caller: SessionsCaller): Promise<ExternalSessionListOutput> {
     return runSessionList(input, caller, this.store, this.discovery, this.ports);
+  }
+
+  /** The workbench directory: the newest sessions of the current project, or of the Home, as many as it has room for and the rest counted. */
+  async directory(input: DirectoryListInput, caller: SessionsCaller): Promise<DirectoryList> {
+    const list = await this.list({ view: caller.project_id ? "project" : "all", limit: Math.min(input.limit, EXTERNAL_SESSION_LIST_MAX) }, caller);
+    const rows = list.sessions.map(row => ({ id: row.session_key, title: row.title?.trim() || row.tool.display_name,
+      ...(row.activity === "running" ? { state: "running" as const } : {}) }));
+    return { sections: rows.length ? [{ rows }] : [], more: list.total - rows.length };
   }
 
   historyRead(input: ExternalSessionHistoryInput, caller: SessionsCaller): Promise<ExternalSessionHistoryOutput> {

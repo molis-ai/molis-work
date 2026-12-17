@@ -44,26 +44,7 @@ export function pluginPage(root: HTMLElement) {
       failure && (failure.code === "plugin.declaration_invalid" || failure.code === "plugin.package_invalid"),
     );
   };
-  let toastTimer = 0;
-  const toast = (text: string, onUndo?: () => void) => {
-    const box = board();
-    if (!box) return;
-    clearTimeout(toastTimer);
-    box.replaceChildren(document.createTextNode(text));
-    if (onUndo) {
-      const undo = button(readText("common.control.undo"), "mw-btn--ghost");
-      undo.dataset.pluginTrustUndo = "";
-      undo.addEventListener("click", () => {
-        clearTimeout(toastTimer);
-        box.classList.remove("is-visible");
-        void onUndo();
-      });
-      box.append(document.createTextNode(" "), undo);
-    }
-    box.classList.remove("is-error");
-    box.classList.add("is-visible");
-    toastTimer = window.setTimeout(() => box.classList.remove("is-visible"), onUndo ? 6000 : 2600);
-  };
+  const toast = (text: string, undo?: () => void) => window.molisToast?.(text, { undo });
   const api = <T = unknown>(path: string, payload?: object) => molisWorkRequest<T>(base + path, { body: payload });
   const homeApi = (name: string, payload = {}) =>
     molisWorkRequest<PluginList>("/api/settings/plugin-permissions/" + name, { body: payload });

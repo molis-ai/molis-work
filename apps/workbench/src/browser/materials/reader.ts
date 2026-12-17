@@ -1,3 +1,4 @@
+import { renderButton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { ActionSubject, FileContent } from "@molis-ai/molis-work-contracts/platform/actions";
 import type {
   MaterialRef,
@@ -72,17 +73,12 @@ export function materialsReader({ name, esc, body, tools, held, problem, post, r
   const paintHeld = () => {
     const item = state?.quote || state?.pinned;
     held.hidden = !item;
-    const drop = esc(readText("workbench.materials-reader.remove-item"));
     held.innerHTML = item
-      ? "<span>" +
-        esc(item.label) +
-        '</span><button class="side-files-tool" type="button" data-' +
-        name +
-        '="drop" aria-label="' +
-        drop +
-        '" title="' +
-        drop +
-        '">×</button>'
+      ? "<span>" + esc(item.label) + "</span>" +
+        renderButton({
+          label: readText("workbench.materials-reader.remove-item"), variant: "ghost", size: "sm",
+          icon: "x", iconOnly: true, attrs: { ["data-" + name]: "drop" },
+        })
       : "";
     const pin = tools.querySelector<HTMLButtonElement>(sel("pin"));
     if (pin) {

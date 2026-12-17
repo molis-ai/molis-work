@@ -1,4 +1,5 @@
 import type { MarketHost } from "./ports.js";
+import { downloadPageBlob, responseFileName } from "../plugin-frame/links.js";
 import { createEventRecovery } from "./plugin-event-recovery.js";
 import { bindAttachTarget } from "./attach-target-client.js";
 import { createWorks } from "./works-client.js";
@@ -444,6 +445,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
         " " +
         project.display_name +
         note;
+      if (!removing) window.molisCraft?.land(clickedCard);
     } catch (error) {
       molisWorkRequest.show(status, error);
     } finally {
@@ -661,6 +663,23 @@ export const createPluginWorkbench = (host: MarketHost) => {
     }
     document.dispatchEvent(new CustomEvent("molis-work:open-file", { detail: { file: target, mode, surfaceId } }));
   };
+  // A version's file is fetched here, so its button shows the wait, the save is confirmed, and a failure offers the same save again.
+  const pageOwner = { own: (release: () => void) => (addEventListener("pagehide", release, { once: true }), () => removeEventListener("pagehide", release)) };
+  const saveArtifactFile = (link: HTMLAnchorElement): Promise<void> =>
+    globalThis.molisBusy(link, async () => {
+      try {
+        const response = await molisWorkRequest<Response>(link.href, { as: "response" });
+        if (!response.ok) throw new Error(molisWorkRequest.text(await response.json()));
+        downloadPageBlob(await response.blob(), responseFileName(response), pageOwner);
+        window.molisToast?.(readText("workbench.browser-ui.download-started"), { duration: "short" });
+      } catch (error) {
+        window.molisToast?.(molisWorkRequest.text(error), {
+          tone: "error",
+          duration: "long",
+          action: { label: readText("common.control.retry"), onClick: () => void saveArtifactFile(link) },
+        });
+      }
+    });
   document.addEventListener("molis-work:plugins-changed", () => {
     showArtifactFileHandlers();
   });
@@ -678,6 +697,12 @@ export const createPluginWorkbench = (host: MarketHost) => {
     const retryButton = (event.target as HTMLElement).closest<HTMLButtonElement>("[data-artifact-retry]");
     if (retryButton) {
       void loadArtifacts(retryButton.dataset.artifactRetry);
+      return;
+    }
+    const download = (event.target as HTMLElement).closest<HTMLAnchorElement>("a[data-artifact-download]");
+    if (download && event.button === 0 && !(event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+      event.preventDefault();
+      if (download.getAttribute("aria-busy") !== "true") void saveArtifactFile(download);
       return;
     }
     const collapse = (event.target as HTMLElement).closest<HTMLElement>("[data-artifact-collapse]");

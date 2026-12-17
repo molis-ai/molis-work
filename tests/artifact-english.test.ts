@@ -34,10 +34,10 @@ test("RAC-776 the 成果库 shows a type's name in its owner's English and its o
   } finally { releaseDataset(); }
   const detail = async (locale: "en" | "zh") => (await fetch(origin + prefix + `/artifacts/versions/${artifact.version_uuid}`,
     { headers: { "x-molis-work-fragment": "detail", cookie: `molis_work_locale=${locale}` } })).text();
-  const typeRow = (html: string) => html.match(/<dt>[^<]*<\/dt><dd>[\s\S]*?<\/dd>/gu)?.find(row => row.includes("io.molis.work.dataset.table")) ?? "";
+  const typeRow = (html: string) => html.match(/<dt>[^<]*<\/dt><dd>[\s\S]*?<\/dd>/gu)?.[0] ?? "";
 
   const english = await detail("en");
-  assert.match(typeRow(english), /<dt>Result type<\/dt><dd>Dataset ·/u, "the type is named by its owner, in the owner's English; the label is Artifacts' own");
+  assert.match(typeRow(english), /<dt>Result type<\/dt><dd>Dataset<\/dd>/u, "the type is named by its owner, in the owner's English; the label is Artifacts' own");
   assert.doesNotMatch(typeRow(english), /[一-鿿]/u, typeRow(english));
-  assert.match(typeRow(await detail("zh")), /<dt>结果类型<\/dt><dd>数据表 ·/u, "the Chinese page shows the declared name");
+  assert.match(typeRow(await detail("zh")), /<dt>结果类型<\/dt><dd>数据表<\/dd>/u, "the Chinese page shows the declared name");
 });

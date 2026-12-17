@@ -592,7 +592,7 @@ function fakes() {
   const ports = { within: <T>(_tx: PluginDatabaseTransaction, actorId: string, body: () => T): T => {
     log.push("actor:" + actorId); bound = true;
     try { return body(); } finally { bound = false; }
-  }, artifactWriter: () => { throw new Error("unused"); } };
+  } };
   const write = (what: string) => { if (!bound) throw new ActionError("actions.execution_failed", "Feed wrote outside a write transaction"); log.push("write:" + what); };
   const command: ActionDefinition = { capability_id: "t.command", operation: "command", action: standIn<ActionDefinition["action"]>({}) };
   const query: ActionDefinition = { capability_id: "t.query", operation: "query", action: standIn<ActionDefinition["action"]>({}) };
@@ -1614,7 +1614,7 @@ test("FI-C-08 a hand-in a plain rule admits to the Inbox opens its entry with th
   const admitted = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "admit-1", title: "Please admit me", body: "b" }).then(itemOf);
   assert.deepEqual(entries(admitted.item_id).map(entry => entry.reason), ["source_rule"], "the rule admitted the item in the hand-in's own commit");
   // The rule also captures what it admits (RAC-510): the item, its entry and its 成果 are there together, and no capture failed.
-  assert.equal(f.count("SELECT count(*) AS n FROM artifact_versions WHERE visibility = 'library' AND json_extract(metadata_json, '$.feed_item_id') = ?", admitted.item_id), 1);
+  assert.equal(f.count("SELECT count(*) AS n FROM artifact_versions WHERE visibility = 'library' AND json_extract(origin_json, '$.subject.id') = ?", admitted.item_id), 1);
   assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE reason = 'artifact_out_failed'`), 0);
   const declared = feedManifest.actions!.find(definition => definition.capability_id === feedContentActions.receive.capability_id)!.action.permissions;
   assert.ok(declared.includes("attention:write"), JSON.stringify(declared));
@@ -1623,16 +1623,16 @@ test("FI-C-08 a hand-in a plain rule admits to the Inbox opens its entry with th
   assert.equal(f.count("SELECT count(*) AS n FROM feed_items"), items, "the refused hand-in wrote nothing");
 });
 
-// RAC-510 (specs/.../feed-inbox-runtime-plugins.md §13): what a capture rule matches is pinned in the 成果库 inside the hand-in's own commit
-// (`services.artifacts.join`), as the host's Feed did on main: the producer is Feed's Manifest, the author is the caller. Every action whose items
-// the rules judge declares artifact:write, so a caller without it is refused at the entry, and a caller revoked at any point leaves the item
-// and its capture together or neither.
-test("RAC-510 a hand-in a capture rule matches pins its capture in the same commit, as Feed's Manifest and the caller; a caller revoked at any point leaves both or neither", async t => {
+// RAC-510 (specs/.../feed-inbox-runtime-plugins.md §13): what a capture rule matches is kept as a fixed version of the message right after the hand-in's
+// own commit (`services.fixedVersions`), and the 成果库 lists it: the producer is Feed's Manifest, the author is the caller. Every action whose items
+// the rules judge declares artifact:write, so a caller without it is refused at the entry, and a caller revoked at any point never leaves a capture
+// without its message.
+test("RAC-510 a hand-in a capture rule matches is kept as a version of the message, as Feed's Manifest and the caller; a caller revoked at any point leaves no capture without its message", async t => {
   const f = await platform(t);
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "pin it", match: { contains: "pin me" } });
   const pinned = (itemId: string) => f.store.db.prepare(`SELECT i.producer_plugin_id AS plugin, i.producer_binding_signature AS signature,
     v.created_by AS author FROM artifacts i JOIN artifact_versions v USING (artifact_id, visibility)
-    WHERE i.visibility = 'library' AND json_extract(v.metadata_json, '$.feed_item_id') = ?`).all(itemId);
+    WHERE i.visibility = 'library' AND json_extract(v.origin_json, '$.subject.id') = ?`).all(itemId);
   const written = await f.client.invoke(caller(RECEIVE).context, feedContentActions.receive, { request_id: "pin-1", title: "Please pin me", body: "b" }).then(itemOf);
   assert.deepEqual(pinned(written.item_id), [{ plugin: feedManifest.plugin_uuid, signature: feedManifest.plugin_uuid, author: OWNER }]);
   assert.equal(f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_id = ? AND reason = 'artifact_out_failed'`, written.item_id), 0, "the capture did not fail");
@@ -1652,8 +1652,7 @@ test("RAC-510 a hand-in a capture rule matches pins its capture in the same comm
     const was = state();
     await f.client.invoke(caller(RECEIVE, from).context, feedContentActions.receive, { request_id: `pin-sweep-${from}`, title: "pin me", body: "b" }).catch(() => undefined);
     const now = state(), gained = now.items - was.items, captured = now.captures - was.captures;
-    // 113-4 (s-own-library-decisions-1206 #4): Feed commits its own WAL DB first, then pins the artifact post-commit under `beforeEffect` (C-09).
-    // Revocation before commit writes neither; revocation after commit stops the artifact publish (zero orphan captures).
+    // Feed commits first, then keeps the message under `beforeEffect` (C-09): revoked before the commit writes neither, revoked after it keeps nothing.
     assert.ok(captured === 0 || captured === 1, `delivery ${from}: at most one capture`);
     assert.ok(captured <= gained, `delivery ${from}: never pins an artifact without its committed item`);
     if (gained === 0) before += 1; else if (captured === 1) afterCaptured += 1;
@@ -1663,14 +1662,13 @@ test("RAC-510 a hand-in a capture rule matches pins its capture in the same comm
 
 // RAC-510 (§13, review case 1): a sync cancelled once its pull is done, while it waits to commit, writes none of what its capture rule makes: no
 // item, no Inbox entry, no 成果 and no artifact_out_failed.
-test("RAC-510 a sync cancelled after its pull and before its commit leaves no item, Inbox entry, 成果 or capture failure, and no SDK publish", async t => {
+test("RAC-510 a sync cancelled after its pull and before its commit leaves no item, Inbox entry, 成果 or capture failure", async t => {
   const f = await syncing(t);
   await f.client.invoke(caller(RULES).context, feedRuleActions.create, { name: "admit and pin", match: { contains: "Captured" }, admission: "inbox" });
   const state = () => ({ items: f.count("SELECT count(*) AS n FROM feed_items WHERE source_id = ?", f.sourceId),
     entries: f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE subject_type = 'feed_item' AND reason = 'source_rule'`),
     captures: f.count("SELECT count(*) AS n FROM artifacts WHERE visibility = 'library' AND producer_plugin_id = ?", feedManifest.plugin_uuid),
     failures: f.count(`SELECT count(*) AS n FROM ${ATTENTION_ENTRIES_TABLE} WHERE reason = 'artifact_out_failed'`) });
-  const published = () => f.calls.filter(call => /^sdk\.artifacts\..+\.publish$/u.test(call.capability_id) && call.ok);
   // The same rule on an uncancelled pull makes all four but the failure.
   const start = state();
   f.feeds.set(f.entry.feed_url, feedXml([{ id: "captured-a", title: "Captured A" }]));
@@ -1689,7 +1687,6 @@ test("RAC-510 a sync cancelled after its pull and before its commit leaves no it
   assert.equal((await pending as { code?: string }).code, "actions.cancelled");
   assert.deepEqual(state(), before, "nothing of the cancelled sync's commit is there");
   assert.ok(f.holds().length > 0, "the ledger's hold went through before the cancelled commit");
-  assert.equal(published().length, 1, "only the uncancelled sync published its 成果; the cancelled sync published none");
 });
 
 // RAC-1036 .. RAC-1038 (4e-2f; provisional numbers until the coordinator assigns the range): what a Runtime Feed sets right with no call. A kept job

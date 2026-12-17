@@ -52,8 +52,8 @@ test("conversations in one project see each other on the project board: overlaps
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const sessionA = await adapter.createSession({ ...owner, directory, title: "" });
-    const sessionB = await adapter.createSession({ ...owner, directory, title: "标签加前缀" });
+    const sessionA = await adapter.createSession({ ...owner, title: "" });
+    const sessionB = await adapter.createSession({ ...owner, title: "标签加前缀" });
     const title = "「格式」改标签结构";
     // A was created under a placeholder name; the person sees it by the name given with its round.
     const a = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 " + Array.from({ length: 64 }, (_, i) => "src/part" + i + ".ts").join(" ") + " src/label.ts 该怎么改格式", session_title: title } as never, authority);
@@ -130,7 +130,7 @@ test("case A and case B: a round queued behind another conversation sees how tha
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const owner = { project_id: "b", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" }, directory = { canonical_path: root, realpath_verified: true };
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const [sessionA, sessionB, sessionC, sessionD] = await Promise.all(["甲", "乙", "丙", "丁"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const [sessionA, sessionB, sessionC, sessionD] = await Promise.all(["甲", "乙", "丙", "丁"].map(title => adapter.createSession({ ...owner, title })));
     await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
     await host.start("prologue", { ...owner, session: sessionC, directory, role_id: "reader", task: "C_TASK 看看 src/c.ts" } as never, authority);
     const board = adapter.projectBoard!, collaboration = adapter.collaboration!;
@@ -210,7 +210,7 @@ test(`C-09: a queued round whose start is revoked ${when} leaves its queue as it
         handed = armed;
         if (armed && revokeAt === "handing") revoked = true;
       } };
-    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const [sessionA, sessionB] = await Promise.all(["甲", "乙"].map(title => adapter.createSession({ ...owner, title })));
     await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authority);
     const board = adapter.projectBoard!;
     for (const deadline = Date.now() + 10_000; !(await board.read("b")).items.some(item => item.state === "running");) {
@@ -260,7 +260,7 @@ test(`C-09 S-18: a round ${ending} writes nothing more to the project board: its
     const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
     let withdrawn = false;
     const authorityA = { ...authority, assertBeforeDispatch() { if (withdrawn) throw Object.assign(new Error("授权已撤回"), { code: "actions.revoked" }); } };
-    const [sessionA, sessionB, sessionC] = await Promise.all(["甲", "乙", "丙"].map(title => adapter.createSession({ ...owner, directory, title })));
+    const [sessionA, sessionB, sessionC] = await Promise.all(["甲", "乙", "丙"].map(title => adapter.createSession({ ...owner, title })));
     const runA = await host.start("prologue", { ...owner, session: sessionA, directory, role_id: "reader", task: "A_TASK 看看 src/a.ts" } as never, authorityA);
     await host.start("prologue", { ...owner, session: sessionC, directory, role_id: "reader", task: "C_TASK 看看 src/c.ts" } as never, authority);
     const board = adapter.projectBoard!;

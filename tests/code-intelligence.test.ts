@@ -355,7 +355,7 @@ test("A4-1 Coding 全部 7 个主角色开放 find-symbol，目录模式子角�
     const host = new AgentHost({ prompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: home.root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Coordinator symbol + child" });
+    const session = await adapter.createSession({ ...owner, title: "Coordinator symbol + child" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Locate greet and dispatch child reader." }, {
       manifest: codingAgentManifest,
       prompts: codingPrompts,

@@ -176,7 +176,7 @@ test("A4-1 Coding index → 审查卡：真实 writer 轮次调用 coding.find-s
     host.register(adapter);
     const owner = { project_id: "proj-card", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "inst-card", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Index to review card" });
+    const session = await adapter.createSession({ ...owner, title: "Index to review card" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "writer", task: "Find greet and update it." }, {
       manifest: codingAgentManifest,
       prompts: codingPrompts,
@@ -326,7 +326,7 @@ test("K-1 BL-302 PA-27 PA-29 子任务写后检查 → 子 SessionIndex → 审�
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue });
     host.register(adapter);
     const directory = { canonical_path: mainDir, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Parallel writers after-write" });
+    const session = await adapter.createSession({ ...owner, title: "Parallel writers after-write" });
     const handle = await host.start(
       "prologue",
       {

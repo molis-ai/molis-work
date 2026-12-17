@@ -90,7 +90,7 @@ function currentManifest(): Record<string, unknown> {
       subagents: {
         parent_role_ids: ["writers"],
         roles: [
-          { role_id: "subagent-writer", name: "Writer", execution: "workspace-write", parent_role_ids: ["writers"] },
+          { role_id: "subagent-writer", name: "Writer", execution: "operate", parent_role_ids: ["writers"] },
         ],
       },
     },
@@ -204,7 +204,7 @@ test("agent block is checked against the Plugin's own ports, prompts and subagen
   // A child in the main workspace may run commands (each reviewed) but never write files.
   const checker = currentManifest(), declared = checker.agent as { subagents: { parent_role_ids: string[]; roles: Array<Record<string, unknown>> } };
   declared.subagents.parent_role_ids.push("reader");(checker.prompts as unknown[]).push(...declarationsOf([agentPrompt("checker", "")]));
-  declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "workspace-write", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
+  declared.subagents.roles.push({ role_id: "checker", name: "Checker", execution: "operate", parent_role_ids: ["reader"], host_tools: ["read-file", "run-command"] });
   assert.doesNotThrow(() => parsePluginManifest(checker));
   (declared.subagents.roles.at(-1)!.host_tools as string[]).push("write");
   assert.throws(() => parsePluginManifest(checker), declarationRefusal(/只能属于要求独立子目录的父角色/));

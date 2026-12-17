@@ -9,6 +9,8 @@ export type { ConnectorUsage, ConnectorUsagesInput, ConnectorUsagesSwitchInput, 
 
 /** The provider id the Host registers the person's own connection actions under: one name, shared by the Host and the AI kit's reporter table (`services/kit`). */
 export const CONNECTOR_PROVIDER_ID = "system.connectors";
+/** The Host registers each Home MCP connection as its own provider so reviews resolve the original connection. */
+export const CONNECTOR_MCP_PROVIDER_PREFIX = CONNECTOR_PROVIDER_ID + "#mcp:";
 
 export interface SourceMaterial {
   readonly text: string;

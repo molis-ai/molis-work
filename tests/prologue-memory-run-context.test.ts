@@ -86,14 +86,14 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
           applies_when: { plugins: [coding], objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: item.goal }], object_kinds: [item.object] } } }));
     }
     const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
-    const session = await adapter.createSession({ ...sessionOwner, workspace: "none", role_id: "reader", title: "Memory context" });
+    const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
     const run = async (goal: string, object: string) => {
       const associated = [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: goal }];
       const recipe = await service.forRun({ ...caller, work: { work_id: "work-context", title: "Release preparation" } }, { query: "Release checklist", situation: { objects: associated, object_kind: object } });
       assert.ok(recipe); assert.equal(recipe.task, true); assert.equal(recipe.skip, false); assert.deepEqual(recipe.pinned, []);
       assert.deepEqual(recipe.facts, { plugins: [coding], objects: associated, object_kinds: [object] });
-      return finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none", role_id: "reader", task: "Release checklist", history: "digest",
-        role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }));
+      return finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", history: "digest",
+        role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }));
     };
     const first = await run("goal-a", "file");
     assert.equal(requests.length, 1); assert.match(requests[0]!, /ALPHA_ONLY/); assert.doesNotMatch(requests[0]!, /BETA_ONLY/);
@@ -160,8 +160,8 @@ for (const strategy of ["keyword", "vector-fallback"] as const) test(`${strategy
       { query: "Release checklist", situation: { objects: [{ plugin_id: "1bb0edb2-133e-4ec8-a8aa-f6461b1ba891", kind: "goal", id: "goal-a" }], object_kind: "file" } });
     assert.ok(recipe);
     let finalFenceChecks = 0;
-    const refused = await finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none", role_id: "reader", task: "Release checklist",
-      role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } },
+    const refused = await finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist",
+      role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } },
     { beforeDispatch: () => () => { finalFenceChecks++; throw new Error("current dispatch authorization withdrawn"); } }), "failed");
     assert.equal(requests.length, 2, "refusal after Context preparation makes no HTTP request");
     assert.ok(finalFenceChecks > 0, "the same-call closure reaches the final transport check before a not-dispatched receipt");
@@ -221,13 +221,12 @@ async function runRig(options: { read?: (read: Record<string, unknown>) => Recor
   const backend = prologueMemoryBackend(async () => adapter.memory!);
   service = new MemoryService({ ledger, backend });
   const sessionOwner = { project_id: project, plugin_id: coding, install_id: "coding", actor_id: caller.actor_id };
-  const session = await adapter.createSession({ ...sessionOwner, workspace: "none", role_id: "reader", title: "Memory context" });
+  const session = await adapter.createSession({ ...sessionOwner, role_id: "reader", title: "Memory context" });
   return {
     home, requests, service, backend, ledger,
     save: (text: string, meta: Record<string, unknown>) => backend.withCaller(person).write({ scope: "project", owner: project, text, origin: "person", operation_id: text,
       meta: { kind: "convention", source: "manual", approved_by: { by: "person" }, ...meta } as never }),
-    start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, workspace: "none",
-      role_id: "reader", task: "Release checklist", role: { role_id: "reader", workspace: "none", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
+    start: async (recipe: NonNullable<Awaited<ReturnType<MemoryService["forRun"]>>>, expected = "completed") => finished(adapter, await adapter.start({ ...sessionOwner, session, role_id: "reader", task: "Release checklist", role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [], memory: recipe } }), expected),
     close: async () => { try { await adapter.close(); } finally { await close(); } },
   };
 }

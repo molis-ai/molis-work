@@ -176,13 +176,13 @@ test('canonical saved SDK conversations round-trip through the Coding owner with
  const f=await fixture(t),p=f.project.project_id,identity={project_id:p,plugin_id:codingManifest.plugin_uuid,install_id:'source-coding',actor_id:'web-user'};
  let calls=0;const modelEndpoint=await loopbackModel(t,async()=>cogniaModelResponse('Actual SDK reply '+(++calls)+' — 完整中文结尾'));
  const adapter=await createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards,app:{appId:'c1b98244-07c4-4ccb-b3df-d7eeb39157b5',appVersion:'1.0.0'},storageRoot:join(f.root,'sdk'),modelConfiguration:async()=>({protocol:'anthropic-compatible',endpoint:modelEndpoint,model:'fixture',credential_ref:'fixture'}),resolveCredential:()=> 'fixture-only'});
- t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,workspace:'business',role_id:'reader',title:'Portable conversation'});
+ t.after(()=>adapter.close());const runtime=await adapter.createSession({...identity,role_id:'reader',title:'Portable conversation'});
  (await f.stores[0]!.create(noEffect,{project_id:p,session_id:'conversation',title:'Portable conversation',runtime_id:'prologue',at:'2026-10-19T00:00:00Z'}));
  (await f.stores[0]!.setRuntimeSession(noEffect,p,'conversation',runtime.session_id,'2026-10-19T00:00:00Z'));
  const authorize=()=>{},owner={project_id:p,plugin_id:identity.plugin_id,actor_id:identity.actor_id};let revision=0;
- const role={role_id:'reader',workspace:'business' as const,execution:'read-only' as const,prompts:[],host_tools:[]};
+ const role={role_id:'reader',execution:'read-only' as const,prompts:[],host_tools:[]};
  for(const [index,task] of ['Original first request','Follow-up request — 后续问题'].entries()){
-  const handle=await adapter.start({...identity,workspace:'business',session:runtime,role_id:'reader',role,task}),deadline=Date.now()+15000;
+  const handle=await adapter.start({...identity,session:runtime,role_id:'reader',role,task}),deadline=Date.now()+15000;
   // Match the production start-round receipt (start-round.ts): acknowledge each accepted SDK run through its owner before observing termination.
   await f.stores[0]!.roundStarted(noEffect,p,'conversation',new Date().toISOString(),null);
   for(;;){const run=await adapter.read(handle.ref);if(['completed','failed','stopped','cancelled'].includes(run.phase)){assert.equal(run.phase,'completed');break;}assert.ok(Date.now()<deadline);await new Promise(resolve=>setTimeout(resolve,5));}

@@ -15,7 +15,7 @@ import { assistantRelatedRegistration, relatedWorks, type RelatedWorksSource } f
 import { executorInputActions } from "./assistant-executor-input.js";
 import { AssistantThreads } from "./assistant-threads.js";
 import { assistantThreadActions, assistantThreadRegistration } from "./assistant-thread-actions.js";
-import { ASSISTANT_AGENT, ASSISTANT_PROMPTS } from "./assistant-agent.js";
+import { ASSISTANT_AGENT, ASSISTANT_PROMPTS, ASSISTANT_ROLE_ID } from "./assistant-agent.js";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -342,7 +342,7 @@ const ofItem = { type: "object", properties: { work_id: pageId, item: pageId, bo
 const ofSdkSubtask = { type: "object", properties: { work_id: pageId, parent_run_id: pageId, child_id: pageId, body: agentSubagentCommandSchema }, required: ["work_id", "parent_run_id", "child_id", "body"] } as const;
 const ofSdkReview = { ...ofSdkSubtask, properties: { ...ofSdkSubtask.properties, item: pageId, body }, required: [...ofSdkSubtask.required, "item"] } as const;
 const ofReview = { ...ofItem, properties: { ...ofItem.properties, body: { type: "object", properties: {
-  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, subtask: body,
+  decision: { enum: ["approve", "reject"] }, version: { type: "string", minLength: 1, maxLength: 200 }, note: { type: "string" }, remember: { enum: ["permanent"] }, subtask: body,
 }, required: ["decision", "version"] } } } as const;
 const pagePartition = (entry: AssistantPageEntry) => of(entry).service.partitionOf(entry.ports.projectRef);
 const cardDecision = (entry: AssistantPageEntry, caller: ActionExecutionContext): AssistantPersonDecision => {
@@ -436,7 +436,8 @@ export const assistantPanelActions = {
     async (entry, input, caller) => ({ work: await of(entry).service.archive(input.work_id, input.body.archived !== false, assistantPermissionCaller(caller, entry.page)) })),
   review: panel("works.review", "local_write", "批准或拒绝工作里的待审操作", ofReview, (entry, input, caller) => {
     const control = assistantPermissionCaller(caller, entry.page);
-    const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision, ...(typeof input.body.note === "string" ? { note: input.body.note } : {}) };
+    const decision = { review_id: input.item, version: input.body.version, decision: input.body.decision,
+      ...(typeof input.body.note === "string" ? { note: input.body.note } : {}), ...(input.body.remember ? { remember: input.body.remember } : {}) };
     const assertReview = () => {
       control.assertCurrent();
     };
@@ -581,10 +582,12 @@ function handleAssistantActions(request: IncomingMessage, response: ServerRespon
         // The personal Assistant panel on Home shows the objects of the personal space.
         return { status: 200, body: await relatedWorks(relatedSource(service), (await pagePartition()).project_id, { kind, id }) };
       }
-      // Characters the person may choose here: for a work (its own project), or for a new work on this page.
+      // Characters the person may choose here: for a work (its own project), or for a new work on this page. A Character runs as the
+      // Assistant's role and keeps within its tools (the Host refuses one that asks for more), so the page is told the role's own list.
       if (method === "GET" && parts.length === 1 && parts[0] === "characters") {
         const work = url.searchParams.get("work") ?? undefined;
-        return { status: 200, body: { catalog: await service.characters(work, ports.projectRef) } };
+        const role_tools = ASSISTANT_AGENT.roles.find(role => role.role_id === ASSISTANT_ROLE_ID)?.host_tools ?? [];
+        return { status: 200, body: { catalog: await service.characters(work, ports.projectRef), role_tools } };
       }
       // The plugins that can carry a work here: the person picks one for a new work, or hands an open one over.
       if (method === "GET" && parts.length === 1 && parts[0] === "executors") {

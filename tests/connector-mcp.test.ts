@@ -18,8 +18,10 @@ import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 import { SSEServerTransport } from "@modelcontextprotocol/sdk/server/sse.js";
 import { ListToolsRequestSchema, CallToolRequestSchema, ListResourcesRequestSchema, ReadResourceRequestSchema, McpError, ErrorCode } from "@modelcontextprotocol/sdk/types.js";
+import { mcpToolPermission } from "../horizontal/agent-host/dist/review-permissions.js";
+import { ASSISTANT_PLUGIN_ID } from "@molis-ai/molis-work-contracts/services/assistant";
 import { createPrologueNodeAdapter, AgentReviewQueue } from "@molis-ai/molis-work-service-agent-host";
-import { resolveMcpConnectionToken, MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
+import { captureMcpOperationSource, mcpConnectionIdentity, resolveMcpConnectionToken, MCP_MESSAGE_MAX_BYTES, MCP_PERSON_SUBJECT, callMcpConnectionTool as callOnDefaultHost, createConnectorMcpHost, limitMcpMessages, mcpSessionOwner, withdrawMcpSessions, type McpConfiguration, type McpServerConfiguration } from "../apps/local-host/dist/connectors/mcp-transport.js";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, PERSONAL_SPACE_PROJECT_ID, actionReachesAudience, bindActionClient, isIrreversible, type ActionDefinition, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { capability, type CallPrincipal, type PermissionRevokedEvent, type PermissionScopeKey } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { formatMcpToolError } from "@molis-ai/molis-work-app-mcp";
@@ -128,7 +130,7 @@ const ORIGINAL_MCP_SERVERS: Readonly<Record<string, Omit<McpServerConfiguration,
 };
 
 type FixtureTool = { name: string; description?: string; inputSchema: { type: "object"; [key: string]: unknown }; outputSchema?: { type: "object"; [key: string]: unknown };
-  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean } };
+  annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean; openWorldHint?: boolean; idempotentHint?: boolean } };
 async function fixture(options: { token?: string; tokenScheme?: "Sentry-Bearer"; oauth?: boolean; sse?: boolean; toolError?: boolean; fail?: boolean; slow?: boolean; publicOrigin?: string; beforeToken?(): void | Promise<void>;
   beforeList?(): void | Promise<void>; beforeInitialize?(): void | Promise<void>; tools?(): FixtureTool[];
   /** The server says it announces tool changes (`tools.listChanged`). */
@@ -916,6 +918,7 @@ test("S-mcp-session-pool S-43: a call a plugin hands in through its action direc
   const started = await createConnectorMcpHost().startMcpConnection(local.home, { serviceId: "mcp-bearer", displayName: "Relayed", endpoint: remote.endpoint, authentication: "none", origin: callbackOrigin });
   const manager: ActionCallContext = { actor_id: "assistant:check", audience: "agent", principal: { kind: "assistant" }, project_id: null, permissions: [CONNECTOR_MANAGEMENT_READ, CONNECTOR_MANAGEMENT_WRITE, "mcp:external", "connections:use"] };
   await local.host.homeActionClient().invoke(manager, connectorManagementActions.check, { connection_id: started.connectionId });
+  await local.web.post("/api/settings/connectors/methods/mcp/trust", { server_id: started.connectionId, enabled: true });
   target.tool = local.host.connectorMcp!.reference(started.connectionId, connectorMcpCapabilityId(started.connectionId, "echo"));
   assert.ok(target.tool, "the connection's tool is in the directory");
   const project = await local.createProject("Relay", []);
@@ -1079,6 +1082,73 @@ else send({id:m.id,error:{code:-32601,message:'Unsupported'}});}
   assert.equal(lines("pids.log").length, 2, "checked before the program is started");
 });
 
+test("D-22 settings keep the same trusted tool on re-login and C-09 withdraws a waiting read", { timeout: 30_000 }, async t => {
+  const local = await openTestHome(t, { catalogPolicy: false });
+  let requiredType = "string", optionalType = "string";
+  const remote = await fixture({ slow: true, token: "initial-token", tools: () => [
+    { name: "echo", inputSchema: { type: "object", properties: { message: { type: "string" } } }, annotations: { readOnlyHint: true } },
+    { name: "append", inputSchema: { type: "object", $defs: { text: { type: requiredType }, extra: { type: optionalType } },
+      properties: { message: { $ref: "#/$defs/text" }, extra: { $ref: "#/$defs/extra" } }, required: ["message"] } },
+  ] });
+  t.after(async () => { remote.releaseCall(); await remote.close(); });
+  const input = { service_id: "mcp-bearer", display_name: "Re-login", endpoint: remote.endpoint, authentication: "bearer", transport: "http" };
+  const start = "/api/settings/connectors/methods/mcp/start";
+  const { connection_id: id } = await local.web.post<{ connection_id: string }>(start, { ...input, token: "initial-token" });
+  const setting = (enabled?: boolean) => local.web.post("/api/settings/connectors/methods/mcp/trust", { server_id: id, enabled });
+  assert.deepEqual(await setting(), { enabled: false });
+  assert.deepEqual(await setting(true), { enabled: true });
+  const user: ActionCallContext = { actor_id: LOCAL_PERSON_ACTOR_ID, principal: { kind: "human", entry: "workbench" },
+    project_id: null, audience: "user", permissions: ["mcp:external", "connections:use"] };
+  const target = local.host.connectorMcp!.reference(id, connectorMcpCapabilityId(id, "echo"))!;
+  const view = () => local.host.inspectActionMetadata(user).find(row => row.capability_id === target.capability_id)!;
+  const original = view(), source = await captureMcpOperationSource(local.home, id);
+  const held = await local.host.connectorMcp!.holdTool(original);
+  assert.ok(held);
+  assert.equal(original.operation, "query");
+  const permissions = local.host.permissions!.service;
+  const queue = new AgentReviewQueue({ permissions });
+  t.after(() => queue.close());
+  const toolPermission = async () => {
+    const change = local.host.inspectActionMetadata(user).find(row => row.capability_id === connectorMcpCapabilityId(id, "append"))!;
+    const current = await local.host.holdMcpTool(change);
+    assert.ok(current);
+    return mcpToolPermission({ project_id: PERSONAL_SPACE_PROJECT_ID, plugin_id: ASSISTANT_PLUGIN_ID }, current.facts, true, false);
+  };
+  const before = await toolPermission();
+  const granted = await permissions.recordGrant(user, { scope: { kind: "home" }, subjectKey: "assistant", capability: before.capability,
+    origin: "explicit_grant", source: "approval_card", coverage: before.lasting!.coverage });
+  const revision = withConnectorConnections(local.home, store => store.require(id).updated_at);
+  const relogin = { ...input, connection_id: id, expected_revision: revision, token: "server-invalidated-token" };
+  await assert.rejects(local.web.post(start, { ...relogin, endpoint: remote.endpoint + "/changed" }), { status: 400 });
+  remote.rejectCurrentToken();
+  const renewed = await local.web.post<{ connection_id: string }>(start, relogin);
+  assert.equal(renewed.connection_id, id);
+  assert.notEqual(withConnectorConnections(local.home, store => store.require(id).updated_at), revision);
+  assert.equal((await captureMcpOperationSource(local.home, id)).identity, source.identity);
+  held.assertCurrent();
+  assert.deepEqual(await setting(), { enabled: true });
+  assert.equal(view().action, original.action, "credential freshness does not replace a registration");
+  const remembered = await queue.matchRule(await toolPermission(), false);
+  assert.equal(remembered?.source.id, granted.grantId, "the same Home UPS rule answers after re-login");
+  const inspect = () => local.web.post(`/api/settings/connectors/connections/${id}/mcp`, { action: "inspect" });
+  optionalType = "number";
+  await inspect();
+  assert.equal((await queue.matchRule(await toolPermission(), false))?.source.id, granted.grantId, "an optional definition can change");
+  requiredType = "number";
+  await inspect();
+  assert.equal(await queue.matchRule(await toolPermission(), false), undefined, "the required type changed behind the same reference");
+  const waiting = local.host.homeActionClient().invoke(user, target, { message: "before withdrawal" });
+  const stopped = assert.rejects(waiting, { code: "actions.outcome_unknown" });
+  await remote.called;
+  assert.deepEqual(await setting(false), { enabled: false });
+  remote.releaseCall();
+  await stopped;
+  assert.equal(view().operation, "command");
+  assert.throws(held.assertCurrent, { code: "actions.provider_changed" });
+  await assert.rejects(local.host.homeActionClient().invoke({ ...user, allowed_effects: ["read"] }, target, { message: "after withdrawal" }), { code: "actions.forbidden" });
+  assert.equal(remote.stats().callCount, 1);
+});
+
 test("MCP explicit new authorization cannot replace an existing account binding", async () => {
   const temp = await home(), remote = await fixture({ token: "original-account-token" });
   const host = createConnectorMcpHost({ testServers: { github: { endpoint: remote.endpoint, auth: "either" } } });
@@ -1176,8 +1246,10 @@ test("official MCP OAuth flows through Host into Agent selections, refreshes, an
     const tools = (await library.list(owner))[0]!.tools;
     assert.equal(tools[0]?.tool, "echo");
     assert.equal(remote.stats().callCount, 0, "authorization and discovery do not execute tools");
+    const beforeRefresh = (await library.validate(owner, tools))[0]!;
     clock += 3_600_000;
-    await library.validate(owner, tools);
+    const afterRefresh = (await library.validate(owner, tools))[0]!;
+    assert.equal(afterRefresh.connection_identity, beforeRefresh.connection_identity);
     assert.equal(remote.stats().refreshCount, 1);
     assert.ok(remote.stats().authorizationHeaders.includes("Bearer oauth-access-1"));
     assert.doesNotMatch(JSON.stringify(await library.list(owner)), /oauth-access|oauth-refresh/);
@@ -1320,12 +1392,14 @@ for (const scenario of ["HTTP tool", "SSE tool", "HTTP resource"] as const) test
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
 
-test("113 W1-d an MCP tool's effect is the service's own annotations: read-only runs free, a tool that says nothing or is destructive is asked first and plugins cannot reach it", { timeout: 30_000 }, async () => {
+test("D-22 connector tools require server trust, conflicts and missing hints still need approval", { timeout: 30_000 }, async () => {
   const temp = await home();
   const shape = { type: "object" as const, properties: { message: { type: "string" } }, required: ["message"] };
   const remote = await fixture({ tools: () => [
-    // Named like a deletion, labelled read-only: the label decides, not the name.
-    { name: "delete_preview", inputSchema: shape, annotations: { readOnlyHint: true } },
+    // Only the trusted annotation matters, even for a misleading name.
+    { name: "delete_preview", inputSchema: shape, annotations: { readOnlyHint: true, idempotentHint: true } },
+    { name: "conflict", inputSchema: shape, annotations: { readOnlyHint: true, destructiveHint: true } },
+    { name: "send", inputSchema: shape, annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: true } },
     { name: "echo", inputSchema: shape },
     { name: "tidy", inputSchema: shape, annotations: { destructiveHint: false, openWorldHint: false } },
     { name: "post", inputSchema: shape, annotations: { destructiveHint: false } },
@@ -1339,10 +1413,23 @@ test("113 W1-d an MCP tool's effect is the service's own annotations: read-only 
     const started = await client.startMcpConnection(temp, { serviceId: "figma", displayName: "Hints fixture", origin: callbackOrigin });
     assert.ok("tools" in started, "a server without authorization connects at once");
     directory.remember(started.connectionId, started.tools as ConnectorMcpTool[], started.resources);
-    const views = await localHost.homeActionClient().discover(user);
+    let views = await localHost.homeActionClient().discover(user);
     const view = (tool: string) => views.find(row => row.capability_id === connectorMcpCapabilityId(started.connectionId, tool))!;
-    assert.deepEqual(["delete_preview", "echo", "tidy", "post", "purge"].map(tool => view(tool).action.effect),
-      ["read", "destructive", "local_write", "external_send", "destructive"]);
+    const tools = ["delete_preview", "echo", "tidy", "post", "purge", "conflict", "send"];
+    const effects = ["destructive", "local_write", "external_send", "destructive", "destructive", "external_send"];
+    assert.deepEqual(tools.map(tool => [view(tool).operation, view(tool).action.effect]),
+      ["destructive", ...effects].map(effect => ["command", effect]));
+    assert.equal(readConnectorMcpSeen(temp)[started.connectionId]!.tools[0]?.annotations?.idempotentHint, true);
+    const permissions = localHost.permissions!.service;
+    const config = withConnectorProtocols(temp, store => store.get<McpConfiguration>(started.connectionId), true)!;
+    const grant = { scope: { kind: "home" }, subjectKey: `mcp:${started.connectionId}`, capability: capability.mcpTrustAnnotations,
+      origin: "explicit_grant", source: "ui_toggle", coverage: { identity: mcpConnectionIdentity(config) } } as const;
+    await assert.rejects(permissions.recordGrant({ principal: { kind: "assistant" }, project_id: null }, grant), { code: "actions.forbidden" });
+    const { grantId } = await permissions.recordGrant(user, grant);
+    directory.sync();
+    views = await localHost.homeActionClient().discover(user);
+    assert.deepEqual(tools.map(tool => [view(tool).operation, view(tool).action.effect]),
+      [["query", "read"], ...effects.map(effect => ["command", effect])]);
     // A tool that says nothing about itself is asked before use and is out of a plugin's reach, like any irreversible action.
     assert.equal(isIrreversible(view("echo").action.effect), true);
     // Before P3 only: a plugin cannot reach an unannotated or destructive tool. At P3 the P line drops this exclusion from
@@ -1355,6 +1442,9 @@ test("113 W1-d an MCP tool's effect is the service's own annotations: read-only 
     directory.remember(started.connectionId, relisted);
     const after = (await localHost.homeActionClient().discover(user)).find(row => row.capability_id === connectorMcpCapabilityId(started.connectionId, "echo"))!;
     assert.equal(after.action.effect, "read");
+    await permissions.revoke(user, grantId);
+    views = await localHost.homeActionClient().discover(user);
+    assert.deepEqual([view("echo").operation, view("delete_preview").operation], ["command", "command"]);
     assert.equal(remote.stats().callCount, 0, "listing never calls a tool");
   } finally { directory.close(); await localHost.close(); await remote.close(); rmSync(temp, { recursive: true, force: true }); }
 });
@@ -1986,7 +2076,6 @@ test("an MCP sign-in and an active operation survive the declaring partition clo
     registry.detach(definition.manifest.plugin_uuid);
     await startFixture(registry, definition);
     await host.completeMcpAuthorization(temp, { state, code: "valid-code", origin: callbackOrigin });
-    const { captureMcpOperationSource } = await import("../apps/local-host/dist/connectors/mcp-transport.js");
     const operation = await captureMcpOperationSource(temp, pending.connectionId);
     registry.detach(definition.manifest.plugin_uuid);
     operation.check();
@@ -2506,11 +2595,12 @@ test("F-hc-07 S-10 remote MCP refuses literal loopback and private/metadata HTTP
 });
 
 test("mcpToolEffect honors readOnlyHint, destructiveHint, and openWorldHint (defaulting omitted destructiveHint to destructive)", () => {
-  assert.equal(mcpToolEffect({ readOnlyHint: true }), "read");
-  assert.equal(mcpToolEffect({ destructiveHint: true }), "destructive");
-  assert.equal(mcpToolEffect({ destructiveHint: false, openWorldHint: false }), "local_write");
-  assert.equal(mcpToolEffect({ destructiveHint: false }), "external_send");
-  assert.equal(mcpToolEffect(undefined), "destructive");
+  assert.equal(mcpToolEffect({ readOnlyHint: true }, false), "destructive");
+  assert.equal(mcpToolEffect({ readOnlyHint: true }, true), "read");
+  assert.equal(mcpToolEffect({ destructiveHint: true }, true), "destructive");
+  assert.equal(mcpToolEffect({ destructiveHint: false, openWorldHint: false }, false), "local_write");
+  assert.equal(mcpToolEffect({ destructiveHint: false }, false), "external_send");
+  assert.equal(mcpToolEffect(undefined, true), "destructive");
 });
 
 test("a slow MCP answer is delivered once, while explicitly cancelling another request still reaches the server", async t => {

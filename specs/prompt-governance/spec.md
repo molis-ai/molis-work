@@ -110,8 +110,8 @@ G-9、G-10、G-11 合起来有一个好处：开发 Skill 只剩一份英文。�
 
 ### 3.6 去重：基础正文 + 片段
 
-- 压缩共用一份平台基础正文，助理和 Coding 只各写自己的保留清单或字段段（注：按 2026-12-04 [决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81)，`127-2` 先将两份压缩提示词合为单一英文平台基础正文＋角色侧重并与当时现役压缩适配器保持兼容，待 [`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 替换 `prologue-compaction.ts` 时同 PR 原子切换为自然语言融合工作快照协议并删净 JSON 行号坐标协议）。按[决定 84 R-03](../post-anticorruption-roadmap/reference/decisions.md#decision-84)，收尾核对 `ending-review` 留给 `62-4A` 退役。
-- 压缩按原文选段，助理、Coding 和插件创作台都标 `reply_language: "none"`。现役压缩适配器保留 `instructions`、`retained`、`older` 与选段坐标，整份历史以带来源的用户侧资料交给模型。一次纠错复用同一份资料，另包错误坐标和上次输出。两次共用一个使用记录，原模型协议的替换仍归 62-1A。
+- `127-2` 统一了英文平台正文和角色侧重。[`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 按[决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) 和[决定 83](../post-anticorruption-roadmap/reference/decisions.md#decision-83) 切换为自然语言融合工作快照。按[决定 84 R-03](../post-anticorruption-roadmap/reference/decisions.md#decision-84)，收尾核对 `ending-review` 留给 `62-4A` 退役。
+- 平台基础正文与助理、Coding、插件创作台各 Manifest 选定的侧重均为 `reply_language: "none"`。模型将旧快照和新增证据融合，按用户最新纠正改写已失效的计划。Prologue 保护原始要求与插话，优先复用本轮前缀，必要时使用临时会话。新快照以不可信资料原子替换旧快照。
 - Shelf 每次只装配一次 `shelf.preamble`。合成另用共用正文 `shelf.combine`，两个可编辑入口 `shelf.combine.page`、`shelf.combine.full` 分别给出篇幅要求。`shelf.translate.en/zh/ja/ko` 代表四个目标语种，保留各自改写。方法转 Skill 交给 127-3，旧 `shelf.shortcut` 交给 119-3。
 - 「项目资料用法」不再写在角色提示词里，做成一份平台 Skill（见 3.14），助理和 Coding 的 Character 都装配它。（原 `board-wait` 拆 Skill 条目已按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：113 已将全部任务板与等待规则收拢为 `agent-host` 唯一英文提示词，在本批登记为 `internal`；[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79) 新增的父子默认 `board-wait(all, settled)` 攒批与三类早醒规则同样并入该唯一 `internal` 提示词，不重复散落各角色。）
 - ~~Schedule：reader 和 brief 共用的 IMPORTANT 段抽成公共段~~（已按[决定 76](../post-anticorruption-roadmap/reference/decisions.md#decision-76)／[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)取消：`Schedule` 收口为纯后台定时触发器，`125-4` 将整删 `schedule_conversation_turns`、`^IMPORTANT:` 与人用日程对话角色，本批不再为即将退役的 `schedule/src/reply.ts` 与 3 份角色提示词抽公共段或重迁）。
@@ -342,7 +342,7 @@ flowchart TB
 | P3 插件声明统一 | Manifest `prompts` 块与 `prompts/<id>.md`；删生成插件的 AST 读取；Shelf 改 `system:shelf` | P1 |
 | P4 英文化 | 按现役登记和实际请求核对单份英文提示词、方法与系统技能。历史 84 对和 42 个技能用于对账。仅 `follow` 注入一次，`none` 不注入，职责用登记英文。目录按本轮工具结果预算分页，保持原顺序、完整说明与可用性。单项超限按需读，撤权后不可续读 | P2、P3 |
 | P5 补登记 | 由主人维护正文，宿主按登记键装配与记账。3.7 现役调用按实际发送路径核验。按结构化事件分支，角色传登记职责。待退役项遵循决定 84 R-03 | P1 |
-| P6 去重与不把关 | 依 3.5、3.6 复用正文并保留改写。压缩保留当前协议，收尾核对留给 `62-4A` 退役 | P4 |
+| P6 去重与不把关 | 依 3.5、3.6 复用正文并保留改写。压缩沿用共享快照协议，收尾核对留给 `62-4A` 退役 | P4 |
 | P7 角色与技能框架 | 开发 Skill 重组成技能包（英文）；复核已于 `113-5` 删除的 `skill.ts` 硬挂载零残留；Character 接口就绪 | P4；与 114-1 衔接 |
 | P7b 场景能力收口 | 按附录 B（对齐决定 76／77／78）把场景知识搬出角色提示词、做成 Skill，并给个人助理、Coding、Todo 的 Character 装配（Schedule 已收口为纯后台定时触发器，不再配人用日程角色）；④ 类指令改为引用 Skill 正文 | P4、P7 |
 | P8 界面文案侧 | [§3.8](#38-界面文案侧不进包统一规则与工具)（决定 97）：127-4a 规范、开发包、模板与评审，平台句子与报错出口；4b 桌面；4c 词典检查与公共检查器 | 113-8 后 4a、4b 可与 P2～P7 并行；4c 在界面稳定后启用；报错存量与猜语言正则归 104-2，交给别处继续归 117-2，创作台归 114 |
@@ -501,7 +501,7 @@ flowchart TB
 | `assistant-base` | `apps/local-host/prompts` | ② 角色（含 ③ 内容） | 保留身份、依据与信任、执行与纠正、撤销、表达；「项目资料用法」「服务接入」两段搬成平台 Skill（原 `board-wait` 及决定 79 父子默认 `board-wait(all)` 攒批统一收归 `agent-host` 唯一 `internal` 任务板提示词，不另拆 Skill、不写进角色提示词，[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78)／[决定 79](../post-anticorruption-roadmap/reference/decisions.md#decision-79)） |
 | `assistant-delegated`、`assistant-thread`（`assistant-main` 已于 2026-12-01 删，并进 `assistant-work`） | 同上 | ② 角色 | 保留 |
 | `assistant-work` | 同上 | ② 角色 | 保留分工规则；「长期内容放哪里」的方法如果变长再拆成 Skill |
-| `assistant-compaction`、`coding-compaction` | `apps/local-host/prompts`、`plugins/native/coding/prompts` | ① 系统运转 | 合成一份平台基础正文，角色只补保留清单（`127-2` 先合并英文化保持现役兼容，[`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 随替换 `prologue-compaction.ts` 同刀切为[决定 81](../post-anticorruption-roadmap/reference/decisions.md#decision-81) T1/T2 分类黑板＋局部时序自然语言融合工作快照协议） |
+| `compaction`、`assistant-compaction`、`coding-compaction`、`plugin-studio-compaction` | `horizontal/agent-host/prompts`、`apps/local-host/prompts`、`plugins/native/coding/prompts`、`horizontal/plugin-studio/prompts` | ① 系统运转 | `127-2` 统一英文正文，[`62-1A`](../post-anticorruption-roadmap/reference/batches/62.md#batch-62-item-1) 以平台快照要求（T1）配合 Manifest 声明的角色侧重（T2） |
 | `assistant-ending-review`、`coding-ending-review` | 同上 | ① 系统运转（`62-4A` 后退役） | 保留现状，不合并、不精修。按[决定 78](../post-anticorruption-roadmap/reference/decisions.md#decision-78) ⑤，`62-4A` Goal `verifier` 落地后隐藏二次大模型裁判退役（仅留确定性伪造 ID 清洗） |
 | `reply-language` | `apps/local-host/prompts/reply-language` | ① 系统运转 | 改成一份英文模板 |
 | `contextual.next`、`contextual.surface` | `apps/local-host/prompts` | ④ 单次调用 | 保留为指令 |

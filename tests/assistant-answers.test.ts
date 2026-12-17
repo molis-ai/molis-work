@@ -385,7 +385,7 @@ test("CORE-02 AssistantService.control deferred stop settles remaining child del
       const runRef = { session_id: ref.session_id, run_id: runId };
       const running = runId === "r-parent" && !parentStopped;
       return {
-        ref, title: "t", workspace: "none", owner: { project_id: "home", plugin_id: "assistant" },
+        ref, title: "t", owner: { project_id: "home", plugin_id: "assistant" },
         runs: [runRef],
         latest_run: {
           ref: runRef,
@@ -457,7 +457,7 @@ test("AssistantOutcomes.decide surfaces delivery_error instead of returning 200 
   const steers: string[] = [];
   host.register({
     descriptor: { runtime_id: "prologue", title: "Prologue", capabilities: { pause: true, stop: true, cancel: true, steer: true } },
-    openSession: async () => ({ ref: { session_id: run.session_id }, title: "t", workspace: "none", owner: { project_id: "home", plugin_id: "assistant" }, runs: [run] }),
+    openSession: async () => ({ ref: { session_id: run.session_id }, title: "t", owner: { project_id: "home", plugin_id: "assistant" }, runs: [run] }),
     start: async () => { throw new Error("unused"); },
     read: async () => ({ ref: run, phase: "awaiting-review", turns: [], activity: [], awaiting_input: [], command_outputs: [], usage: { tokens: { input: 0, output: 0, cached_input: 0, cache_creation: 0 } }, frozen: { title: "t", role_id: "assistant", directory: null }, started_at: new Date().toISOString(), ended_at: null }),
     observe: () => () => {},

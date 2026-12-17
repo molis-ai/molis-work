@@ -73,7 +73,6 @@ async function checkRoundStartable(context: RunStartContext, request: AgentStart
   if ((request.mcp_tools?.length || request.mcp_sources?.length) && descriptor.capabilities.mcp === "unsupported") throw agentErrors.capability_unavailable("MCP review is not connected to this runtime", { key: "common.error.invalid" });
   if (role.compaction && !runtime.compaction) throw agentErrors.capability_unavailable("Context compaction unavailable", { key: "common.error.invalid" });
   if ((role.actions?.tools.length || role.action_gateway) && !runtime.actionTools) throw agentErrors.capability_unavailable("Action tools are not connected to this runtime", { key: "common.error.invalid" });
-  if (role.action_gateway && request.workspace !== "business" && role.execution !== "read-only") throw agentErrors.capability_unavailable("Action gateway requires a business session or a read-only role", { key: "common.error.invalid" });
   return { textMaterials, imageMaterials, taskMaterialId, model, role, mode };
 }
 
@@ -101,7 +100,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     disposeDispatch: execution?.disposeDispatch,
     provenance,
     session_id: request.session.session_id,
-    ...(request.workspace === "none" ? { workspace: "none" } : request.workspace === "business" ? { workspace: "business" } : { root_path: request.directory.canonical_path }),
+    ...(request.directory ? { root_path: request.directory.canonical_path } : {}),
     model,
     ...(request.model_selection ? { model_selection: structuredClone(request.model_selection) } : {}),
     character: {
@@ -117,7 +116,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(role.memory ? { memory: structuredClone(role.memory) } : {}),
     ...(role.subagents ? { subagents: structuredClone(role.subagents) } : {}),
     ...(role.subagent_workspaces ? { subagent_workspaces: structuredClone(role.subagent_workspaces) } : {}),
-    ...(role.instructions_trusted === true && request.workspace !== "none" && request.workspace !== "business" ? { project_trusted: true as const } : {}),
+    ...(role.instructions_trusted === true && request.directory ? { project_trusted: true as const } : {}),
     text_materials: materials.text_materials,
     ...(materials.image_materials?.length ? { image_materials: materials.image_materials } : {}),
     skills: role.skills ?? [],
@@ -129,7 +128,7 @@ function startInput(request: AgentStartRequest, role: FrozenRole, persona: Retur
     ...(request.history === "digest" ? { history: "digest" as const } : {}),
     ...(request.queued_wait_id ? { queued_wait_id: request.queued_wait_id } : {}), ...(request.queued ? { queued: request.queued } : {}),
     ...(request.session_title ? { session_title: request.session_title } : {}),
-    ...(request.browser === false ? { browser: false as const } : {}),
+    ...(role.side_panel ? { side_panel: true as const } : {}),
   };
 }
 

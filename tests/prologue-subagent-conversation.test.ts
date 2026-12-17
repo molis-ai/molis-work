@@ -21,7 +21,7 @@ import { appStore } from "./fixtures/sdk-app-store.js";
 import { createRequire } from "node:module";
 import { AgentHost, AgentReviewQueue, PARKED_ANSWER, createPrologueNodeAdapter, waitForSubagentChange } from "@molis-ai/molis-work-service-agent-host";
 import { codingAgentManifest } from "@molis-ai/molis-work-plugin-coding";
-import { BUSINESS_CHILD_HOST_TOOLS, BUSINESS_HOST_TOOLS, BUSINESS_SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
+import { CONVERSATION_CHILD_HOST_TOOLS, CONVERSATION_HOST_TOOLS, SUBAGENT_HOST_TOOLS, type AgentManifest } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
 import type { AgentSubagentCommand, AgentSubagentControl, AgentActionClient } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { ActionView } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
@@ -73,6 +73,27 @@ async function fixture(script: (body: Wire) => Response | Promise<Response>, che
     async close() { await adapter.close(); server.closeAllConnections(); await new Promise<void>(resolve => server.close(() => resolve())); await rm(root, { recursive: true, force: true }); } };
 }
 
+test("a child without its own folder cannot exceed its parent even when all its tools are shared", async t => {
+  const f = await fixture(() => reply());
+  t.after(() => f.close());
+  const session = await f.adapter.createSession({ ...owner, title: "Child limits" });
+  const tools = ["ask-user"];
+  for (const execution of ["read-only", "text-edit"] as const) {
+    const manifest: AgentManifest = {
+      roles: [{ role_id: "parent", name: "Parent", prompts: [], execution, host_tools: [...tools, "read-file", "dispatch-subagent"] }],
+      subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: tools }] },
+    };
+    for (const folder of [false, true]) {
+      await assert.rejects(f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate.",
+        ...(folder ? { directory: { canonical_path: f.root, realpath_verified: true } } : {}) },
+      { manifest, prompts: [agentPrompt("child", "Check the facts.")], authorizedDirectories: [f.root] }),
+      { code: "agent.role_execution_exceeded", kind: "invalid", text_key: "workbench.agent-host.error.child-tools", message: /Child role exceeds/ });
+    }
+  }
+  assert.deepEqual(f.requests, []);
+  assert.deepEqual((await f.adapter.readSession(session)).runs, []);
+});
+
 for (const cancel of [false, true]) test(`a foreground child cannot spend the parent's pending page, cancel=${cancel}`, { timeout: 35_000 }, async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
@@ -113,7 +134,7 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
   try {
     directory = await realpath(f.root);
     const place = { directory: { canonical_path: directory, realpath_verified: true as const } };
-    const session = await f.adapter.createSession({ ...owner, ...place, title: "Read and dispatch" });
+    const session = await f.adapter.createSession({ ...owner, title: "Read and dispatch" });
     const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Read your rules and delegate." },
       { manifest, prompts, authorizedDirectories: [directory] });
     await f.until(async () => child || (await f.adapter.read(parent.ref)).phase === "failed" || parents > 1);
@@ -133,7 +154,7 @@ for (const cancel of [false, true]) test(`a foreground child cannot spend the pa
   } finally { release.resolve(); await f.close(); }
 });
 
-for (const business of [false, true]) test(`${business ? "business" : "workspace"} child prompts count per sending run, including failure, continuation and retry`, { timeout: 45_000 }, async t => {
+for (const gateway of [false, true]) test(`${gateway ? "gateway" : "folder"} child prompts count per sending run, including failure, continuation and retry`, { timeout: 45_000 }, async t => {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   db.exec(PROMPT_TABLES_SQL);
@@ -150,10 +171,10 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
   const client: AgentActionClient = { discover: async () => [], invoke: async () => assert.fail("unexpected action") };
   const manifest: AgentManifest = {
     roles: [{ role_id: "parent", name: "Parent", prompts: ["base", "parent", "appendix"],
-      ...(business ? { workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS] } :
+      ...(gateway ? { execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS] } :
         { host_tools: ["read-file", "dispatch-subagent", "await-subagents", "steer-subagent"] }) }],
     subagents: { parent_role_ids: ["parent"], roles: ["worker", "idle"].map(role_id =>
-      ({ role_id, name: role_id, host_tools: business ? [...BUSINESS_CHILD_HOST_TOOLS] : ["read-file"] })) },
+      ({ role_id, name: role_id, host_tools: gateway ? [...CONVERSATION_CHILD_HOST_TOOLS] : ["read-file"] })) },
   };
   let parents = 0, children = 0, failingCalls = 0;
   let directory: string;
@@ -190,11 +211,11 @@ for (const business of [false, true]) test(`${business ? "business" : "workspace
     ? { identity: "fixture", beforeEffect: async () => {}, assertCurrent() {} } : undefined }, register);
   try {
     directory = await realpath(f.root);
-    const place = business ? { workspace: "business" as const, role_id: "parent" } : { directory: { canonical_path: directory, realpath_verified: true as const } };
-    const session = await f.adapter.createSession({ ...owner, ...place, title: "Count prompts" });
-    const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice.", ...(business ? { action_gateway: true } : {}) },
+    const place = gateway ? { action_gateway: true as const } : { directory: { canonical_path: directory, realpath_verified: true as const } };
+    const session = await f.adapter.createSession({ ...owner, role_id: "parent", title: "Count prompts" });
+    const parent = await f.host.start("prologue", { ...owner, ...place, session, role_id: "parent", task: "Delegate twice." },
       { manifest, prompts: [...prompts, appendix], project_prompts: [resolvedPrompt(PROJECT_GUIDANCE.prompt_id, "Project rule.", { owner_id: PROJECT_GUIDANCE.owner_id })], reply_language: { locale: "en", name: "English" },
-        authorizedDirectories: business ? [] : [directory], actions: async () => client });
+        authorizedDirectories: gateway ? [] : [directory], actions: async () => client });
     const list = () => f.adapter.subagents!.list(parent.ref);
     await f.until(async () => (await f.adapter.read(parent.ref)).phase === "completed");
     await f.until(async () => (await list()).every(child => ["completed", "failed"].includes(child.state)));
@@ -327,7 +348,7 @@ test("subtask original requests deliver once, continue the same child and surviv
     const manifest = structuredClone(codingAgentManifest);
     manifest.subagents!.roles = manifest.subagents!.roles.filter(one => one.role_id === "coding-reader");
     const directory = { canonical_path: f.root, realpath_verified: true };
-    const session = await f.adapter.createSession({ ...owner, title: "SAI parent", directory });
+    const session = await f.adapter.createSession({ ...owner, title: "SAI parent" });
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch one child." }, { manifest, prompts: codingPrompts, authorizedDirectories: [f.root] });
     await f.until(() => childCalls === 1);
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
@@ -523,7 +544,7 @@ test("subtask original requests deliver once, continue the same child and surviv
 });
 
 // SAI-01/03/06/08: a root-free business child uses the real action pack and original Host approval bridge.
-test("business subagent's first run binds its own action session and keeps writes under review; S-skill-catalog: each child round is held to a Skill budget", { timeout: 60_000 }, async () => {
+test("a gateway subagent's first run binds its own action session and keeps writes under review; S-skill-catalog: each child round is held to a Skill budget", { timeout: 60_000 }, async () => {
   let childCalls = 0, parentCalls = 0, writes = 0;
   const actionSessions: string[] = [];
   const budgets: Array<[string, number]> = [];
@@ -549,10 +570,10 @@ test("business subagent's first run binds its own action session and keeps write
     return reply(undefined, "The child is handling the note.");
   });
   try {
-    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", workspace: "business", execution: "operate", host_tools: [...BUSINESS_HOST_TOOLS, ...BUSINESS_SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...BUSINESS_CHILD_HOST_TOOLS] }] } };
+    const manifest: AgentManifest = { roles: [{ role_id: "parent", name: "Parent", execution: "operate", host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS], prompts: [] }], subagents: { parent_role_ids: ["parent"], roles: [{ role_id: "child", name: "Child", execution: "operate", host_tools: [...CONVERSATION_CHILD_HOST_TOOLS] }] } };
     const prompts = [agentPrompt("child", "Use the available business actions to finish the assigned task.")];
-    const session = await f.adapter.createSession({ ...owner, title: "Business", workspace: "business", role_id: "parent" });
-    const parent = await f.host.start("prologue", { ...owner, session, workspace: "business", role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
+    const session = await f.adapter.createSession({ ...owner, title: "Business", role_id: "parent" });
+    const parent = await f.host.start("prologue", { ...owner, session, role_id: "parent", task: "Delegate one business operation.", action_gateway: true },
       { manifest, prompts, authorizedDirectories: [], actions: async (_runtime, _validate, target) => { assert.ok(target); return client(target.session_id); } });
     await f.until(async () => (await f.adapter.subagents!.list(parent.ref))[0]?.state === "completed");
     const [child] = await f.adapter.subagents!.list(parent.ref); assert.ok(child?.child_run);
@@ -629,7 +650,7 @@ for (const scenario of ["live", "shared", "worktree"] as const) test(`child orig
     }
     const directory = { canonical_path: output, realpath_verified: true };
     const tree = { worktree_id: "original-tree", directory: { canonical_path: worktree, realpath_verified: true } };
-    const session = await f.adapter.createSession({ ...owner, title: "Original question parent", directory });
+    const session = await f.adapter.createSession({ ...owner, title: "Original question parent" });
     const parent = await f.host.start("prologue", { ...owner, session, directory, role_id: "coordinator", task: "Dispatch the question child.", ...(separate ? { subagent_workspaces: [tree] } : {}) },
       { manifest, prompts: codingPrompts, authorizedDirectories: [output], ...(separate ? { worktrees: async () => [{ worktree_id: tree.worktree_id, canonical_path: worktree }] } : {}) });
     const port = () => f.adapter.subagents!;
@@ -754,7 +775,7 @@ test("stopping or failing to read one SDK child leaves its sibling able to recei
   try{
     const manifest=structuredClone(codingAgentManifest);manifest.subagents!.roles=manifest.subagents!.roles.filter(one=>one.role_id==="coding-reader");
     const directory={canonical_path:f.root,realpath_verified:true};
-    const session=await f.adapter.createSession({...owner,title:"Independent siblings",directory});
+    const session=await f.adapter.createSession({...owner,title:"Independent siblings"});
     const parent=await f.host.start("prologue",{...owner,session,directory,role_id:"coordinator",task:"Dispatch A and B."},{manifest,prompts:codingPrompts,authorizedDirectories:[f.root]});
     await f.until(()=>aCalls===1&&bCalls===1);
     const children=await f.adapter.subagents!.list(parent.ref);assert.equal(children.length,2);

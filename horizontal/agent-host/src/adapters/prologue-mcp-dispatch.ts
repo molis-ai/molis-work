@@ -15,7 +15,8 @@ export type McpTransport = {
 export interface HeldMcpTool extends ReviewDecisionControl {
   readonly transport: McpTransport;
   readonly tool: string;
-  readonly digest: string;
+  readonly facts?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentMcpToolFacts;
+  readonly trusted_read: boolean;
   readonly args: Readonly<Record<string, unknown>>;
   onDispatch?(): void;
 }

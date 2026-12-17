@@ -109,8 +109,8 @@ test("PA-03: two conversations report at once on their own boards and both land;
     }
   };
   try {
-    const one = await adapter.createSession({ ...owner, directory, title: "一号" }), two = await adapter.createSession({ ...owner, directory, title: "二号" });
-    const out = await adapter.createSession({ ...owner, project_id: "other", directory, title: "隔壁" });
+    const one = await adapter.createSession({ ...owner, title: "一号" }), two = await adapter.createSession({ ...owner, title: "二号" });
+    const out = await adapter.createSession({ ...owner, project_id: "other", title: "隔壁" });
     ids = { ONE: one.session_id, TWO: two.session_id, OUT: out.session_id };
     const start = (session: typeof one, task: string, file?: string) => {
       const execution_plan = file ? plan(task, file) : undefined;

@@ -157,8 +157,8 @@ test("SKL-11: what a round read from the catalog comes from its own tool calls, 
   const state = emptyPrologueStreamState(), at = "2026-11-14T00:00:00.000Z";
   const a = skillOf("a").ref, b = skillOf("b").ref;
   const answer = (...rows: object[]) => JSON.stringify({ results: rows });
-  // A round's own action tool, as the Host names it: its pack's scope, then the digest of the exact action.
-  const direct = "molis-action-0123456789abcdef01234567-" + createHash("sha256").update(JSON.stringify([READ.capability_id, READ.provider_id])).digest("hex").slice(0, 24);
+  // A round's own action tool, as the Host names it: the capability, then the digest of exactly whose capability it is.
+  const direct = "act__" + READ.capability_id.replace(/[^A-Za-z0-9_-]+/g, "_") + "__" + createHash("sha256").update(JSON.stringify([READ.provider_id, READ.capability_id])).digest("hex").slice(0, 12);
   const events: PrologueEvent[] = [
     { type: "tool-call", call: { id: "c1", name: direct, input: { refs: [a, b] } } },
     { type: "tool-result", callId: "c1", name: direct, outcome: "returned", text: answer({ ref: a, ok: true, name: "Skill a", body: "…" }, { ref: b, ok: false, reason: "over_limit" }) },

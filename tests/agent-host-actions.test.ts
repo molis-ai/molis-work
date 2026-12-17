@@ -389,7 +389,7 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   const ownerB = { project_id: PROJECT, plugin_id: pluginB.id, install_id: pluginB.context(PROJECT).install_id, actor_id: "web-user" };
   const authority = {
     manifest: {
-      roles: [{ role_id: "worker", name: "Worker", execution: "workspace-write" as const, prompts: ["worker"], host_tools: ["start-command"] }],
+      roles: [{ role_id: "worker", name: "Worker", execution: "operate" as const, prompts: ["worker"], host_tools: ["start-command"] }],
     },
     prompts: [agentPrompt("worker", "Work on the requested file.", { layer: "role" as const })],
     authorizedDirectories: [workspaceDir],
@@ -398,10 +398,10 @@ test("RAC-197 F-horiz-runtime-01: dual-plugin same-project isolation on real Pro
   for (const { plugin_id } of [ownerA, ownerB]) {
     prompts.register({ owner_id: plugin_id, source: { kind: "plugin", plugin_id, title: "Worker", state: "enabled" }, prompts: authority.prompts });
   }
-  const sA1 = await adapter.createSession({ ...ownerA, directory, title: "A1" });
-  const sA2 = await adapter.createSession({ ...ownerA, directory, title: "A2" });
-  const sB1 = await adapter.createSession({ ...ownerB, directory, title: "B1" });
-  const sB2 = await adapter.createSession({ ...ownerB, directory, title: "B2" });
+  const sA1 = await adapter.createSession({ ...ownerA, title: "A1" });
+  const sA2 = await adapter.createSession({ ...ownerA, title: "A2" });
+  const sB1 = await adapter.createSession({ ...ownerB, title: "B1" });
+  const sB2 = await adapter.createSession({ ...ownerB, title: "B2" });
 
   const rA1 = await composition.agentHost.start("prologue", { ...ownerA, session: sA1, directory, role_id: "worker", session_title: "A1", task: "A1_TASK 改 src/shared.ts" } as never, authority);
   const rA2 = await composition.agentHost.start("prologue", { ...ownerA, session: sA2, directory, role_id: "worker", session_title: "A2", task: "A2_TASK 测 src/shared.ts" } as never, authority);
@@ -783,7 +783,7 @@ const DIRECTORY = [agent.listRuntimes, agent.availableRoles, agent.listActions];
 const MCP = [agent.listMcp, agent.saveMcp, agent.controlMcp];
 const LIBRARY = "fixture-library";
 const READER = { roles: [{ role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] }], mcp: true };
-const server = (id: string) => ({ id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
+const server = (id: string) => ({ id, connection_identity: id, version: 1, label: id, enabled: true, transport: "http" as const, timeout_ms: 1000, credential: "none" as const, health: "connected" as const, tools: [], resources: [] });
 
 async function librarySetup(t: TestContext, home = false) {
   const directory = await mkdtemp(join(tmpdir(), "agent-host-library-"));
@@ -823,7 +823,7 @@ async function librarySetup(t: TestContext, home = false) {
       validateSources: async () => [], validate: async () => [],
       // Listing brings the project's directory up to what the servers offer: the Host asks for their tools (`tooling` holds that read).
       tools: async (owner: { plugin_id: string }) => { seen.push(["mcp.tools", owner]); await tooling.current;
-        return [{ server: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: "", input_schema: { type: "object" } }]; },
+        return [{ server: "s1", trusted_read: false, connection_identity: "s1", server_label: "s1", tool: `lookup-${owner.plugin_id.split(".").at(-1)}`, version: String(toolVersion.current), configuration_version: 1, description: toolVersion.current === 1 ? "" : "Looks up a record, revised", input_schema: { type: "object" } }]; },
       live: () => false, call: unused,
     },
     collaboration: {
@@ -954,7 +954,7 @@ test("RAC-184 MCP servers are the caller's own; a list republishes the caller's 
   // A save stopped after it started, before it writes, keeps nothing; a list stopped while it reads republishes nothing.
   await stoppedMidway(gate, signal => actions.invoke(agent.saveMcp, [LIBRARY, http], { signal, beforeEffect: async () => {} }));
   assert.deepEqual(named("mcp.save"), [methodOwner(consumer)], "the stopped save did not reach the library");
-  // From here every tool has a new version, so a list that went through would register it again.
+  // From here every tool says something new (a registration follows what a tool offers, not its version label), so a list that went through would register it again.
   toolVersion.current = 2;
   const synced = named("mcp.tools").length, registrations = mcpRegistrations.length;
   await stoppedMidway(listing, signal => actions.invoke(agent.listMcp, [LIBRARY], { signal, beforeEffect: async () => {} }));

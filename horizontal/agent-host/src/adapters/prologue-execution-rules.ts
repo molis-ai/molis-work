@@ -1,5 +1,5 @@
 import { SYSTEM_TOOL_NAMES, type PolicyRule } from "@prologue/sdk";
-import { MOLIS_ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
+import { ACTION_TOOL_PREFIX } from "./prologue-action-tools.js";
 import { SUGGEST_TOOL_PREFIX } from "../gateway-prompts.js";
 import { AGENT_TOOLS, SURFACE_TOOLS } from "../tool-catalog.js";
 
@@ -11,7 +11,7 @@ export const agentExecutionRules: readonly PolicyRule[] = [
   ...SYSTEM_TOOL_NAMES.filter(name => !UNASKED.has(name) && !(SURFACE_TOOLS as readonly string[]).includes(name))
     .map(name => ({ source: "runtime" as const, effect: "ask" as const, match: { what: "tool" as const, name } })),
   { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: "mcp:" } },
-  { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: MOLIS_ACTION_TOOL_PREFIX } },
+  { source: "runtime", effect: "ask", match: { what: "tool", namePrefix: ACTION_TOOL_PREFIX } },
   // A round's suggestion to the person records a button and runs nothing; clicking it is the person's confirmation (D27).
   { source: "runtime", effect: "allow", match: { what: "tool", namePrefix: SUGGEST_TOOL_PREFIX } },
   ...(["path", "command", "network"] as const).map(what => ({ source: "runtime" as const, effect: "ask" as const, match: { what } })),

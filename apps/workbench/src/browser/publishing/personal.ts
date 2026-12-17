@@ -92,7 +92,9 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
   const home = document.querySelector<HTMLElement>("[data-home-published]");
   const drawHome = () => {
     const out = (sent ?? []).flatMap(({ subject, latest, projects }) => (subject && projects.length ? [{ kind: subject.kind, id: subject.id, title: latest.version.snapshot.title }] : []));
-    if (!home) return;
+    const says = JSON.stringify([out.map((item) => [item, goneTo(item)]), unread]);
+    if (!home || home.dataset.says === says) return;
+    home.dataset.says = says;
     home.hidden = !out.length && !unread;
     home.innerHTML = home.hidden ? "" : `<h3>${t("workbench.publishing.published")}</h3>${unread ? `<button type="button" class="home-published__name" role="alert">${t("workbench.publishing.could-not-read")}</button>` : ""}`;
     if (unread) home.querySelector("button")!.onclick = () => void read();

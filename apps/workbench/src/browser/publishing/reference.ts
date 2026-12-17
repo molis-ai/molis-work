@@ -100,7 +100,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
       const place = root.querySelector<HTMLElement>(`[data-part="${part}"]`)!,
         held = place.contains(document.activeElement) ? (document.activeElement as HTMLElement).dataset.reference : undefined;
       place.innerHTML = html;
-      if (held) place.querySelector<HTMLElement>(`[data-reference="${held}"]`)?.focus({ preventScroll: true });
+      if (held) (place.querySelector<HTMLElement>(`[data-reference="${held}"]`) ?? root.querySelector<HTMLElement>("[data-reference]"))?.focus({ preventScroll: true });
       return place;
     };
     const draw = () => {
@@ -123,7 +123,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
         );
         root.querySelector("h1")!.textContent = title;
         write("strip", gone && !looking ? "" : controls(version));
-        text = write("text", body(version), before ? "marked" : "");
+        text = write("text", body(version), before ? used() : "");
         const now = text?.querySelector<HTMLElement>("[data-reference-text]");
         if (now && before) {
           const old = document.createElement("div");

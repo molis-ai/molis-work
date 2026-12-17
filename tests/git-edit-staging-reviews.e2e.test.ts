@@ -68,6 +68,18 @@ test("129-2 Git directory locates the only change list and keeps the pinned diff
   assert.deepEqual(reads, ["/state", "/diff"], "reopening reads the same pinned version without pinning the later edit");
   assert.equal(git("diff", "--cached", "--name-only"), "");
 
+  // Reopen acts on the pinned selection. It is not a row that can open an independent tab.
+  await frame.click("[data-git-close]");
+  const tabs = "document.querySelectorAll('[data-titlebar-tabs] [data-tab-id]').length";
+  const count = await browser.evaluate<number>(tabs);
+  assert.ok(count > 0);
+  const mouse = { ...await frame.point("[data-git-reopen]"), button: "left", clickCount: 1, modifiers: process.platform === "darwin" ? 4 : 2 };
+  try { await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...mouse }, browser.sessionId); }
+  finally { await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...mouse }, browser.sessionId); }
+  await frame.waitFor(`document.querySelector('[data-git-results]').checkVisibility() && document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`);
+  assert.equal(await browser.evaluate(tabs), count);
+  assert.deepEqual(reads, ["/state", "/diff"]);
+
   // A fresh compact page starts with the drawer closed and loads it on demand.
   reads.length = 0;
   await browser.reloadPage();

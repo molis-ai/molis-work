@@ -50,7 +50,6 @@ export async function open(page: GitPage, path: string[], side: string, button: 
     if (!currentResult(page, selection)) return;
     if (value.result.outcome !== "diff") { molisWorkRequest.show(diffNotice, value.result, uiText.text("git.error.diff.read-failed")); return; }
     page.selected = value.selected;
-    page.reopen.dataset.gitVersion = value.selected.reference.version_uuid;
     page.reopen.hidden = false;
     await fixed(page, value.selected, selection);
   } catch (error) {

@@ -101,7 +101,6 @@ export async function refresh(page: GitPage): Promise<void> {
   reading(page, true);
   notice.textContent = uiText.text("git.list.reading");
   reopen.hidden = true;
-  delete reopen.dataset.gitVersion;
   history.disabled = true;
   try {
     const value = await readChanges(page, Math.max(PAGE_SIZE, page.changeRows.length), null);
@@ -115,7 +114,6 @@ export async function refresh(page: GitPage): Promise<void> {
     page.workspace = value.workspace.workspace_id;
     page.selected = value.selected ?? null;
     reopen.hidden = !page.selected;
-    if (page.selected) reopen.dataset.gitVersion = page.selected.reference.version_uuid;
     await showReviews(page);
     if (!active(page, epoch)) return;
     await loadSource(page);

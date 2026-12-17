@@ -187,6 +187,32 @@ test("a split stands in the top strip: each pane's tabs over its own sheet, clea
   await b.waitFor("document.querySelectorAll('[data-tab-pane][data-at-top]').length === 1");
 });
 
+test("the project home opened beside the work comes back after a reload, with every tab and the split", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click("[data-directory-toggle]");
+  await b.settle();
+  // A lone pane's tabs stand in the title bar; side by side, each pane has its own strip.
+  const read = () => b.evaluate<{ tabs: string[]; shown: string[] }[]>(`[...document.querySelectorAll('[data-tab-pane]')].map(pane => ({
+    tabs: [...document.querySelectorAll('[data-titlebar-tabs][data-chrome-pane="' + pane.dataset.tabPane + '"] [data-tab-id], [data-tab-pane="' + pane.dataset.tabPane + '"] [data-tab-strip] [data-tab-id]')].map(tab => tab.dataset.tabId),
+    shown: [...pane.querySelectorAll('[data-tab-pane-body] > [data-work-surface]')].filter(node => node.getClientRects().length).map(node => node.dataset.workSurface),
+  }))`);
+  const [before] = await read();
+  assert.ok(before!.tabs.length >= 2, `two plugins are open: ${before!.tabs}`);
+  const home = await b.box('[data-directory-list] [data-directory-place="home"]');
+  for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, x: home.left + home.width / 2, y: home.top + home.height / 2, button: "left", clickCount: 1, modifiers: 1 }, b.sessionId);
+  await b.waitFor("document.querySelectorAll('[data-tab-pane]').length === 2");
+  await b.settle();
+  const beside = [before!, { tabs: [], shown: ["home"] }];
+  assert.deepEqual(await read(), beside, "the work keeps its tabs, and the home stands beside it with none");
+  await b.reloadPage();
+  await b.waitFor("document.querySelector('[data-tab-pane]')");
+  await b.settle();
+  assert.deepEqual(await read(), beside);
+});
+
 test("the input is one row while the words fit, and the last line of a page is readable above the bar", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

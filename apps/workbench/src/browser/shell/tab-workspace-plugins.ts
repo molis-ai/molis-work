@@ -420,7 +420,7 @@ export function createOpenings(
   const openBeside = (plugin: string, itemId?: string, title?: string) => {
     if (workspace.openInSide(plugin, itemId, title)) return;
     if (workspace.panes.narrow()) {
-      if (itemId) openItem(plugin, itemId, title!);
+      if (itemId && plugin !== "home") openItem(plugin, itemId, title!);
       else openPlugin(plugin);
       return;
     }

@@ -15,7 +15,7 @@ export const WORKSPACE_FRAME_STYLES = `
   }
   .mw-text-dir .mw-text-dir__row { gap: 6px; min-height: 26px; &[data-live] { color: var(--ink-soft); } &:is(:hover, :focus-visible, [aria-current]) { color: var(--ink); } }
   .mw-text-dir .mw-text-dir__group { gap: 7px; min-height: 28px; font-weight: var(--weight-title, 600); svg { flex: none; width: 14px; height: 14px; color: var(--group); } }
-  .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 11.5px; font-weight: 400; &[data-news] { color: var(--accent); } }
+  .mw-text-dir .mw-text-dir__row > small { flex: none; color: var(--muted); font-size: 12px; font-weight: 400; &[data-news] { color: var(--accent); } }
   .mw-text-dir__line { display: flex; align-items: center; gap: 4px; width: 100%; min-width: 0; > .mw-text-dir__row { flex: 1 1 auto; min-width: 0; } }
   .mw-text-dir .mw-text-dir__key {
     flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; opacity: 0; transition: opacity var(--dur-hover) var(--ease-quint), color var(--dur-hover) var(--ease-quint), background-color var(--dur-hover) var(--ease-quint);

@@ -139,7 +139,7 @@ ${BAR} :is(.mw-bar-circles,.mw-bar-tools,.work-line-slot,.bar-panel){pointer-eve
 ${BAR} .work-line-row{display:grid;grid-template-columns:minmax(0,1fr) min(680px,calc(100% - 432px)) minmax(0,1fr);align-items:end;gap:0;min-height:0;padding:12px 0 20px}
 ${BAR} .mw-bar-circles{grid-column:1;grid-row:1;justify-self:end;margin:0 13px 9px 10px}
 /* What waits to be published stands before the others, so none of them moves when it comes or goes. */
-${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle .22s var(--ease-quint)}
+${BAR} [data-bar-menu="publish"]{order:-1;animation:publish-circle var(--dur-move) var(--ease-quint)}
 @keyframes publish-circle{from{opacity:0;transform:scale(.6)}}
 @media (prefers-reduced-motion:reduce){${BAR} [data-bar-menu="publish"]{animation:none}}
 /* A newer version of something published here waits to be looked at, behind the closed directory. */

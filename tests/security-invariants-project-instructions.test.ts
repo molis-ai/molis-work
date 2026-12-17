@@ -57,7 +57,7 @@ test("BCD-05 BCD-07 S-project-instructions-trust S-directory-read-only a trusted
   const round = async (trusted: boolean, place = output) => {
     const host = new AgentHost({ prompts: declaredPrompts, reviews: queue }); host.register(adapter);
     const directory = { canonical_path: place, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Rules" });
+    const session = await adapter.createSession({ ...owner, title: "Rules" });
     const handle = await host.start("prologue", { ...owner, session, directory, role_id: "reader", task: "Read the project." },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [output, other], directories: folders(trusted) });
     for (const deadline = Date.now() + 20_000; ;) {

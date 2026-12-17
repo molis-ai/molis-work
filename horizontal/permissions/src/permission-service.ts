@@ -93,7 +93,11 @@ function revokedConsentCoverage(raw: string | null, at: string): Record<string, 
     revoked_at: typeof record.revoked_at === "string" ? record.revoked_at : at,
   };
 }
-const view = (row: Row): GrantView => ({ grantId: row.grant_id, origin: row.origin });
+const view = (row: Row): GrantView => ({
+  grantId: row.grant_id, origin: row.origin,
+  ...(row.capability === capabilities.mcpTrustAnnotations && row.coverage_json
+    ? { mcpIdentity: JSON.parse(row.coverage_json).identity } : {}),
+});
 const forbidden = (floor: string, message: string, text_key: string) => new ActionError("actions.forbidden", message, { text_key, details: { floor } });
 /** Only the person's own act on this very item lifts an explicit deny; an install's consent, a new task or a copied grant never does. */
 const PERSON_SOURCES: ReadonlySet<string> = new Set(["ui_toggle", "approval_card", "os_picker"]);
@@ -273,10 +277,10 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
     // `onRevoked` still fires only after COMMIT.
     if (opposite && (effect === "deny" || liftsDeny)) remove(db, opposite);
     let row = index.get(keyOf(scopeKey, input.subjectKey, input.capability))?.[effect];
-    if (row && effect === "allow" && row.capability.startsWith("delegation:") && input.coverage !== undefined) {
+    if (row && effect === "allow" && (row.capability.startsWith("delegation:") || row.capability === capabilities.mcpTrustAnnotations) && input.coverage !== undefined) {
       const nextCoverage = JSON.stringify(input.coverage);
       if (row.coverage_json !== nextCoverage) {
-        // Supersede an active delegation allow atomically inside this transaction so `onRevoked` fires after COMMIT (`C-09`, `C-12`).
+        // Supersede an active allow atomically inside this transaction so `onRevoked` fires after COMMIT (`C-09`, `C-12`).
         remove(db, row);
         row = undefined;
       }
@@ -518,7 +522,8 @@ export function createPermissionService(options: PermissionServiceOptions): Loca
   ): boolean {
     return write(db => {
       const row = byId.get(grantId);
-      if (!row || row.effect !== "allow") return false;
+      // D-22. Server identity is authorizing data, never editable by the audit-metadata path.
+      if (!row || row.effect !== "allow" || row.capability === capabilities.mcpTrustAnnotations) return false;
       const currentCoverage = row.coverage_json === null ? undefined : JSON.parse(row.coverage_json) as Readonly<Record<string, unknown>>;
       const nextCoverage = JSON.stringify(update(currentCoverage));
       if (row.coverage_json !== nextCoverage) {

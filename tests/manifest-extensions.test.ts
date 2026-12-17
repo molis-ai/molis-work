@@ -1442,7 +1442,7 @@ test("A3 + P0-07: CLI bundlePluginProject and Studio buildDraft both package dec
     name: "SVG Pack Test",
     prompts: [{ prompt_id: "role", kind: "agent", class: "editable", reply_language: "follow", title: { literal: "Role" } }],
     agent: {
-      roles: [{ role_id: "role", name: "Role", workspace: "none" }],
+      roles: [{ role_id: "role", name: "Role" }],
       skills: [{
         skill_id: "helper",
         name: "Helper",

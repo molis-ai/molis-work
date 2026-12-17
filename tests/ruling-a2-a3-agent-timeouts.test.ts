@@ -172,7 +172,7 @@ test("Ruling A2: wire requests omit hardcoded 60k ceiling across hostTextGenerat
     const stop = adapter.observe(ref, view => { if (["completed", "failed", "stopped", "cancelled"].includes(view.phase) && view.ended_at) done.resolve(); });
     try { await done.promise; } finally { stop(); }
   };
-  const session = await adapter.createSession({ ...owner, directory, title: "A2 Agent" });
+  const session = await adapter.createSession({ ...owner, title: "A2 Agent" });
   const run1 = await adapter.start({ ...owner, directory, session, task: "round with model override", role_id: "reader", role });
   await waitDone(run1.ref);
   assert.equal(openAiBodies.at(-1)!.max_tokens, 12_345, "agent round honors ModelRecord.max_output_tokens");

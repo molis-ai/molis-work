@@ -172,7 +172,7 @@ test("RAC-191 PG-051 V-05 a running definition's Agent block registers its roles
     const text = agentPrompt("probe-role", "按清单逐项核对");
     const plugin = probe({ pluginId: AGENT_ID, methods: [], bodies: [] });
     const definition: PluginDefinition = { ...plugin.definition, prompt_bodies: bodiesOf([text]),
-      manifest: { prompts: declarationsOf([text]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: ["probe-role"] }] } } };
+      manifest: { prompts: declarationsOf([text]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", prompts: ["probe-role"] }] } } };
     const first = platformIn(home);
     try {
       const started = await first.platform.start([{ definition }]);
@@ -199,7 +199,7 @@ function agentProbe(options: { version?: string; prompt?: string; author?: strin
   const { version = "1.0.0", prompt = "probe-role", author } = options;
   const plugin = probe({ pluginId: AGENT_PROBE, version, ...(author ? { author } : {}) });
   const definition: PluginDefinition = { ...plugin.definition, prompt_bodies: bodiesOf([agentPrompt(prompt, `${prompt} 的默认做法`)]),
-    manifest: { prompts: declarationsOf([agentPrompt(prompt, `${prompt} 的默认做法`)]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", workspace: "none", prompts: [prompt] }] } } };
+    manifest: { prompts: declarationsOf([agentPrompt(prompt, `${prompt} 的默认做法`)]), ...plugin.definition.manifest, agent: { roles: [{ role_id: "checker", name: "核对员", prompts: [prompt] }] } } };
   return definition;
 }
 const AGENT_PROBE = "05e18120-be75-4bdc-b6cb-f4b939f26c24";

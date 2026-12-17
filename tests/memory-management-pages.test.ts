@@ -216,7 +216,6 @@ test("M25: changes pushes down scope and work_id past >900 later changes without
     project_id: "project-a",
     plugin_id: codingPluginId,
     install_id: "coding",
-    workspace: "none",
     role_id: "coding",
     title: "Session bound to targetWork",
   });

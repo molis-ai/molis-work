@@ -49,7 +49,6 @@ function protectedRegistration(policy: "internal" | "editable" = "internal"): Ag
         name: "安全门控员",
         purpose: "安全门控测试角色",
         execution: "read-only",
-        workspace: "none",
         prompt_ids: [AGENT_PROMPT_ID],
       },
     ],

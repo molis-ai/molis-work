@@ -56,7 +56,7 @@ export async function afterWriteRound(t: TestContext, setup: { readonly checkers
   t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
   if (setup.checkers?.length) await adapter.writeCheckers.save(OWNER.project_id, "app", 0, setup.checkers.map(kept));
   const directory = { canonical_path: project, realpath_verified: true };
-  const session = await adapter.createSession({ ...OWNER, directory, title: "after-write checks" });
+  const session = await adapter.createSession({ ...OWNER, title: "after-write checks" });
   /** The text of the tool result the model got back for this call, in the request that followed it. */
   const result = (callId: string): string | undefined => {
     for (const request of requests) for (const message of request.messages as Array<{ content?: unknown }>) {

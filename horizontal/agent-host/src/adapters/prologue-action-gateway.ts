@@ -24,8 +24,8 @@ import { actionClientFailure, modelActionFailure, runActionTool, toolFeedback, u
 import { accountPostQuery, actionDescription, actionReads, mayRunDirect, ROUND_REPORT_TOOL, CAPABILITY_PARAMETERS, declaredCapabilities, SUGGEST_PARAMETERS } from "./prologue-gateway-declared.js";
 import { STEP_PROGRESS_TOOL } from "../execution-plan.js";
 
-/** SDK children get ordinary capabilities under their own execution, never Work/delegation/memory closures. */
-export function businessChildTools(parentNames: readonly string[], execution: string): string[] {
+/** A child of a gateway round gets the ordinary capability tools under its own execution, never Work/delegation/memory closures. */
+export function childGatewayTools(parentNames: readonly string[], execution: string): string[] {
   const allowed: readonly string[] = execution === "operate" ? Object.values(GATEWAY_TOOLS) : [GATEWAY_TOOLS.find, GATEWAY_TOOLS.read];
   const tools = parentNames.filter(name => allowed.includes(name));
   if (tools.includes(GATEWAY_TOOLS.read)) tools.push(ROUND_TEXT_READER);
@@ -75,6 +75,7 @@ const memoryToolOffered = (name: string, memory: AgentActionClient["memory"]): b
     && (name !== MEMORY_TOOLS.erase || !!memory.erase) && (name !== MEMORY_TOOLS.propose || !!memory.propose));
 /** Whether a round of this gateway may call the tool: each is offered only where the caller gave what it calls into. */
 const toolOffered = (name: string, gateway: Gateway): boolean => Boolean((name !== GATEWAY_TOOLS.suggest || gateway.client.offer) && (name !== GATEWAY_TOOLS.direct || (gateway.operate && gateway.client.direct))
+  && (name !== GATEWAY_TOOLS.change || gateway.operate)
   && (!(Object.values(DELEGATION_TOOLS) as string[]).includes(name) || gateway.client.delegate) && (name !== DELIVERY_TOOLS.report || gateway.client.deliver) && memoryToolOffered(name, gateway.client.memory));
 
 /** The person's memory tools; each refuses when the round was not given memory, or not that tool. */
@@ -607,10 +608,10 @@ export function prologueActionGateway(
     executors[ROUND_REPORT_TOOL] = guarded(async (args, { signal, dispatchWrite }) =>
       JSON.stringify(await dispatchWrite(ROUND_REPORT_TOOL, () => report.submit(wrapped ? args.input : args, signal))) ?? "null");
   }
-  // Dynamic tools belong to this session. Its read and change gateway tools still enforce their own role restrictions.
-  const all = tools.map(one => one.registration.name);
-  const names = all.filter(name => toolOffered(name, gateway));
-  const roundTools: readonly RoundTool[] = tools;
+  // Dynamic tools belong to this session and every bound one reaches the model, so only the offered ones are bound.
+  // Each executor still enforces its own role restrictions.
+  const roundTools: readonly RoundTool[] = tools.filter(one => toolOffered(one.registration.name, gateway));
+  const names = roundTools.map(one => one.registration.name);
   return { tools: roundTools, executors, names, known, offered, effects: declared.effects, declare: declared.note, parameterBranches: declared.parameterBranches };
 }
 

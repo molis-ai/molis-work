@@ -50,11 +50,18 @@ import { pluginReadOnlyCallback } from "../packages/plugin-runtime/dist/action-a
 const READ_ONLY = "fixture-read-only";
 
 function readOnlyRuntime(runtimeId: string): AgentRuntimeAdapter {
+  let created: AgentSessionView;
   const unused = async (): Promise<never> => { throw new Error("Not used by this fixture"); };
   return {
-    descriptor: { runtime_id: runtimeId, display_name: "Read-only fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "run.start": "supported" } },
+    descriptor: { runtime_id: runtimeId, display_name: "Read-only fixture", provider_version: "1", capabilities: { ...emptyCapabilityMatrix(), "session.create": "supported", "run.start": "supported" } },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
-    createSession: unused, readSession: unused, start: unused, read: unused, control: unused, readCommandOutput: unused,
+    async createSession({ title, project_id, plugin_id, install_id, actor_id }) {
+      const session = { runtime_id: runtimeId, session_id: "s" };
+      created = { session, title, owner: { project_id, plugin_id, install_id, actor_id }, runs: [], latest_run: null };
+      return session;
+    },
+    async readSession(session) { assert.deepEqual(session, created.session); return created; },
+    start: unused, read: unused, control: unused, readCommandOutput: unused,
     observe() { throw new Error("Not used by this fixture"); },
   };
 }
@@ -83,9 +90,12 @@ async function roundStarter(localHost: MolisWorkLocalHost, reference: Parameters
   return { actions: plugin.actions(reference.project_id), owner };
 }
 
-/** The SDK actions of a plugin started in the fixture's project, which opens sessions there. */
-async function opener(item: Awaited<ReturnType<typeof fixture>>) {
-  return (await roundStarter(item.localHost, item.reference, item.store, "opener")).actions;
+async function startReading(item: Awaited<ReturnType<typeof fixture>>, canonical_path: string) {
+  const { actions } = await roundStarter(item.localHost, item.reference, item.store, "opener");
+  const session = await actions.invoke(agentHostCapabilities.createSession, [READ_ONLY, { title: "读取项目" }]);
+  return actions.invoke(agentHostCapabilities.startRun, [READ_ONLY, {
+    session, role_id: "reader", task: "看看代码", directory: { canonical_path, realpath_verified: true },
+  }]);
 }
 
 /**
@@ -140,7 +150,7 @@ test("Agent Host loads current guidance through actions and freezes each real re
       return { ref: { run_id: `r${captured.length}`, session_id: "s" }, frozen: { role_id: role.role_id, execution: role.execution,
         model_id: "probe", prompts: role.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...role.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, ...(role.reply_locale ? { reply_locale: role.reply_locale } : {}),
-        ...(request.workspace === "none" ? { workspace: "none" as const } : request.workspace === "business" ? { workspace: "business" as const } : { directory: request.directory! }) } };
+        directory: request.directory } };
     },
   });
   try {
@@ -277,7 +287,7 @@ test("插件的角色从它自己的 Manifest 解析；只读的可用，会写�
   try {
     const declared = { roles: [
       { role_id: "reader", name: "Reader", execution: "read-only" as const, prompts: ["reader"], host_tools: [] },
-      { role_id: "writer", name: "Writer", execution: "text-edit" as const, prompts: ["reader"], host_tools: [] }] };
+      { role_id: "writer", name: "Writer", execution: "text-edit" as const, prompts: ["reader"], host_tools: ["edit-file"] }] };
     const roles = await (await directoryReader(item, "roles", declared))
       .invoke(agentHostCapabilities.availableRoles, [READ_ONLY]);
     const reader = roles.find((role) => role.role_id === "reader");
@@ -310,32 +320,27 @@ test("没有声明 Agent 的插件，一个角色都拿不到", async () => {
   }
 });
 
-// 目录闸在建会话时就拦下：没授权的目录连会话都开不出来，更轮不到起跑。
-test("项目没绑定工作区时，建会话就被目录那道闸拦住", async () => {
+test("项目没绑定工作区时，插件不能在任意目录里启动一轮", async () => {
   const item = await fixture(null);
   try {
     await assert.rejects(
-      async () => (await opener(item)).invoke(agentHostCapabilities.createSession, [READ_ONLY, {
-        title: "看看代码", directory: { canonical_path: "/tmp/anywhere", realpath_verified: true },
-      }]),
-      (error: unknown) => (error as { code?: string }).code === "agent.directory_unauthorized",
+      startReading(item, "/tmp/anywhere"),
+      { code: "agent.directory_unauthorized" },
     );
   } finally {
     await close(item);
   }
 });
 
-test("插件不能拿一个宿主没授权的目录开会话", async () => {
+test("插件不能在宿主没授权的目录里启动一轮", async () => {
   const real = await realpath(await mkdtemp(join(tmpdir(), "ws-")));
   const item = await fixture({
     workspace_id: "w", canonical_path: real, realpath_verified: true, display_name: "ws",
   });
   try {
     await assert.rejects(
-      async () => (await opener(item)).invoke(agentHostCapabilities.createSession, [READ_ONLY, {
-        title: "看看代码", directory: { canonical_path: "/somewhere/else", realpath_verified: true },
-      }]),
-      (error: unknown) => (error as { code?: string }).code === "agent.directory_unauthorized",
+      startReading(item, "/somewhere/else"),
+      { code: "agent.directory_unauthorized" },
       "授权的是这个项目绑定的目录，不是插件报上来的那个",
     );
   } finally {
@@ -495,9 +500,9 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
     artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [...reached, roundBrief],
     ...(onReport ? { databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private",
       schema: "CREATE TABLE round_reports (note TEXT NOT NULL);" } } } : {}),
-    agent: { roles: [{ role_id: "brief", name: "Brief", workspace: "business", execution: "read-only", prompts: ["brief"], host_tools: [] },
-      { role_id: "summary", name: "Summary", workspace: "business", prompts: ["brief"], host_tools: [] },
-      { role_id: "operator", name: "Operator", workspace: "business", execution: "operate", prompts: ["brief"], host_tools: [] }] } },
+    agent: { roles: [{ role_id: "brief", name: "Brief", execution: "read-only", prompts: ["brief"], host_tools: [] },
+      { role_id: "summary", name: "Summary", prompts: ["brief"], host_tools: [] },
+      { role_id: "operator", name: "Operator", execution: "operate", prompts: ["brief"], host_tools: [] }] } },
     prompt_bodies: bodiesOf([agentPrompt("brief", "Read what the project offers.", { layer: "role" })]),
     async start(context) {
       contexts.push(context);
@@ -535,7 +540,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
     async createSession(input) {
       const session = { runtime_id: PROLOGUE, session_id: `s${sessions.size + 1}` };
       sessions.set(session.session_id, { session, owner: { project_id: input.project_id, plugin_id: input.plugin_id, install_id: input.install_id, actor_id: input.actor_id },
-        title: input.title, runs: [], latest_run: null, ...(input.workspace ? { workspace: input.workspace } : {}) });
+        title: input.title, runs: [], latest_run: null });
       return session;
     },
     async readSession(session) {
@@ -557,7 +562,7 @@ async function roundWorld(t: TestContext, extraPermissions: readonly string[] = 
       await during?.(gateway, frozenRole.action_gateway?.report);
       const ref = { run_id: `r${rounds.length}`, session_id: given.session.session_id };
       return { ref, frozen: { role_id: frozenRole.role_id, execution: frozenRole.execution,
-        ...(frozenRole.workspace === "none" ? { workspace: "none" as const } : frozenRole.workspace === "business" ? { workspace: "business" as const } : { directory: given.directory! }), model_id: "probe",
+        directory: given.directory, model_id: "probe",
         prompts: frozenRole.prompts.map(prompt => ({ prompt_id: prompt.prompt_id, hash: prompt.hash, layer: promptLayerOf(prompt) })),
         host_tools: [...frozenRole.host_tools], skills: [], mcp_tools: [], mcp_sources: [], text_materials: [], budget: null, action_tools: given.action_tools,
         ...(frozenRole.action_gateway ? { action_gateway: true as const } : {}), ...(frozenRole.reply_locale ? { reply_locale: frozenRole.reply_locale } : {}) } };

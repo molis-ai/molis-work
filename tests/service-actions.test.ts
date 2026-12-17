@@ -321,10 +321,9 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
     resolveCredential: () => "fixture-only" });
   runner.register(adapter);
   t.after(async () => { await adapter.close(); queue.close(); });
-  const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Send a message" });
-  const authority: AgentStartAuthority = { authorizedDirectories: [home],
-    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "workspace-write", prompts: ["base"], host_tools: [] }] },
+  const session = await adapter.createSession({ ...owner, title: "Send a message" });
+  const authority: AgentStartAuthority = { authorizedDirectories: [],
+    manifest: { roles: [{ role_id: "writer", name: "Writer", execution: "operate", prompts: ["base"], host_tools: [] }] },
     prompts: [agentPrompt("base", "Use the selected action.", { layer: "base" })],
     actions: async () => ({ discover: async () => [send],
       prepareReview: async (row, fields) => host.prepareActionReview(agent, row, fields, project.reference),
@@ -332,7 +331,7 @@ test("Slack scope upgrade keeps the same account, never replays, and every Agent
   };
   for (const decision of ["approve", "reject"] as const) {
     propose = true;
-    const run = await runner.start("prologue", { ...owner, session, directory, task: "Send it", role_id: "writer", action_tools: [selected] }, authority);
+    const run = await runner.start("prologue", { ...owner, session, task: "Send it", role_id: "writer", action_tools: [selected] }, authority);
     const review = await until(async () => {
       const pending = queue.list(project.project_id, "pending").find(item => item.run?.run_id === run.ref.run_id);
       const current = await adapter.read(run.ref);

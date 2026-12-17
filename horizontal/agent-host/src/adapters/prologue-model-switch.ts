@@ -6,8 +6,8 @@ import { protocolSupportsKnob } from "./prologue-run-params.js";
 /**
  * Switch a live Run's later model calls to another configured model (the runtime takes it at its next model boundary).
  * The Run keeps its history, tools, permissions and budget; what it was started with — its window, images, thinking,
- * reasoning effort and prompt cache — the new model has to carry, or nothing changes and the person hears why. Context
- * tidying keeps the start model. `requested` changes only at the runtime
+ * reasoning effort and prompt cache — the new model has to carry, or nothing changes and the person hears why. Compaction
+ * follows the applied switch. `requested` changes only at the runtime
  * acceptance point, after the caller check and before notifications, so a refused switch preserves an accepted one.
  */
 export async function switchRunModel(input: {

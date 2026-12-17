@@ -94,7 +94,7 @@ async function sourceHome(t: test.TestContext, response: (turn: number) => Respo
   t.after(async () => { alive = false; await adapter.close(); ledger.close(); storageOwner.release(); await rm(home, { recursive: true, force: true }); });
   const owner = { actor_id: actor, project_id: project, plugin_id: coding, install_id: "actual-test-install" };
   const directory = { canonical_path: home, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Canonical sources" });
+  const session = await adapter.createSession({ ...owner, title: "Canonical sources" });
   let caller: AgentMemoryCaller = { actor_id: actor, project_id: project, plugin_id: coding, consumer: "agent", session_id: session.session_id,
     current_scene: "coding", purpose: "management", source_use: "learning" };
   const start = async (text: string, extra: { continued_from?: AgentRunRef; original_input?: { input_id: string; text: string; written_by: "person" | "host"; occurred_at: string } } = {}) => {
@@ -183,7 +183,7 @@ for (const boundary of ["project", "installation"] as const) test(`MEM-35: a per
   assert.equal((await f.sources.resolve(f.caller, f.request([ref])))[0]?.text, text, "the original is valid for its own Coding owner");
   const otherOwner = { actor_id: actor, project_id: boundary === "project" ? "second-project" : project,
     plugin_id: coding, install_id: boundary === "installation" ? "another-test-install" : "actual-test-install" };
-  const other = await f.adapter.createSession({ ...otherOwner, role_id: "reader", workspace: "none", title: "Another Coding owner" });
+  const other = await f.adapter.createSession({ ...otherOwner, role_id: "reader", title: "Another Coding owner" });
   const caller = { ...f.caller, project_id: otherOwner.project_id, session_id: other.session_id };
   await assert.rejects(f.propose(ref, caller), { code: "MEMORY_NOT_ACCEPTED" }, "personal scope is not permission to use a different Coding owner's source");
   assert.deepEqual(await f.sources.resolve(caller, f.request([ref])), []);

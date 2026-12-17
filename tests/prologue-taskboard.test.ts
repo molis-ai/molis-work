@@ -1,4 +1,5 @@
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { reviewAnswer } from "./fixtures/ending-review.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts, registeredCodingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
@@ -48,7 +49,8 @@ test("only step-progress from the current holder changes confirmed-plan progress
   let turn = 0, boardVersion: number | undefined;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
     const ref = await run.promise;
     const board = (await adapter.read(ref)).step_board!;
     const [first, second] = board.nodes;
@@ -90,7 +92,7 @@ test("only step-progress from the current holder changes confirmed-plan progress
     const prompts = await registeredCodingPrompts(home, owner.plugin_id);
     const host = new AgentHost({ prompts, permissions: testPermissionService() }); host.register(adapter);
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Progress" });
+    const session = await adapter.createSession({ ...owner, title: "Progress" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check draft",
       steps: [{ id: "step-1", title: "Check", acceptance: "Verified draft" }, { id: "step-2", title: "Hand back", acceptance: "Draft returned" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Verify the draft.", execution_plan: plan,
@@ -147,7 +149,8 @@ test("after compaction a held step still requires an explicit version, and a fre
   let beforeStale: AgentStepBoard, afterStale: AgentStepBoard;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) { compactions++; return response('{"selections":[]}'); }
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) { compactions++; return response(snapshot); }
     const board = (await adapter.read(await run.promise)).step_board!;
     const cell = `plan-${board.plan}.${board.nodes[0]!.id}`;
     const messages = JSON.stringify(body.messages);
@@ -184,7 +187,7 @@ test("after compaction a held step still requires an explicit version, and a fre
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
     const owner = { project_id: "board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "i", actor_id: "user" };
     const directory = { canonical_path: root, realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, directory, title: "Compacted" });
+    const session = await adapter.createSession({ ...owner, title: "Compacted" });
     const plan = { source: { version_uuid: randomUUID() }, title: "Check evidence", steps: [{ id: "step-1", title: "Check", acceptance: "Every source checks out" }] };
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Check the evidence.", execution_plan: plan,
       text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },
@@ -211,8 +214,8 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   let stage='success',turn=0,asked=0,calls=0,firstBoard='',currentBoard='',firstPrefix='';
   const modelEndpoint = await loopbackModel(t, async(_url:unknown,init:RequestInit)=>{
     calls++;const body=JSON.parse(typeof init.body==='string'?init.body:new TextDecoder().decode(init.body as Uint8Array));
-    // A history selection may run before any board turn, including the first plan's later steps.
-    if (!body.tools?.length && Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older)) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined) return response(snapshot);
     turn++;
     const system=JSON.stringify(body.system),messages=JSON.stringify(body.messages);
     // The user's B (specs/prologue-adoption §4.6.10): a round's plan is on the project's board, in its session's block,
@@ -280,7 +283,7 @@ test('confirmed step graphs use scoped SDK reports, dependency/version guards an
   const material={material_id:'plan',source_version_uuid:plan.source.version_uuid,title:plan.title,text:JSON.stringify(plan)};
   try{
     const host=new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() });host.register(adapter);const authority={manifest:codingAgentManifest,prompts:codingPrompts,authorizedDirectories:[root]};
-    const session=await adapter.createSession({...owner,directory,title:'Original'}),other=await adapter.createSession({...owner,directory,title:'Other'});
+    const session=await adapter.createSession({...owner,title:'Original'}),other=await adapter.createSession({...owner,title:'Other'});
     const request=(at=session)=>({...owner,session:at,directory,role_id:'builder',task:'Follow original steps.',execution_plan:plan,text_materials:[material]});
     const finish=async(ref:any)=>{const deadline=Date.now()+20_000;for(;;){const view=await adapter.read(ref);if(['completed','failed','stopped','cancelled'].includes(view.phase))return view;if(Date.now()>deadline)throw new Error('Timeout '+JSON.stringify(view));await new Promise(resolve=>setTimeout(resolve,10));}};
     await assert.rejects(host.start('prologue',{...request(),text_materials:[]},authority),{ code: "agent.plan_not_admitted", text_key: "workbench.agent-host.error.plan-invalid" });

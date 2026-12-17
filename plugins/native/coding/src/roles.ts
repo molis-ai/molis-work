@@ -47,8 +47,8 @@ export const codingAgentManifest: AgentManifest = {
     { role_id: "coding-reader", name: "代码调查", parent_role_ids: ["coordinator"], execution: "read-only", host_tools: ["ask-user", "read-file", "list", "search"] },
     // The independent reviewer may run checks such as tests in the main workspace; commands stay subject to Host permissions and it has no file-writing tool.
     // It may read and wait on a background command its parent started (a long test run, say), without asking again and again.
-    { role_id: "coding-reviewer", name: "独立评审", parent_role_ids: ["coordinator"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
-    { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "workspace-write", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
+    { role_id: "coding-reviewer", name: "独立评审", parent_role_ids: ["coordinator"], execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "run-command", "command-output", "await-commands"] },
+    { role_id: "coding-builder", name: "独立实现", parent_role_ids: ["writers"], execution: "operate", host_tools: ["ask-user", "read-file", "list", "search", "write", "edit-file", "run-command"] },
   ] },
   mcp: true,
   // above_tokens applies only while the model's window is unknown: 40% of the runtime's 120,000 default, as for the Assistant.
@@ -86,7 +86,7 @@ export const codingAgentManifest: AgentManifest = {
       role_id: CODING_COORDINATOR_ROLE,
       name: "协作",
       // It holds run-command only so its independent reviewer can be given it: a subagent gets no tool its parent lacks.
-      execution: "workspace-write",
+      execution: "operate",
       prompts: ["coding-base", "coding-coordinator"], skills: ROLE_SKILLS,
       // session-send: it may ask another session of the project, or answer one (they are neighbours on the project's board), without a review each time (the person's decision).
       // Background commands: started and stopped under review like any command; reading and waiting on them are reads.
@@ -112,7 +112,7 @@ export const codingAgentManifest: AgentManifest = {
       name: "构建者",
       // Edits and runs commands. Needs a Runtime that supports both under Host
       // approval, so it stays unavailable until one does.
-      execution: "workspace-write",
+      execution: "operate",
       prompts: ["coding-base", "coding-builder"],
       skills: BUILDER_SKILLS,
       // board-wait: the step waits on something outside (a result file, a read-only query's state) with the round over; a wait is a read.

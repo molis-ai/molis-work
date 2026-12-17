@@ -163,7 +163,7 @@ host.openItem(host.pluginId, article.id, article.title)
 
 在主视图里留出有宽高的元素，调用 `host.view.embed(element, { surface, itemId })`。目标须属于当前项目的另一个 `surface`。如果上层已经打开了同一对 `surface` 和 `itemId`，宿主会拒绝这次嵌入，避免循环。并排的两个位置可以显示同一对象。插件应在原位置显示 `ready` 返回的错误，换目标或关闭时调用 `dispose()`。见[随包接入示例](../../skills/molis-plugin-dev/ui.md#objects-and-host-controls-in-your-page)和[工作流步骤](../../plugins/native/workflows/src/browser/run.ts)。
 
-要让自己的视图能接住打开请求，从 `host.root` 上的 `molis-work:select-item` 读取对象和视图。全局搜索在目标项目核对搜索来源插件的 `record_kinds`，把记录交给该插件声明的视图。对象读取器返回的局部表面名只在所属插件内有效。视图用 `host.onOpenRecord` 回答记录是否已显示。`host.search` 只提供公开导航参数，按 `host.placeKey` 恢复所在位置的偏好，见[位置键与结构化选择](../../skills/molis-plugin-dev/ui.md#position-and-selection)。同一对象双开时，试着在一边切换选择，检查另一边的筛选和草稿保持原样。
+要让自己的视图能接住打开请求，从 `host.root` 上的 `molis-work:select-item` 读取对象和视图。全局搜索在目标项目核对搜索来源插件的 `record_kinds`，把记录交给该插件声明的视图。对象读取器返回的局部表面名只在所属插件内有效。视图用 `host.onOpenRecord` 回答记录是否已显示。工作台在收到回答时再次核对当前分屏和标签。人已切走或关闭该页时，迟到的回答不会在新页面触发提示。`host.search` 只提供公开导航参数，按 `host.placeKey` 恢复所在位置的偏好，见[位置键与结构化选择](../../skills/molis-plugin-dev/ui.md#position-and-selection)。同一对象双开时，试着在一边切换选择，检查另一边的筛选和草稿保持原样。
 
 安装单、连接卡、已声明的插件位和评审槽继续使用[宿主控件](UI-PLATFORM.md#原处卡片与定位)。插件只需预留位置。
 
@@ -405,6 +405,8 @@ The person’s project page can collect a full `source_context` from each visibl
 一个入口需要多个主区时，列出 `stage_surfaces` 中的表面名。目录表面默认跟随 `workbench`，也可用 `stage_surface` 绑定同一贡献的另一个主区。通过 `host.openView({ surface, id })` 打开指定主区时，左侧切到它绑定的目录。没有绑定时收起目录。传 `intent: "select"` 可在原目录内预览，保留当前目录和键盘焦点。预览随标签关闭而释放，重新打开时从当前安装的声明创建新框。
 
 用 `await host.view.readData({ input, signal })` 刷新，`input` 只传声明过的字符串参数。地址和页面共用的字段放在 `stage_data.input`，仅供框内翻页或刷新的字段放在 `stage_data.read_input`，例如 `["cursor"]`。不传 `input` 时，列表刷新沿用打开页面时的参数。指定 `stage_data.object_action` 后，还可传 `object: { id, surface }` 读取本贡献声明的主区对象。对象读取只带路径中的 `object_id` 和本次显式传入的参数。两种读取都返回 `UiPageData`，由同一个框绘制。通过 `host.onRefresh` 收到通知时，把事件的 `signal` 传给查询并在绘制前调用 `host.scope.assertCurrent(signal)`。详情见 [便笺示例](../../examples/plugin-sample/client.mjs)。
+
+`readData` 请求失败时，框内可读取 `message`、`code`、`status`、`callId`、`recovery`。把错误交给 SDK 的失败提示，用 `stepOf(error)` 核对可用操作。保留已显示的内容，等人选择重试。HTTP 响应正文留在框外。
 
 ## 状态与状态机
 

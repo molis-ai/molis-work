@@ -146,19 +146,15 @@ function subjectResolver(deps: ReadActionDeps, caller: ActionCallContext) {
   };
 }
 
-export async function handleRecordsQuery(
-  deps: ReadActionDeps,
-  caller: ActionCallContext,
-  input: ObservationQueryInput,
-): Promise<ObservationQueryOutput> {
-  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
-  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
-    const stored = readStoredSettings(db);
-    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
-  });
-  const scope = await authorizeObservationScope(deps.env, caller, input);
-  const projFilter = recordsProjectFilter(scope);
+/** A `WHERE` of the records one read may see: the caller's authorized projects first, then every filter the input gives. */
+export interface RecordFilters { readonly where: string[]; readonly params: (string | number)[]; readonly since?: string; readonly until?: string }
 
+/**
+ * The filters `records.query` and `records.summarize` share, so a count and the rows behind it are the same records. `simulated`: whether
+ * trials, replays, demonstrations and self-checks are in when the input names no source class.
+ */
+export function recordFilters(input: Omit<ObservationQueryInput, "kinds" | "after_seq" | "limit" | "resolve_subjects">,
+  projFilter: ReturnType<typeof recordsProjectFilter>, simulated: boolean): RecordFilters {
   const sinceIso = input.since !== undefined ? parseQueryTimestamp(input.since, false) : undefined;
   const untilIso = input.until !== undefined ? parseQueryTimestamp(input.until, true) : undefined;
   if (sinceIso !== undefined && untilIso !== undefined && Date.parse(sinceIso) > Date.parse(untilIso)) {
@@ -178,6 +174,10 @@ export async function handleRecordsQuery(
     const val = input[key];
     if (val !== undefined) { baseWhere.push(`${key} = ?`); baseParams.push(val); }
   }
+  if (input.tool_call_id !== undefined) {
+    baseWhere.push("json_extract(detail, '$.tool_call_id') = ?");
+    baseParams.push(input.tool_call_id);
+  }
   if (input.outcomes && input.outcomes.length > 0) {
     baseWhere.push(`outcome IN (${input.outcomes.map(() => "?").join(", ")})`);
     baseParams.push(...input.outcomes);
@@ -185,7 +185,7 @@ export async function handleRecordsQuery(
   if (input.source_classes && input.source_classes.length > 0) {
     baseWhere.push(`source_class IN (${input.source_classes.map(() => "?").join(", ")})`);
     baseParams.push(...input.source_classes);
-  } else if (input.include_simulated === false || (input.include_simulated !== true && effectiveUse !== "lookback")) {
+  } else if (!simulated) {
     baseWhere.push(`source_class NOT IN (${SIMULATED_SOURCE_CLASSES.map(() => "?").join(", ")})`);
     baseParams.push(...SIMULATED_SOURCE_CLASSES);
   }
@@ -213,6 +213,23 @@ export async function handleRecordsQuery(
     baseWhere.push(`EXISTS (SELECT 1 FROM json_each(records.subjects) AS s WHERE ${subConds.join(" AND ")})`);
     baseParams.push(...subParams);
   }
+  return { where: baseWhere, params: baseParams, ...(sinceIso === undefined ? {} : { since: sinceIso }), ...(untilIso === undefined ? {} : { until: untilIso }) };
+}
+
+export async function handleRecordsQuery(
+  deps: ReadActionDeps,
+  caller: ActionCallContext,
+  input: ObservationQueryInput,
+): Promise<ObservationQueryOutput> {
+  // Read the settings and check the use in one borrow, wait for the scope outside it, then borrow again to read the page.
+  const { stored, effectiveUse } = deps.writer.withDatabaseForAction(db => {
+    const stored = readStoredSettings(db);
+    return { stored, effectiveUse: authorizeObservationUse(caller, input.use, stored) };
+  });
+  const scope = await authorizeObservationScope(deps.env, caller, input);
+  const projFilter = recordsProjectFilter(scope);
+
+  const { where: baseWhere, params: baseParams } = recordFilters(input, projFilter, input.include_simulated === true || (input.include_simulated === undefined && effectiveUse === "lookback"));
 
   const limit = Math.max(input.limit ?? 100, 1);
   const kindFilter = input.kinds && input.kinds.length > 0 ? new Set(input.kinds) : undefined;

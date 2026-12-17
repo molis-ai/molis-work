@@ -1,6 +1,5 @@
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
-import type { ObservationDetail } from "@molis-ai/molis-work-contracts/services/observation";
-import { promptIncludesCache, type PrologueUsageReceipt } from "@molis-ai/molis-work-service-agent-host";
+import { promptIncludesCache, runtimeFailureClass, usageFactDetail } from "@molis-ai/molis-work-service-agent-host";
 import type { HostTextReceipt, HostTextRequestOptions } from "./host-complete-text.js";
 import { liveObservation } from "./observation-live.js";
 
@@ -20,26 +19,10 @@ export function observeHostTextUsage(home: string, caller: ActionCallContext, pr
           prompt_id: promptId, prompt_includes_cache: attempt.usage.promptIncludesCache ?? promptIncludesCache(attempt.protocol),
           call_id: attempt.callId, attempt: attempt.sequence, attempt_kind: attempt.kind,
           ...(attempt.reportedModel ? { reported_model: attempt.reportedModel } : {}),
-          ...(attempt.outcome === "failed" ? { failure_code: attempt.failure.code } : {}),
-          ...usageDetail(attempt.usage),
+          ...(attempt.outcome === "failed" ? { failure_code: attempt.failure.code, failure_class: runtimeFailureClass(attempt.failure.code, { status: attempt.failure.status }) } : {}),
+          ...usageFactDetail(attempt.usage),
         },
       });
     }
   };
-}
-
-function usageDetail(receipt: PrologueUsageReceipt): ObservationDetail {
-  const detail: Record<string, number | string> = {};
-  for (const [key, count] of [["input_tokens", receipt.input], ["output_tokens", receipt.output],
-    ["cache_read_tokens", receipt.cacheRead], ["cache_write_tokens", receipt.cacheWrite]] as const) {
-    detail[`${key}_source`] = count.source;
-    if (count.source !== "unknown" && count.tokens !== undefined) detail[key] = count.tokens;
-  }
-  const { cost } = receipt;
-  detail.cost_source = cost.source;
-  if (cost.source !== "unknown" && cost.amount !== undefined && cost.currency) {
-    detail.cost = cost.amount;
-    detail.currency = cost.currency;
-  }
-  return detail;
 }

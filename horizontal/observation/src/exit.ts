@@ -2,6 +2,8 @@ import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/
 import { platformErrorKind } from "@molis-ai/molis-work-contracts/platform/actions";
 import { EVALUATION_PROVIDER_ID } from "@molis-ai/molis-work-contracts/services/evaluation";
 import { OBSERVATION_PROVIDER_ID, type ObservationFactInput, type ObservationOutcome } from "@molis-ai/molis-work-contracts/services/observation";
+import { currentToolAttempt } from "./attempt-scope.js";
+import { failureClass } from "./failure-class.js";
 import { pendingRecord, type ObservationEnvironment, type PendingEvidence, type PendingRecord } from "./records.js";
 
 /** The action as the kernel described it to its exit: identity, provider and operation (the kernel's `CallDescription`). */
@@ -60,11 +62,16 @@ const content = (role: string, value: unknown, digestOnly = false): PendingEvide
  * failure once the handler began keeps no content, only its code and duration (S-18); a success keeps its input and result, except that a
  * person's own page read keeps the result's digest and length only (`by_rule`). Successful reads fold within a minute when the same work
  * repeats the same read: the key joins the operation, the runtime session, the actor and the action here, the digests in the write batch.
+ * A read a tool attempt made folds only within that attempt: each attempt keeps a row of its own to be checked by, while the content behind
+ * equal digests is still stored once (63-1).
  */
 export function exitRecord(env: ObservationEnvironment, context: ActionCallContext, action: ExitAction, observation: ExitObservation): PendingRecord {
   const outcome = outcomeOf(observation), reference = `${action.capability_id}`;
   const detail: Record<string, string | number | boolean> = { action: reference, operation: action.operation };
-  if (!observation.outcome.ok && observation.outcome.code) detail.code = observation.outcome.code;
+  if (!observation.outcome.ok) {
+    if (observation.outcome.code) detail.code = observation.outcome.code;
+    detail.failure_class = outcome === "cancelled" ? "cancelled" : failureClass(observation.outcome.code);
+  }
   if (observation.handler_started) detail.duration_ms = Math.max(0, Math.round(observation.ended_at - observation.started_at));
   // Which runtime client acted (an MCP client and its session, an Agent round): the Host's audit name, never one read from input.
   if (context.audit_actor_id) detail.client = context.audit_actor_id;
@@ -80,8 +87,10 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
     : outcome === "refused" ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }]
       : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
   const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }], detail, occurred_at: new Date(observation.started_at).toISOString() };
+  const attempt = currentToolAttempt();
   const coalesce = outcome === "succeeded" && action.operation === "query"
-    ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference]) : undefined;
+    ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference,
+      ...(attempt ? [attempt.run_id, attempt.tool_call_id] : [])]) : undefined;
   return pendingRecord(env, { kind: "service", id: "gateway" }, context, fact, {
     invocation_id: observation.invocation_id,
     ...(observation.parent_invocation_id ? { parent_invocation_id: observation.parent_invocation_id } : {}),

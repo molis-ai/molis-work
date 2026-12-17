@@ -11,6 +11,7 @@ import { actionClientFailure, currentAction, runActionTool, toolFeedback, type R
 import { actionReads, actionDescription, actionEffect } from "./prologue-gateway-declared.js";
 import { actionDigest } from "../action-digest.js";
 import type { PrologueActionReviews } from "./prologue-action-reviews.js";
+import type { RunToolAttempt } from "./prologue-ports.js";
 
 /** A round's tool before its runner is bound: the registration the model sees and the executor that answers it. */
 export interface RoundTool { readonly executor: string; readonly registration: ToolRegistration }
@@ -163,17 +164,24 @@ export function prologueActionTools(
 
 /**
  * A round's tools bound to their live runners, as the Session-scoped `DynamicTool` entries the SDK takes: per-round tools
- * never enter the process-global catalog. Every tool must have its runner.
+ * never enter the process-global catalog. Every tool must have its runner. This is the one place a round's tools, a child's included, meet
+ * their runners, so it is where each attempt is named (`RunToolAttempt`): by the run and the call number the runtime stamped on the call. A call
+ * it stamped with neither runs unnamed, and what it calls stays unlinked.
  */
 export function bindRoundTools(
   tools: readonly RoundTool[],
   executors: Readonly<Record<string, ToolRunner>>,
   parameterBranches?: RoundParameterBranches,
+  attempt?: RunToolAttempt,
 ): readonly DynamicTool[] {
   return tools.map(tool => {
-    const run = executors[tool.executor];
-    if (!run) throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
+    const execute = executors[tool.executor];
+    if (!execute) throw new Error(`Missing executor "${tool.executor}" for dynamic tool "${tool.registration.name}"`);
     const name = tool.registration.name;
+    const run: ToolRunner = !attempt ? execute : call => {
+      const run_id = call.origin?.run, tool_call_id = call.callId;
+      return run_id && tool_call_id ? attempt({ run_id, tool_call_id }, () => execute(call)) : execute(call);
+    };
     return { registration: tool.registration, run, ...(parameterBranches ? { parameterBranches: () => parameterBranches(name) } : {}) };
   });
 }

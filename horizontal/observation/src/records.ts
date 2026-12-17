@@ -2,10 +2,11 @@ import { redactSecrets } from "@molis-ai/molis-work-plugin-sdk";
 import { randomUUID } from "node:crypto";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import {
-  OBSERVATION_OWNER_SOURCE_CLASSES, OBSERVATION_SERVICE_PREFIXES, type ObservationBackgroundOrigin, type ObservationConditions, type ObservationDetail, type ObservationEntry,
+  OBSERVATION_LINK_KEYS, OBSERVATION_OWNER_SOURCE_CLASSES, OBSERVATION_SERVICE_PREFIXES, type ObservationBackgroundOrigin, type ObservationConditions, type ObservationDetail, type ObservationEntry,
   type ObservationFactInput, type ObservationMissingInput, type ObservationOwner, type ObservationOwnerVersionRef, type ObservationSourceClass, type ObservationSubject,
   type ObservationSubjectResolutionStatus,
 } from "@molis-ai/molis-work-contracts/services/observation";
+import { currentToolAttempt, type ToolAttempt } from "./attempt-scope.js";
 import { currentEvaluationReplayId, currentObservationSource } from "./source-scope.js";
 
 /** What the Host tells the observation layer about where it runs. Nothing here is read from a writer. */
@@ -108,12 +109,31 @@ const ownerPrefix = (owner: ObservationOwner): string =>
 /** Whether a fact name is under the owner's own prefix (contract-design §4). */
 export const factOwned = (owner: ObservationOwner, fact: string): boolean => fact.startsWith(`${ownerPrefix(owner)}.`);
 
-/** Redact free text and accept the replay identity only from the host. */
-function recordDetail(detail: ObservationDetail | undefined, replayId?: string): { value: ObservationDetail; cut: boolean } {
-  const entries = Object.entries(detail ?? {}).filter(([key]) => key !== "evaluation_replay_id");
+/** The keys only the observation layer writes, whoever the owner is: the replay a record belongs to and whose delivery it refers to. */
+const LAYER_KEYS: ReadonlySet<string> = new Set(["evaluation_replay_id", "confirmed_by_owner", "confirmed_by_work_ref"]);
+const LINK_KEYS: ReadonlySet<string> = new Set(OBSERVATION_LINK_KEYS);
+
+/**
+ * Redact free text, and accept the replay, the delivery reference and the links only from where they are known. A platform service may name the
+ * attempt it records (the round's own tool fact does); a plugin or the shell may not, so an attempt it was not part of is never claimed.
+ */
+function recordDetail(owner: ObservationOwner, input: ObservationFactInput, links: ObservationDetail, replayId?: string): { value: ObservationDetail; cut: boolean } {
+  const entries = Object.entries(input.detail ?? {}).filter(([key]) => !LAYER_KEYS.has(key) && (owner.kind === "service" || !LINK_KEYS.has(key)));
   const allowed = entries.filter(([, value]) => ["string", "number", "boolean"].includes(typeof value));
-  return { value: { ...Object.fromEntries(allowed.map(([key, value]) => [key, typeof value === "string" ? redactSecrets(value) : value])),
+  const confirmed = input.work?.confirmed_by;
+  return { value: { ...links, ...Object.fromEntries(allowed.map(([key, value]) => [key, typeof value === "string" ? redactSecrets(value) : value])),
+    ...(confirmed ? { confirmed_by_owner: redactSecrets(confirmed.owner), confirmed_by_work_ref: redactSecrets(confirmed.work_ref) } : {}),
     ...(replayId ? { evaluation_replay_id: replayId } : {}) }, cut: allowed.length !== entries.length };
+}
+
+/**
+ * Which round and tool attempt a record belongs to, when it is made while one runs (63-1). A record with no run of its own joins the round's; one
+ * that has its own (a model call an action made) keeps it and names the round as its parent.
+ */
+function attemptLinks(attempt: ToolAttempt | undefined, ownRun: string | undefined): { readonly run_id?: string; readonly detail: ObservationDetail } {
+  if (!attempt) return { ...(ownRun === undefined ? {} : { run_id: ownRun }), detail: {} };
+  const other = ownRun !== undefined && ownRun !== attempt.run_id;
+  return { run_id: ownRun ?? attempt.run_id, detail: { tool_call_id: attempt.tool_call_id, ...(other ? { parent_run_id: attempt.run_id } : {}) } };
 }
 
 /** Redact strings/objects recursively for `conditions` and enforce the Host's `platform_version` (never caller-overridable). */
@@ -176,7 +196,8 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
   const own = owner.kind !== "shell" && input.source_class && (OBSERVATION_OWNER_SOURCE_CLASSES as readonly string[]).includes(input.source_class) ? input.source_class : undefined;
   const replayId = currentEvaluationReplayId();
   const source: ObservationSourceClass = replayId ? "replay" : call.source_class ?? currentObservationSource() ?? own ?? "real";
-  const detail = recordDetail(input.detail, replayId);
+  const links = attemptLinks(currentToolAttempt(), input.work?.run_id);
+  const detail = recordDetail(owner, input, links.detail, replayId);
   const subjects: ObservationSubject[] = (input.subjects ?? []).map(subject => ({
     kind: redactSecrets(subject.kind),
     id: redactSecrets(subject.id),
@@ -195,7 +216,7 @@ export function pendingRecord(env: ObservationEnvironment, owner: ObservationOwn
     occurred_at: occurredAt, received_at: receivedAt, clock_adjusted: late ? 1 : 0,
     call_id: context?.call_id ?? background?.call_id ?? null, invocation_id: call.invocation_id ?? null, parent_invocation_id: call.parent_invocation_id ?? null,
     runtime_session_id: context?.runtime_session_id ?? null,
-    run_id: input.work?.run_id !== undefined ? redactSecrets(input.work.run_id) : null,
+    run_id: links.run_id !== undefined ? redactSecrets(links.run_id) : null,
     work_ref: input.work?.work_ref !== undefined ? redactSecrets(input.work.work_ref) : null,
     source_class: source, subjects: JSON.stringify(subjects), conditions: JSON.stringify(conditions), detail: JSON.stringify(detail.value),
   };

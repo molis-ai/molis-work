@@ -29,6 +29,6 @@ test("the directory lists kept sparks in creation order, including an idle conve
       .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input),
   }] });
   assert.deepEqual(await boundActions.invoke(lingguangActions.directoryList, { limit: 2 }), {
-    sections: [{ rows: [{ id: blank.id, title: "未命名灵光" }, { id: first.id, title: "Revised idea" }] }], more: 0,
+    sections: [{ rows: [{ id: blank.id, title: "未命名灵光", kind: "lingguang_spark" }, { id: first.id, title: "Revised idea", kind: "lingguang_spark" }] }], more: 0,
   });
 });

@@ -1,6 +1,6 @@
 {
   "revision": "bf56978dc09984a6f4ef506eb444db9f731396b6",
-  "generatedAt": "2026-12-17T15:16:12Z",
+  "generatedAt": "2026-12-17T15:22:00Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 7,
@@ -6504,8 +6504,8 @@
       "batch": "128",
       "title": "跨页面传递动效的统一接口与样稿",
       "kind": "实现",
-      "status": "实施中",
-      "progressText": "实施中",
+      "status": "待评审",
+      "progressText": "待评审",
       "condition": "",
       "group": "active",
       "prs": [

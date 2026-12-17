@@ -30,6 +30,8 @@ test("129-2 Git directory locates the only change list and keeps the pinned diff
   await frame.waitFor(`document.querySelector(${JSON.stringify(stage)})?.textContent.includes("查看工作区的改动")`);
   assert.equal(await frame.evaluate("!!(document.querySelector('[data-git-browser]') && document.querySelector('[data-git-results]'))"), true);
   assert.doesNotMatch(await frame.evaluate<string>("document.body.textContent"), /git\.stage\./);
+  assert.deepEqual(await frame.evaluate("[t.text('git.commit.label'), document.querySelector('label[for=git-commit-message]').textContent]"),
+    ["提交说明", "提交说明"], "Git renders the same word the shell and Coding must not receive");
   const locate = async (draft: string) => {
     await directory.click("[data-git-show-changes]");
     await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");

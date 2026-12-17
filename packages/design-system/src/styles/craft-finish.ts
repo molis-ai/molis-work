@@ -1106,7 +1106,8 @@ const CRAFT_BASE_STYLES = CRAFT_BAR_STYLES + BAR_ZONE_STYLES + CRAFT_ASSISTANT_S
 
 /** Under automation (headless review, e2e) the layer holds still so geometry reads settle at once. */
 const STILL_RESET = `
-  html[data-craft-still] :is(.workbench-bar > *, .immersive-plugin-stage, .assistant-panel, .immersive-home :is(.home-focus, .home-erow__slot), .tab-pane-body > [data-work-surface], .tab-workspace-exclusive > *, .home-tl__rows > *, .plugin-market-list > *, dialog[open], ${DROPDOWN}, .toast, .mw-check, .mw-radio, [data-graph-edge] path, [data-craft-celebrate] .mw-object-status--completed, [data-craft-celebrate] .mw-object-status--completed svg) { animation: none !important; }
+  html[data-craft-still] :is(.workbench-bar > *, .immersive-plugin-stage, .assistant-panel, .immersive-home :is(.home-focus, .home-erow__slot), .tab-pane-body > [data-work-surface], .tab-workspace-exclusive > *, .home-tl__rows > *, .plugin-market-list > *, dialog[open], ${DROPDOWN}, .toast, .mw-check, .mw-radio, [data-graph-edge] path, [data-craft-celebrate] .mw-object-status--completed, [data-craft-celebrate] .mw-object-status--completed svg, [data-craft-catch], [data-craft-transfer-source]) { animation: none !important; }
+  html[data-craft-still] .craft-transfer { display: none; }
   html[data-craft-still] :is(dialog[open], .mw-check:checked, .mw-radio:checked, [data-craft-new])::after,
   html[data-craft-still] dialog[open]::backdrop,
   html[data-craft-still] :is([data-graph-node], [data-kanban-card]) *::after { animation: none !important; }

@@ -11,6 +11,7 @@ test("the composer brings one read-only project folder and a clean handoff start
   const script: IssueModelBehavior = {};
   const browser = await sendBrowser(t, true, ["pages"], script);
   if (!browser) return t.skip("Isolated Chrome unavailable");
+  assert.ok(browser.projectId, "folder selection requires a project");
   const root = await mkdtemp(join(tmpdir(), "venue-"));
   t.after(() => rm(root, { recursive: true, force: true }));
   const folder = await addProjectFolder(browser.web, browser.projectId, root, "read");

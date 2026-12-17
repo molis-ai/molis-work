@@ -7,7 +7,7 @@ import type { ProjectDirectories } from "@molis-ai/molis-work-contracts/modules/
 import { randomUUID } from "node:crypto";
 import { MolisWorkLocalHost, assistantServiceFor, ensureSystemAgentService } from "@molis-ai/molis-work-app-local-host";
 import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
-import { ASSISTANT_INSTALL_ID, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
+import { ASSISTANT_INSTALL_ID, type AssistantHandoffPreview, type AssistantSendResult, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { testProjectReference, openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { connectorAssistantModel, toolField, untilSetup } from "./fixtures/connector-assistant-model.js";
 
@@ -108,6 +108,9 @@ test("one-round folder writes require approval, read-only refuses the change and
   await home.web.post(path + "/reviews/" + review.review_id, { decision: "approve", version: review.version });
   assert.equal((await settled()).work.state, "completed");
   assert.equal(await readFile(file, "utf8"), "Sunday");
+  const preview = await home.web.get<AssistantHandoffPreview>(path + "/handoff");
+  assert.ok(preview.facts.some(fact => fact.kind === "file" && fact.text.endsWith("programme.txt")), JSON.stringify(preview.facts));
+  assert.ok(!preview.facts.some(fact => fact.kind === "approval"));
   await home.web.post(folders, { change: "set_access", input: { workspace_id, access: "read", expected_revision: linked.revision } });
   const send = (input: { workspace_id?: string }) => home.web.post(api + "/assistant/send", {
     work_id: sent.work.work_id, text: "Check Monday", request_id: randomUUID(), ...input,

@@ -1,11 +1,11 @@
 {
   "revision": "79e7ff4b6f67834fda280625a954b8d05d5103e7",
-  "generatedAt": "2026-12-17T17:31:34Z",
+  "generatedAt": "2026-12-17T17:32:40Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 5,
-    "next": 2,
-    "ready": 5,
+    "active": 6,
+    "next": 4,
+    "ready": 4,
     "design": 12,
     "check": 0,
     "paused": 1
@@ -16,17 +16,19 @@
       "62-4A",
       "91-3",
       "91-4",
+      "111-3b",
       "129-2"
     ],
     "next": [
       "62-4B-1",
+      "75-A",
+      "127-5",
       "129-6"
     ],
     "ready": [
       "63-2",
       "91B-2",
       "91B-3",
-      "111-3b",
       "128-2"
     ],
     "design": [
@@ -6080,15 +6082,19 @@
       "batch": "111",
       "title": "核对 111 全插件行为，清理旧合同和文档",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3363"
+      ],
+      "openPrs": [
+        "3363"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3363 lane/111-3b-closeout",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6901,7 +6907,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 111-3b",
-      "group": "proactive",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],
@@ -7098,7 +7104,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 111-3b",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

@@ -92,6 +92,8 @@ export interface WorkbenchShellPageView {
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
   team_composer_drafts?: true;
+  /** The personal space while the person's first run has not ended: its first card, with the round they left part-way when there is one. */
+  first_run?: import("./project-home.js").FirstRunCard;
   plugin_stages?: readonly string[];
   /** Host-owned failures are not plugin HTML and cannot request a page grant. */
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];
@@ -231,7 +233,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
           <div class="tab-workspace-panes" data-tab-panes></div>
           <div class="tab-workspace-exclusive" data-tab-exclusive hidden></div>
           <div class="tab-workspace-pool" data-surface-pool hidden>
-            ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id)}
+            ${renderProjectHome(view.project?.display_name || title, primitives, view.project?.project_id, view.first_run)}
             ${page?.html ? defer(page.html) : ""}
             <section class="desktop-work-surface immersive-artifact-surface plugin-stage-shell" data-work-surface="artifacts" data-work-surface-label="${uiText("workbench.artifacts.navigation-name")}" data-artifact-stage-shell data-expanded="false" hidden><div class="plugin-stage-list mw-stage-tree" data-artifact-directory></div><div class="plugin-stage-workspace" data-artifact-stage-workspace hidden><div data-artifact-detail></div></div>${renderHelpDeclarationScript(workbenchSurfaceHelpDeclaration("artifacts"))}</section>
             ${view.project ? renderMaterialsStage() : ""}${renderSessionsStage(view.project?.project_id)}

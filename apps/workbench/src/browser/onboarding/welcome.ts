@@ -3,7 +3,7 @@ import { btn, choice, esc, glyph, primary, title, type Steps } from "./parts.js"
 import type { Intro, Page } from "./state.js";
 import type { Render } from "./types.js";
 
-export const introKey = "molis-work:onboarding-intro";
+const introKey = "molis-work:onboarding-intro";
 export const readIntro = () => {
   try {
     return localStorage.getItem(introKey);

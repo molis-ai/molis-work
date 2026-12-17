@@ -312,23 +312,10 @@ export function createSteps(firstRun: boolean) {
     firstRun ? ["language", "appearance", "sources", "scope", "model", "reading", "start"] : ["sources", "scope", "model", "reading", "start"];
   const stepIndex = (step: string) => stepLabels().indexOf(step);
   const stepsBar = (step: string) => steps(stepLabels().length, stepIndex(step));
-  const exitButton = () =>
-    firstRun
-      ? btn({
-          variant: "ghost",
-          size: "lg",
-          label: globalThis.t.text("workbench.context-onboarding.not-now"),
-          cls: "arrival-back",
-          attrs: { id: "cx-exit" },
-        })
-      : btn({
-          variant: "ghost",
-          size: "lg",
-          icon: "back",
-          label: globalThis.t.text("workbench.context-onboarding.return-project"),
-          cls: "arrival-back",
-          attrs: { id: "cx-exit", "aria-label": globalThis.t.text("workbench.context-onboarding.return-project") },
-        });
+  const exitButton = () => {
+    const label = globalThis.t.text(firstRun ? "workbench.first-run.back" : "workbench.context-onboarding.return-project");
+    return btn({ variant: "ghost", size: "lg", icon: "back", label, cls: "arrival-back", attrs: { id: "cx-exit", "aria-label": label } });
+  };
   return { stepIndex, stepsBar, exitButton, stepLabels };
 }
 export type Steps = ReturnType<typeof createSteps>;

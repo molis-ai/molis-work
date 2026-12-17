@@ -1,5 +1,6 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { renderJotOpener } from "./jot.js";
 import { groupedGlobalSettingsSections } from "./settings-sections.js";
 import { PLATFORM_PROJECT_SETTINGS_REGISTRY, projectSettingsLabel, settingsSectionPath, type ProjectSettingsPage } from "./platform-settings-registry.js";
 import type { DynamicPluginSettingsNavItem } from "./settings-view.js";
@@ -50,7 +51,11 @@ function renderProjectPanel(
   const personal = { project_id: "personal", display_name: uiText.text("workbench.settings-navigation.personal-space") };
   const row = (project: Pick<WebProjectNavigation, "project_id" | "display_name">) => {
     const path = `/projects/${encodeURIComponent(project.project_id)}/`, words = `${icon(project.project_id === "personal" ? "home" : "folder")}<span>${escapeHtml(project.display_name)}</span>`;
-    if (project.project_id !== currentProject?.project_id) return `<a class="mw-menu__item" href="${path}">${words}</a>`;
+    if (project.project_id !== currentProject?.project_id) {
+      const link = `<a class="mw-menu__item" href="${path}">${words}</a>`;
+      // A sentence for oneself goes there without leaving this project (R14).
+      return project.project_id === "personal" ? `<div class="project-panel-personal">${link}${renderJotOpener()}</div>` : link;
+    }
     // The space being worked in: a press goes to its home, out of any one matter. The personal space has no matters to leave.
     if (project.project_id === "personal") return `<button class="mw-menu__item" type="button" data-work-surface-open="home" aria-current="true">${words}</button>`;
     return `<button class="mw-menu__item" type="button" data-project-home aria-current="true">${words}<small class="project-panel-waiting" data-project-waiting hidden></small></button>`

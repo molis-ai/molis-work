@@ -128,7 +128,11 @@ export interface HomePageView { since: string | null; readAt: string; settingsHr
   /** The plugin blocks the person opened past the rows they start with, by block key. */
   opened?: ReadonlySet<string>;
   /** The person's layout (null: the default arrangement), whether there is a step to go back, and whether they are adjusting it. */
-  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean }
+  layout?: HomeLayout | null; canUndo?: boolean; adjusting?: boolean;
+  /** The personal space's first card stands over the page: it already asks what to begin with, and its button is the page's one primary. */
+  starting?: boolean;
+  /** The personal space: a sentence just kept there (「记一句」) is in a plugin, not on this page, so the page is not called empty. */
+  personal?: boolean }
 
 interface Shown { item: SurfaceItem; row: SurfaceHomeRowDisplay; group: SurfaceGroup; waiting: boolean; at: string | null; turn: FirstPageTurn }
 
@@ -300,7 +304,8 @@ function pluginSection(data: SurfaceHomeDisplay, block: Extract<HomeBlock, { kin
 
 /** A project with nothing in it yet is said so, apart from one that could not be read, with three places to begin. */
 function startSection(view: HomePageView, primary = true): string {
-  return `<section data-home-group="start"><p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>${renderFirstPageNext([
+  if (view.starting) return "";
+  return `<section data-home-group="start">${view.personal ? "" : `<p class="mw-first-page__facts">${e(home("workbench.home.empty"))}</p>`}${renderFirstPageNext([
     { title: home("workbench.home.start.bring"), why: home("workbench.home.start.bring-why"), html: `<a class="mw-btn mw-btn--${primary ? "primary" : "secondary"}" href="${e(view.settingsHref("workspaces"))}" data-home-start="bring">${icon("folder")}<span>${e(home("workbench.home.start.bring-do"))}</span></a>` },
     { title: home("workbench.home.start.work"), why: home("workbench.home.start.work-why"), button: { label: home("workbench.home.start.work-do"), variant: "secondary", attrs: { "data-home-control": "write" } } },
     { title: home("workbench.home.start.plugins"), why: home("workbench.home.start.plugins-why"), button: { label: home("workbench.home.start.plugins-do"), variant: "secondary", attrs: { "data-home-control": "picker" } } },
@@ -371,7 +376,7 @@ export function renderHome(data: SurfaceHomeDisplay, controls: Map<string, HomeC
       if (block.block === "lede") return head || factsLine(data, block.count);
       if (block.block === "since") return sinceSection(data, view, controls, block.count);
       if (block.block === "outline") return outlineSections(data, byKey, controls, overrides, fix);
-      return nextSection(data, shown, controls, !inviting, block.count);
+      return nextSection(data, shown, controls, !inviting && !view.starting, block.count);
     }
     return "";
   };

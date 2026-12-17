@@ -38,6 +38,7 @@ export const ACCOUNT_STORAGE_ENTRIES: readonly AccountStorageEntry[] = [
   prefixEntry('draft', 'molis.assistant.event-draft:'),
   prefixEntry('draft', 'molis.assistant.talk-draft:'),
   prefixEntry('draft', 'molis.assistant.unsent:'),
+  scopedNameEntry('draft', 'molis.jot-draft'),
   // Account state keys: partitioned and cleared on account leave (not unsaved user drafts).
   prefixEntry('state', 'molis.assistant.'),
   prefixEntry('state', PLUGIN_PAGE_PREFIX),

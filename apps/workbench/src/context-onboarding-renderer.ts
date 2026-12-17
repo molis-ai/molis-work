@@ -13,10 +13,9 @@ import type { MolisWorkOnboardingRenderOptions, OnboardingRenderPrimitives } fro
  */
 export function renderContextOnboarding(options: MolisWorkOnboardingRenderOptions, p: OnboardingRenderPrimitives): string {
   const shell = createArrivalShell({ ...p, themeBootstrapScript: `${p.nativeDesktopBootstrapScript}${THEME_BOOTSTRAP_SCRIPT}`, visualFoundationClientScript: VISUAL_FOUNDATION_CLIENT_SCRIPT });
-  const firstRun = options.mode === "first_run";
-  const exit = firstRun
-    ? `<button class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" type="button" id="cx-exit"><span data-slot="button-label">${uiText("workbench.context-onboarding-renderer.not-now")}</span></button>`
-    : `<button class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" type="button" id="cx-exit" aria-label="${uiText("workbench.context-onboarding-renderer.return-project")}">${p.icon("back")}<span data-slot="button-label">${uiText("workbench.context-onboarding-renderer.return-project")}</span></button>`;
+  // Leaving is not putting the first run off: its card in the personal space stays until the person says later there.
+  const back = uiText(options.mode === "first_run" ? "workbench.first-run.back" : "workbench.context-onboarding-renderer.return-project");
+  const exit = `<button class="mw-btn mw-btn--ghost mw-btn--lg arrival-back" data-slot="button" type="button" id="cx-exit" aria-label="${back}">${p.icon("back")}<span data-slot="button-label">${back}</span></button>`;
   const stage = `<main class="arrival-stage" id="cx-app" aria-busy="true"><div class="stage-single"><div class="stage-sheet" data-ob-view="loading"><div class="ob-error-page"><h1 id="ob-title" tabindex="-1">${uiText("workbench.context-onboarding-renderer.start-what-re-working")}</h1><p role="status">${uiText("workbench.context-onboarding-renderer.checking-available-sources")}</p></div></div></div></main>`;
   return shell.document({
     title: `${uiText.text("workbench.context-onboarding-renderer.start-existing-work")} · Molis Work`, screen: "onboard", controlToken: options.controlToken ?? "",

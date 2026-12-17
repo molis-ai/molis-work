@@ -133,8 +133,11 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   for (const name of ["首版功能范围.md", "用户访谈-0926.md", "竞品笔记.md", "设计评审纪要.txt"]) await writeFile(join(folder, name), `# ${name}\n\n${"这是一份示例材料，用来确认带入、阅读和保存的每一步。".repeat(20)}`);
   await view(1440);
 
-  // The way in lands on the first run, and a new person sees the opening on a screen of its own.
+  // The way in lands in the person's own space; its first card leads to the first run, and the opening has a screen of its own.
   await go("/");
+  assert.equal(await evaluate("location.pathname"), "/projects/personal/");
+  await waitFor("document.querySelector('[data-first-run-start]')?.checkVisibility()");
+  await navigate(() => click("[data-first-run-start]"));
   assert.equal(await evaluate("location.pathname"), "/onboarding");
   assert.equal(await evaluate("document.body.dataset.onboardingMode"), "first_run");
   await waitFor(screen("opening"));
@@ -147,7 +150,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   await waitFor(screen("welcome") + " && document.querySelector('.welcome')?.dataset.step === 'language'");
   assert.equal(await evaluate("document.querySelectorAll('.mw-steps li').length"), 7);
   assert.equal(await evaluate("[...document.querySelectorAll('.mw-steps li')].findIndex(li => li.hasAttribute('aria-current'))"), 0);
-  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "稍后再说");
+  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "回个人空间");
   assert.equal(await evaluate("getComputedStyle(document.querySelector('.arrival-global')).display"), "none", "only the theme switch stays in the titlebar");
   await assertLayoutClean(evaluate, "language");
   // Rule 93: a language change loads the page again, and the welcome comes back on the same question in the chosen language.
@@ -158,7 +161,7 @@ test("FSS-37 a new person's first run: the opening, two questions, materials, a 
   };
   await choose("en");
   assert.deepEqual(await evaluate("[document.querySelector('#ob-title').textContent, document.querySelector('.ob-greeting strong').textContent]"), ["Language", "Hello."]);
-  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "Not now");
+  assert.equal(await evaluate("document.querySelector('#cx-exit').textContent.trim()"), "Back to personal space");
   assert.deepEqual(await evaluate("document.body.innerText.replace('简体中文', '').replace('日本語', '').match(/\\p{Script=Han}/gu)"), null, "nothing is left in Chinese but the languages' own names");
   assert.deepEqual(await evaluate(`[
     document.querySelector('.welcome-options [data-ui-language=en]').getAttribute('aria-current'),

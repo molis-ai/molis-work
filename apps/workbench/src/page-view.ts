@@ -26,6 +26,8 @@ export interface MolisWorkWebView {
   project_plugin_revision?: string;
   can_manage_project_plugins?: boolean;
   team_composer_drafts?: true;
+  /** The personal space while the person's first run has not ended: its first card, with the round they left part-way when there is one. */
+  first_run?: import("./project-home.js").FirstRunCard;
   plugin_stages?: readonly string[];
   /** Host-owned failures render as static text, without activating a plugin page. */
   unavailable_plugin_stages?: readonly UnavailablePluginStage[];

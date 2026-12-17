@@ -5,6 +5,7 @@ import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntr
 import type { PluginDirectory } from "./plugin-directory.js";
 import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
+import { renderJotPanel } from "./jot.js";
 import { renderWorkLine } from "./work-line-parts.js";
 import { renderSideTools, type SideTab } from "./side-panel.js";
 import { PLATFORM_NAVIGATION, platformNavigationHint } from "./platform-surfaces.js";
@@ -244,6 +245,7 @@ export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: 
     `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
   const find = uiText("workbench.plugin-panel.find");
   const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, " data-project-panel")}${
+    nav.personalSpace ? "" : panel("jot", uiText("workbench.jot.panel-title"), renderJotPanel(), ' data-bar-from="projects"')}${
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
       renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}` : "";

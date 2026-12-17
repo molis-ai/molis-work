@@ -8,7 +8,7 @@
 
 ### 怎样接续旧批次
 
-- 先查[交付状态](delivery-status.json)、开放 PR、最新版主线和原需求。已合入的保留验收缺口，不重做。移交的从承接项进入，原批只补充业务要求、验收和禁区。部分合入的只接续剩余范围。历史例外限于获准的对象、版本与窗口。
+- 先跑 `pnpm roadmap:status [交付号]`（实时合并基线[交付状态](delivery-status.json)、已合 PR 回执与开放 PR），核对最新版 `origin/main` 与原需求。已合入的保留验收缺口，不重做。移交的从承接项进入，原批只补充业务要求、验收和禁区。部分合入的只接续剩余范围。历史例外限于获准的对象、版本与窗口。
 - 沿用本次明确选型和实际配置，子代理默认继承。恢复旧会话或跨工具派单先核对实际选择，无法核实时说明。旧批次中的型号、档位、人数、PR 数和旧授权不决定新任务。
 - 主会话负责边界、集成和验收。按下节评估分工，独立插件可分工作树并行。共享合同由指定负责人顺序处理，Mode C 保持独占单写手，定稿交独立只读评审。批次特有的先后顺序、单写手要求和额外验收仍有效。
 - 界面按[开发流程 §5](development-workflow.md#ui-approval)核对定样与本人确认。已定方案按原决定复用。未定部分先由本人确认，组件板新增部件先补标本并过 D 轨合审。合入前按第六节复核本次提交的差异与证据，依要求收尾、清理并同步有变化的需求映射和依赖。
@@ -140,11 +140,22 @@
 
 <a id="delivery-status"></a>
 
-**只在本次交付 PR 登记一次。** 在途看指向 main 的开放 PR。分支名或标题开头标明交付号。只读核查、暂停、缺少前置或无写入授权时只报告现状，未开 PR 不预填编号。
+**开工即开 Draft PR 占位，交付结果只在 PR 正文写一次回执，平时不再手改 `delivery-status.json`。** 分支名或标题开头标明交付号。只读核查、暂停、缺少前置或无写入授权时只报告现状，不建占位 PR、不写回执。
 
-- 拿到 PR 号后、合入前，在同一 PR 更新[交付状态表](delivery-status.json)。以本项主锚点为键，分片沿用父行。保留他人记录，向 `prs` 追加本次编号并去重。合入前核对这行已包含本次交付。
-- 仅完成部分时 `s` 填「部分合入」，`note` 写已做与剩余。下游只依赖指定分片时，才在同一行 `parts` 列出已完成的[分片号](../../../tooling/roadmap-panorama/delivery-titles.json)，例如 `"parts": ["127-2a", "127-2c"]`。整项满足交付要求才填「已合入」。工程、实操和本人验收分开留证，仅待本人验收的列入 [BACKLOG](../../BACKLOG.md)。
-- [全景图](https://molis-ai.github.io/molis-work/#order)用 GitHub 核实合入后自动更新交付顺序、依赖图和轨道表。无需在批次正文、执行目录或认领板重登进度，无需单开状态 PR 或手改网页。只在需求、前置或验收证据有变化时改相应文档。
+- **开工占位（收到用户开工指令即默认授权）**：过完 Step 0 切出工作树后，第 1 步立刻推一个空提交并建指向 `main` 的 Draft PR（推荐 `pnpm worktree:new <lane> --claim <交付号> --title "<简述>"`；使用 Codex 等自有工作树时执行 `git commit --allow-empty` + `git push -u origin HEAD` + `gh pr create --draft --base main --title "<交付号> · <简述>"`）。事件驱动工作流约 1 分钟内把看板切为「实施中」，避免多会话撞车；转评审执行 `gh pr ready`，中途放弃关掉 PR 即自动释放。
+- **PR 正文结构化回执（合入前由 PR 门禁自动校验）**：转 Ready 合入前，在指向 `main` 的 PR 正文末尾添加以下块（**无需填 PR 号，无需编辑 [delivery-status.json](delivery-status.json)**，彻底避免并行合并冲突与栈式子 PR 号误填）：
+  ```markdown
+  <!-- delivery
+  item: 91-3
+  status: done        # done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
+  # parts: 127-2a     # 仅 status: partial 且下游明确只等指定分片时填
+  note: 一句话说明本次交付内容（partial 时写清剩余项）
+  -->
+  ```
+  - 单个 PR 覆盖多项时用 `---` 分隔多条记录；标题/分支带交付号但不应改动路线图状态的 PR 显式写 `<!-- delivery\nnone\n-->`。
+  - 只交一部分时 `status` 填 `partial` 且 `note` 写清已做与剩余；下游只依赖指定分片时才填 `parts`（对应 [delivery-titles.json](../../../tooling/roadmap-panorama/delivery-titles.json) 的 `aliases`）；整项达到交付要求才填 `done`；已合入后的验收整改或文档补充填 `followup`（不降级原状态）。工程、实操和本人验收分开留证，仅待本人验收的列入 [BACKLOG](../../BACKLOG.md)。
+- **自动结算与零 PR 纠偏**：PR 合入 `main` 后，工作流自动读取 `base=main` 的已合 PR 编号与回执，约 1 分钟内同步[全景图](https://molis-ai.github.io/molis-work/#order)和机器可读 `status.json`（本地用 `pnpm roadmap:status` 实时查询）。合入后若发现漏填、需把 `partial` 改为 `done` 或修正说明，直接 `gh pr edit <PR号>` 改该 PR 正文回执块即可自动重刷，无需单开状态 PR。历史基线与手工状态（`暂停`、`无需处理`）保留在 [delivery-status.json](delivery-status.json)，阶段关口（`57`/`76`/`90`）按需折叠。
+- **改路线书前置须当场核对指纹**：改动 `specs/post-anticorruption-roadmap/**` 若触发新的「核对前置」，PR 门禁会在合入前直接阻断并打印 `review_inputs.py` 命令，当场核对更新 `reviewed-inputs.json` 后再合入。
 
 1. **只审定稿**：PR 完成 T1 验证、CI 绿灯后再触发 **1 轮聚焦评审**（派 1 个只读评审子代理逐 commit 看完整 diff）。
 2. **只卡七类硬阻断线（全仓唯一规范源，其余文档只链接此处）**（其余风格偏好、文案措辞或可选重构仅作非阻断备注，绝不打回、不重跑 CI）：

@@ -398,3 +398,32 @@ test('parallel work can start, but the acceptance prompt still names the missing
     assert.ok(itemGoal(row).includes(provider), consumer);
   }
 });
+
+test('copied goals include Draft PR claim instructions and a copyable delivery receipt block', () => {
+  const b = batch('91');
+  b.items[0].display = { code: '91-3', title: '助理' };
+  const data = { state: {}, batches: [b], progress: { 'item-91': { s: '待认领' } } };
+  const { at, itemGoal } = plan(data);
+  const goal = itemGoal(at('91'));
+  assert.ok(goal.includes('--claim 91-3'));
+  assert.ok(goal.includes('<!-- delivery'));
+  assert.ok(goal.includes('item: 91-3'));
+  assert.ok(goal.includes('pnpm roadmap:status 91-3'));
+});
+
+test('published status.json agrees with the embedded deliveryPlan projection for every delivery', () => {
+  const statusPath = process.env.PANORAMA_STATUS_JSON;
+  if (!statusPath) return;
+  const statusJson = JSON.parse(readFileSync(statusPath, 'utf8'));
+  const { rows } = plan(snapshot);
+  assert.equal(statusJson.revision, snapshot.revision);
+  assert.equal(Object.keys(statusJson.deliveries).length, rows.length);
+  for (const r of rows) {
+    const entry = statusJson.deliveries[r.code];
+    assert.ok(entry, `missing ${r.code} in status.json`);
+    assert.equal(entry.anchor, r.i.anchor, r.code);
+    assert.equal(entry.status, r.i.s, r.code);
+    assert.equal(entry.group, r.group, r.code);
+    assert.equal(entry.condition, r.i.condition, r.code);
+  }
+});

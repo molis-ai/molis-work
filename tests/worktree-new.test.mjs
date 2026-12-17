@@ -7,10 +7,12 @@ import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 import {
   BUILD_CACHE_REL_DIR,
+  buildDraftPrBody,
   canReuseBuildCache,
   DEFAULT_FROM_REF,
   parseArgs,
   planWorktree,
+  validateClaimId,
   validateLaneName,
   WORKTREES_REL_DIR,
 } from "../scripts/worktree-new.mjs";
@@ -255,5 +257,30 @@ test("real scratch git integration: creates worktree, reuses matching cache, res
   const help = runCli(["--help"]);
   assert.equal(help.status, 0);
   assert.match(help.stdout, /--from <ref>/);
+  assert.match(help.stdout, /--claim <id>/);
   assert.match(help.stdout, /--no-cache/);
+});
+
+test("parseArgs, validateClaimId, planWorktree, and buildDraftPrBody support --claim and --title", () => {
+  const claimed = parseArgs(["91-3-assistant", "--claim", "91-3", "--title", "助理流式回答"]);
+  assert.equal(claimed.claim, "91-3");
+  assert.equal(claimed.title, "助理流式回答");
+
+  assert.throws(() => parseArgs(["91-3-assistant", "--title", "缺少 claim"]), /--title requires --claim/);
+  assert.throws(() => parseArgs(["91-3-assistant", "--claim"]), /--claim requires a value/);
+
+  for (const good of ["91-3", "91B-2", "62-4A", "62-4B-1", "62-2/3", "57", "76", "90", "REL-5", "SRV-1", "REL-2-1", "SRV-3-A"]) {
+    assert.equal(validateClaimId(good).ok, true, `expected ${good} to be valid`);
+  }
+  for (const bad of ["", "91", "bad id", "../91-3", "--flag"]) {
+    assert.equal(validateClaimId(bad).ok, false, `expected ${bad} to be rejected`);
+  }
+
+  const plan = planWorktree(claimed, "/tmp/fake-repo");
+  assert.equal(plan.claim, "91-3");
+  assert.equal(plan.draftPr?.title, "91-3 · 助理流式回答");
+  assert.match(plan.draftPr?.body ?? "", /item: 91-3/);
+  assert.match(buildDraftPrBody("91B-2", "工作插件"), /<!-- delivery/);
+
+  assert.throws(() => planWorktree(parseArgs(["bad-lane", "--claim", "not-a-delivery"]), "/tmp/fake-repo"), /invalid claim delivery id/);
 });

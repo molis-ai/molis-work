@@ -73,3 +73,18 @@ CI 的 `checks` 作业跑密钥扫描（推送前先跑 `pnpm secrets:check`）�
 ## 没做 / 待定
 
 <!-- 有意留下的范围、需要别人决定的事、未验证的部分。 -->
+
+## 交付回执（路线书交付 PR 必填，合入 main 自动结算，无需手改 delivery-status.json）
+
+<!-- 去掉下方代码块围栏，或将下面 4 行直接粘在本节末尾（无须填 PR 号；非交付 PR 写 none）： -->
+
+```markdown
+<!-- delivery
+# status 可选：done（已合入）| partial（部分合入）| followup（已合入后的小修/文档）
+item: <交付号，如 91-3>
+status: done
+# 仅 status: partial 且下游只等指定分片时取消下一行注释：
+# parts: 127-2a
+note: 本次完成内容（partial 时写清剩余项）
+-->
+```

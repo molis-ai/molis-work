@@ -68,8 +68,7 @@ export function scheduleClient(host: ScheduleHost): void {
       select(page, id, "task", markRead);
       return;
     }
-    const button = list.querySelector<HTMLButtonElement>("[data-schedule-more]");
-    if (button) { void nextPage(button); return; }
+    if (nextPage(reveal)) return;
     pendingTask = undefined;
     workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
   };

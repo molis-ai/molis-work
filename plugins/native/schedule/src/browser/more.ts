@@ -42,9 +42,7 @@ async function showMore(page: SchedulePage, button: HTMLButtonElement, retry: ()
   } catch (error) {
     if (page.scope.signal.aborted) return false;
     button.disabled = false;
-    page.failure(error, uiText.text("schedule.error.refresh"), { retry: () => {
-      if (turn === page.refreshing && button.isConnected && !button.disabled) retry();
-    } });
+    page.failure(error, uiText.text("schedule.error.refresh"), { retry });
     return false;
   } finally {
     page.changing = Math.max(0, page.changing - 1);
@@ -52,14 +50,16 @@ async function showMore(page: SchedulePage, button: HTMLButtonElement, retry: ()
   }
 }
 
-/** A selection made during a read uses that same page once it arrives. */
+/** Read the current cursor, even if a refresh replaced the list while the failure toast was open. */
 export function wireMore(page: SchedulePage, appended: () => void) {
-  const next = async (button: HTMLButtonElement): Promise<void> => {
-    if (!button.disabled && await showMore(page, button, () => void next(button))) appended();
-  };
+  function next(retry: () => void = next): boolean {
+    const button = page.list.querySelector<HTMLButtonElement>("[data-schedule-more]");
+    if (!button) return false;
+    if (!button.disabled) void showMore(page, button, retry).then(added => { if (added) appended(); });
+    return true;
+  }
   page.list.addEventListener("click", event => {
-    const button = (event.target as Element).closest<HTMLButtonElement>("[data-schedule-more]");
-    if (button) void next(button);
+    if ((event.target as Element).closest("[data-schedule-more]")) next();
   });
   return next;
 }

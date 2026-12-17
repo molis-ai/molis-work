@@ -479,12 +479,49 @@ test("129-2 Schedule follows the list cursor and refreshes the expanded list wit
   await failNextPage();
   await browser.click(row);
   await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-more-52'");
-  await child.click(retry);
-  const selected = `[data-schedule-detail="${target.task_id}"]:not([hidden])`;
-  await child.waitFor(`document.querySelector('${selected} h1')?.checkVisibility()`);
-  assert.equal(await child.evaluate(`document.querySelector('${selected} h1').textContent`), target.title);
-  assert.equal(await browser.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
-  await browser.click("[data-directory-toggle]");
-  await browser.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
-  assert.equal(await child.evaluate(`document.querySelector('${selected} h1').checkVisibility()`), true);
+  // An edit moves the last row of the first page to the front, replacing both the button and its cursor.
+  const cursor = () => child.evaluate<string>("document.querySelector('[data-schedule-more]').dataset.scheduleMore");
+  const failedCursor = await cursor();
+  const edited = updated.tasks[49]!;
+  await actions.invoke(caller, scheduleActions.updateTask, { task_id: edited.task_id, title: "Edited while waiting", instructions: "Read the project", time });
+  await child.waitFor(`document.querySelector('[data-schedule-task-id="${edited.task_id}"] strong')?.textContent === 'Edited while waiting'`, 20_000);
+  const currentCursor = await cursor();
+  assert.notEqual(currentCursor, failedCursor);
+
+  // Hold the next fifty-row answer until the retry has opened the last task. Its mark-read write
+  // waits too, so that a second change notice cannot mask a lost selection.
+  const held = Promise.withResolvers<string>();
+  const stop = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session !== browser.sessionId) return;
+    const { requestId, request } = event as { requestId: string; request: { url: string } };
+    const url = new URL(request.url);
+    if (url.pathname !== scheduleStage(projectId)) return;
+    if (!url.searchParams.has("cursor") && !url.searchParams.has("page_size")) held.resolve(requestId);
+    else void browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
+  });
+  await browser.command("Fetch.enable", { patterns: [
+    { urlPattern: `*${scheduleStage(projectId)}*`, requestStage: "Response" },
+    { urlPattern: `*/tasks/${target.task_id}/open*`, requestStage: "Request" },
+  ] }, browser.sessionId);
+  try {
+    await actions.invoke(caller, scheduleActions.updateTask, { task_id: edited.task_id, title: "Latest title", instructions: "Read the project", time });
+    const late = await held.promise;
+    const beforeRetry = reads.length;
+    await child.click(retry);
+    const selected = `[data-schedule-detail="${target.task_id}"]:not([hidden])`;
+    await child.waitFor(`document.querySelector('${selected} h1')?.checkVisibility()`);
+    assert.deepEqual(reads.slice(beforeRetry).filter(params => params.has("cursor")).map(params => params.get("cursor")), [currentCursor]);
+    await browser.command("Fetch.continueRequest", { requestId: late }, browser.sessionId);
+    await child.waitFor(`document.querySelector('[data-schedule-task-id="${edited.task_id}"] strong')?.textContent === 'Latest title'`, 20_000);
+    assert.ok(reads.slice(beforeRetry).some(params => params.get("page_size") === "52"));
+    assert.equal((await ids()).length, 52);
+    assert.equal(await child.evaluate(`document.querySelector('${selected} h1').textContent`), target.title);
+    assert.equal(await browser.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
+    await browser.click("[data-directory-toggle]");
+    await browser.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+    assert.equal(await child.evaluate(`document.querySelector('${selected} h1').checkVisibility()`), true);
+  } finally {
+    stop();
+    await browser.command("Fetch.disable", {}, browser.sessionId);
+  }
 });

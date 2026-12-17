@@ -105,13 +105,18 @@ async function superseded(page: SchedulePage, preserveConfirmation: boolean): Pr
 async function drawStage(page: SchedulePage, turn: number, openId: string | undefined, kind: RowKind, preserveConfirmation: boolean, markRead: boolean, signal?: AbortSignal, defer?: () => boolean): Promise<boolean> {
   const { list, workbench, host } = page;
   try {
-    const scrollTop = list.scrollTop, asked = openNow(page);
-    // Rows read with 「显示更多」 stay: the page is read again with as many rows as it shows.
-    const shown = page.extended ? list.querySelectorAll("[data-schedule-row]").length : 0;
-    const query = { ...shown ? { input: { page_size: String(shown) } } : {}, ...signal ? { signal } : {} };
-    const answer = await host.view.readData(query);
-    if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
-    if (signal?.aborted || !page.scope.alive || defer?.()) return false;
+    const asked = openNow(page);
+    // A directory jump can extend the list while a refresh is in flight. Keep the old rows on screen
+    // until the update covers the new range, including the detail the person just opened.
+    const extent = () => page.extended ? list.querySelectorAll("[data-schedule-row]").length : 0;
+    let shown, answer;
+    do {
+      shown = extent();
+      answer = await host.view.readData({ ...shown ? { input: { page_size: String(shown) } } : {}, ...signal ? { signal } : {} });
+      if (turn !== page.refreshing) return superseded(page, preserveConfirmation);
+      if (signal?.aborted || !page.scope.alive || defer?.()) return false;
+    } while (extent() > shown);
+    const scrollTop = list.scrollTop;
     const { list: nextList, workspace: nextWorkspace } = scheduleRows(answer, host.pluginId);
     const now = openNow(page), moved = now.kind !== asked.kind || now.id !== asked.id;
     const workspace = workbench.querySelector("[data-schedule-stage-workspace]");

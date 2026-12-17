@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
 import { sandboxTimeout } from "./fixtures/home-sandbox.js";
 
 /** The workbench's frame as a person uses it (decisions 101 and 104; docs/design/whole-product): what opens, what gives way, what stays. */
@@ -140,6 +141,9 @@ test("writing in a page, the frame recedes until the focus leaves the page", san
   const frame = "[data-tab-panes] [data-work-surface]:not([hidden]) iframe";
   await b.waitFor(`document.querySelector(${JSON.stringify(frame)})?.getClientRects().length > 0 && document.title.startsWith('Entry guide')`);
   await b.settle();
+  // The tab has its name before the page has its text, and a press then is on an empty page: the words would go nowhere.
+  const pages = await pluginFrameBrowser(t, b, PAGES);
+  await pages.waitFor("document.querySelector('.ProseMirror')?.textContent.startsWith('Paragraph 1')");
   // Into the document's text, and a few words.
   const page = await b.box(frame);
   for (const type of ["mousePressed", "mouseReleased"]) await b.command("Input.dispatchMouseEvent", { type, x: page.left + page.width / 2, y: page.top + page.height * .6, button: "left", clickCount: 1 }, b.sessionId);

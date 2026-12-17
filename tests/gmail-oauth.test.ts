@@ -204,6 +204,16 @@ test("RAC-2477: an onboarding journey that starts Gmail returns to onboarding on
   assert.equal(read(JOURNEY).oauth_status, "pending");
   assert.equal(read(JOURNEY).oauth_state, stateOf(newer.authorization_url));
   assert.equal(withConnectorConnections(f.home, store => store.list()).length, 1, "the older one created no connection");
+  // One started from the first run comes back to it, also when its record has outlived its time.
+  const firstRun = await begin(JOURNEY, { onboarding_first_run: true });
+  assert.equal((await f.get(`${ALIAS}?state=${stateOf(firstRun.authorization_url)}&error=access_denied`)).headers.get("location"), `/onboarding?journey=${JOURNEY}&oauth=cancelled`);
+  const late = await begin(JOURNEY, { onboarding_first_run: true });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 11 * 60_000 });
+  const expired = await f.get(`${ALIAS}?state=${stateOf(late.authorization_url)}&code=c`);
+  t.mock.timers.reset();
+  assert.equal(expired.headers.get("location"), `/onboarding?journey=${JOURNEY}&oauth=failed`);
+  await begin(JOURNEY);
+  assert.equal(read(JOURNEY).oauth_first_run, undefined, "the next one is from where it was started");
   // A journey that is no longer choosing sources, or does not exist, cannot start one.
   withContextJourneys(f.home, store => { const row = store.get(JOURNEY); row.phase = "reading"; store.save(row); });
   assert.equal((await f.post("/api/settings/connectors/methods/oauth/start", { service_id: "gmail", display_name: "Gmail", client_id: "gmail-app", client_secret: "gmail-secret", onboarding_id: JOURNEY })).status, 400);

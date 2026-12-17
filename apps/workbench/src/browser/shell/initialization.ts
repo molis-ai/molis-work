@@ -281,6 +281,7 @@ export function mountShell(ui: ShellUi) {
     openBeside: (plugin) => page.tabWorkspace?.openBeside(plugin),
     startEntries: () => projectStarts,
   });
+  globalThis.molisWorkHomeView?.mountJotPanel(barMenus);
   createBarTools();
   trackWindowActive();
   let references: DirectoryPublishing | null = null;

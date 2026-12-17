@@ -94,7 +94,8 @@ export function prepareLingguangFragmentOffers(input: FragmentOffersInput): Frag
   // Decision 91: keep the person's text verbatim in `body`; record provenance in the structured `source` field instead of mutating `body`.
   const title = text.split("\n")[0]!.trim();
   const sourceTitle = input.fragment.object.title?.trim();
-  const source = input.fragment.object.kind && input.fragment.object.id
+  // `project`: written on the space's own page by hand, so there is no object it came from.
+  const source = input.fragment.object.kind && input.fragment.object.kind !== "project" && input.fragment.object.id
     ? { kind: input.fragment.object.kind, id: input.fragment.object.id, ...(sourceTitle ? { title: sourceTitle } : {}) }
     : undefined;
   const offerTitle = tryUiText("lingguang.intake.capture.verb") ?? "记下灵光";

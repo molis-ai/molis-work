@@ -85,7 +85,6 @@ export const INTERACTION_TEXTURE_STYLES = `
     background: var(--scrim);
     backdrop-filter: none;
   }
-  body.immersive-workbench .immersive-sidebar-scrim:not([hidden]) { background: var(--scrim); }
   body.immersive-workbench .tab-item.is-active {
     box-shadow: var(--surface-shadow), inset 0 0 0 1px var(--hairline), inset 0 1px 0 var(--edge-highlight);
   }

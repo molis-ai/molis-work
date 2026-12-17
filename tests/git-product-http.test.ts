@@ -11,14 +11,13 @@ import path from "node:path";
 import { createSingleHomeTestWebServer as createMolisWorkWebServer } from "./fixtures/local-web-core.js";
 import { changeProjectDirectories, directoriesWebOf, setProjectDefaultFolder } from "./fixtures/project-directories-http.js";
 import { MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
-import { GIT_CLIENT_FACTORY_SCRIPT, prepareGitIndex } from "@molis-ai/molis-work-plugin-git";
+import { prepareGitIndex } from "@molis-ai/molis-work-plugin-git";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { workspaceContext } from "./fixtures/test-vcs.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 const exec = promisify(execFile);
 
 test("Git formal routes select the current grant, publish exact staged/worktree diffs and retain fixed history across restart", async t => {
-  new Function("return (" + GIT_CLIENT_FACTORY_SCRIPT + ")");
   const root = await mkdtemp(path.join(tmpdir(), "git-product-")), directory = path.join(root, "repo");
   await new MolisWorkLocalHost({ homeDirectory: root, completeText: null }).close();
   await mkdir(directory);
@@ -72,12 +71,15 @@ test("Git formal routes select the current grant, publish exact staged/worktree 
     assert.equal(staged.body.result.before, "base\n"); assert.equal(staged.body.result.after, "staged\n");
     const fixedPath = (ref: any) => "/state?version_uuid=" + encodeURIComponent(ref.version_uuid);
     const fixed = staged.body.selected.reference, stagedView = await request(api("diff", fixedPath(fixed)));
-    assert.equal(stagedView.status, 200, JSON.stringify(stagedView.body)); assert.equal(stagedView.body.view.group, "git-change-set"); assert.match(stagedView.body.html, /staged/);
-    assert.match(stagedView.body.html, /新增执行权限/);
+    assert.equal(stagedView.status, 200, JSON.stringify(stagedView.body)); assert.equal(stagedView.body.view.group, "git-change-set");
+    assert.ok(stagedView.body.view.rows.some((row: { text: string }) => row.text === "staged"));
+    assert.equal(staged.body.selected.changed_mode, "100755");
+    assert.deepEqual(stagedView.body.view.metadata_changes, ["文件权限：新增执行权限（100644 → 100755）"]);
     refused(await request(api("diff", fixedPath(fixed), projects[1])), "diff.invalid");
     const working = await request(api("git", "/diff"), "POST", { ...input, side: "worktree" });
     assert.equal(working.body.result.before, "staged\n"); assert.equal(working.body.result.after, "working\n");
-    assert.match((await request(api("diff", fixedPath(working.body.selected.reference)))).body.html, /移除执行权限/);
+    assert.equal(working.body.selected.changed_mode, "100644");
+    assert.deepEqual((await request(api("diff", fixedPath(working.body.selected.reference)))).body.view.metadata_changes, ["文件权限：移除执行权限（100755 → 100644）"]);
     await writeFile(path.join(directory, "note"), "newer\n");
     assert.deepEqual((await request(api("diff", fixedPath(fixed)))).body, stagedView.body, "new reads and disk edits cannot mutate a fixed diff");
     await close(); await start();

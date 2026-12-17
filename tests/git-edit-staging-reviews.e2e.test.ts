@@ -1,12 +1,118 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import assert from "node:assert/strict";
-import { readFile, writeFile } from "node:fs/promises";
+import { chmod, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { gitEditor, chooseConflict, edit, decide } from "./fixtures/git-edit-drafts.js";
 import { sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
 import test from "node:test";
+
+test("129-2 Git opens the directory's selected change and keeps the pinned diff usable after collapse", { timeout: 120_000 }, async t => {
+  const ctx = await gitEditor(t, false, chrome); if (!ctx) return;
+  const { browser, root, frame, git } = ctx;
+  const plugin = builtinPluginUuid("git");
+  const path = join(root, "one.txt"), line = '<strong>literal</strong><script>window.ran=true</script>';
+  await writeFile(path, line + "\n");
+  await chmod(path, 0o755);
+  const api = `/projects/${browser.projectId}/api/plugins/${plugin}`;
+  const reads: string[] = [];
+  browser.server.on("request", request => {
+    const url = request.url?.split("?")[0];
+    if (url === api + "/state" || url === api + "/diff" || url === api + "/invalidate") reads.push(url.slice(api.length));
+  });
+
+  await browser.setViewport(1440, 1000);
+  await browser.reloadPage();
+  await ctx.show();
+  const stage = '[data-coding-companion=workbench][data-companion="' + builtinPluginUuid("git") + '"]';
+  await frame.waitFor(`document.querySelector(${JSON.stringify(stage)})?.textContent.includes("查看工作区的改动")`);
+  assert.equal(await frame.evaluate("!!(document.querySelector('[data-git-browser]') && document.querySelector('[data-git-results]'))"), true);
+  assert.doesNotMatch(await frame.evaluate<string>("document.body.textContent"), /git\.stage\./);
+  assert.deepEqual(await frame.evaluate("[t.text('git.commit.label'), document.querySelector('label[for=git-commit-message]').textContent]"),
+    ["提交说明", "提交说明"], "Git renders the same word the shell and Coding must not receive");
+  const row = `[data-directory-list] [data-directory-plugin="${plugin}"][title="one.txt"]`;
+  const directory = "document.querySelector('[data-workspace]').dataset.directory";
+  const showDirectory = async () => {
+    await browser.click("[data-directory-toggle]");
+    await browser.waitFor(`document.querySelector(${JSON.stringify(row)})?.checkVisibility()`);
+    assert.equal(await browser.evaluate("!!document.querySelector('[data-directory-list] iframe, [data-git-list], [data-git-refresh], [data-git-path]')"), false);
+    assert.equal(await browser.evaluate(`document.querySelector(${JSON.stringify(row)}).dataset.directoryRow`),
+      await frame.evaluate("document.querySelector('[data-git-path]').dataset.gitPath"));
+  };
+  await showDirectory();
+  assert.deepEqual(reads, ["/state"], "the read-only directory does not refresh the Git page or pin a change");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "");
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor(`${directory} === 'closed'`);
+  await frame.click("[data-git-branch-toggle]");
+  await frame.waitFor("document.querySelector('[data-git-branch-name]').checkVisibility()");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-branch]').textContent"), "main");
+  await frame.click("[data-git-branch-toggle]");
+  await edit(ctx, "commit-message", "Keep my draft");
+  await browser.setViewport(1024, 900);
+  await frame.evaluate("document.querySelector('[data-git-path]').focus()");
+  await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "Keep my draft");
+  const enter = async () => {
+    const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+    await browser.command("Input.dispatchKeyEvent", { type: "keyDown", text: "\r", ...key }, browser.sessionId);
+    await browser.command("Input.dispatchKeyEvent", { type: "keyUp", ...key }, browser.sessionId);
+  };
+  await enter();
+  await frame.waitFor("document.querySelector('[data-git-diff] .mw-diff-rows') && !document.querySelector('[data-git-index-action]').hidden", 30_000);
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-title]').textContent"), "one.txt");
+  assert.ok(await frame.evaluate(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`));
+  assert.equal(await frame.evaluate("!!(window.ran || document.querySelector('[data-git-diff] script'))"), false);
+  await frame.waitFor("document.querySelector('.mw-diff-notices')?.textContent.includes('新增执行权限')");
+  await browser.setViewport(390, 844);
+  await showDirectory();
+  await browser.waitFor(`${directory} === 'over'`);
+  await browser.click("[data-directory-toggle]");
+  await browser.waitFor(`${directory} === 'closed'`);
+  await writeFile(path, "changed later\n");
+  await frame.click("[data-git-close]");
+  await frame.waitFor("document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");
+  await frame.click("[data-git-reopen]");
+  await frame.waitFor(`document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`);
+  assert.deepEqual(reads, ["/state", "/diff"], "reopening reads the same pinned version without pinning the later edit");
+  assert.equal(git("diff", "--cached", "--name-only"), "");
+
+  // Reopen acts on the pinned selection. It is not a row that can open an independent tab.
+  await frame.click("[data-git-close]");
+  const tabs = "document.querySelectorAll('[data-titlebar-tabs] [data-tab-id]').length";
+  const count = await browser.evaluate<number>(tabs);
+  assert.ok(count > 0);
+  const mouse = { ...await frame.point("[data-git-reopen]"), button: "left", clickCount: 1, modifiers: process.platform === "darwin" ? 4 : 2 };
+  try { await browser.command("Input.dispatchMouseEvent", { type: "mousePressed", ...mouse }, browser.sessionId); }
+  finally { await browser.command("Input.dispatchMouseEvent", { type: "mouseReleased", ...mouse }, browser.sessionId); }
+  await frame.waitFor(`document.querySelector('[data-git-results]').checkVisibility() && document.querySelector('[data-git-diff]').textContent.includes(${JSON.stringify(line)})`);
+  assert.equal(await browser.evaluate(tabs), count);
+  assert.deepEqual(reads, ["/state", "/diff"]);
+
+  // A fresh compact page starts with the drawer closed and loads it on demand.
+  reads.length = 0;
+  await browser.reloadPage();
+  await ctx.show();
+  assert.equal(await browser.evaluate(directory), "closed");
+  await showDirectory();
+  await browser.waitFor(`${directory} === 'over'`);
+  assert.deepEqual(reads, ["/state"]);
+  await browser.click(row);
+  await browser.waitFor(`${directory} === 'closed'`);
+  await frame.waitFor("document.querySelector('[data-git-diff]').textContent.includes('changed later') && !document.querySelector('[data-git-index-action]').hidden");
+  // The compact directory returns focus to its toggle. Once inside Git, Back and Enter stay with the selected file.
+  assert.equal(await browser.evaluate("document.activeElement.matches('[data-directory-toggle]')"), true,
+    await browser.evaluate<string>("document.activeElement.tagName + ' ' + document.activeElement.getAttributeNames().join(' ')"));
+  assert.equal(await frame.evaluate("document.querySelector('[data-git-commit-message]').value"), "Keep my draft");
+  assert.deepEqual(reads, ["/state", "/diff"], "choosing a file pins its current contents exactly once");
+  await frame.click("[data-git-close]");
+  await frame.waitFor("document.hasFocus() && document.activeElement.matches('[data-git-path]') && document.activeElement.textContent === 'one.txt'");
+  await enter();
+  await frame.waitFor("document.querySelector('[data-git-diff]').textContent.includes('changed later') && !document.querySelector('[data-git-index-action]').hidden");
+  assert.equal(await frame.evaluate("document.hasFocus() && document.activeElement.matches('[data-git-close]')"), true);
+  assert.deepEqual(reads, ["/state", "/diff", "/diff"]);
+});
 
 for (const reply of ["success", "failure"] as const) test(`QEA-78 git keeps the later file's diff and action when an earlier staging review ${reply} arrives`,{timeout:120_000},async t=>{
   const ctx=await gitEditor(t,false,chrome);if(!ctx)return;

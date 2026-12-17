@@ -163,7 +163,8 @@ export interface UiPageQuery {
 export interface UiPageView<Element = unknown> {
   /** Initial data delivered to the authorized frame before its client mounts. */
   readonly initial: UiPageData;
-  /** Re-read this stage or a declared object with its current page grant. */
+  /** Re-read this stage or a declared object with its current page grant. A request failure carries the
+   * message, code, status, callId and recovery of UiRequestFailure. The HTTP body stays outside the frame. */
   readData(query?: UiPageQuery): Promise<UiPageData>;
   /** Open this same authorized contribution in the existing task float. Input only locates content; it grants no access.
    * Closing restores the opening control's focus. Give that control a stable DOM id if rendering may replace it. */

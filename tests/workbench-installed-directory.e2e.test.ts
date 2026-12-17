@@ -92,7 +92,23 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
         open.dataset.noteSource = "";
         open.textContent = "Open source";
         open.onclick = () => host.openView({ surface: "source-workbench", id: note.id, intent: "open" });
-        host.root.append(reload, open);
+        const refresh = document.createElement("button");
+        refresh.dataset.refreshNotes = "";
+        refresh.textContent = "Refresh";
+        refresh.onclick = async () => {
+          try {
+            const { data } = await host.view.readData({ input: { tab: "all" } });
+            refresh.textContent = data[0].text;
+          } catch (failure) {
+            const { message, code, status, callId, recovery } = failure;
+            const toast = document.createElement("div");
+            toast.className = "mw-toast";
+            host.root.append(toast);
+            molisWorkRequest.toast(toast, failure);
+            refresh.textContent = JSON.stringify({ message, code, status, callId, recovery, raw: failure.body });
+          }
+        };
+        host.root.append(reload, open, refresh);
         host.root.querySelector('[data-note-key]').onclick = () => { host.root.dataset.opened = 'shore'; };
       };`;
     }));
@@ -122,6 +138,30 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
     await page.wait(`!document.querySelector('${surface} > .mw-spinner') && !document.querySelector('${surface}').inert`);
     assert.equal(await child.evaluate("document.querySelector('[data-ui-client-root]').dataset.firstNote"), "shore");
     assert.equal(await child.evaluate("document.querySelector('[data-ui-client-root]').dataset.firstText"), "Coast </script><em>Bay</em>");
+    // A page may offer the step named by the Host, but does not receive the HTTP response body.
+    const refusal = { error: "Reconnect the account", code: "example.account_unavailable", recovery: "reconnect",
+      call_id: "a3bb70df-d8df-48a4-8243-7b431fd529cb", details: { internal: true } };
+    const paused = Promise.withResolvers<string>();
+    const unlisten = browser.on("Fetch.requestPaused", event => paused.resolve(String(event.requestId)));
+    await page.command("Fetch.enable", { patterns: [{ urlPattern: "*/api/stage/" + PACKAGE_PLUGIN_ID + "?tab=all" }] });
+    try {
+      await child.click("[data-refresh-notes]");
+      await page.command("Fetch.fulfillRequest", { requestId: await paused.promise, responseCode: 503,
+        responseHeaders: [{ name: "Content-Type", value: "application/json" }], body: Buffer.from(JSON.stringify(refusal)).toString("base64") });
+      const result = "document.querySelector('[data-refresh-notes]').textContent";
+      await child.waitFor(result + " !== 'Refresh'");
+      assert.deepEqual(JSON.parse(await child.evaluate<string>(result)), {
+        message: refusal.error, code: refusal.code, status: 503, callId: refusal.call_id, recovery: refusal.recovery,
+      });
+      const toast = "document.querySelector('.mw-toast.is-visible')";
+      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-call-id]').dataset.molisCallId"), refusal.call_id);
+      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-failure-step]').getAttribute('href')"), "/settings/connectors");
+    } finally {
+      unlisten();
+      await page.command("Fetch.disable");
+    }
+    await child.click("[data-refresh-notes]");
+    await child.waitFor("document.querySelector('[data-refresh-notes]').textContent === 'Coast </script><em>Bay</em>'");
     await child.click("[data-reload-notes]");
     await child.waitFor("document.querySelector('[data-reload-notes]').textContent === 'Cliff'");
     await page.click("[data-directory-toggle]");

@@ -33,10 +33,10 @@ function http(b: Browser) {
 type Child = Awaited<ReturnType<typeof pluginFrameBrowser>>;
 const children = new WeakMap<Browser, Child>();
 const child = (b: Browser) => { const value = children.get(b); assert.ok(value); return value; };
-async function page(b: Browser, t: TestContext) {
+async function page(b: Browser, t: TestContext, width = 390, height = 640) {
   const view = await pluginFrameBrowser(t, b, builtinPluginUuid("feed"));
   children.set(b, view);
-  await b.setViewport(390, 640, false);
+  await b.setViewport(width, height, false);
   await b.command('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] }, b.sessionId);
   b.setFrameInitScript(`window.t403Reads={total:0,pending:0,holdNext:false,held:false};
     window.molisWorkbenchPluginFactories=new Proxy({}, {set(target,key,value){target[key]=key==='${builtinPluginUuid("feed")}'?host=>{${observePageRefresh}
@@ -493,9 +493,8 @@ test("Global search opens the selected source in its owner's declared record vie
   assert.ok(host);
   const reference = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
   await host.actionClient(reference).invoke(await host.localPersonContext(reference), searchActions.rebuild, { scope: "project" });
-  const view = await pluginFrameBrowser(t, b, plugin);
-  await b.navigate(() => b.command("Page.navigate", { url: b.origin + "/projects/" + projectId + "/?openPlugin=" + plugin }, b.sessionId));
-  await view.clientReady();
+  await page(b, t, 1440, 900);
+  const view = child(b);
   const expectSource = async (row: typeof first, previous: typeof first) => {
     // The menu changes before the reply with the new list arrives.
     await view.waitFor(`document.querySelector('[data-feed-task-toggle="${row.source}"]')?.getAttribute('aria-current') === 'page'
@@ -507,12 +506,30 @@ test("Global search opens the selected source in its owner's declared record vie
   await view.click("[data-feed-rail-toggle]");
   await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${other.source}"]`);
   await expectSource(other, first);
-  await b.click("[data-global-search-open]");
-  await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
-  await b.command("Input.insertText", { text: first.name }, b.sessionId);
-  const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${first.source}"]`;
-  await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
-  await b.click(hit);
+  const search = async (row: typeof first) => {
+    await b.click("[data-global-search-open]");
+    await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
+    await b.command("Input.insertText", { text: row.name }, b.sessionId);
+    const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${row.source}"]`;
+    await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
+    await b.click(hit);
+  };
+  await search(first);
   await expectSource(first, other);
   assert.equal(await b.evaluate("document.body.dataset.desktopSurface"), plugin);
+
+  // The live page refuses one request, then leaves the next in flight until its tab is closed.
+  const notice = `[...document.querySelectorAll('.mw-toast.is-visible')].some(node =>
+    node.checkVisibility() && node.innerText.includes(window.t.text('workbench.global-search.record-not-shown')))`;
+  await view.evaluate(`t403Reads.host.onOpenRecord(() => false); true`);
+  await search(other);
+  await b.waitFor(notice);
+  await b.waitFor(`!(${notice})`);
+  await view.evaluate(`t403Reads.host.onOpenRecord(request => new Promise(() => { window.waitingFor = request.id; })); true`);
+  await search(other);
+  await view.waitFor("window.waitingFor === " + JSON.stringify(other.source));
+  const tab = `[data-tab-kind="plugin"][data-plugin="${plugin}"]`;
+  await b.click(tab + " [data-tab-close]");
+  await b.waitFor(`!document.querySelector('${tab}') && !document.querySelector('[data-work-surface="${plugin}"] iframe[data-plugin-frame]')`);
+  assert.equal(await b.evaluate(notice), false);
 });

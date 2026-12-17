@@ -71,6 +71,8 @@ export function mountDirectoryList(host: DirectoryListHost) {
     const back = at && [...Object.entries(at.dataset)].map(([key, value]) => `[data-${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}="${CSS.escape(value!)}"]`).join("");
     const scroll = list.scrollTop;
     list.innerHTML = drawn = html;
+    // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts).
+    list.querySelectorAll<HTMLElement>(":is(button,p,a)").forEach((line, at) => line.style.setProperty("--n", String(at)));
     list.scrollTop = scroll;
     if (back) list.querySelector<HTMLElement>(back)?.focus({ preventScroll: true });
   };

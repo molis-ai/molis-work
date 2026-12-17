@@ -106,18 +106,28 @@ test("motion never animates layout properties", () => {
 
 // The other expected change (VUX-14): `filter` moves only in the fresh-text reveal, a 2 px blur on a piece of newly written
 // text; no other keyframes, transition or element blurs, and the reveal is the only user of its duration and curve.
-test("filter animates only in the fresh-text reveal", () => {
+// The guard's expected change (user, 2026-12-16): where the directory floats over the page (narrow windows), the page blurs and
+// fades under it and the directory's lines come clear one after another, as the finalized design does. Only these two.
+const DIRECTORY_HAZE = /^html body\.immersive-workbench:not\(\.arrival-page\) \.immersive-workspace\[data-workspace\]>\.immersive-plugin-stage$/;
+test("filter animates only in the fresh-text reveal and under the floating directory", () => {
+  let haze = 0, lines = 0;
   for (const [name, css] of sheets()) {
     const frames = [...css.matchAll(/@keyframes\s+([\w-]+)\s*\{((?:[^{}]*\{[^{}]*\})*)[^{}]*\}/g)];
-    for (const [, frame, body] of frames) if (/(?<![\w-])filter\s*:/.test(body!)) assert.equal(frame, "mw-fresh", `${name}: @keyframes ${frame} blurs`);
+    for (const [, frame, body] of frames) {
+      if (!/(?<![\w-])filter\s*:/.test(body!)) continue;
+      if (name === "workbench" && frame === "directory-line") { lines += 1; continue; }
+      assert.equal(frame, "mw-fresh", `${name}: @keyframes ${frame} blurs`);
+    }
     assert.match(css, /@keyframes mw-fresh\{from\{opacity:0;filter:blur\(2px\)\}\}/, `${name}: the reveal starts from 2 px and ends on the text as it is`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
+      if (name === "workbench" && DIRECTORY_HAZE.test(match[1]!.trim()) && /^filter /.test(match[2]!.trim())) { haze += 1; continue; }
       assert.doesNotMatch(match[2]!, /(?<![\w-])(?:filter|backdrop-filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
     }
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])animation(?:-name)?\s*:\s*[^;}]*(?<![\w-])mw-fresh(?![\w-])/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: only .mw-fresh plays the reveal`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*var\(--(?:dur|ease)-reveal\)/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: the reveal tokens belong to the reveal`);
     assert.match(css, /@media \(prefers-reduced-motion:reduce\)\{\.mw-fresh\{animation:none\}\}/, `${name}: reduced motion shows fresh text at once`);
   }
+  assert.deepEqual([haze, lines], [1, 1], "the page under the floating directory and the directory's lines, and nothing else");
 });
 
 // VUX-27: an edge that fades is the one shared overflow fade, shown only where there is more; no surface keeps a fixed

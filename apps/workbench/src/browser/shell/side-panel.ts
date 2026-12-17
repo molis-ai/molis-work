@@ -1,11 +1,15 @@
 import { renderSideBlock } from "@molis-ai/molis-work-design-system/workspace-frame";
 import { renderButton, renderEmpty } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { motionCurve, motionDuration } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { ClosedTab, SideHost, SideRequest, Tab } from "./tabs.js";
 import { mountDiscussion } from "../side-tools/discussion/entry.js";
 import { bindSideContext } from "./side-panel-context.js";
 import { foldForRoom, sideMax, sideWidth, SIDE_GAP, SIDE_MIN } from "./side-fit.js";
 import { bindSideMessages } from "./side-messages.js";
 import { createSideViews } from "./side-views.js";
+
+/** A block coming into the column rises in from the right, as in the prototype. */
+const RISE: Keyframe[] = [{ opacity: 0, transform: "translateX(18px)" }, { opacity: 1, transform: "none" }];
 
 /**
  * The right column (decision 101; docs/design/whole-product): the blocks of `state.side` (tab-workspace-ops.ts `withSidePane`),
@@ -128,15 +132,25 @@ export const createSidePane = ({
   };
   const whenLoaded = (frame: HTMLIFrameElement, run: () => void) =>
     "loaded" in frame.dataset ? run() : frame.addEventListener("load", run, { once: true });
+  /* The page gives way as the column comes and moves back as it goes (docs/design/whole-product; DESIGN.md names this the one
+     layout property that moves). Only the column coming or going moves it: a width drag or a window resize follows at once. */
+  const giveWay = (stage: HTMLElement, from: string) => {
+    const to = getComputedStyle(stage).marginRight;
+    if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-craft-still")) return;
+    stage.animate([{ marginRight: from }, { marginRight: to }], { duration: motionDuration(), easing: motionCurve() });
+  };
   const say = (key: string, open: boolean, target: unknown = null) =>
     document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open } }));
 
   /** Make the page say what the state says. `asked` is the view just asked for, with what to show in it. */
   const draw = (asked?: { key: string; target?: unknown }) => {
     const blocks = inSight();
+    const stage = document.querySelector<HTMLElement>("[data-plugin-stage]"), wasOpen = document.body.dataset.sideOpen === "true";
+    const from = stage && !phone.matches && wasOpen !== blocks.length > 0 ? getComputedStyle(stage).marginRight : "";
     panel.hidden = !blocks.length;
     document.body.dataset.sideOpen = String(blocks.length > 0);
     paintWidth();
+    if (stage && from) giveWay(stage, from);
     folds = phone.matches ? new Set() : foldForRoom(blocks, side().recent, panel.clientHeight || innerHeight);
     const place = () => {
       dropMadeBlocks();
@@ -158,8 +172,8 @@ export const createSidePane = ({
       for (const node of panel.querySelectorAll<HTMLElement>("[data-side-block]"))
         if (!blocks.some((tab) => tab.itemId === node.dataset.sideBlock)) node.hidden = true;
     };
-    // What stays moves to its new place and what is new grows in; the column arriving as a whole has its own motion.
-    if (seen.size && blocks.length && window.molisReflow) window.molisReflow(panel, place);
+    // What stays moves to its new place; a block that comes rises in from the right, the first one too.
+    if (blocks.length && window.molisReflow) window.molisReflow(panel, place, { enter: RISE });
     else place();
     const before = seen;
     seen = new Set(blocks.filter((tab) => !folded(tab)).map((tab) => tab.itemId!));

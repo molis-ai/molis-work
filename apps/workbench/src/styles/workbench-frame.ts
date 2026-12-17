@@ -121,11 +121,15 @@ ${PAGE} .settings-directory .mw-dir-row *{color:inherit;font-weight:inherit}
 ${PAGE} .settings-directory .mw-dir-row:is(:hover,:focus-visible,[aria-current],.is-selected){background:none;color:var(--ink)}
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected){font-weight:var(--weight-control,500)}
 ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{content:"";position:absolute;inset-inline-start:-12px;top:50%;width:5px;height:5px;margin-top:-2.5px;border-radius:50%;background:var(--accent)}
-/* Where it does not fit it floats over the page, which steps back under the scrim; its lines arrive one after another. */
+/* Where it does not fit it floats over the page: the page blurs and fades under it and its lines come clear one after another
+   (docs/design/whole-product; DESIGN.md names this the one blur besides fresh text). Putting it away clears the page again.
+   The cover only takes the press that puts it away. */
 ${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
-${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-arrive var(--dur-arrive) var(--ease-quint) backwards}
-@keyframes directory-arrive{from{opacity:0;transform:translateY(5px)}}
-${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:var(--scrim);cursor:default}
+${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-line var(--dur-move) var(--ease-quint) backwards;animation-delay:calc(min(var(--n,0),16)*14ms)}
+@keyframes directory-line{from{opacity:0;filter:blur(6px);transform:translateY(5px)}}
+${STAGE}{transition:filter var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
+${PAGE} .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:blur(14px);opacity:.22}
+${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}
 ${PAGE} .immersive-sidebar-scrim[hidden]{display:none}
 
 /* The bottom bar stands on the same ground as the sheet's foot; only its parts take a press. */
@@ -260,6 +264,7 @@ ${BAR} .work-line[data-dialog-open] :is(.mw-bar-circles,.mw-bar-tools){opacity:0
 }
 @media (prefers-reduced-motion:reduce){
   :is(.bar-panel,.work-pop),${PAGE} .workbench-directory *{animation:none!important}
+  ${STAGE}{transition:none}
 }
 `;
 /** The sheet as the page gets it: comments and source indentation stay in source. */

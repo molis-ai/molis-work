@@ -70,3 +70,15 @@ export function renderSubjectArtifacts(context: UiStageArtifactContext): string 
     ? `<p class="empty-state" data-artifact-unavailable>${escapeHtml(context.unavailable)}</p>`
     : context.items.map(renderOutput).join("");
 }
+
+export function renderArtifactReading({ selected }: UiStageArtifact): string {
+  if (!selected) return `<article class="frame-reading" data-frame-reading="artifact"><p>${uiText("common.artifact.artifact-version-not-found")}</p></article>`;
+  const version = escapeHtml(selected.version), type = escapeHtml(selected.artifact_type_id);
+  return `<article class="frame-reading" data-frame-reading="artifact" data-artifact-id="${escapeHtml(selected.artifact_id)}" data-artifact-version="${version}">
+    <p class="frame-reading-meta">v${version} · ${type}</p>
+    ${documentPreview(selected)}
+    <div class="artifact-facts">
+      <p>${type} · Schema ${escapeHtml(selected.schema_version)} · ${escapeHtml(selected.producer_plugin_id)} · ${format.date(selected.created_at, "datetime-with-seconds")}</p>
+    </div>
+  </article>`;
+}

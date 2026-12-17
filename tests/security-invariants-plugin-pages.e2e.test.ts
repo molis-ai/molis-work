@@ -5,11 +5,11 @@ import { createServer } from "node:http";
 import { capability } from "@molis-ai/molis-work-contracts/platform/permissions";
 import { pluginSubjectKey } from "@molis-ai/molis-work-contracts/platform/plugin-identity";
 import { openProjectVersionStores } from "@molis-ai/molis-work-app-local-host";
-import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
+import { createProject } from "@molis-ai/molis-work-test-kit/local-host-http";
 import test from "node:test";
 import { pinnedArtifact } from "./fixtures/artifacts.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
-import { GoalProjectApplication } from "./fixtures/goal-application.js";
+import { GoalProjectApplication, seedBoard } from "./fixtures/goal-application.js";
 import { installProducers } from "./fixtures/installed-producers.js";
 import { openPagesStore } from "./fixtures/plugin-home-stores.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
@@ -645,9 +645,10 @@ test("SEC: C-08 C-10 S-17 S-47 projectReview refuses cross-plugin provider_id, u
 // Gate 1 · C-09/C-10/C-11/S-15/S-47: `frameAssets.readBlock` carries `x-molis-plugin-page` and enforces server-side
 // `artifacts:read` manifest+grant checks and live `UnifiedPermissionService` checks on stage object blocks.
 test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:read and UnifiedPermissionService authorization", { timeout: 60_000 }, async t => {
-  const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
+  const browser = await openGoalBrowser(t, "user", seedBoard, null, undefined, undefined, {
+    chrome, projectPlugins: ["cognia", "goals", "feed", "inbox"],
+  }); if (!browser) return;
   const projectId = browser.projectId!;
-  await addProjectPlugin(browser.web, projectId, builtinPluginUuid("feed"));
 
   // Seed one project artifact version and one Feed item.
   installProducers(browser.store.db, { plugin_id: "44ae035b-b4ac-4d0d-9e1f-54cb341b930f", artifact_types: ["example.note"] });
@@ -698,8 +699,12 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   await browser.surfaceReady(builtinPluginUuid("goals"));
   await goals.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
 
-  const artifactHtml = await goals.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' })`);
-  assert.match(artifactHtml, /example\.note|Secret frame artifact/, "Goals with active artifacts:read reads artifact block");
+  const artifactBlock = await goals.evaluate<{ kind: string; version: { version_uuid: string; selected: { artifact_id: string; title: string } } }>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'artifact', version_uuid: '${artifact.version_uuid}' })`);
+  assert.equal(artifactBlock.kind, "artifact");
+  assert.equal(artifactBlock.version.version_uuid, artifact.version_uuid);
+  assert.equal(artifactBlock.version.selected.artifact_id, "sec-artifact");
+  assert.equal(artifactBlock.version.selected.title, "Secret frame artifact");
+  assert.equal(JSON.stringify(artifactBlock).includes("Top secret artifact body"), false);
 
   const goalsFeedStageRead = await goals.evaluate<{ ok: boolean; error?: string }>(
     `globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} }).then(() => ({ ok: true }), error => ({ ok: false, error: error.message }))`,
@@ -729,8 +734,11 @@ test("SEC: C-09 C-10 C-11 S-15 S-47 frameAssets.readBlock enforces artifacts:rea
   await browser.surfaceReady(builtinPluginUuid("inbox"));
   await inbox.waitFor("Boolean(globalThis.__blockHost?.frameAssets?.readBlock)");
 
-  const stageHtml = await inbox.evaluate<string>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} })`);
-  assert.match(stageHtml, /Feed block/, "Inbox with explicit feed:read reads Feed stage block");
+  const stageBlock = await inbox.evaluate<{ kind: string; reading: { body: string } }>(`globalThis.__blockHost.frameAssets.readBlock({ kind: 'stage', surface: '${builtinPluginUuid("feed")}', objectId: ${JSON.stringify(feedItem.item_id)} })`);
+  assert.equal(stageBlock.kind, "stage");
+  assert.equal(stageBlock.reading.body, "Feed block private content");
+  assert.deepEqual(Object.keys(stageBlock).sort(), ["kind", "reading"]);
+  assert.equal("item" in stageBlock.reading, false);
 
   const inboxUuid = "41df8c2c-f1c7-4cd6-8f20-e59848760bc1";
   await permissions.recordGrant(me, {

@@ -1,6 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { openMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import assert from "node:assert/strict";
+import { renderFrameReading } from "@molis-ai/molis-work-plugin-sdk/rich-text";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -285,9 +286,13 @@ test("Artifact navigation and export retain the selected catalog Project", async
   const { page_id } = pages.open(manifest.plugin_uuid, alpha.project_id, "web-user");
   const frame = (path: string) => fetch(origin + path, { headers: { "sec-fetch-dest": "empty", "x-molis-plugin-page": page_id, "x-molis-work-fragment": "frame-block" } });
   const block = await frame(prefix + exactPath(original.version_uuid));
-  const blockHtml = await block.text();
   assert.equal(block.status, 200);
-  assert.match(blockHtml, /data-frame-reading="artifact"/);
+  assert.match(block.headers.get("content-type") ?? "", /application\/json/);
+  const reading = await block.json();
+  assert.equal(reading.kind, "artifact");
+  assert.equal(reading.version.version_uuid, original.version_uuid);
+  assert.equal(reading.version.selected.title, "Original report");
+  assert.match(renderFrameReading(reading), /data-frame-reading="artifact"/);
   assert.ok(checked.includes("artifacts:read"));
   for (const path of [prefix + "/api" + exactPath(original.version_uuid) + "/export", `/projects/${beta.project_id}` + exactPath(original.version_uuid)]) {
     const refusal = await frame(path);

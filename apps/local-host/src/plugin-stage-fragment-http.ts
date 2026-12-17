@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { ActionError, type ActionDefinition, type BoundActionClient } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { MolisWorkWebView, WorkbenchRenderer } from "@molis-ai/molis-work-app-workbench";
 import { artifactsActions } from "@molis-ai/molis-work-module-artifacts";
+import type { UiFrameBlock, UiFrameReading } from "@molis-ai/molis-work-contracts/platform/ui";
 import { stageArtifacts } from "./stage-artifacts.js";
 import type { ReadArtifactDisplay } from "./artifact-display-words.js";
 import { creatableKinds } from "@molis-ai/molis-work-ui-host";
@@ -39,6 +40,18 @@ function stageRequest(url: URL): { plugin: string; object?: { id: string; surfac
   const surfaces = url.searchParams.getAll("surface");
   if (surfaces.length !== 1 || !surfaces[0]?.trim()) throw new ActionError("actions.input_invalid", "Object read requires exactly one surface", { text_key: "common.error.invalid" });
   return { plugin: object[1]!, object: { id, surface: surfaces[0]! } };
+}
+
+/** Only display fields may leave the object owner. The action can also return private state for its own page. */
+function frameReading(data: unknown): UiFrameReading {
+  const reading = (data as { frame_reading?: UiFrameReading } | null)?.frame_reading;
+  if (!reading || typeof reading.body !== "string" || typeof reading.source !== "string" ||
+    typeof reading.time !== "string" || typeof reading.empty !== "string") {
+    throw new ActionError("actions.unavailable", "The object does not provide a reading", { text_key: "workbench.web.error.content-missing" });
+  }
+  const { body, source, time, empty, original } = reading;
+  return { body, source, time, empty, ...(original && typeof original.href === "string" && typeof original.label === "string"
+    ? { original: { href: original.href, label: original.label } } : {}) };
 }
 
 /** A stage or object is read and drawn by one actual running owner; a late reply never reaches another instance. */
@@ -96,6 +109,11 @@ export async function handlePluginStageFragmentHttp(request: IncomingMessage, re
     if (!(await ports.shown()).includes(pluginId)) throw new ActionError("actions.plugin_disabled", "Plugin is no longer shown in this project", { text_key: "common.error.plugin-disabled" });
     signal.throwIfAborted(); owner.assertCurrent(); assertPluginReadAllowed();
     for (const check of checks) check();
+    if (page) {
+      response.setHeader("x-content-type-options", "nosniff");
+      sendLocalWebJson(response, 200, { kind: "stage", reading: frameReading(data) } satisfies UiFrameBlock);
+      return true;
+    }
     if (!owner.view.render) {
       response.setHeader("x-content-type-options", "nosniff");
       response.setHeader("content-language", htmlLang());

@@ -19,7 +19,7 @@ function documentData(version: ArtifactVersionRecord) {
   };
 }
 
-function output(view: SubjectArtifactEmbed["view"], typeTitle?: string): UiStageArtifact {
+export function stageArtifact(view: SubjectArtifactEmbed["view"], typeTitle?: string): UiStageArtifact {
   const version_uuid = view.requested!.version_uuid;
   const selected = view.selected;
   if (!selected) return { version_uuid };
@@ -44,7 +44,7 @@ export async function stageArtifacts(subject_id: string, actions: BoundActionCli
     const { embeds } = await lookingForArea(() => actions.invoke(artifactsActions.subjectEmbeds, { subject_id, supported_types }));
     const delivered = embeds.filter(entry => entry.relationship === "output" && entry.view.requested);
     const labels = await readDisplay(delivered.flatMap(({ view }) => view.selected ? [view.selected] : []));
-    const items = delivered.map(({ view }) => output(view, view.selected ? labels(view.selected)?.title : undefined));
+    const items = delivered.map(({ view }) => stageArtifact(view, view.selected ? labels(view.selected)?.title : undefined));
     const inputs: UiStageArtifactContext["inputs"] = embeds.filter(entry => entry.relationship === "input" && entry.view.requested).map(({ view }) => {
       const selected = view.selected;
       return { version_uuid: view.requested!.version_uuid, version: selected?.version ?? null, title: selected?.title ?? null,

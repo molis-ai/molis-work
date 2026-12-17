@@ -1,4 +1,6 @@
-import { OWNED_TEXT_REF_SCHEMA } from "@molis-ai/molis-work-contracts/platform/ui";
+import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { feedItemBody } from "./item-hydration.js";
+import { OWNED_TEXT_REF_SCHEMA, type UiFrameReading } from "@molis-ai/molis-work-contracts/platform/ui";
 import { earlierRunsInput, feedPageInput, routePage } from "./page-input.js";
 import { feedPageSchema, linkedContextInput, stageInput, stagePageFields, type FeedPageRequest, type LinkedContextInput } from "./action-schema.js";
 import { cursorSchema } from "./pagination.js";
@@ -39,6 +41,7 @@ export interface FeedStageData {
   readonly rule_authoring_here: boolean;
 }
 export interface FeedReaderData {
+  readonly frame_reading: UiFrameReading;
   readonly materials: Page<FeedItemRecord["materials"][number]>;
   readonly item: Omit<FeedItemRecord, "materials">;
   readonly inbox_active: boolean;
@@ -71,9 +74,9 @@ export const feedQueryActions = {
     ["feed:read", "inbox:read", "evidence:read"]),
   reader: define<FeedReaderData>()("feed.items.reader", "读取 Feed 阅读器", "读取一条消息的正文、材料页、有效捕捉建议及当前可用的处置",
     { ...empty, properties: { ...stagePageFields, object_id: { type: "string", minLength: 1, maxLength: 200 } }, required: ["object_id"] },
-    { type: "object", properties: { materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
+    { type: "object", properties: { frame_reading: { type: "object", required: ["body", "source", "time", "empty"] }, materials: { type: "object", properties: { items: rows(["material_id"]), next_cursor: cursorSchema }, required: ["items", "next_cursor"] },
       item: { type: "object", required: ["item_id", "revision", "title"] }, inbox_active: { type: "boolean" }, promote_available: { type: "boolean" } },
-      required: ["item", "inbox_active", "promote_available", "materials"] }, ["feed:read", "inbox:read", "evidence:read"]),
+      required: ["item", "inbox_active", "promote_available", "materials", "frame_reading"] }, ["feed:read", "inbox:read", "evidence:read"]),
   linkedContext: { ...linkedContext, action: { ...linkedContext.action, permissions: ["feed:read", "goals:read"],
     required_actions: [{ capability_id: "goals.contract.read", provider_id: GOALS_PLUGIN_ID }] } },
   snapshot: define<FeedDirectorySnapshot>()("feed.snapshot", "读取 Feed 面板",
@@ -130,7 +133,12 @@ export function createFeedQueryHandlers(feed: FeedApplication, projectId: string
       ]);
       await caller.beforeEffect();
       const { materials, ...item } = hydrated;
-      return { materials: { items: materials, next_cursor: detail.next_cursor }, item: { ...item, suggested_behavior_ids: recommendations.find(row => row.item_id === item.item_id)?.suggested_behavior_ids ?? [] },
+      const frame_reading: UiFrameReading = {
+        body: feedItemBody(hydrated), source: item.source_label || item.source_kind, time: item.source_updated_at ?? item.source_created_at ?? "",
+        empty: uiText.text("feed.ui.message-has-no-displayable-body"),
+        ...(item.url ? { original: { href: item.url, label: uiText.text("feed.ui.open-original") } } : {}),
+      };
+      return { frame_reading, materials: { items: materials, next_cursor: detail.next_cursor }, item: { ...item, suggested_behavior_ids: recommendations.find(row => row.item_id === item.item_id)?.suggested_behavior_ids ?? [] },
         inbox_active: entries.some(entry => entry.subject_type === "feed_item" && entry.subject_id === item.item_id && (entry.status === "open" || entry.status === "in_progress")), promote_available };
     }),
     bindActionHandler(feedQueryActions.linkedContext, (input, caller) => ports.linkedContext(input, caller)),

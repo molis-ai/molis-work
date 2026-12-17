@@ -52,14 +52,14 @@ async function showMore(page: SchedulePage, button: HTMLButtonElement, retry: ()
   }
 }
 
-/** A directory selection can need the very page the person is already loading. */
-export function wireMore(page: SchedulePage) {
-  let reading: Promise<boolean> | undefined;
-  const next = (button: HTMLButtonElement): Promise<boolean> => reading ??=
-    showMore(page, button, () => void next(button)).finally(() => { reading = undefined; });
+/** A selection made during a read uses that same page once it arrives. */
+export function wireMore(page: SchedulePage, appended: () => void) {
+  const next = async (button: HTMLButtonElement): Promise<void> => {
+    if (!button.disabled && await showMore(page, button, () => void next(button))) appended();
+  };
   page.list.addEventListener("click", event => {
     const button = (event.target as Element).closest<HTMLButtonElement>("[data-schedule-more]");
-    if (button && !button.disabled) void next(button);
+    if (button) void next(button);
   });
   return next;
 }

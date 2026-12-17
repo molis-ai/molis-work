@@ -7,7 +7,7 @@ import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ActionError, bindActionClient, type BoundActionClient } from '@molis-ai/molis-work-contracts/platform/actions';
 
-import { getScheduledOperation, listScheduledOperationOccurrences, scheduledOperationActions,
+import { getScheduledOperation, listScheduledOperationOccurrences, reminderActions, scheduledOperationActions,
   scheduleActions, SCHEDULE_ACTION_PERMISSIONS, createScheduleRouteHandlers, type ScheduledOperationView } from '@molis-ai/molis-work-plugin-schedule';
 import { molisWorkHostProjectReference, pluginInstallRecords } from '@molis-ai/molis-work-app-local-host';
 import { fireScheduleDue, openScheduleDatabase, scheduledOwnerPlugin, scheduleRuntimeFixture } from './fixtures/schedule-runtime.js';
@@ -64,6 +64,33 @@ test('operation recovery is a public authorized Host/HTTP action; plugin callers
   assert.equal((response?.body as { operation: ScheduledOperationView }).operation.state, 'completed');
   await assert.rejects(bound.invoke(scheduleActions.recoverOperation, input), { code: 'schedule.job_invalid', text_key: 'schedule.error.operation-completed' });
   assert.equal(f.calls(), 1, 'confirmation never dispatches again');
+});
+
+test('Schedule appends a scheduled operation after a full page of reminders and can pause it', { timeout: 120_000 }, async t => {
+  const owner = scheduledOwnerPlugin();
+  const b = await openGoalBrowser(t, true, undefined, null, undefined, undefined, {}, { project: [owner.definition] }); if (!b) return;
+  const projectId = b.projectId!, plugin = builtinPluginUuid("schedule");
+  const ref = molisWorkHostProjectReference({ databasePath: b.databasePath, projectId });
+  await b.localHost!.inspectActions({ actor_id: "web-user", project_id: projectId, audience: "user", principal: { kind: "human", entry: "workbench" }, permissions: [] }, ref);
+  const sdk = owner.actions(projectId), at = new Date(Date.now() + 86_400_000).toISOString();
+  for (let n = 1; n <= 50; n++) await sdk.invoke(reminderActions.add, { at, text: "Reminder " + n });
+  const { scheduleId } = await sdk.invoke(scheduledOperationActions.add, { at, operation: "summarize", input: { text: "Weekly notes" } });
+  const child = await pluginFrameBrowser(t, b, plugin);
+  await b.navigate(() => b.command('Page.navigate', { url: `${b.origin}/projects/${projectId}/?openPlugin=${plugin}` }, b.sessionId));
+  await b.surfaceReady(plugin);
+  const row = `[data-schedule-row][data-schedule-job-id="operation:${scheduleId}"]`;
+  const detail = `[data-schedule-detail="operation:${scheduleId}"]`;
+  await child.waitFor("document.querySelectorAll('[data-schedule-alarms] [data-schedule-row]').length === 50");
+  assert.equal(await child.evaluate(`document.querySelector('${row}') === null`), true);
+  await child.click("[data-schedule-more]");
+  await child.waitFor("!document.querySelector('[data-schedule-more]')");
+  assert.equal(await child.evaluate(`document.querySelectorAll('[data-schedule-alarms] ${row}').length`), 1);
+  await child.click(row);
+  await child.waitFor(`document.querySelector('${detail}')?.checkVisibility()`);
+  assert.deepEqual(await child.evaluate(`JSON.parse(document.querySelector('${detail} [data-schedule-operation-input]').textContent)`), { text: "Weekly notes" });
+  await child.click(`${detail} [data-schedule-enabled-action="false"]`);
+  await child.waitFor(`document.querySelector('${detail} [data-schedule-enabled-action="true"]')?.checkVisibility()`);
+  assert.equal(await child.evaluate(`document.querySelectorAll('${row}').length`), 1);
 });
 
 test('narrow Schedule UI reviews unknown outcomes, cancels safely and skips the reviewed run on the installation current at submit', { timeout: 60_000 }, async t => {

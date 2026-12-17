@@ -1,7 +1,7 @@
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { watchSelfRefresh } from "./fixtures/home-runtime.js";
 import assert from "node:assert/strict";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
 
 const chrome = sharedGoalChrome();
@@ -344,7 +344,7 @@ test("BL-schedule-view-refresh-followups the open page follows changes made thro
 });
 
 // Use the real default page of fifty rows. An extra task must survive a refresh even when another task moves to the front.
-test("129-2 Schedule follows the list cursor and refreshes the expanded list without losing the open task", { timeout: 120_000 }, async t => {
+async function scheduledTasks(t: TestContext, count: number) {
   const browser = await openGoalBrowser(t, true, undefined, null, undefined, undefined, { chrome }); if (!browser) return;
   await browser.setViewport(1440, 900);
   await browser.command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "reduce" }] }, browser.sessionId);
@@ -355,9 +355,50 @@ test("129-2 Schedule follows the list cursor and refreshes the expanded list wit
     principal: { kind: "human", entry: "workbench" }, permissions: SCHEDULE_ACTION_PERMISSIONS };
   const actions = typedActionClient(browser.localHost!.actionClient(reference));
   const time = String((new Date().getHours() + 4) % 24).padStart(2, "0") + ":30";
-  for (let n = 1; n <= 52; n++) {
+  for (let n = 1; n <= count; n++) {
     await actions.invoke(caller, scheduleActions.createTask, { title: "Digest " + n, instructions: "Read the project", time });
   }
+  return { browser, child, plugin, projectId, actions, caller, time };
+}
+
+test("Schedule returns to the list when the plugin tab is clicked during a pending record jump", { timeout: 120_000 }, async t => {
+  const page = await scheduledTasks(t, 51); if (!page) return;
+  const { browser, child, plugin, projectId, actions, caller } = page;
+  const first = await actions.invoke(caller, scheduleActions.list, {});
+  assert.ok(first.next_cursor);
+  const [target] = (await actions.invoke(caller, scheduleActions.list, { cursor: first.next_cursor })).tasks;
+  assert.ok(target);
+  const detail = `[data-schedule-detail="${target.task_id}"]`;
+  const held = Promise.withResolvers<string>();
+  const stop = browser.on("Fetch.requestPaused", (event, session) => {
+    if (session === browser.sessionId) held.resolve(String(event.requestId));
+  });
+  await browser.command("Fetch.enable", { patterns: [{ urlPattern: `*${scheduleStage(projectId)}?*cursor=*`, requestStage: "Response" }] }, browser.sessionId);
+  try {
+    await browser.navigate(() => browser.command("Page.navigate", {
+      url: `${browser.origin}/projects/${projectId}/?openPlugin=${plugin}&openRecord=${target.task_id}`,
+    }, browser.sessionId));
+    await child.waitFor("document.querySelector('[data-schedule-more]')?.disabled", 20_000);
+    const requestId = await held.promise;
+    await child.evaluate(`document.addEventListener("molis-work:select-item", event => {
+      if (event.detail.intent === "reset") window.returnedToList = true;
+    }, true)`);
+    await browser.click(`[data-tab-kind="plugin"][data-plugin="${plugin}"] .tab-item-trigger`);
+    await child.waitFor("window.returnedToList");
+    await browser.command("Fetch.continueRequest", { requestId }, browser.sessionId);
+    await browser.surfaceReady(plugin);
+    await child.waitFor(`document.querySelector('${detail}') && !document.querySelector('[data-schedule-more]')`);
+    assert.equal(await child.evaluate("document.querySelector('[data-schedule-detail]:not([hidden])') === null"), true);
+    assert.equal(await child.evaluate("document.querySelector('[data-schedule-row][aria-selected=true]') === null"), true);
+  } finally {
+    stop();
+    await browser.command("Fetch.disable", {}, browser.sessionId);
+  }
+});
+
+test("129-2 Schedule follows the list cursor and refreshes the expanded list without losing the open task", { timeout: 120_000 }, async t => {
+  const page = await scheduledTasks(t, 52); if (!page) return;
+  const { browser, child, plugin, projectId, actions, caller, time } = page;
   const first = await actions.invoke(caller, scheduleActions.list, {});
   assert.equal(first.tasks.length, 50);
   assert.ok(first.next_cursor);
@@ -382,8 +423,8 @@ test("129-2 Schedule follows the list cursor and refreshes the expanded list wit
   assert.equal(await child.evaluate("document.querySelector('[data-schedule-more]').dataset.scheduleMore"), first.next_cursor);
   const ids = () => child.evaluate<string[]>("[...document.querySelectorAll('[data-schedule-row]')].map(row => row.dataset.scheduleTaskId)");
   assert.deepEqual(await ids(), first.tasks.map(item => item.task_id));
-  // Only the first continuation fails. The diagnostic and the retry belong to this frame.
-  await browser.evaluate(`{ const request = window.fetch;
+  // Fail one continuation at a time. The diagnostic and retry belong to this frame.
+  const failNextPage = () => browser.evaluate(`{ const request = window.fetch;
     window.fetch = (input, init) => {
       const url = new URL(input, location.href);
       if (url.pathname !== ${JSON.stringify(scheduleStage(projectId))} || !url.searchParams.has("cursor")) return request(input, init);
@@ -391,6 +432,7 @@ test("129-2 Schedule follows the list cursor and refreshes the expanded list wit
       return Promise.resolve(Response.json({ code: "actions.unavailable", error: "Busy", call_id: "schedule-more-52", recovery: "retry" }, { status: 503 }));
     };
   }`);
+  await failNextPage();
   await child.click("[data-schedule-more]");
   await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-more-52'");
   assert.deepEqual(await ids(), first.tasks.map(item => item.task_id));
@@ -434,7 +476,10 @@ test("129-2 Schedule follows the list cursor and refreshes the expanded list wit
   await browser.click("[data-directory-toggle]");
   await browser.waitFor(`document.querySelector('${row}')?.checkVisibility()`);
   await browser.evaluate(`document.querySelector('${row}').scrollIntoView({ block: 'center' })`);
+  await failNextPage();
   await browser.click(row);
+  await child.waitFor("document.querySelector('[data-failure-toast] [data-molis-call-id]')?.dataset.molisCallId === 'schedule-more-52'");
+  await child.click(retry);
   const selected = `[data-schedule-detail="${target.task_id}"]:not([hidden])`;
   await child.waitFor(`document.querySelector('${selected} h1')?.checkVisibility()`);
   assert.equal(await child.evaluate(`document.querySelector('${selected} h1').textContent`), target.title);

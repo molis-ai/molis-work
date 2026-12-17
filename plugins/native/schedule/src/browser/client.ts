@@ -19,8 +19,8 @@ export function scheduleClient(host: ScheduleHost): void {
   const { list, workbench } = page;
   wireOperation(page);
   wireForm(page);
-  const nextPage = wireMore(page);
-  let selection = 0;
+  let pendingTask: { id: string; markRead: boolean } | undefined;
+  const nextPage = wireMore(page, () => reveal());
   // Keep a notice received during editing. Closing the editor or completing the write releases it. A notice while the page is
   // hidden is held by the host until it shows again.
   let pendingRefresh: AbortSignal | undefined, observer: MutationObserver | undefined;
@@ -55,26 +55,32 @@ export function scheduleClient(host: ScheduleHost): void {
     select(page, kind === "task" ? row.dataset.scheduleTaskId : row.dataset.scheduleJobId, kind);
   });
   workbench.addEventListener("click", event => {
-    selection++;
+    if ((event.target as Element).closest("[data-schedule-list], [data-schedule-stage-workspace]")) pendingTask = undefined;
     void onWorkbenchClick(page, event);
   });
-  // The directory orders tasks by due time, the page by last change. Follow the page's own cursor
-  // until the task is found or the list ends. A later choice takes precedence over a slow response.
-  workbench.addEventListener("molis-work:select-item", async event => {
+  // The directory orders tasks by due time, the page by last change. Each appended page, including
+  // a successful retry, advances only the latest choice. Returning to the list cancels it.
+  const reveal = () => {
+    if (!pendingTask || !page.scope.alive) return;
+    const { id, markRead } = pendingTask;
+    if (detailOf(workbench, id)) {
+      pendingTask = undefined;
+      select(page, id, "task", markRead);
+      return;
+    }
+    const button = list.querySelector<HTMLButtonElement>("[data-schedule-more]");
+    if (button) { void nextPage(button); return; }
+    pendingTask = undefined;
+    workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
+  };
+  workbench.addEventListener("molis-work:select-item", event => {
     const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: unknown; intent?: unknown } | undefined>).detail;
     const itemId = detail?.itemId;
+    if (itemId === null && detail?.intent === "reset") pendingTask = undefined;
     if (typeof itemId !== "string" || !itemId) return;
     event.preventDefault();
-    const requested = ++selection;
-    while (!detailOf(workbench, itemId)) {
-      const button = list.querySelector<HTMLButtonElement>("[data-schedule-more]");
-      if (!button) {
-        workbench.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId } }));
-        return;
-      }
-      if (!await nextPage(button) || requested !== selection || !page.scope.alive) return;
-    }
-    select(page, itemId, "task", detail?.quiet !== true && detail?.intent !== "restore");
+    pendingTask = { id: itemId, markRead: detail?.quiet !== true && detail?.intent !== "restore" };
+    reveal();
   });
   const pending = sessionStorage.getItem(OPEN_KEY);
   if (pending) {

@@ -28,7 +28,7 @@ test("SAI-03/07: public child source localizes empty notices without replacing o
   assert.equal(shown.summary, "Translated notice.task-unavailable");
 });
 const data = (target: string, phase: AgentSubagentConversation["phase"] = "completed"): AgentSubagentConversation => ({
-  child: { subagent_id: target, parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: { session_id: target, run_id: `${target}-r1` }, role_id: "writer", execution: "workspace-write", task: target, state: "completed", result: "kept", workspace_path: null },
+  child: { subagent_id: target, parent_run: { session_id: "parent", run_id: "parent-run" }, child_run: { session_id: target, run_id: `${target}-r1` }, role_id: "writer", execution: "operate", task: target, state: "completed", result: "kept", workspace_path: null },
   phase, messages: [], questions: [], approvals: [],
 });
 function fixture() {

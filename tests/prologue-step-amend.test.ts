@@ -1,3 +1,5 @@
+import { reviewAnswer } from "./fixtures/ending-review.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import { randomUUID } from "node:crypto";
@@ -27,8 +29,8 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   let reportedInserted = "";
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
-    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system);
@@ -56,7 +58,7 @@ test("a person inserts, skips and reorders steps of a running plan; the model re
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "Amend" });
+    const session = await adapter.createSession({ ...owner, title: "Amend" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     const deadline = Date.now() + 10_000; while (turn < 3) { if (Date.now() > deadline) throw new Error("model never reached the held turn"); await new Promise(resolve => setTimeout(resolve, 10)); }
@@ -103,8 +105,8 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   let stage = "first", turn = 0, boards: string[] = [];
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
-    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1]; assert.ok(board && prefix, system); if (!boards.includes(board)) boards.push(board);
@@ -135,7 +137,7 @@ test("a later round continues the same unfinished graph, keeping a person's chan
   const finish = async (ref: any) => { const until = Date.now() + 20_000; for (;;) { const view = await adapter.read(ref); if (["completed", "failed", "stopped", "cancelled"].includes(view.phase)) return view; if (Date.now() > until) throw new Error("timeout " + JSON.stringify(view)); await new Promise(resolve => setTimeout(resolve, 10)); } };
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "Continue" });
+    const session = await adapter.createSession({ ...owner, title: "Continue" });
     const request = (extra = {}) => ({ ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material], ...extra });
     const first = await host.start("prologue", request(), authority);
     const deadline = Date.now() + 10_000; while (turn < 4) { if (Date.now() > deadline) throw new Error("first round never held"); await new Promise(resolve => setTimeout(resolve, 10)); }
@@ -173,8 +175,8 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion small and rising,
   const held = new Promise<void>(resolve => { release = resolve; });
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // A request without tools is a side call of the runtime (history compaction, a round's ending review), not a step of the script.
-    if (!body.tools?.length) return response(JSON.stringify({ selections: [] }));
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
     turn++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     const board = system.match(/Confirmed plan on conversation board (\S+):/)?.[1], prefix = system.match(/cells (plan-\d+)\./)?.[1];
@@ -197,7 +199,7 @@ test("F-horiz-runtime-05: reconciling a step keeps planVersion small and rising,
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter);
-    const session = await adapter.createSession({ ...owner, directory, title: "ReconcileCAS" });
+    const session = await adapter.createSession({ ...owner, title: "ReconcileCAS" });
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "Follow steps.", execution_plan: plan, text_materials: [material] },
       { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] });
     const deadline = Date.now() + 10_000;

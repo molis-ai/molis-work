@@ -231,3 +231,19 @@ test("APR-13 a pending without a deadline is shown with no expiry, stays open as
     } finally { queue.close(); }
   }
 });
+
+// 62-1A: the platform's "ask before each next step" review (62-4A) is decided and kept like any other review.
+test("a step continuation is decided and kept like any other review, before the first step or after one", async () => {
+  const queue = new AgentReviewQueue({ permissions: testPermissionService(), decisions: reviewDecisionStorage().store });
+  try {
+    const owner = { kind: "agent-review" as const, project_id: "p", plugin_id: "plugin", install_id: "original" };
+    const ask = (id: string, finished?: { cell_id: string; title: string }) => queue.request({ review_id: id, reference: { owner, id, version: "proposal-1" },
+      project_id: "p", plugin_id: "plugin", run: { session_id: "session", run_id: "run" }, kind: "step-continuation", requested_at: new Date().toISOString(),
+      document: { kind: "step-continuation", ...(finished ? { finished } : {}), next: { cell_id: "cell-2", title: "写周报草稿" } } });
+    ask("first"); ask("later", { cell_id: "cell-1", title: "汇总本周进展" });
+    for (const id of ["first", "later"]) queue.registerDecisionHandler(id, async (_input, commit) => await commit(), { available: async () => () => true });
+    await queue.respond({ review_id: "first", version: "proposal-1", decision: "approve", actor_id: "person" });
+    await queue.respond({ review_id: "later", version: "proposal-1", decision: "reject", actor_id: "person" });
+    assert.deepEqual([queue.receipt("first")?.status, queue.receipt("later")?.status], ["approved", "rejected"]);
+  } finally { queue.close(); }
+});

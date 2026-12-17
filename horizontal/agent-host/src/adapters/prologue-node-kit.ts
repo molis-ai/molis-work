@@ -43,6 +43,8 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   modelIdleMinutes?(): number | undefined;
   /** App taxonomy and live memory authority; absent means memory is unavailable. */
   memory?: import("./prologue-memory-authority.js").PrologueMemoryOptions;
+  /** Optional cross-task source selection before a full snapshot, subject to the SDK's session and memory policy. */
+  beforeCompaction?: import("@prologue/sdk").BeforeCompaction;
   /** Host-owned surface; absence keeps all writes unavailable. */
   reviewQueue?: AgentReviewQueue;
   questionTypes?: readonly import("@molis-ai/molis-work-contracts/services/agent-interaction").AgentQuestionType[]; // typed types every interface showing questions renders; absent or empty: the plain question
@@ -53,7 +55,7 @@ export interface PrologueNodeAdapterOptions extends PrologueAdapterPorts {
   /** Reads each object a person picked for a reference question again from its owner before the answer goes on, for its label (S-26); absent: refused. */
   readReferences?: import("./prologue-questions.js").ReferenceReader;
   /**
-   * The side panel's browser pages (specs/archive/side-panel): attached to a business round in their project, looked at and
+   * The side panel's browser pages (specs/archive/side-panel): attached to a round its Host caller gave the panel (`side_panel`) in their project, looked at and
    * driven only through Prologue's interface control. Absent: no round gets the surface tools.
    */
   surfaces?: PrologueSurfacePorts;
@@ -108,7 +110,7 @@ export interface RoundState {
   readonly registeredMethods: Map<string, Skill>;
   readonly sessions: Map<string, ExactRef<"session">>;
   readonly actionToolSessions: Set<string>;
-  /** The gateway a business session's latest round runs with, for describing a held change to the person. */
+  /** The gateway a session's latest round runs with, for describing a held change to the person. */
   readonly gatewayRuns: Map<string, NonNullable<PrologueStartInput["action_gateway"]> & { declare?(view: ActionView): void }>;
   /** Per session, the capability ids the round now running has seen offered (its replies do not show them to the person). */
   readonly gatewayKnown: Map<string, Set<string>>;
@@ -120,7 +122,7 @@ export interface RoundState {
   readonly writeChecks: Map<string, AgentWriteChecks>;
   /** Why each held ending was held, in order (the runtime's event does not say). */
   readonly heldLabels: Map<string, Array<{ target: string; summary: string }>>;
-  /** Per business session, what the round now running really kept and forgot, and whether it could: switched off, or given without the tool that keeps (or forgets), as a work handed down by another work is. */
+  /** Per gateway session, what the round now running really kept and forgot, and whether it could: switched off, or given without the tool that keeps (or forgets), as a work handed down by another work is. */
   readonly memoryRounds: Map<string, { keep: number; forget: number; off: boolean; without: { keep: boolean; forget: boolean } }>;
   /** Capability calls this round finished without error: a reply may not say something was saved when no change was. */
   readonly changeRounds: Map<string, { client: AgentActionClient; invoked: ExactActionReference[] }>;

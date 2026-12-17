@@ -1,5 +1,5 @@
 import { requestData } from "./coding-request-data.js";
-import { parseFencedMaterials } from "./fixtures/fenced-materials.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { declaredPrompts } from "./fixtures/agent-prompts.js";
 import { codingPrompts } from "./fixtures/shipped-prompts.js";
 import assert from "node:assert/strict";
@@ -62,11 +62,9 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
   const adapter = await make();
   const modelEndpoint = await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
     const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // Reading the long plan can trigger a separate, tool-free history selection between board turns.
-    if (!body.tools?.length) {
-      assert.ok(Array.isArray(parseFencedMaterials<{ older: unknown[] }>(body.messages[0].content).older));
-      return response(JSON.stringify({ selections: [] }));
-    }
+    const working = compactionAnswer(body);
+    if (working !== undefined) return response(working);
+    assert.ok(body.tools?.length, "only a builder turn can advance the board");
     calls++;
     const system = JSON.stringify(body.system), messages = JSON.stringify(body.messages);
     if (calls === 1) {
@@ -106,7 +104,7 @@ test("steps that wait on nothing are ready side by side on the SDK graph, and a 
   const material = { material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) };
   try {
     const host = new AgentHost({ prompts: declaredPrompts, permissions: testPermissionService() }); host.register(adapter); const authority = { manifest: codingAgentManifest, prompts: codingPrompts, authorizedDirectories: [root] };
-    const session = await adapter.createSession({ ...owner, directory, title: "Deps" });
+    const session = await adapter.createSession({ ...owner, title: "Deps" });
     const request = (execution_plan: unknown) => ({ ...owner, session, directory, role_id: "builder", task: "按计划执行。", execution_plan, text_materials: [material] }) as never;
     // A step may only wait on steps before it: no forward edges, no unknown or repeated ids, so the graph has no cycles.
     for (const depends_on of [["step-2"], ["step-9"], ["step-1", "step-1"], "step-1"]) {

@@ -67,7 +67,7 @@ for (const failure of ["start-failed", "waiting-cancelled", "unavailable", "ende
     }, shutdown: async () => {} };
   const adapter = new PrologueAgentAdapter({ runtime, modelConfiguration: async () => ({ protocol: "anthropic-messages", endpoint: "https://unused.test", model: "unused", credential_ref: "unused" }) });
   const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: "binding-project", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "binding-install" }, directory = { canonical_path: "/tmp/binding", realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "Binding lifecycle" });
+  const session = await adapter.createSession({ ...owner, title: "Binding lifecycle" });
   const starting = adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader", role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: recipe, actions: { tools: [view], client } } });
   await started.promise; assert.equal(invokes, 0); assert.equal(expansions, 0);
   if (failure === "waiting-cancelled") { cancel.abort(new Error("cancelled while waiting")); await assert.rejects(tool, /cancelled while waiting/); }
@@ -140,13 +140,13 @@ test("C1 actual generic gateway Memory Action uses the same body-free expansion 
     const memory = new MemoryService({ ledger, backend: prologueMemoryBackend(async () => adapter.memory!) });
     const chosen = await memory.forRun({ actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, consumer: "agent", current_scene: "coding", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8" }, {}); assert.ok(chosen);
     const owner = { actor_id: LOCAL_PERSON_ACTOR_ID, project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "gateway-host-test" };
-    const session = await adapter.createSession({ ...owner, workspace: "business", role_id: "reader", title: "Gateway selection" });
+    const session = await adapter.createSession({ ...owner, role_id: "reader", title: "Gateway selection" });
     const context = (signal?: AbortSignal, selection?: { assert_current(): void }) => ({ actor_id: "agent:prologue", project_id: f.project.project_id, audience: "agent" as const, principal: { kind: "assistant" as const },
       permissions: [...MEMORY_PERMISSIONS], runtime_session_id: session.session_id, runtime_memory: { plugin_id: owner.plugin_id, current_scene: chosen.current_scene, class_restrictions: chosen.class_restrictions },
       ...(signal ? { signal } : {}), ...(selection ? { memory_context_selection: selection } : {}) });
     const client: AgentActionClient = { discover: async () => service.discover(context()), invoke: (ref, input, signal, selection) => service.invoke(context(signal, selection), ref, input) };
-    const handle = await adapter.start({ ...owner, session, workspace: "business", task: "Read saved material", role_id: "reader", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
-      role: { role_id: "reader", workspace: "business", execution: "read-only", prompts: [], host_tools: [], memory: chosen, action_gateway: { client, operate: false } } } as AgentStartRequest);
+    const handle = await adapter.start({ ...owner, session, task: "Read saved material", role_id: "reader", model_selection: { provider_id: "fixture", model_id: "fixture-model" },
+      role: { role_id: "reader", execution: "read-only", prompts: [], host_tools: [], memory: chosen, action_gateway: { client, operate: false } } } as AgentStartRequest);
     const view = await f.ended(handle.ref); assert.equal(view.phase, "completed", view.stop_reason ?? ""); assert.equal(seen.length, 2);
     assert.doesNotMatch(JSON.stringify(seen[0]), /GATEWAY_BODY_ONLY_CONTEXT/);
     assert.doesNotMatch(JSON.stringify(toolResults(seen[1]!)), /GATEWAY_BODY_ONLY_CONTEXT/);

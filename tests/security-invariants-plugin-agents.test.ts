@@ -33,8 +33,8 @@ async function fixture(t: TestContext, hold = false, interaction: "input" | "rev
     permissions: [grant, "storage:private"].map(permission => ({ permission, reason: "Run the declared role and store its answer" })),
     capabilities: { provides: [] }, artifacts: { produces: [], consumes: [] }, ui: { contributions: [] }, actions: [run, serial, denied, query],
     agent: { roles: [{ role_id: "reader", name: "Reader", prompts: ["reader"], ...(interaction === "review"
-      ? { workspace: "required", execution: "text-edit", host_tools: ["write"] } : interaction === "input"
-      ? { workspace: "business", execution: "operate", host_tools: ["ask-user"] } : { workspace: "none", execution: "read-only", host_tools: [] }) }] },
+      ? { execution: "text-edit", host_tools: ["write"] } : interaction === "input"
+      ? { execution: "operate", host_tools: ["ask-user"] } : { execution: "read-only", host_tools: [] }) }] },
     databases: { partition: { version: 1, read_permission: "storage:private", write_permission: "storage:private", schema: "CREATE TABLE awaited_agent_results (text TEXT NOT NULL);" } } },
     prompt_bodies: bodiesOf([agentPrompt("reader", "Return only a concise answer from the supplied task.", { layer: "role" })]),
     async start(value) {
@@ -201,6 +201,7 @@ test("SYS-15-A3: a long plugin task reaches even a root-free role as its own ran
   assert.equal(result.phase, "completed");
   assert.ok(units && units >= task.length);
   assert.equal(JSON.stringify(sent[0]?.messages).includes(tail), false);
-  assert.deepEqual(sent[0]?.tools?.map(item => item.name), ["read-round-text"]);
+  // A root-free read-only role gets the reader for its long task and, as a reader of the project, the read gateway; no folder tool.
+  assert.deepEqual(sent[0]?.tools?.map(item => item.name).sort(), ["find-capabilities", "read-capability", "read-round-text"]);
   assert.ok(JSON.stringify(sent[1]?.messages).includes(tail), "the round read the exact tail including internal whitespace");
 });

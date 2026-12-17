@@ -1,3 +1,4 @@
+import { assistantGateway as fixture, count, until, write } from "./fixtures/assistant-gateway.js";
 import { localizeActionErrorResponse } from "../apps/local-host/dist/ui-error-words.js";
 import { actionErrorKind } from "@molis-ai/molis-work-plugin-sdk";
 import { replyLanguageLine } from "@molis-ai/molis-work-service-prompts";
@@ -7,7 +8,7 @@ import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
-import { personalPartition, personalSpace } from "./fixtures/assistant-partition.js";
+import { personalPartition } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
 import { createTextReader, format } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { inAssistantPage, noticeText } from "./fixtures/assistant-saved-text.js";
@@ -28,7 +29,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { AGENT_TOOLS, AgentHost, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
+import { AGENT_TOOLS, AgentReviewQueue, createPrologueNodeAdapter, isAgentTool, prologueActionGateway, RUNTIME_TOOLS_NOT_OFFERED } from "@molis-ai/molis-work-service-agent-host";
 import { ActionService, attachNonBlockingCall, assertActionInput, newCallId, withCallId } from "@molis-ai/molis-work-kernel";
 import { ActionError, actionErrorFromAvailability, PERSONAL_SPACE_PROJECT_ID, actionFieldLabelSource, type ActionView, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { AgentActionClient, AgentDelivery } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -48,65 +49,7 @@ import { declarationManifest, manifestProblems } from "./fixtures/declaration-ma
 import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
-import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
-
-async function until<T>(read: () => T | Promise<T>, what = "state"): Promise<NonNullable<T>> {
-  for (let i = 0; i < 400; i++) { const value = await read(); if (value) return value as NonNullable<T>; await new Promise(resolve => setTimeout(resolve, 20)); }
-  throw new Error(`Expected ${what} not reached`);
-}
-
-/** One Anthropic-style streamed reply: a tool call, or text. */
-
-
-const write: ActionDefinition = { capability_id: "fixture.notes.write", operation: "command", action: {
-  title: "Save a note", description: "Store a note in the project", kind: "operation", effect: "local_write", scope: "project", audiences: ["agent"],
-  permissions: ["notes:write"], subject_kinds: [], input_schema: { type: "object", properties: { text: { type: "string", title: "内容" },
-    remind_at: { anyOf: [{ type: "string", format: "date-time" }, { type: "null" }], title: "提醒时间" } }, required: ["text"] } } };
-const count: ActionDefinition = { capability_id: "fixture.notes.count", operation: "query", action: {
-  title: "Count notes", description: "How many notes there are", kind: "query", effect: "read", scope: "project", audiences: ["agent"],
-  permissions: ["notes:read"], subject_kinds: [], input_schema: { type: "object", properties: {} } } };
-
-async function fixture(t: import("node:test").TestContext, script: Array<(body: any, init: RequestInit) => Response | Promise<Response>>, options: { model?: boolean; now?: () => Date; review?: true; database?: DatabaseSync; eagerToolSchemas?: number; chatCompletions?: true } = {}) {
-  const home = await mkdtemp(join(tmpdir(), "molis-assistant-"));
-  const notes = new DatabaseSync(":memory:");
-  notes.exec("CREATE TABLE notes (body TEXT NOT NULL, project TEXT NOT NULL, actor TEXT NOT NULL, audit TEXT)");
-  const local = withTestPermissions(new LocalHost({ runtimeFactory: { open: () => ({}), close: () => {} } }));
-  const project = { project_id: "project", storage_key: "memory:project" };
-  const seen: unknown[] = [];
-  /** The call number each action handler was given, in the order the tools ran. */
-  const calls: Array<string | undefined> = [];
-  const unregister = local.actionRegistry(project).registerProvider({ provider: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", kind: "plugin", title: "Notes" }, definitions: [write, count],
-    handlers: [{ ...write, handle(context, input) { seen.push(input); calls.push(context.call_id); notes.prepare("INSERT INTO notes VALUES (?, ?, ?, ?)").run((input as { text: string }).text, context.project_id, context.actor_id, context.audit_actor_id ?? null); return { saved: true }; } },
-      { ...count, handle(context) { calls.push(context.call_id); return Number(notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n); } }] });
-  const requests: any[] = [];
-  let turn = 0;
-  const modelEndpoint = options.model === false ? null : await loopbackModel(t, async (_url: unknown, init: RequestInit) => {
-    const body = JSON.parse(typeof init.body === "string" ? init.body : new TextDecoder().decode(init.body as Uint8Array));
-    // The Assistant's ending review (D1②) runs whenever a writable round changed nothing; a test that scripts it says so.
-    const review = options.review ? undefined : endingReviewAnswer(body, () => []);
-    if (review) return reply(undefined, review);
-    requests.push(body);
-    const next = script[turn++] ?? (() => reply());
-    return next(body, init);
-  }, options.chatCompletions ? "/v1/chat/completions" : undefined);
-  const queue = new AgentReviewQueue({ permissions: testPermissionService() }), host = new AgentHost({ prompts: homePrompts(home), reviews: queue });
-  const adapter = await createPrologueNodeAdapter({
-    ...(options.eagerToolSchemas ? { budgets: { ...DEFAULT_ASSISTANT_BUDGETS, eagerToolSchemas: options.eagerToolSchemas } } : {}),
-    permissions: queue.permissions, boardPermission: sameProjectBoards, app: { appId: "system.assistant-test", appVersion: "1.0.0" }, storageRoot: join(home, "sdk"), reviewQueue: queue,
-    modelConfiguration: async () => modelEndpoint === null ? null : ({ protocol: options.chatCompletions ? "openai-compatible" : "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }),
-    // The background jobs the works follow are looked at with the work's authority, as the Host wires it (agent-work-authority.ts).
-    resolveCredential: () => "fixture-only", checks: { workAuthority: at => service.jobs.authority(at) } });
-  host.register(adapter);
-  const store = new AssistantStore(options.database ?? new DatabaseSync(":memory:"));
-  const ports: ConstructorParameters<typeof AssistantService>[1] = { personalSpace, pages: async () => ["home"], host: async () => host,
-    authority: async work => assistantRoundActions(local, work, () => store.disabledActions("web-user"), (offer, views) => service.offers.recordOffer(work, offer, views),
-      (view, input, output) => service.outcomes.recordResult(work, view, input, output), undefined,
-      (view, call) => service.dispatcher.trackUnsettled(work, view, call), undefined, undefined, view => service.dispatcher.noteDispatched(work, view)),
-    projectTitle: async () => "Fixture project", timeZone: "Asia/Shanghai" };
-  const service: AssistantService = new AssistantService(store, ports, "web-user", options.now);
-  return { home, service, ports, store, host, adapter, queue, notes, seen, calls, requests, project, local, unregister, async close() { service.continuations.close(); await adapter.close(); await local.close(); notes.close(); await rm(home, { recursive: true, force: true }); } };
-}
 
 test("APR-07/12: a real business review restores its saved person source without a root or the old decision projection", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
@@ -693,28 +636,54 @@ test("activity and review read in the person's terms", () => {
     [{ label: "标题", value: "Q4" }, { label: "正文", value: "Line one\nLine two" }]);
 });
 
-test("business roles are declared narrowly and the Host keeps directories, MCP and per-action tools out of them", { timeout: 30_000 }, async t => {
-  const role = { role_id: "helper", name: "Helper", workspace: "business" as const, execution: "operate" as const, prompts: ["base"], host_tools: ["ask-user"] };
+test("the Assistant combines its folder reads with the gateway and still checks each grant", { timeout: 30_000 }, async t => {
+  const role = { role_id: "helper", name: "Helper", execution: "operate" as const, prompts: ["base"], host_tools: ["ask-user", "read-file"] };
   const declare = (roles: unknown[]) => manifestProblems(declarationManifest({ agent: { roles }, prompts: declarationsOf([agentPrompt("base", "")]) }));
   assert.equal(declare([role]), "");
-  assert.match(declare([{ ...role, host_tools: ["read-file"] }]), /业务角色/, "a file tool is not a business tool");
-  assert.match(declare([{ ...role, workspace: undefined }]), /operate/, "operate belongs to business roles only");
-  assert.match(declare([{ ...role, execution: "workspace-write" }]), /业务角色/);
-  const f = await fixture(t, []);
+  assert.equal(declare([{ ...role, execution: "read-only" }]), "");
+  assert.match(declare([{ ...role, execution: "unknown" }]), /执行方式无效/);
+  const provider_id = "51356ef3-5972-4da7-acd6-9636384c01ff";
+  const f = await fixture(t, [
+    () => reply(), () => reply(),
+    () => reply({ name: "read-capability", input: { provider_id, capability_id: count.capability_id, input: {} } }),
+    () => reply({ name: "change-capability", input: { provider_id, capability_id: write.capability_id, input: { text: "must remain unwritten" } } }),
+    () => reply(undefined, "Only the query ran."),
+  ]);
   try {
     const sent = await f.service.send({ text: "hello", request_id: "req-00000006" }, { project_ref: f.project });
     await until(async () => (await f.service.read(sent.work.work_id)).work.state === "completed", "first round");
-    const [work] = await f.service.list();
-    const session = { session_id: work!.session_id!, runtime_id: "prologue" };
-    const base = { project_id: "project", plugin_id: "system.assistant", install_id: "system", actor_id: "web-user", session, role_id: "assistant", workspace: "business" as const, task: "x" };
-    const { ASSISTANT_AGENT, ASSISTANT_PROMPTS } = await import("../apps/local-host/dist/assistant/assistant-agent.js");
-    const authority = { manifest: ASSISTANT_AGENT, prompts: ASSISTANT_PROMPTS, authorizedDirectories: ["/tmp"], actions: async () => ({ discover: async () => [], invoke: async () => null }) };
-    for (const extra of [{ directory: { canonical_path: "/tmp", realpath_verified: true } }, { mcp_tools: [{ server: "s", tool: "t", version: "1", configuration_version: 1 }] },
-      { action_gateway: true, action_tools: [{ capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }] }]) {
-      await assert.rejects(f.host.start("prologue", { ...base, ...extra } as never, authority as never), "action_gateway" in extra
-        ? { code: "agent.capability_unavailable", text_key: "common.error.invalid" }
-        : { code: "agent.role_execution_exceeded", text_key: "common.error.invalid" });
-    }
+    const work = f.store.get("web-user", sent.work.work_id);
+    const session = { session_id: work.session_id!, runtime_id: "prologue" };
+    const { ASSISTANT_ROLE_ID } = await import("../apps/local-host/dist/assistant/assistant-agent.js");
+    const base = { ...(await f.adapter.readSession(session)).owner, session, role_id: ASSISTANT_ROLE_ID, task: "Report the available tools." };
+    const authority = { ...await f.ports.authority(work), authorizedDirectories: [f.home] };
+    const directory = { canonical_path: f.home, realpath_verified: true };
+    await assert.rejects(f.host.start("prologue", { ...base, directory: { ...directory, canonical_path: join(f.home, "elsewhere") } }, authority),
+      { code: "agent.directory_unauthorized", text_key: "workbench.agent-host.error.folder-unauthorized" });
+    await assert.rejects(f.host.start("prologue", { ...base, mcp_tools: [{ server: "s", tool: "t", version: "1", configuration_version: 1 }] }, authority),
+      { code: "agent.capability_unavailable", message: /MCP/, text_key: "common.error.invalid" });
+    await assert.rejects(f.host.start("prologue", { ...base, action_gateway: true,
+      action_tools: [{ capability_id: "fixture.notes.count", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff" }] }, authority),
+      { code: "agent.capability_unavailable", message: /gateway and individual actions/, text_key: "common.error.invalid" });
+    assert.equal(f.requests.length, 1);
+    const names = () => f.requests.at(-1).tools.map((tool: { name: string }) => tool.name) as string[];
+    for (const tool of ["read", "list", "search"]) assert.ok(!names().includes(tool), tool);
+    const started = await f.host.start("prologue", { ...base, directory, action_gateway: true }, authority);
+    await until(async () => (await f.adapter.read(started.ref)).phase === "completed", "gateway and folder");
+    for (const tool of ["read", "list", "search", "read-capability", "change-capability"]) assert.ok(names().includes(tool), tool);
+    for (const tool of ["write", "edit", "run-command"]) assert.ok(!names().includes(tool), tool);
+    const thread = await f.host.start("prologue", { ...base, role_id: "thread-reply", action_gateway: true }, authority);
+    await until(async () => (await f.adapter.read(thread.ref)).phase === "completed", "read-only gateway");
+    assert.ok(names().includes("read-capability"));
+    for (const tool of ["change-capability", "change-reversible", "read", "list", "search"]) assert.ok(!names().includes(tool), tool);
+    // A read-only round is never shown the change tool, so a call to it is refused by name and reaches no provider.
+    const { activity } = await f.adapter.read(thread.ref);
+    assert.deepEqual(activity.filter(step => step.name.endsWith("-capability")).map(step => [step.name, step.state, step.error_code]), [
+      ["read-capability", "completed", undefined], ["change-capability", "failed", "AGENT_TOOL_NOT_ALLOWED"],
+    ]);
+    assert.equal(f.calls.length, 1);
+    assert.deepEqual(f.seen, []);
+    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0);
   } finally { await f.close(); }
 });
 
@@ -1420,7 +1389,7 @@ test("H1: plugin deadlines are optional, an older work resumes follow-up, and th
   try {
     const jobs = jobActions({ value: "running" }).provider;
     f.local.actionRegistry(f.project).registerProvider(jobs);
-    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
+    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", role_id: "assistant" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: f.project.project_id, project_ref: f.project, origin: null });
     assert.equal(f.service.notices.hasTimedWork(), false);
     const { taskboard_id } = await f.adapter.collaboration!.boards!.open({ session_id: session.session_id, title: "Work" });
@@ -1835,25 +1804,24 @@ async function registeredAction(t: TestContext, sdk: () => ObservedSdk, mode: "g
   const release = Promise.withResolvers<void>();
   t.after(async () => { release.resolve(); try { await adapter.close(); } finally { queue.close(); await rm(root, { recursive: true, force: true }); } });
   const owner = { actor_id: "person", project_id: "board", plugin_id: "notes", install_id: "original" };
-  const place = mode === "gateway" ? { workspace: "business" as const } : { directory: { canonical_path: root, realpath_verified: true as const } };
-  const session = await adapter.createSession({ ...owner, ...place, role_id: "writer", title: "Round tools" });
+  const place = mode === "gateway" ? {} : { directory: { canonical_path: root, realpath_verified: true as const } };
+  const session = await adapter.createSession({ ...owner, role_id: "writer", title: "Round tools" });
   const sessions = sdk().sessions, open = sessions.open.bind(sessions);
   const registered = Promise.withResolvers<RegisteredTool>();
   const stopped = new Error("test stopped the round at session open");
   t.mock.method(sessions, "open", async (...args: Parameters<typeof open>) => {
     const tools = args[1]?.tools;
     if (!tools) return open(...args);
-    const tool = tools.find(({ registration: { name } }) => mode === "fixed" ? name.startsWith("molis-action-")
+    const tool = tools.find(({ registration: { name } }) => mode === "fixed" ? name.startsWith("act__")
       : name === (view.operation === "query" ? "read-capability" : "change-capability"));
     assert.ok(tool, `SDK did not receive the ${mode} ${view.operation} tool`);
     registered.resolve(tool);
     await release.promise;
     throw stopped;
   });
-  const binding = mode === "gateway" ? { workspace: "business" as const, execution: "operate" as const, action_gateway: { client, operate: true } }
-    : { execution: "workspace-write" as const, actions: { tools: [view], client } };
+  const binding = mode === "gateway" ? { action_gateway: { client, operate: true } } : { actions: { tools: [view], client } };
   const finished = assert.rejects(adapter.start({ ...owner, ...place, session, task: "Use the notes tool", role_id: "writer",
-    role: { role_id: "writer", host_tools: [], prompts: [], ...binding } }), error => error === stopped);
+    role: { role_id: "writer", execution: "operate", host_tools: mode === "fixed" ? ["read-file"] : [], prompts: [], ...binding } }), error => error === stopped);
   const stop = () => { release.resolve(); return finished; };
   // A startup refusal must fail immediately, even if the SDK never receives a tool.
   const tool = await Promise.race([registered.promise, finished.then(() => assert.fail("round ended before tool registration"))]);
@@ -2470,7 +2438,7 @@ test("W3-A3a: a page's card goes into the named work only when it is the person'
   } finally { await f.close(); }
 });
 
-test("long draft, selection and file remain whole and the business round reads each original by reference", { timeout: 60_000 }, async t => {
+test("long draft, selection and file remain whole and the Assistant reads each original by reference", { timeout: 60_000 }, async t => {
   const task = "请核对附件。\n" + "甲".repeat(160_000) + "任务末尾🟢";
   const text = "源文件\n" + "乙".repeat(160_000) + "附件末尾🟢";
   const selection = "手写的选区\n" + "選🟢".repeat(64_000) + "选区末尾🟢";
@@ -2836,7 +2804,9 @@ test("PEQ-01: the project layer of a project work is the project's guidance, rea
 test("PA-22: gateway tools say they read only when they change nothing; the Host-governed writers run without a new prompt", () => {
   const client = { discover: async () => [], invoke: async () => ({}), offer: async () => ({ offer_id: "o" }),
     delegate: { start: async () => ({}), status: async () => [], follow_up: async () => ({}), stop: async () => ({}) },
-    memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), propose: async () => ({}) } };
+    memory: { remember: async () => ({}), list: async () => [], forget: async () => ({ forgotten: true }), erase: async () => ({}), propose: async () => ({}) },
+    deliver: { report: async () => ["open", 0] }, direct: () => true };
+  // Only what a round is offered is bound, so the client gives every tool something to call into.
   const { tools } = prologueActionGateway({ client, operate: true } as never);
   const kinds = Object.fromEntries(tools.map(tool => [tool.registration.name, tool.registration.effectKind]));
   assert.deepEqual(Object.entries(kinds).filter(([, kind]) => kind === "read").map(([name]) => name).sort(),
@@ -3028,7 +2998,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
   try {
     const jobs = jobActions({ value: "completed" });
     f.local.actionRegistry(f.project).registerProvider(jobs.provider);
-    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", workspace: "business", role_id: "assistant" });
+    const session = await f.adapter.createSession({ project_id: f.project.project_id, plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "installed", actor_id: "web-user", title: "Work", role_id: "assistant" });
     const work = f.store.create({ actor_id: "web-user", title: "Work", scope: f.project.project_id, project_ref: f.project, origin: null });
     const works = f.adapter.collaboration!.boards!;
     const { taskboard_id } = await works.open({ session_id: session.session_id, title: "Work" });
@@ -3064,7 +3034,7 @@ test("RAC-61/62: an unreadable work keeps its job waiting, storage recovery fini
 // Seen 2026-11-13: with input allowed to be any JSON value, models sent a positional array (["kb36be7e"]); the refusal then read as
 // "not authorized", and the confirmation card showed the retry key and raw field names.
 test("capability inputs keep their declared shape, refusals explain bad input, and the card leaves out only bookkeeping", async () => {
-  const { tools, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }) }, operate: true } as never);
+  const { tools, declare, parameterBranches } = prologueActionGateway({ client: { discover: async () => [], offer: async () => ({ offer_id: "o" }), direct: () => true }, operate: true } as never);
   for (const name of ["read-capability", "change-capability", "change-reversible", "suggest-action"]) {
     const registered = tools.find(one => one.registration.name === name)!.registration.parameters as { properties: { input: { type?: unknown } } };
     assert.deepEqual(registered.properties.input.type, ["object", "array", "string", "number", "boolean", "null"], `${name} supports the action's declared JSON type`);

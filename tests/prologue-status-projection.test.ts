@@ -5,11 +5,10 @@ import { applyUnknownCommandOutcomes, PrologueAgentAdapter, type PrologueRuntime
 import type { AgentStepBoard } from "@molis-ai/molis-work-contracts/services/agent-host";
 
 const owner = { project_id: "status-board", plugin_id: "4195638c-0ef3-4d89-9f95-e97baad5e8c8", install_id: "status-install", actor_id: "person" };
-const frozen = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
+const savedFrozen: SavedRun["frozen"] = { role_id: "reader", execution: "read-only" as const, model_id: "fixture", prompts: [], skills: [], mcp_tools: [], host_tools: [], text_materials: [], budget: null };
 const ref = { session_id: "status-session", runtime_id: "prologue" };
 type PrologueRestoredSession = NonNullable<Awaited<ReturnType<NonNullable<PrologueRuntimePort["sessions"]["restore"]>>>>;
 type SavedRun = PrologueRestoredSession["runs"][number];
-const savedFrozen: SavedRun["frozen"] = { ...frozen, workspace: "none" };
 
 test("command receipt fields survive restored reads and printed exit text cannot settle a plan", async () => {
   const events: PrologueEvent[] = [];
@@ -59,7 +58,7 @@ test("warm status reads the current phase after an asynchronous step board looku
   });
   try {
     const directory = { canonical_path: "/tmp/warm-status", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Warm status", directory });
+    const session = await adapter.createSession({ ...owner, title: "Warm status" });
     await adapter.start({ ...owner, session, directory, task: "Read", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: ["board-read", "board-open", "board-report"], prompts: [] },
       execution_plan: plan, text_materials: [{ material_id: "plan", title: plan.title, source_version_uuid: plan.source.version_uuid, text: JSON.stringify(plan) }],
@@ -181,7 +180,7 @@ test("streamed text reaches a follower gathered, while a phase change goes at on
   });
   try {
     const directory = { canonical_path: "/tmp/stream-notify", realpath_verified: true };
-    const session = await adapter.createSession({ ...owner, title: "Stream", directory });
+    const session = await adapter.createSession({ ...owner, title: "Stream" });
     const handle = await adapter.start({ ...owner, session, directory, task: "Answer", role_id: "reader",
       role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
     const seen: string[] = [];
@@ -217,7 +216,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
       shutdown: async () => {},
     },
   });
-  const session = await liveAdapter.createSession({ ...owner, title: "Clean", directory });
+  const session = await liveAdapter.createSession({ ...owner, title: "Clean" });
   const handle = await liveAdapter.start({ ...owner, session, directory, task: "Answer", role_id: "reader",
     role: { role_id: "reader", execution: "read-only", host_tools: [], prompts: [] } });
   const seenAfterStop: string[] = [];
@@ -252,7 +251,7 @@ test("CORE-05 CORE-06: coalescing timer cancels on unsubscribe/close and invalid
     runtime: {
       sessions: {
         create: async () => { throw new Error("unused"); },
-        restore: async () => { restores++; return { title: "Restored", owner, workspace: "required", runs: [savedRun] }; },
+        restore: async () => { restores++; return { title: "Restored", owner, runs: [savedRun] }; },
       },
       startAgentRun: async () => { throw new Error("start rejected"); },
       shutdown: async () => {},

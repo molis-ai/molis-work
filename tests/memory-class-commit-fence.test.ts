@@ -45,7 +45,7 @@ test("an ordinary Session start inside Memory beforeEffect cannot inherit Memory
     beforeEffect: async () => {
       checks++;
       if (checks === 1) await f.adapter().createSession({ project_id: "scratch", plugin_id: "1f390ec9-90d4-40dc-9d14-6a9f4f341144", install_id: "fixture",
-        actor_id: LOCAL_PERSON_ACTOR_ID, workspace: "none", role_id: "assistant", title: "Nested ordinary start" });
+        actor_id: LOCAL_PERSON_ACTOR_ID, role_id: "assistant", title: "Nested ordinary start" });
       else current = false;
     },
     assert_current: () => assert.ok(current, "nested ordinary start must recheck the original authority"),

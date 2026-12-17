@@ -119,6 +119,7 @@ export type {
   AgentSessionStatus,
 } from "./agent-host-run-view.js";
 export { agentRunPatch, applyAgentRunFrame, freezeAgentRunView } from "./agent-host-run-stream.js";
+export { AGENT_REVIEW_KINDS } from "./agent-host-reviews.js";
 export type { AgentRunListTail, AgentRunStreamFrame } from "./agent-host-run-stream.js";
 export type {
   AgentReviewKind,
@@ -128,6 +129,7 @@ export type {
   AgentToolOperationReviewDocument,
   AgentMcpReviewDocument,
   AgentRewindReviewDocument,
+  AgentStepContinuationReviewDocument,
   AgentPluginReviewDocument,
   AgentPluginOperation,
   AgentReviewDocument,
@@ -148,7 +150,11 @@ export type {
   AgentWriteCheckError,
   AgentWriteChecks,
 } from "./agent-host-reviews.js";
+export { mcpToolEffect } from "./agent-host-ports.js";
 export type {
+  AgentValidatedMcpTool,
+  AgentMcpToolFacts,
+  McpToolAnnotations,
   AgentCheckpoint,
   AgentCheckpointsCapability,
   AgentSkillOwner,

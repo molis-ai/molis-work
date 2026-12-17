@@ -24,7 +24,7 @@ const readRun = forUser(agentHostCapabilities.readRun), readSession = forUser(ag
 
 const run = (): AgentRunView => ({
   ref: { run_id: "run-1", session_id: "session-1" }, phase: "awaiting-input", started_at: "2026-10-25T10:00:00.000Z", ended_at: null,
-  frozen: { role_id: "coder", execution: "workspace-write", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
+  frozen: { role_id: "coder", execution: "operate", model_id: "model-a", budget: null, directory: { canonical_path: "/work", realpath_verified: true },
     prompts: [{ prompt_id: "base", hash: "h", layer: "base" }], skills: [], mcp_tools: [], host_tools: ["suggest-action"],
     text_materials: [{ material_id: "m1", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" }], model_context: { window_tokens: 200_000, prompt_includes_cache: true } },
   turns: [{ turn_id: "t1", kind: "user", text: "Fix it", at: null, sequence: 0, steer: { id: "i1", state: "read", key: "k1" } }],
@@ -125,8 +125,8 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
     async start(request) {
       starts.push(structuredClone(request));
       view = run(); view.phase = "completed"; view.ended_at = view.started_at;
-      const baseFrozen = view.frozen as Extract<AgentRunView["frozen"], { directory: unknown }>;
-      view.frozen = { ...baseFrozen, directory, role_id: request.role_id, execution: request.role!.execution,
+      view.frozen = { ...view.frozen, directory: request.directory, role_id: request.role_id, execution: request.role!.execution,
+        host_tools: [...request.role!.host_tools],
         text_materials: (request.text_materials ?? []).map(({ text: _text, ...metadata }) => metadata), ...(request.role!.reply_locale ? { reply_locale: request.role!.reply_locale } : {}) };
       whole.runs = [view.ref]; whole.latest_run = view;
       return { ref: view.ref, frozen: view.frozen };
@@ -139,7 +139,7 @@ test("RAC-2922 real AgentHost registration accepts ordinary/fixed starts and ref
   await startPlugin(localHost, reference, store, consumer, { actorId: "alice" });
   const actions = consumer.actions("project-one"), agent = agentHostCapabilities;
   const runtimeId = runtime.descriptor.runtime_id;
-  const own = await actions.invoke(agent.createSession, [runtimeId, { title: "Materials", directory }]);
+  const own = await actions.invoke(agent.createSession, [runtimeId, { title: "Materials" }]);
   const input = { session: own, directory, role_id: "reader", task: "Read the attached material" };
   const plain = { material_id: "ordinary", title: "Ordinary", text: "An ordinary note" };
   const fixed = { material_id: "fixed", title: "Fixed", text: "An immutable version", source_version_uuid: "6ed74395-c4c5-4d26-97fa-3d0859780c39" };

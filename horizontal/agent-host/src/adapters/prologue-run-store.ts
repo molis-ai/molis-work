@@ -17,7 +17,6 @@ import {
 } from "./prologue-stream.js";
 
 export interface SessionRecord {
-  workspace: "required" | "none" | "business";
   title: string;
   runs: AgentRunRef[];
   owner: AgentSessionView["owner"];
@@ -41,7 +40,7 @@ export interface RunRecord {
   notifyTimer?: ReturnType<typeof setTimeout>;
   /** Streamed text arrived while nobody listened: the view is built again when it is next read. */
   stale?: boolean;
-  /** Inline internal-ID sanitizer for live person-facing business replies (`D-61` / `D18`). */
+  /** Inline internal-ID sanitizer for live person-facing replies of rounds that act through actions (`D-61` / `D18`). */
   sanitizeReply?: (text: string) => string;
   memory_context?: Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "consumer" | "usage"> & Partial<Pick<import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecalledMemory, "class_restrictions" | "current_scene">>;
 }

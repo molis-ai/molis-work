@@ -1,3 +1,5 @@
+import { reviewAnswer } from "./fixtures/ending-review.js";
+import { compactionAnswer } from "./fixtures/compaction.js";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
@@ -36,7 +38,8 @@ async function conversation(t: TestContext, reply: (turn: number, plan: string, 
   let turn = 0;
   const endpoint = await loopbackModel(t, async (_url, init) => {
     const body = JSON.parse(init.body);
-    if (!body.tools?.length) return response('{"selections":[]}');
+    const snapshot = compactionAnswer(body);
+    if (snapshot !== undefined || !body.tools?.length) return response(snapshot ?? reviewAnswer([]));
     return reply(++turn, (await adapter.read(await run.promise)).step_board!.plan, adapter);
   });
   const adapter = await createPrologueNodeAdapter({
@@ -51,7 +54,7 @@ async function conversation(t: TestContext, reply: (turn: number, plan: string, 
   const host = new AgentHost({ prompts: await registeredCodingPrompts(home, owner.plugin_id), permissions: testPermissionService() });
   host.register(adapter);
   const directory = { canonical_path: root, realpath_verified: true };
-  const session = await adapter.createSession({ ...owner, directory, title: "志愿者提醒" });
+  const session = await adapter.createSession({ ...owner, title: "志愿者提醒" });
   const start = async () => {
     const started = await host.start("prologue", { ...owner, session, directory, role_id: "builder", task: "写志愿者提醒。", execution_plan: plan,
       text_materials: [{ material_id: "plan", source_version_uuid: plan.source.version_uuid, title: plan.title, text: JSON.stringify(plan) }] },

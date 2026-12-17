@@ -258,7 +258,6 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
       provider_version: "1.0.0",
       capabilities,
       supports_action_tools: true,
-      supports_workspace_business: true,
     },
     async health() { return { ok: true, status: "ready", message: "ready" }; },
     createSession: () => { throw new Error("unused"); },
@@ -271,7 +270,6 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
         session,
         owner: { project_id: "project-a", plugin_id: ASSISTANT_PLUGIN_ID, install_id: "install-1", actor_id: "tester" },
         title: "gateway",
-        workspace: "business",
         runs: [],
         latest_run: null,
       };
@@ -284,7 +282,6 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
       return {
         ref: { run_id: `run-${captured.length}`, session_id: request.session.session_id },
         frozen: {
-          workspace: "business",
           role_id: request.role_id,
           execution: "operate",
           model_id: "fixture",
@@ -306,9 +303,9 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
   const manifest: AgentManifest = {
     characters: { selection: "optional-role", scope: "owner", role_ids: ["char-role"] },
     roles: [
-      { role_id: "role-connector", name: "Connector Role", workspace: "business", execution: "operate", host_tools: ["ask-user"], skills: [connectorRef] },
-      { role_id: "char-role", name: "Character Role", workspace: "business", execution: "operate", host_tools: ["ask-user"] },
-      { role_id: "role-plain", name: "Plain Role", workspace: "business", execution: "operate", host_tools: ["ask-user"], skills: [plainRef] },
+      { role_id: "role-connector", name: "Connector Role", execution: "operate", host_tools: ["ask-user"], skills: [connectorRef] },
+      { role_id: "char-role", name: "Character Role", execution: "operate", host_tools: ["ask-user"] },
+      { role_id: "role-plain", name: "Plain Role", execution: "operate", host_tools: ["ask-user"], skills: [plainRef] },
     ],
   };
   const characterSnapshot: AgentFrozenCharacter = {
@@ -339,7 +336,6 @@ test("P2-07: a gateway round injects SKILL_BINDINGS when its role or Character a
     plugin_id: ASSISTANT_PLUGIN_ID,
     install_id: "install-1",
     actor_id: "tester",
-    workspace: "business",
     action_gateway: true,
     role_id,
     task: "run",

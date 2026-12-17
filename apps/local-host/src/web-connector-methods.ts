@@ -173,22 +173,27 @@ async function mcpTrustSetting(host: MolisWorkLocalHost, home: string, body: Rec
   const grants = permissions.listGrantsSync({ scopeKey: permissionScopeKey(scope), capabilityPrefix: capability.mcpTool(serverId, ""), effect: "allow" })
     .filter(grant => grant.source === "approval_card" && grant.coverage?.kind === "mcp-tool" && grant.coverage.server === serverId);
   const result: McpTrustDetails = { enabled: trusted, identity, reads: [], remembered: [], ask: [] };
-  let revoked = false;
-  for (const facts of tools) {
-    const { tool, annotations } = facts, target = mcpToolTarget(facts);
-    const matches = grants.filter(grant => grant.capability === target.key && grant.coverage?.tool === tool);
-    if (revoke === tool && matches.length) {
-      // Only revoke the permissions the person saw, even if another window granted the same tool again.
-      if (JSON.stringify(body.grants) !== JSON.stringify(matches.map(grant => grant.grantId))) throw new ActionError("actions.provider_changed", "MCP grants changed");
-      for (const grant of matches) { check(); await permissions.revoke(caller, grant.grantId); }
-      revoked = true;
-    }
+  const targets = new Map(tools.map(facts => [facts.tool, mcpToolTarget(facts).key]));
+  for (const grant of grants) {
+    const tool = grant.coverage?.tool;
+    if (typeof tool !== "string" || !tool) continue;
+    const expired = grant.capability !== targets.get(tool);
+    const group = result.remembered.find(row => row.tool === tool && !!row.expired === expired);
+    if (group) group.grants.push(grant.grantId);
+    else result.remembered.push({ tool, grants: [grant.grantId], ...(expired ? { expired: true } : {}) });
+  }
+  if (revoke !== undefined) {
+    // Recheck the exact group shown. Revoking an old schema must leave a new approval for this name intact.
+    const group = result.remembered.find(row => row.tool === revoke && row.expired === body.expired);
+    if (!group || JSON.stringify(body.grants) !== JSON.stringify(group.grants)) throw new ActionError("actions.provider_changed", "MCP grants changed");
+    for (const id of group.grants) { check(); await permissions.revoke(caller, id); }
+    result.remembered.splice(result.remembered.indexOf(group), 1);
+  }
+  for (const { tool, annotations } of tools) {
     const read = mcpToolEffect(annotations, true) === "read";
     if (read) result.reads.push(tool);
-    if (matches.length && revoke !== tool) result.remembered.push({ tool, grants: matches.map(grant => grant.grantId) });
-    else if (!read || !trusted) result.ask.push(tool);
+    if ((!read || !trusted) && !result.remembered.some(row => row.tool === tool && !row.expired)) result.ask.push(tool);
   }
-  if (revoke !== undefined && !revoked) throw new ActionError("actions.provider_changed", "MCP tool changed");
   check();
   return result;
 }

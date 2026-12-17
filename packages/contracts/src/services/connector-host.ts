@@ -17,7 +17,8 @@ export interface McpTrustDetails {
   enabled: boolean;
   identity: string;
   reads: string[];
-  remembered: { tool: string; grants: string[] }[];
+  /** Grants for the current tool and obsolete required shapes are independently revocable. */
+  remembered: { tool: string; grants: string[]; expired?: true }[];
   ask: string[];
 }
 

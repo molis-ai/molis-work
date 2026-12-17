@@ -21,18 +21,19 @@ export function bindMcpPermissions({ box, api, perform, output }: ConnectionPage
       find("[data-mcp-grants]").hidden = !view.remembered.length;
       const saved = find("[data-mcp-saved]");
       saved.textContent = view.remembered.length ? "" : list([]);
-      for (const { tool, grants } of view.remembered) {
+      for (const { tool, grants, expired } of view.remembered) {
         const row = document.createElement("div"), button = document.createElement("button");
         button.type = "button";
         button.className = "mw-btn mw-btn--ghost";
-        button.textContent = globalThis.t.text("workbench.authorization.revoke");
-        button.setAttribute("aria-label", button.textContent + " " + tool);
-        button.onclick = () => update(button, { revoke: tool, grants });
-        row.append(tool, button);
+        button.textContent = globalThis.t.text("workbench.mcp.revoke");
+        const label = expired ? globalThis.t.text("workbench.mcp.expired", { name: tool }) : tool;
+        button.setAttribute("aria-label", button.textContent + " " + label);
+        button.onclick = () => update(button, { revoke: tool, grants, expired });
+        row.append(label, button);
         saved.append(row);
       }
     }
-    function update(button: HTMLButtonElement | HTMLInputElement | null, change?: { enabled: boolean } | { revoke: string; grants: string[] }) {
+    function update(button: HTMLButtonElement | HTMLInputElement | null, change?: { enabled: boolean } | { revoke: string; grants: string[]; expired?: true }) {
       if (area.hasAttribute("aria-busy")) return;
       area.setAttribute("aria-busy", "true");
       result.hidden = true;

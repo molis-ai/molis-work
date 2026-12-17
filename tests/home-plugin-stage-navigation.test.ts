@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import test, { type TestContext } from "node:test";
 import { icon, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { ChromeHarness, locateTestChrome } from "@molis-ai/molis-work-test-kit/browser";
-import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
+import { definePresentationOverviewAction, definePresentationValuesAction } from "@molis-ai/molis-work-contracts/platform/presentation";
+import { defineSubjectContextAction, LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { LOCAL_OWNER_PERMISSIONS, MolisWorkLocalHost, pluginInstallActions, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 import { PLUGIN_PACKAGE_FILES } from "@molis-ai/molis-work-contracts/platform/plugin";
-import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage } from "./fixtures/code-package.js";
+import { NOTES_CLIENT, PACKAGE_CODE, PACKAGE_PLUGIN_ID, packageAuthor, codeBundle, withActionNamespace, withStage, withSubjectReader } from "./fixtures/code-package.js";
 import { SECOND_PLUGIN_ID, sandboxTimeout, person, ref } from "./fixtures/home-sandbox.js";
 import { openTestHome, serveTestHost } from "./fixtures/test-home.js";
 import { projectInstallation } from "./fixtures/installed-package-host.js";
@@ -258,4 +259,71 @@ test("RAC-2621.3 the framed page carries the project page's policy and a project
         return [frame.sandbox.contains('allow-scripts'), frame.sandbox.contains('allow-same-origin'), frame.contentDocument];})()`), [true, false, null]);
     } finally { await browser.close(); }
   });
+});
+
+for (const surface of ["workbench", "reader"]) test("a homepage record opens and focuses the signed plugin's " + surface + " surface", sandboxTimeout, async t => {
+  const chrome = locateTestChrome();
+  if (!chrome) return t.skip("A dedicated test browser is required");
+  const h = await navHome(t);
+  const kind = "notebook-sheet", id = "pine", title = "Pine notes";
+  const bundle = codeBundle(undefined, (files, manifest) => {
+    const overview = definePresentationOverviewAction("fixture.notes.overview", "Notebook overview", []);
+    const values = definePresentationValuesAction("fixture.notes.values", [kind], "Sheet fields", []);
+    const context = defineSubjectContextAction("fixture.notes.context", kind, "Sheet context", []);
+    manifest.actions = [overview, values, context];
+    manifest.presentation = { objects: [{ kind, fields: [{ key: "title", role: "title" }], forms: { row: { fields: ["title"] } } }],
+      overview: { capability_id: overview.capability_id } };
+    const contribution_id = manifest.plugin_uuid + ".sheets";
+    const stages = ["workbench", "reader"];
+    manifest.ui = { contributions: [contribution_id], views: [{ slot: "stage", view_id: "sheets", contribution_id, title: "Sheets", stage_surfaces: stages }] };
+    const descriptor = { contribution_id, kind: "primary-page", label: "Sheets", slots: [],
+      surfaces: stages.map(surface_id => ({ surface_id, target_slot_id: "workbench.main", format: "declarative-html" })) };
+    files[PLUGIN_PACKAGE_FILES.entry] = withSubjectReader(`
+      const subject = ${JSON.stringify({ kind, id })}, title = ${JSON.stringify(title)};
+      export default { start() { return { views: [{ descriptor: ${JSON.stringify(descriptor)} }], actions: [
+        { capability_id: "fixture.notes.overview", version: 1, handle: () => ({ summary: { literal: title }, items: [subject], next_cursor: null, start: [] }) },
+        { capability_id: "fixture.notes.values", version: 1, handle: (_, { subjects, fields }) => ({
+          items: subjects.map(subject => ({ subject, revision: "1", state: "ok", values: fields.includes("title") ? { title } : {} })) }) },
+        { capability_id: "fixture.notes.context", version: 1, handle: () => fixtureSubjects.subjectContext({
+          subject, revision: "1", title, content: title, open: { surface: ${JSON.stringify(surface)}, id: subject.id } }) },
+      ] }; } };`);
+    files[PLUGIN_PACKAGE_FILES.client] = `export default host => {
+      const page = document.createElement("button");
+      page.textContent = host.mount.surface;
+      host.root.append(page);
+      host.root.addEventListener("molis-work:select-item", event => {
+        event.preventDefault();
+        page.dataset.opened = host.mount.surface === "workbench" ? event.detail.itemId : event.detail.view;
+        page.focus();
+      });
+    };`;
+  });
+  const caller = person(h.project.project_id);
+  const preview = await h.client.invoke(caller, ref(pluginInstallActions.preview), { bundle }) as { preview_id: string };
+  await h.client.invoke(caller, ref(pluginInstallActions.confirm), { preview_id: preview.preview_id, consent: true });
+  const browser = await ChromeHarness.start(h.home.home, { executable: chrome });
+  try {
+    const page = await browser.page();
+    await page.viewport(1440, 900);
+    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, surface === "workbench" ? PACKAGE_PLUGIN_ID : PACKAGE_PLUGIN_ID + ":" + surface);
+    await page.command("Page.navigate", { url: h.home.origin + h.projectPath });
+    const row = `[data-home-subject-kind="${kind}"][data-home-subject-id="${id}"] .mw-presentation__row-title`;
+    const open = async () => {
+      await page.wait(`document.querySelector('${row}')?.checkVisibility() && document.querySelector('${row}').innerText.includes('${title}')`);
+      await page.click(row);
+      const peek = '[data-home-peek] [data-presentation-action$=":peek-open"]';
+      await page.wait(`document.querySelector('${peek}')?.checkVisibility() || !document.querySelector('${row}')?.checkVisibility()`);
+      if (await page.evaluate(`document.querySelector('${peek}')?.checkVisibility()`)) await page.click(peek);
+      await page.wait(`document.body.dataset.desktopSurface === "${PACKAGE_PLUGIN_ID}"`);
+      await frame.waitFor(`document.hasFocus() && document.activeElement.dataset.opened === "${id}"`);
+      assert.equal(await frame.evaluate("document.activeElement.innerText"), surface);
+    };
+    await open();
+    const tab = "[data-titlebar-tabs] [data-tab-id][aria-current]";
+    if (surface === "workbench") assert.ok(await page.evaluate(`document.querySelector('${tab}').innerText.includes('${title}')`));
+    await page.click(tab + " [data-tab-close]");
+    await page.wait(`document.body.dataset.desktopSurface === "home"`);
+    await open();
+  } finally { await browser.close(); }
 });

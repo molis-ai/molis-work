@@ -20,6 +20,7 @@ import { draftKey, showReviews } from "./helpers.js";
 import type { Page } from "./page.js";
 import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
+import { renderRuns } from "./runs.js";
 import { select } from "./select.js";
 
 /** Puts words in the composer for the person to send or change; text already there stays, with the new words after it. */
@@ -39,7 +40,7 @@ function prefill(page: Page, text: string, keep: boolean) {
 function mountDraft(page: Page) {
   const { input, s } = page;
   page.refs.draft = codingDraft({
-    lifetime: page.lifetime, input, current: () => s.current, key: id => draftKey(page, id),
+    lifetime: page.lifetime, input, current: () => s.current, onTheWay: id => page.refs.inputReceipts.onTheWay(id), key: id => draftKey(page, id),
     write: (id, body, premise) => page.refs.inputEditor.write(id, body, undefined, premise),
     premise: id => page.refs.inputEditor.premise(id),
     confirmed: id => page.refs.inputEditor.confirmed(id),
@@ -92,10 +93,9 @@ function mountCooperation(page: Page) {
     },
   });
   refs.inputReceipts = inputReceipts({
-    api: s.ports.api, translate: readText, q, refresh: s.ports.refresh, find: <Found extends Element = HTMLElement>(selector: string) => root.querySelector<Found>(selector), receipts: host.receipts,
-    landed: (sent, said) => {
-      if (s.current === sent.id) status(page, said);
-    },
+    api: s.ports.api, translate: readText, q, refresh: s.ports.refresh, show: () => { if (page.lifetime.alive && refs.draft.owns(s.current)) renderRuns(page, s.allRuns.slice(-1), s.allRuns); },
+    find: <Found extends Element = HTMLElement>(selector: string) => root.querySelector<Found>(selector), receipts: host.receipts,
+    landed: (sent, said) => { if (s.current === sent.id) status(page, said); },
   });
 }
 

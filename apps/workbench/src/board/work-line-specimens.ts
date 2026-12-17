@@ -1,4 +1,5 @@
 import { catalogBoardSay } from "./board-text.js";
+import { renderComposerNotice } from "@molis-ai/molis-work-design-system";
 import { escapeHtml, icon, renderButton, renderComposer, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { assistantComposerLabels, renderCardOwn, renderEventCard, renderEventPage, renderInfoLists, renderInfoTabs, renderLineEvent, renderLineUnreadable, renderListEarlier, renderListGroup, renderOwnerMark, renderPlaceCard, renderReplyCarried, renderReplyPlaced, renderReplyReturned, renderReplyWaiting, renderStackCard, renderStackLook, renderTaskCard, renderTaskDecision, renderTaskRow, renderTaskSteps, renderWorkLine, workState, type LineEventState, type LineEventView, type LineOwnerView, type TaskRowView } from "@molis-ai/molis-work-app-workbench/board-parts";
 
@@ -75,6 +76,16 @@ function tasks() {
 function input(options: { readonly over?: string; readonly to?: string } = {}): string {
   return `<div class="bar-center mw-capsule" data-assistant-island>${options.over ?? ""}<div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true),
     placeholder: uiText.text("workbench.assistant-island.say"), ...(options.to ? { receiver: { label: options.to, icon: "sparkles", open: true } } : {}) })}</div></div>`;
+}
+
+/** A page in front takes the words, and its one choice stands beside its name; while the next send changes nothing there is a lock on it. */
+function pageInput(way: ReturnType<typeof catalogBoardSay>): string {
+  return `<div class="bar-center mw-capsule" data-assistant-island data-receiver="page"><div class="assistant-composer">${renderComposer({ kind: "ai", labels: assistantComposerLabels(uiText.text, true),
+    placeholder: way("workbench.catalog-board.line.page-asks"), receiver: { label: OWNER.workshop.name, icon: "code", open: true },
+    controls: [{ kind: "select", id: "way", label: way("workbench.catalog-board.line.page-way"), value: "look", options: [
+      { value: "look", label: way("workbench.catalog-board.line.page-look") }, { value: "change", label: way("workbench.catalog-board.line.page-change") }] }] })}</div></div>`
+    .replace('<div class="mw-composer" ', '<div class="mw-composer" data-notice="readonly" ').replace('<div class="mw-composer__box"', `${renderComposerNotice("wl-page-notice", { tone: "readonly", text: way("workbench.catalog-board.line.page-holds") })}<div class="mw-composer__box"`)
+    .replace("<textarea ", '<textarea aria-describedby="wl-page-notice" ');
 }
 
 const assistant = () => ({ name: uiText.text("workbench.assistant-dock.assistant") });
@@ -283,6 +294,7 @@ export function renderWorkLineSpecimens(htmlLang: string): string {
     `<div class="mw-wls__hand">${input({ over: handStrip(), to: assistant().name })}</div><button type="button" data-wl-restore hidden>${escapeHtml(text("workbench.catalog-board.line.restore"))}</button>`);
   const whole = specimen("wl-line", text("workbench.catalog-board.line.bar"), text("workbench.catalog-board.line.bar-note"), [
     [uiText.text("workbench.work-line-specimens.ok"), line("ok")], [text("workbench.catalog-board.line.inbox"), line("wait")], [text("workbench.catalog-board.line.quiet"), line("empty")],
+    [text("workbench.catalog-board.line.takes"), `<div class="workbench-bar">${pageInput(text)}</div>`],
   ], 1);
   const dialogs = specimen("wl-dialog", uiText.text("workbench.work-line-specimens.dialog-composed"), uiText.text("workbench.work-line-specimens.dialog-composed-note"), [
     [uiText.text("workbench.work-line-specimens.conversation-new"), dialog("new", proposal)], [text("workbench.catalog-board.line.list"), dialog("list", proposal)], [text("workbench.catalog-board.line.event"), dialog("event", proposal)],

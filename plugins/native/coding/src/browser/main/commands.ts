@@ -1,7 +1,7 @@
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import type { Command as CommandItem } from "../commands.js";
-import { roundActive, stopRound } from "./composer-mount.js";
-import { shut } from "./composer-state.js";
+import { stopRound } from "./composer-mount.js";
+import { roundActive, shut } from "./composer-state.js";
 import { chooseIntent } from "./configuration.js";
 import { counts, openMaterials } from "./controls.js";
 import { openMcp } from "./click-round.js";

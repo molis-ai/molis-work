@@ -50,7 +50,7 @@ export function renderPendingReviewCard(model: CodingReviewCardModel): string {
   return `<aside class="coding-review-card" data-coding-review-card>
     <div class="mw-status" data-tone="attention" data-mw-state="approval">${p.escape(uiText.text("coding.review.waiting", { count: model.pending.length }))}</div>
     <ul class="coding-review-list">${items}${more}</ul>
-    <a class="mw-button mw-button--primary" href="${p.escape(model.review_href)}" data-coding-review-open>${p.escape(uiText.text("coding.review.open"))}</a>
+    <a class="mw-btn mw-btn--primary" href="${p.escape(model.review_href)}" data-coding-review-open>${p.escape(uiText.text("coding.review.open"))}</a>
     <p class="coding-review-note">${p.escape(uiText.text("coding.review.note"))}</p>
   </aside>`;
 }

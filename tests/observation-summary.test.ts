@@ -134,17 +134,18 @@ test("63-1: each way of grouping adds up to the same records", async t => {
   const skill = (run_id: string, stage: string, ...ids: string[]) => records.record({ fact: "agent.skill", stage, outcome: "succeeded", work: { run_id }, subjects: ids.map(id => ({ kind: "skill", id })) });
   started("run-1", "writer", ["base", "writer"]); started("run-2", "reader", ["base"]);
   skill("run-1", "offered", "x", "y", "z"); skill("run-1", "selected", "x", "y"); skill("run-1", "effective", "x"); skill("run-1", "effective", "x"); skill("run-1", "rejected_over_limit", "y"); skill("run-2", "offered", "x");
-  home.layer.observed(agent(), save, done()); home.layer.observed(agent(), { ...save, provider_id: B }, done({ outcome: { ok: false, code: "actions.timeout" } }));
+  home.layer.observed(agent(), { ...save, plugin: { uuid: A } }, done()); home.layer.observed(agent(), { ...save, provider_id: B, plugin: { uuid: A } }, done({ outcome: { ok: false, code: "actions.timeout" } }));
   // Half past eleven at night in Shanghai and half past midnight there are one UTC day, and two of the person's days.
   home.at("2026-12-02T15:30:00.000Z"); await home.report(pluginCaller(A), { fact: `${A}.late`, outcome: "succeeded" });
   home.at("2026-12-02T16:30:00.000Z"); await home.report(pluginCaller(A, "p2"), { fact: `${A}.later`, outcome: "succeeded" });
 
-  const keys = async (group_by: "role" | "prompt" | "skill" | "action" | "provider" | "project" | "run") => (await home.summary({ group_by, all_projects: true })).groups;
+  const keys = async (group_by: "role" | "prompt" | "skill" | "action" | "plugin" | "provider" | "project" | "run") => (await home.summary({ group_by, all_projects: true })).groups;
   assert.deepEqual((await keys("role")).map(group => [group.key, group.records.rows]), [["writer", 6], ["reader", 2]]);
   assert.deepEqual((await keys("prompt")).map(group => [group.key, group.records.rows]), [["base", 8], ["writer", 6]]);
   assert.deepEqual((await keys("skill")).map(group => [group.key, group.skills]), [
     ["x", { offered: 2, selected: 1, rejected_over_limit: 0, effective: 1 }], ["y", { offered: 1, selected: 1, rejected_over_limit: 1, effective: 0 }], ["z", { offered: 1, selected: 0, rejected_over_limit: 0, effective: 0 }]]);
   assert.deepEqual((await keys("action")).map(group => [group.key, group.provider_id, group.actions.outcomes]), [["notes.save", A, { succeeded: 1 }], ["notes.save", B, { failed: 1 }]]);
+  assert.deepEqual([(await keys("plugin")).map(group => [group.key, group.records.rows]), (await keys("provider")).map(group => group.key)], [[[A, 4]], [A, B]], "one plugin under two installations, and what it reported itself");
   assert.deepEqual((await keys("project")).map(group => [group.key, group.records.rows]), [["p1", 11], ["p2", 1]]);
   const days = (time_zone: string) => home.summary({ group_by: "day", time_zone, all_projects: true }).then(found => found.groups.map(group => [group.key, group.records.rows]));
   assert.deepEqual([await days("UTC"), await days("Asia/Shanghai")], [[["2026-12-02", 2], ["2026-12-01", 10]], [["2026-12-03", 1], ["2026-12-02", 1], ["2026-12-01", 10]]]);

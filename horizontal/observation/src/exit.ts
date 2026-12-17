@@ -11,6 +11,8 @@ export interface ExitAction {
   readonly capability_id: string;
   readonly provider_id?: string;
   readonly operation: string;
+  /** The plugin that answers, whichever of its installations this is: with `capability_id` it names the capability across spaces and reinstalls. */
+  readonly plugin?: { readonly uuid: string };
   /** An unsent draft's input: when the person saves it, its words are not kept, by rule (OCL-11). */
   readonly draft?: true;
   /** The Host's registration classifies this call (today only a trial), so its record does not join real work. */
@@ -86,7 +88,8 @@ export function exitRecord(env: ObservationEnvironment, context: ActionCallConte
     : outcome === "succeeded" ? [content("input", observation.input), content("result", observation.result, pageRead)]
     : outcome === "refused" ? [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }]
       : [{ role: "input", ref: { kind: "missing", reason: "by_rule" } }, { role: "result", ref: { kind: "missing", reason: "by_rule" } }];
-  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }], detail, occurred_at: new Date(observation.started_at).toISOString() };
+  const fact: ObservationFactInput = { fact: "action.call", outcome, subjects: [{ kind: "action", id: reference }], detail, occurred_at: new Date(observation.started_at).toISOString(),
+    ...(action.plugin ? { conditions: { plugin: { id: action.plugin.uuid } } } : {}) };
   const attempt = currentToolAttempt();
   const coalesce = outcome === "succeeded" && action.operation === "query"
     ? JSON.stringify([context.call_id ?? null, context.runtime_session_id ?? null, context.actor_id, context.audience, action.provider_id ?? null, reference,

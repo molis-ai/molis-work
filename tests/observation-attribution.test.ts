@@ -1,12 +1,20 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
-import { installHostUiText } from "@molis-ai/molis-work-app-local-host";
+import { installHostUiText, QUESTION_CARD_TYPES } from "@molis-ai/molis-work-app-local-host";
 import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionDefinition } from "@molis-ai/molis-work-contracts/platform/actions";
+import { observationActions, type ObservationFactInput } from "@molis-ai/molis-work-contracts/services/observation";
+import { AgentReviewQueue, createPrologueNodeAdapter } from "@molis-ai/molis-work-service-agent-host";
 import { withToolAttempt } from "@molis-ai/molis-work-service-observation";
+import { loopbackModel } from "@molis-ai/molis-work-test-kit";
 import { assistantGateway, count, until, write } from "./fixtures/assistant-gateway.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
-import { observationHome, pluginCaller } from "./fixtures/observation-home.js";
+import { sameProjectBoards } from "./fixtures/board-permission.js";
+import { testPermissionService } from "./fixtures/test-permissions.js";
+import { observationHome, person, pluginCaller } from "./fixtures/observation-home.js";
 
 // 63-1 (specs/post-anticorruption-roadmap/reference/batches/63.md): one piece of work, followed from the tool attempt through the action it called to
 // the receipt its owner gave. A real runtime, the real action gateway and a real store; only the model's replies are scripted.
@@ -83,4 +91,45 @@ test("63-1: two tool attempts and one delivery read as two attempts and one deli
   assert.deepEqual(gaps, []);
   // The count is of the same rows a query returns.
   assert.equal(totals.records.rows, (await observed.records({ project_id: project })).length);
+});
+
+test("63-1 OCL-15: with recording paused, or a recorder that fails, the round runs, the write lands and nothing is counted", { timeout: 60_000 }, async t => {
+  for (const broken of [false, true]) {
+    const observed = observationHome(t, [project]);
+    if (!broken) await observed.service.invoke(person({ project_id: project }), observationActions.settingsSet, { paused: true });
+    const fail = () => { throw new Error("recorder fault"); };
+    const f = await assistantGateway(t, [() => reply({ name: "change-capability", input: { provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", capability_id: write.capability_id, input: { text: "Kept" } } }), () => reply()], {
+      observeRun: ({ owner }) => broken ? { record: fail } : observed.layer.sink("agent").bind({ kind: "background", entry: "agent", actor_id: owner.actor_id, project_id: owner.project_id }),
+      toolAttempt: withToolAttempt, actionObserved: broken ? fail : (caller, action, value) => observed.layer.observed(caller, action, value),
+    });
+    try {
+      const sent = await f.service.send({ text: "Keep one note.", request_id: randomUUID() }, { project_ref: f.project });
+      const run_id = sent.run_id!, session_id = f.store.get(LOCAL_PERSON_ACTOR_ID, sent.work.work_id).session_id!;
+      const review = await until(() => f.queue.list(project, "pending")[0], "the write's review");
+      await f.queue.respond({ review_id: review.review_id, version: review.reference.version, actor_id: LOCAL_PERSON_ACTOR_ID, decision: "approve" });
+      await until(async () => (await f.adapter.read({ run_id, session_id })).phase === "completed", "the round to end");
+      assert.deepEqual(f.seen, [{ text: "Kept" }], "done once");
+    } finally { await f.close(); }
+    assert.equal((await observed.summary()).totals.records.rows, 0);
+  }
+});
+
+test("63-1: a round cut short is closed in the records too, once the person closed it", { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), "molis-cut-round-")), facts: ObservationFactInput[] = [];
+  const modelEndpoint = await loopbackModel(t, async () => reply({ name: "ask-user", input: { why: "Which day?", questions: [{ id: "day", type: "text", prompt: "Day" }] } }));
+  const make = () => createPrologueNodeAdapter({ permissions: testPermissionService(), boardPermission: sameProjectBoards, app: { appId: "io.molis.cut-round-test", appVersion: "1.0.0" }, storageRoot: join(root, "sdk"),
+    questionTypes: QUESTION_CARD_TYPES, reviewQueue: new AgentReviewQueue({ permissions: testPermissionService() }), observeRun: () => ({ record: fact => { facts.push(fact); } }),
+    modelConfiguration: async () => ({ protocol: "anthropic-compatible", endpoint: modelEndpoint, model: "fixture", credential_ref: "fixture" }), resolveCredential: () => "test-only" });
+  let adapter = await make();
+  t.after(async () => { await adapter.close(); await rm(root, { recursive: true, force: true }); });
+  const owner = { project_id: project, plugin_id: randomUUID(), install_id: "test", actor_id: LOCAL_PERSON_ACTOR_ID };
+  const session = await adapter.createSession({ ...owner, role_id: "helper", title: "Cut" });
+  const asked = await adapter.start({ ...owner, session, role_id: "helper", role: { role_id: "helper", execution: "operate", prompts: [], host_tools: ["ask-user"] }, task: "Book a day" });
+  await until(async () => (await adapter.read(asked.ref)).awaiting_input.some(item => item.answerable), "the question");
+  await adapter.close(); adapter = await make();
+  const ends = () => facts.filter(fact => fact.fact === "agent.run" && fact.work?.run_id === asked.ref.run_id).map(fact => [fact.stage, fact.outcome, fact.detail?.code]);
+  assert.deepEqual(ends(), [["started", "succeeded", undefined]], "nobody saw it end");
+  const { runs } = await adapter.recovery!.inspect(session);
+  await adapter.recovery!.close(session, asked.ref.run_id, runs.find(run => run.run_id === asked.ref.run_id)!.version);
+  assert.deepEqual(ends(), [["started", "succeeded", undefined], ["recovered", "succeeded", undefined], ["ended", "failed", "RUN_INTERRUPTED"]]);
 });

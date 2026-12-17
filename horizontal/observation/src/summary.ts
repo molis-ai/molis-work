@@ -25,6 +25,7 @@ const REQUEST = `COALESCE(run_id, '') || char(31) || COALESCE(json_extract(detai
 const MODEL = "json_extract(conditions, '$.model.provider') || '/' || json_extract(conditions, '$.model.model_id')";
 /** A piece of work: one owner's number for it, in one installation and one project. The same number anywhere else is other work. */
 const WORK = "json_array(owner_kind, owner_id, project_id, install_id, work_ref)";
+const PLUGIN = "COALESCE(CASE WHEN owner_kind = 'plugin' THEN owner_id END, json_extract(conditions, '$.plugin.id'))";
 const MODEL_FACTS = `${AGENT} AND fact IN ('agent.usage', 'agent.model_request')`;
 
 const STAGES = JSON.stringify(OBSERVATION_WORK_STAGES);
@@ -44,6 +45,7 @@ function dimension(by: ObservationSummaryGroupBy, input: ObservationSummaryInput
     case "day": return of("observation_day(occurred_at)");
     case "entry": return of("entry");
     case "run": return of("run_id", "run_id IS NOT NULL");
+    case "plugin": return of(PLUGIN, `${PLUGIN} IS NOT NULL`);
     case "provider": return of("provider_id", "provider_id IS NOT NULL");
     case "action": return of("json_array(provider_id, json_extract(detail, '$.action'))", `${GATEWAY} AND fact = 'action.call'`);
     case "role": return round("json_extract(r.detail, '$.role_id')");

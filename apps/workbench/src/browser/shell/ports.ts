@@ -5,6 +5,7 @@ import type { MakeToolbar } from "../contextual/view.js";
 import type { createMembership } from "./plugin-membership.js";
 import type { workRecordsFactory } from "./work-records.js";
 import type { createSettingsReturn } from "../settings-return.js";
+import type { PersonalPublishing } from "../publishing/personal.js";
 
 export type ReadText = typeof globalThis.t.text;
 export type Route = (path: string) => string;
@@ -75,6 +76,8 @@ export interface PlacementHost {
   openPluginRecord(plugin: string, id: string): void;
   openItemView?(plugin: string, view?: string): void;
   closeItem?(plugin: string, id: string): void;
+  /** Publishing from the personal space, where this page is it. */
+  publishing?(): PersonalPublishing | null | undefined;
 }
 export interface DirectoryHost {
   projectId: string;
@@ -125,6 +128,8 @@ export interface PluginPanelHost {
   startEntries(): ReturnType<typeof import("../project-home.js").mountStartEntries> | null;
 }
 export interface TabHost {
+  /** Publishing from the personal space, where this page is it. */
+  publishing?(): PersonalPublishing | null;
   prepareSurface(surface: HTMLElement | null | undefined, intent: PrepareIntent): Promise<boolean | FrameScope> | undefined;
   mountMaterialsClone(
     surface: HTMLElement,

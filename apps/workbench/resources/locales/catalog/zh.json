@@ -2790,6 +2790,8 @@
     "workbench.catalog-board.ws.spec-conversation": "点一件，在对话自己的标签里看它的过程",
     "workbench.catalog-board.ws.spec-deep": "四级路径",
     "workbench.catalog-board.ws.spec-directory": "灰的放着，深的有动静，当前这条前面一个点",
+    "workbench.catalog-board.ws.spec-directory-keys": "个人空间里一行能先放着等发布，去了几个项目写在后面；项目里有新版的标出来",
+    "workbench.catalog-board.ws.spec-bar-waiting": "有东西等着发布时多一个圆圈，数字是几份，没送到的换成琥珀色",
     "workbench.catalog-board.ws.spec-side-fill": "任务板撑满一列",
     "workbench.catalog-board.ws.spec-side-many": "开着几块，最久没碰的收成一条",
     "workbench.catalog-board.ws.spec-bar": "三个圆、输入框、六格",

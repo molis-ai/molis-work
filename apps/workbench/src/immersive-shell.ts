@@ -234,11 +234,13 @@ export interface BottomBarNavigation {
 export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: { sideTabs?: readonly SideTab[]; nav?: BottomBarNavigation } = {}): string {
   const { icon } = primitives, { nav } = parts;
   const opens = (panel: string) => ({ "data-bar-menu": panel, "aria-expanded": "false", "aria-controls": `bar-panel-${panel}` });
-  const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins");
+  const you = uiText.text("workbench.bar.you"), project = uiText.text("workbench.bar.project"), plugins = uiText.text("workbench.bar.plugins"), publish = uiText.text("workbench.publishing.waiting");
   const circles = renderBarCircles({ label: uiText.text("workbench.bar.circles"), items: [
     { icon: "user", label: you, attrs: { "data-account-link": "", "data-bar-you": "", "aria-haspopup": "menu", "aria-expanded": "false" } },
     { icon: nav?.personalSpace ? "home" : "folder", label: project, attrs: opens("projects") },
     { icon: "grid", label: plugins, attrs: opens("plugins") },
+    // Publishing is from the personal space: the circle comes with the first thing put aside (browser/publishing/personal.ts).
+    ...(nav?.personalSpace ? [{ icon: "upload" as const, label: publish, attrs: { ...opens("publish"), "aria-haspopup": "dialog", hidden: true } }] : []),
   ] });
   const panel = (id: string, label: string, body: string, attrs = "") =>
     `<div class="bar-panel bar-panel--${id}" id="bar-panel-${id}" data-bar-panel="${id}" role="region" aria-label="${label}"${attrs} hidden>${body}</div>`;
@@ -246,7 +248,7 @@ export function renderWorkbenchBar(primitives: ImmersiveShellPrimitives, parts: 
   const panels = nav ? `<template data-account-menu-rows>${nav.personal}</template>${panel("projects", uiText("workbench.settings-navigation.switch-project"), nav.projects, " data-project-panel")}${
     panel("plugins", uiText("workbench.bar.plugins"), `<label class="plugin-panel-find">${icon("search")}<input class="mw-input" type="search" data-plugin-find placeholder="${find}" aria-label="${find}" autocomplete="off" enterkeyhint="go"></label>
       <p class="plugin-panel-head" data-plugin-panel-head><span>${uiText("workbench.plugin-panel.in-use")}</span><small>${uiText("workbench.plugin-panel.beside-hint")}</small></p>${nav.rail}<p class="plugin-panel-none" data-plugin-panel-none role="status" hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>${
-      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}` : "";
+      renderPickerExtend(primitives, nav.enabled, nav.hostSurfaces, nav.directory)}`, " data-plugin-panel")}${nav.personalSpace ? panel("publish", uiText("workbench.publishing.waiting"), "") : ""}` : "";
   return `<div class="workbench-bar" data-work-bar aria-label="${uiText("workbench.immersive-shell.bottom-bar")}">${
     renderWorkLine({ before: circles, slot: renderAssistantDock(primitives), after: renderSideTools(parts.sideTabs ?? []) })}${panels}</div>`;
 }
@@ -272,8 +274,9 @@ export function renderImmersiveHeader(): string {
  * space. The project's home and the person's own plugins first, then the plugins of the pages in front, each with what it lists
  * of itself (browser/shell/directory.ts reads and draws them). In settings it is the settings' own list.
  */
-export function renderDirectoryPane(settings: string): string {
-  return `<aside class="workbench-directory" id="shell-directory-pane" data-desktop-directory="root" data-directory-pane aria-label="${uiText("workbench.directory.name")}">
+export function renderDirectoryPane(settings: string, references = false): string {
+  // Beside the list, the owner of the pages a project's references open on (browser/publishing/references.ts).
+  return `${references ? `<span data-system-view-owner="reference" data-system-view-icon="file" hidden></span>` : ""}<aside class="workbench-directory" id="shell-directory-pane" data-desktop-directory="root" data-directory-pane aria-label="${uiText("workbench.directory.name")}">
       <div class="workbench-directory__list" data-directory-list></div>${settings}
     </aside>`;
 }

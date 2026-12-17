@@ -14,6 +14,9 @@ import type { PlacementHost } from "./ports.js";
 import { readSideFileSources } from "../side-tools/files/sources.js";
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/partition-scope";
 import { platformSearchRows } from "../../search-rows.js";
+import { anchorRect } from "./anchor.js";
+import { openReference } from "../publishing/references.js";
+import { PUSH_REFERENCE_KIND } from "@molis-ai/molis-work-contracts/services/placement";
 
 type FollowUp = { label: string; primary?: boolean; run(): void };
 type Target = PlacementAttachKindView["targets"][number] & { project_id: string; kind: string; noun: string; open_view?: string };
@@ -265,11 +268,18 @@ export const createPlacement = (host: PlacementHost) => {
     item.querySelectorAll("button").forEach((button) => button.addEventListener("pointerenter", () => clearTimeout(timer), { once: true }));
     return item;
   };
+  /** Puts it aside and opens the window that sends it (decision 105); null for what its owner does not publish. */
+  const publishable = (view: PlacementDescription) => {
+    const { kind, id, project_id } = view.object;
+    return project_id === personalProjectId ? (host.publishing?.()?.publish({ kind, id, title: view.title }) ?? null) : null;
+  };
   const followUps = (view?: PlacementDescription | null) => {
     const list: FollowUp[] = [];
     if (!view || view.state !== "ok") return list;
     if (view.location && view.location.kind === "personal") {
-      if (view.can.use_in_project) list.push({ label: readText("workbench.placement.use-project"), run: () => useInProject(view) });
+      const publish = publishable(view);
+      if (publish) list.push({ label: readText("workbench.publishing.publish-to"), run: publish });
+      else if (view.can.use_in_project) list.push({ label: readText("workbench.placement.use-project"), run: () => useInProject(view) });
       if (view.can.move) list.push({ label: readText("workbench.placement.move"), run: () => moveOrCopy(view, "move") });
     } else if (view.can.move) list.push({ label: readText("workbench.placement.move"), run: () => moveOrCopy(view, "move") });
     return list;
@@ -467,6 +477,7 @@ export const createPlacement = (host: PlacementHost) => {
       return;
     }
     if (slot.dataset.placementPainted !== signature) return;
+    if (view.state === "ok") host.publishing?.()?.mark(slot, { kind: view.object.kind, id: view.object.id, title: view.title });
     const location = view.location;
     // A long place name is shortened on screen only: hovering shows it whole, the panel the bar opens names it in full.
     where.textContent = location ? location.title : readText("workbench.placement.location-unavailable");
@@ -513,18 +524,7 @@ export const createPlacement = (host: PlacementHost) => {
     closePanel();
     const seq = ++panelSeq;
     // Measured now: the bar may be repainted (and this node replaced) while the description loads.
-    const rect = anchor.getBoundingClientRect();
-    let left = rect.left,
-      bottom = rect.bottom,
-      owner = anchor.ownerDocument.defaultView;
-    while (owner && owner !== window) {
-      const frame = owner.frameElement;
-      if (!frame) break;
-      const box = frame.getBoundingClientRect();
-      left += box.left;
-      bottom += box.top;
-      owner = frame.ownerDocument.defaultView;
-    }
+    const { left, bottom } = anchorRect(anchor);
     let view;
     try {
       view = await describe(object, true);
@@ -567,7 +567,14 @@ export const createPlacement = (host: PlacementHost) => {
       const row = node("div", undefined, "placement-panel-link");
       row.append(node("span", link.label));
       const target = link.target;
-      if (target.kind === "object" && target.state === "ok" && target.location) {
+      if (target.kind === "object" && target.object.kind === PUSH_REFERENCE_KIND && target.object.project_id === here()) {
+        const open = ghost(readText("common.control.open"));
+        open.onclick = () => {
+          closePanel();
+          openReference(target.object.id, target.title);
+        };
+        row.append(open);
+      } else if (target.kind === "object" && target.state === "ok" && target.location) {
         const open = ghost(readText("common.control.open"));
         open.onclick = async () => {
           closePanel();
@@ -635,13 +642,18 @@ export const createPlacement = (host: PlacementHost) => {
       actions.append(button);
     };
     if (view.state === "ok") {
-      action(
-        "use-in-project",
-        readText("workbench.placement.use-project"),
-        () => useInProject(view),
-        view.can.use_in_project,
-        readText("workbench.placement.no-other-projects-yet"),
-      );
+      // A plugin's object of the person's own reaches a project as a version they publish, or by moving there (publish-and-reference §1).
+      const own = view.location?.kind === "personal" && view.can.move,
+        publish = publishable(view);
+      if (publish) action("publish", readText("workbench.publishing.publish-to"), publish, true, "");
+      if (!own)
+        action(
+          "use-in-project",
+          readText("workbench.placement.use-project"),
+          () => useInProject(view),
+          view.can.use_in_project,
+          readText("workbench.placement.no-other-projects-yet"),
+        );
       action(
         "move",
         readText("workbench.placement.move"),
@@ -649,13 +661,14 @@ export const createPlacement = (host: PlacementHost) => {
         view.can.move,
         readText("workbench.placement.items-plugin-can-t-be-moved-yet"),
       );
-      action(
-        "copy",
-        readText("workbench.placement.copy"),
-        () => moveOrCopy(view, "copy"),
-        view.can.copy,
-        readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"),
-      );
+      if (!own)
+        action(
+          "copy",
+          readText("workbench.placement.copy"),
+          () => moveOrCopy(view, "copy"),
+          view.can.copy,
+          readText("workbench.placement.items-plugin-can-t-be-copied-elsewhere-yet"),
+        );
       action(
         "attach",
         readText("workbench.placement.attach-to"),

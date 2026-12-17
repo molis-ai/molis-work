@@ -223,7 +223,7 @@ function renderShellMainBody<TView extends WorkbenchShellPageView>(input: ShellM
   <div class="app">
     <main class="immersive-workspace" data-workspace data-mobile-view="document" data-workspace-mode="graph">
       ${renderImmersiveHeader()}
-      ${renderDirectoryPane(settingsDirectory)}
+      ${renderDirectoryPane(settingsDirectory, Boolean(view.project) && view.project?.project_id !== "personal")}
       <div class="tree-resizer" data-tree-resizer role="separator" tabindex="0" aria-orientation="vertical" aria-label="${uiText("workbench.shell-page-renderer.resize-directory")}" aria-controls="shell-directory-pane" aria-valuemin="200" aria-valuemax="520" aria-valuenow="228" title="${uiText("workbench.shell-page-renderer.drag-resize-directory-double-click-reset")}"></div>
       <button class="immersive-sidebar-scrim" data-directory-dismiss tabindex="-1" aria-label="${uiText("workbench.shell-page-renderer.collapse-directory")}" hidden></button>
       <div class="mw-frame immersive-plugin-stage" data-plugin-stage data-slot="frame">

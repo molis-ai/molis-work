@@ -53,7 +53,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
   document.addEventListener("click", (event) => {
     if (!shown) return;
     const path = event.composedPath();
-    if (path.includes(circle(shown)!)) return;
+    // Something elsewhere that adds to what this panel shows (`data-bar-keeps`) leaves it open.
+    if (path.includes(circle(shown)!) || path.some((node) => node instanceof Element && node.getAttribute("data-bar-keeps") === shown)) return;
     const goes = path.some((node) => node instanceof Element && node.matches("a[href], [data-work-surface-open], [data-directory-open], [data-global-search-open]"));
     if (goes || !path.includes(panel(shown)!)) close();
   });

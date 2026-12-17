@@ -17,6 +17,8 @@ export const PROJECT_HOME_STYLES = PRESENTATION_FORM_STYLES + FIRST_PAGE_STYLES 
   .home-read-state:not(:empty) { margin-block-start: 10px; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
   .home-read-state p { margin: 0; }
   .home-groups { min-inline-size: 0; }
+  /* What was published to the project is something in it, though none of its own. */
+  [data-has-references] .home-groups [data-home-group="start"] > .mw-first-page__facts { display: none; }
   .home-rows { display: grid; min-inline-size: 0; }
   .home-recent-row { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 12px; padding-block: 10px; }
   .home-recent-row time, .home-recent-row small { color: var(--muted); font-size: var(--type-note-size, 12px); }

@@ -154,7 +154,8 @@ export function childPlacement(port: MessagePort, scope: FrameScope, route: (pat
     if (entry) {
       event.preventDefault();
       const credential = takeCredential?.();
-      port.postMessage({ type: "placement-open", id: entry[0], ...(credential ? { credential } : {}) } satisfies FrameUp);
+      const part = target.closest<HTMLElement>("[data-placement-part]")?.dataset.placementPart;
+      port.postMessage({ type: "placement-open", id: entry[0], ...(part ? { part } : {}), ...(credential ? { credential } : {}) } satisfies FrameUp);
       return;
     }
 
@@ -331,7 +332,8 @@ export function pagePlacement(port: MessagePort, scope: FrameScope, root: HTMLEl
 
   return (message: PlacementUp) => {
     if (message.type === "placement-open") {
-      if (gestureOk(message.credential)) slots.get(message.id)?.node.querySelector<HTMLButtonElement>(".placement-bar")?.click();
+      const named = message.part === "put" || message.part === "sent" ? `[data-placement-part="${message.part}"]` : ".placement-bar";
+      if (gestureOk(message.credential)) slots.get(message.id)?.node.querySelector<HTMLButtonElement>(named)?.click();
       return;
     }
     if (message.type === "placement-materials-sync") {

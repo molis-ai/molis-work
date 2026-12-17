@@ -187,6 +187,8 @@ function toolLabel(say: CatalogSay, id: typeof TOOLS[number]): string {
 }
 const barTools = (say: CatalogSay, on: readonly string[] = [], live = false) => renderBarTools({ label: say("workbench.catalog-board.ws.tools-label"), items: TOOLS.map(id => ({ icon: TOOL_ICONS[id], label: toolLabel(say, id), on: on.includes(id), attrs: live ? { "data-ws-tool": id } : {} })) });
 const barCircles = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "user", label: say("workbench.catalog-board.ws.circle-you"), dot: "news" }, { icon: "folder", label: say("workbench.catalog-board.ws.circle-project") }, { icon: "grid", label: say("workbench.catalog-board.ws.circle-plugins") }] });
+/** One more circle while something waits to be published: how many, and in amber when some of it did not arrive. */
+const barCirclesWaiting = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "upload", label: say("workbench.publishing.waiting-n", { n: 2 }), badge: { text: "2" } }, { icon: "upload", label: say("workbench.publishing.missing-n", { n: 1 }), badge: { text: "1", tone: "wait" } }] });
 function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idle"; next?: boolean; role?: boolean; value?: string }): string {
   const status = { wait: say("workbench.catalog-board.ws.status-wait", { n: 2 }), run: say("workbench.catalog-board.ws.status-run", { n: 3 }), idle: say("workbench.catalog-board.ws.status-idle") }[options.state];
   const step = (id: string, label: string) => ({ id, label, source: label });
@@ -198,8 +200,21 @@ function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idle"; nex
   });
 }
 
+/** In the personal space a row can be put aside without being opened, and says where it already went; in a project, what is new to look at. */
+function directoryWithKeys(say: CatalogSay): string {
+  const key = (pressed: boolean) => ({ icon: pressed ? "check" as const : "plus" as const, pressed, label: say("workbench.publishing.put") }), put = (label: string, pressed: boolean, note?: string, current = false) => ({ label, current, key: key(pressed), ...(note ? { note } : {}) });
+  return renderTextDirectory({
+    label: say("workbench.catalog-board.ws.directory-label"), top: [{ label: say("workbench.catalog-board.ws.home") }],
+    groups: [
+      { label: say("workbench.catalog-board.ws.group-docs"), icon: "file", hue: "blue", rows: [put(say("workbench.catalog-board.ws.doc-guide"), false, undefined, true), put(say("workbench.catalog-board.ws.doc-volunteers"), true, say("workbench.publishing.in-projects", { n: 2 }))] },
+      { label: say("workbench.publishing.from-personal"), icon: "home", rows: [{ label: say("workbench.catalog-board.ws.table-kit"), note: say("workbench.publishing.newer-short"), news: true }, { label: say("workbench.catalog-board.ws.table-signups"), note: say("workbench.publishing.withdrawn") }] },
+    ],
+  });
+}
+
 export function textDirectorySection(say: CatalogSay): string {
-  return section("text-directory", say, `<div class="mw-catalog__specimens">${specimen(caption(say("workbench.catalog-board.ws.spec-directory")), `<div class="mw-ws-directory">${directory(say)}</div>`)}</div>`);
+  return section("text-directory", say, `<div class="mw-catalog__specimens">${specimen(caption(say("workbench.catalog-board.ws.spec-directory")), `<div class="mw-ws-directory">${directory(say)}</div>`)}${
+    specimen(caption(say("workbench.catalog-board.ws.spec-directory-keys")), `<div class="mw-ws-directory">${directoryWithKeys(say)}</div>`)}</div>`);
 }
 
 // A name in the list may be cut short, so each row takes keyboard focus and the shared tip shows it whole.
@@ -220,6 +235,7 @@ export function residentBarSection(say: CatalogSay): string {
   const stage = (body: string) => `<div class="mw-ws-capsule">${body}</div>`;
   return section("resident-bar", say, `<div class="mw-catalog__specimens">
       ${specimen(caption(say("workbench.catalog-board.ws.spec-bar")), `<div class="mw-ws-foot">${barCircles(say)}${capsule(say, { state: "wait" })}${barTools(say, ["shelf"])}</div>`)}
+      ${specimen(caption(say("workbench.catalog-board.ws.spec-bar-waiting")), `<div class="mw-ws-foot">${barCirclesWaiting(say)}</div>`)}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-bar-next")), stage(capsule(say, { state: "run", next: true })))}
       ${specimen(caption(say("workbench.catalog-board.ws.spec-bar-role")), stage(capsule(say, { state: "idle", role: true, value: say("workbench.catalog-board.ws.input-sample") })))}
     </div>`);

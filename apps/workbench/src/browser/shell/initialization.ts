@@ -15,6 +15,9 @@ import { createPlacement } from "./placement.js";
 import { createPluginWorkbench } from "./plugin-workbench.js";
 import { bindNavigation } from "./navigation-presentation.js";
 import { createBarMenus } from "./bar-menus.js";
+import { mountPersonalPublishing, type PersonalPublishing } from "../publishing/personal.js";
+import type { DirectoryPublishing } from "../publishing/ports.js";
+import { mountProjectReferences } from "../publishing/references.js";
 import { mountPluginPanel } from "./plugin-panel.js";
 import { trackWindowActive } from "./window-active.js";
 import { createBarTools } from "./bar-tools.js";
@@ -44,6 +47,7 @@ export interface Shell {
   readonly desktopWorkSurfaces: HTMLElement[];
   activeDesktopSurface: string;
   tabWorkspace: ReturnType<typeof import("./tab-workspace.js").createTabWorkspace> | null;
+  publishing: PersonalPublishing | null;
   readonly deferredClients: ReturnType<typeof createDeferredClients> | null;
   desktopSurfaceScroll: Record<string, number>;
   readonly immersiveNavigation: ReturnType<typeof createImmersiveNavigation> | null;
@@ -186,6 +190,7 @@ export function mountShell(ui: ShellUi) {
       return documents;
     },
     tabWorkspace: null,
+    publishing: null,
     get deferredClients() {
       return deferredClients;
     },
@@ -278,7 +283,8 @@ export function mountShell(ui: ShellUi) {
   });
   createBarTools();
   trackWindowActive();
-  const directory = mountDirectory(page);
+  let references: DirectoryPublishing | null = null;
+  const directory = mountDirectory(page, () => page.publishing?.directory ?? references);
   // An object named by reference (an address written by objectLink, a result named on a card): its owner's reader says where it opens (the object-open action).
   const openObject = (subject: { kind: string; id: string }) =>
     molisWorkRequest<{ target?: { kind: string; surface: string; id?: string; title: string } }>(route("/api/mainline/open"), {
@@ -531,7 +537,17 @@ export function mountShell(ui: ShellUi) {
     ui.toolbar,
     sideFrameFrom,
   );
+  // Publishing (decision 105): from the personal space it is sent, in a project what was sent there is read.
+  page.publishing = mountPersonalPublishing({
+    route,
+    menus: barMenus,
+    showToast: editing.showToast,
+    openObject,
+    kinds: (plugin) => readClientPluginDirectory(document).flatMap((entry) => (!plugin || entry.id === plugin ? (entry.publishes ?? []) : [])),
+    changed: () => directory?.draw(),
+  });
   const placement = createPlacement({
+    publishing: () => page.publishing,
     translate: readText,
     route,
     headers: () => molisWorkControlHeaders(),
@@ -543,6 +559,14 @@ export function mountShell(ui: ShellUi) {
     projectTitle: project.display_name,
   });
   globalThis.molisPlacement = placement;
+  references = mountProjectReferences({
+    route,
+    projectId: project.project_id,
+    showToast: editing.showToast,
+    renderFilePreview,
+    changed: () => directory?.draw(),
+    openCopy: (open, title) => placement.openObject(open, title),
+  });
   // The 「依据」 panel of a round's Skills (browser/skill-picks.ts): asked for by the Assistant's line and by Coding's through its frame.
   globalThis.molisWorkHomeView?.mountSkillPicks({ project: project.project_id || null, card: (...args) => placement.card(...args) });
   // Batch 37-2 mainline switcher, lightweight item First Page, and right-sidebar 「这件事的东西」.

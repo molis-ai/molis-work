@@ -26,6 +26,7 @@ export const formManifest: PluginManifest = {
   sync: formSync,
   name: "Forms", name_text: { key: "form.directory.name" },
   summary: "Create forms, collect responses, and summarize the answers to each question.", summary_text: { key: "form.directory.summary" },
+  market: { category: "data" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([

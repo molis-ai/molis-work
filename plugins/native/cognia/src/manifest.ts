@@ -23,6 +23,7 @@ const routes: PluginRouteDeclaration[] = [
 ];
 export const cogniaManifest: PluginManifest = {
   prompts: cogniaPrompts, sync:cogniaSync, plugin_uuid: COGNIA_PLUGIN_ID, name: "Cognia", name_text: { key: "cognia.directory.name" }, summary: "Import and search local materials, ask questions and review any cited sources.", summary_text: { key: "cognia.directory.summary" }, publisher: { publisher_id: "molis" }, entrypoints: [{ deployment: "local", entrypoint: "./index.js" }], actions: localizeManifestActions(COGNIA_ACTIONS, ACTION_TEXT), permissions: localizeManifestPermissions([...COGNIA_ACTION_PERMISSIONS.map(permission => ({ permission, reason: "使用 Cognia 知识库能力" })), { permission: "storage:private", reason: "在本地保存你的 Cognia 知识库、导入记录与待审草稿" }], PERMISSION_REASONS), capabilities: { provides: [] }, artifacts: { produces: cogniaPublications.map(p => p.produces), consumes: [] },
+  market: { category: "knowledge" },
   push: { kinds: cogniaPublications.map(p => p.push) },
   databases: { partition: COGNIA_DATABASE }, routes, ui: { locales: { default: "zh", available: ["zh", "en", "ja"], text_prefix: "cognia" },
     help: {

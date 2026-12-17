@@ -104,6 +104,8 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-installed-item .plugin-market-icon { width: 100%; height: 100%; background: transparent; }
   body.immersive-workbench .plugin-market-body > .plugin-market-scope { width: fit-content; margin-top: 32px; margin-inline: max(0px, calc((100% - 960px) / 2)); }
   body.immersive-workbench .plugin-market-catalog { margin-top: 24px; }
+  body.immersive-workbench .plugin-market-catalog:not([hidden]) { display: flex; flex-direction: column; gap: 32px; }
+  body.immersive-workbench .plugin-market-group:not(:has([data-market-plugin]:not([hidden]))) { display: none; }
   body.immersive-workbench .plugin-market-list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: 1fr; gap: 8px 24px; }
   body.immersive-workbench .plugin-market-list article:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; min-width: 0; min-height: 84px; padding: 12px; }
   body.immersive-workbench .plugin-market-list article[hidden] { display: none; }
@@ -111,8 +113,8 @@ export const IMMERSIVE_NAVIGATION_STYLES = `
   body.immersive-workbench .plugin-market-icon { width: 40px; height: 40px; flex: none; display: grid; place-items: center; border-radius: 10px; background: var(--rail); color: var(--plugin-tint, var(--ink)); }
   body.immersive-workbench .plugin-market-icon svg { width: 20px; height: 20px; stroke-width: 1.6; }
   body.immersive-workbench .plugin-market-copy { min-width: 0; flex: 1 1 158px; overflow-wrap: anywhere; }
-  body.immersive-workbench .plugin-market-list h2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  body.immersive-workbench .plugin-market-list h2 { margin: 0; font-size: 15px; font-weight: var(--weight-title, 600); }
+  body.immersive-workbench .plugin-market-list h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  body.immersive-workbench .plugin-market-list h3 { margin: 0; font-size: 15px; font-weight: var(--weight-title, 600); }
   body.immersive-workbench .plugin-market-list p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--muted); }
   body.immersive-workbench .plugin-market-list .plugin-market-version:not([hidden]) { display: block; margin-top: 4px; color: var(--ink); font-size: 11px; line-height: 1.3; }
   body.immersive-workbench .plugin-market-list .plugin-market-sites { display: block; margin-top: 4px; color: var(--muted); font-size: 11px; line-height: 1.3; overflow-wrap: anywhere; }

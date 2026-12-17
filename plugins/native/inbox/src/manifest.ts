@@ -37,6 +37,7 @@ export const inboxManifest: PluginManifest = {
   plugin_uuid: INBOX_PLUGIN_ID,
   name: "Inbox", name_text: { key: "inbox.directory.name" },
   summary: "Review items needing attention, update their status, suggest next steps and draft documents from selected items.", summary_text: { key: "inbox.directory.summary" },
+  market: { category: "inform" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [...[...new Set([...INBOX_ACTION_PERMISSIONS, ...Object.values(inboxContentActions).flatMap(d => d.action.permissions)])]

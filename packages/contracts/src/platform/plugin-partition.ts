@@ -9,7 +9,7 @@ import type { PushLocalRefDeclaration } from "./push-publication.js";
 export const PLUGIN_MARKET_CATEGORIES = ["write", "plan", "data", "media", "knowledge", "develop", "inform", "automate"] as const;
 export type PluginMarketCategory = (typeof PLUGIN_MARKET_CATEGORIES)[number];
 
-/** `market` in the Manifest: the one group the market and the plugin switcher list the plugin under (UPP-04). */
+/** `market` in the Manifest: the one group the market lists the plugin under (UPP-04). */
 export interface PluginMarketDeclaration {
   readonly category: PluginMarketCategory;
 }

@@ -132,7 +132,8 @@ export function renderStagePage(contribution: UiPageContribution, model: unknown
         const manifest = options?.manifest;
         const title = options?.title ?? (manifest ? drawCatalogText(manifest, resolve => pluginNameWords(manifest, resolve).name) : contribution.descriptor.label);
         const installed = projection ? { owner, page: projection } : undefined;
-        return renderPluginFrameSurface({ request: (own as UiPageData | null)?.request, query: Boolean(manifest && stageDataAction(manifest)) },
+        return renderPluginFrameSurface({ request: (own as UiPageData | null)?.request, query: Boolean(manifest && stageDataAction(manifest)),
+          assets: surface === "workbench" && manifest ? stageOpeningView(manifest)?.stage_data?.frame_assets : undefined },
           surface === "workbench" ? owner : `${owner}:${surface}`, title, true, false, owner, mount, owner,
           options?.producer, false, installed, manifest?.ui.help);
       }

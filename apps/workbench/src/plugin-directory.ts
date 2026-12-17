@@ -1,4 +1,4 @@
-import { stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
+import { PLUGIN_MARKET_CATEGORIES, stageOpeningView, type PluginFileHandlerDeclaration } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { sanitizePluginFrameStyleFeatures, sanitizeUiRecordRow, UI_VIEW_GROUPS, UI_VIEW_HUES, UI_VIEW_RAILS, UI_VIEW_SLOTS, type PluginFrameStyleFeature, type UiRecordRowDeclaration } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { DirectoryView, DirectoryViewToolbarAction, PluginDirectory, PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
 import { registeredIconNames } from "@molis-ai/molis-work-design-system";
@@ -126,8 +126,8 @@ function sanitizeView(view: DirectoryView): DirectoryView | null {
 /**
  * The directory as the shell may draw it. What a Manifest declares is text from whoever published the plugin: keys are held to a
  * plain pattern (they sit in attributes and selectors), control characters in text become spaces, an icon the design system does not
- * know is dropped (the shell falls back to its default; a plugin never names a URL or artwork), and a group, slot or view that
- * is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
+ * know is dropped (the shell falls back to its default; a plugin never names a URL or artwork), and a group, slot, view or market
+ * category that is not one the Host defines is dropped. Escaping for HTML is the writer's, at each place the text is written.
  */
 export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirectory {
   const seen = new Set<string>();
@@ -146,6 +146,7 @@ export function sanitizePluginDirectory(directory: PluginDirectory): PluginDirec
     const browser_sites = sanitizeBrowserSites(entry.browser_sites);
     const uses = [...new Set((Array.isArray(entry.uses) ? entry.uses : []).flatMap(value => { const clean = key(value); return clean ? [clean] : []; }))];
     entries.push({ plugin_id: pluginId, name, ...(summary ? { summary } : {}), ...(uses.length ? { uses } : {}),
+      ...(entry.market && PLUGIN_MARKET_CATEGORIES.includes(entry.market.category) ? { market: { category: entry.market.category } } : {}),
       ...(file_handlers ? { file_handlers } : {}),
       ...(browser_sites ? { browser_sites } : {}),
       ...directoryMarks(entry),

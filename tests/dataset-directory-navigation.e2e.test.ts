@@ -3,7 +3,7 @@ import test from "node:test";
 import { DATASET_PLUGIN_ID } from "@molis-ai/molis-work-plugin-dataset";
 import type { DatasetRecord } from "@molis-ai/molis-work-plugin-dataset/contract";
 import { openGoalBrowser } from "./fixtures/goal-browser.js";
-import { pluginFrameBrowser } from "./fixtures/plugin-frame-browser.js";
+import { pluginFrameBrowser, pluginFrameInitScript } from "./fixtures/plugin-frame-browser.js";
 
 test("the directory opens a table beyond the first page, saves before switching and ignores a late read", { timeout: 120_000 }, async t => {
   const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"] });
@@ -68,4 +68,61 @@ test("the directory opens a table beyond the first page, saves before switching 
   assert.equal(await browser.evaluate("document.querySelector('[data-workspace]').dataset.directory"), "open");
   await browser.click("[data-directory-toggle]");
   await browser.waitFor("document.querySelector('[data-workspace]').dataset.directory === 'closed'");
+});
+
+test("closing settings keeps the table, and choosing another wins over a slow reload", { timeout: 90_000 }, async t => {
+  const browser = await openGoalBrowser(t, "user", undefined, null, undefined, undefined, { projectPlugins: ["dataset"] });
+  assert.ok(browser);
+  const project = "/projects/" + browser.projectId;
+  const create = async (title: string) => (await browser.web.post<{ dataset: DatasetRecord }>(
+    project + "/api/plugins/" + DATASET_PLUGIN_ID + "/datasets", { title },
+  )).dataset;
+  const saved = await create("Measurements"), next = await create("Results");
+  const row = (id: string) => '[data-dataset-id="' + id + '"]';
+  const current = 'JSON.parse(document.querySelector("[data-assistant-context]").dataset.assistantContext).object?.id';
+  const remembered = `JSON.parse(localStorage.getItem('molis-work-plugin-records:${browser.projectId}') || '{}')['${DATASET_PLUGIN_ID}']`;
+  await browser.setViewport(1440, 900);
+  await browser.navigate(() => browser.command("Page.navigate", {
+    url: browser.origin + project + "/?openPlugin=" + DATASET_PLUGIN_ID,
+  }, browser.sessionId));
+  const frame = await pluginFrameBrowser(t, browser, DATASET_PLUGIN_ID);
+  await frame.waitFor(`document.querySelector('${row(saved.id)}')?.checkVisibility()`);
+  await frame.click(row(saved.id));
+  await frame.waitFor(`${current} === '${saved.id}'`);
+  await browser.waitFor(`${remembered} === '${saved.id}'`);
+  await browser.click('#mw-account-menu [data-directory-open="settings"]');
+  await browser.waitFor("document.body.dataset.desktopSurface === 'settings'");
+  await browser.click("[data-cover-close]");
+  await browser.surfaceReady(DATASET_PLUGIN_ID);
+  await frame.waitFor("document.querySelector('[data-dataset-back]')?.checkVisibility()");
+  assert.equal(await frame.evaluate(current), saved.id);
+
+  // Hold the real response for the saved table while the person chooses the other table.
+  await pluginFrameInitScript(t, browser, `
+    document.addEventListener("molis-work:select-item", event => {
+      if (!event.detail?.quiet || event.detail.itemId !== '${saved.id}') return;
+      const request = window.molisWorkRequest;
+      window.molisWorkRequest = Object.assign(async (url, init) => {
+        const reply = await request(url, init);
+        if (String(url).split('?')[0].endsWith('/datasets/${saved.id}')) {
+          window.molisWorkRequest = request;
+          await new Promise(resume => window.releaseRestore = resume);
+          window.delivered = true;
+        }
+        return reply;
+      }, request);
+    }, true);
+  `);
+  await browser.reloadPage();
+  await frame.waitFor("typeof window.releaseRestore === 'function'");
+  try {
+    await frame.waitFor(`document.querySelector('${row(next.id)}')?.checkVisibility()`);
+    await frame.click(row(next.id));
+    await frame.waitFor(`${current} === '${next.id}'`);
+  } finally { await frame.evaluate("window.releaseRestore()"); }
+  await frame.waitFor("window.delivered");
+  await browser.waitFor(`${remembered} === '${next.id}'`);
+  assert.equal(await frame.evaluate(current), next.id);
+  await frame.click("[data-dataset-back]");
+  await frame.waitFor(`!${current} && document.querySelector('${row(next.id)}')?.checkVisibility()`);
 });

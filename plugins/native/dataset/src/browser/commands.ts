@@ -83,7 +83,7 @@ export function installCommands(page: DatasetPage): void {
   // an open in flight. A save, import or confirmation runs to completion before changing tables.
   let pending: string | null | undefined;
   let opening: AbortController | undefined;
-  const select = () => {
+  const select = (quiet = false) => {
     if (s.busy || pending === undefined) return;
     const id = pending;
     pending = undefined;
@@ -93,27 +93,36 @@ export function installCommands(page: DatasetPage): void {
     }
     if (id === s.selected?.id && !el.workspace.hidden) return;
     el.openError.hidden = true;
-    page.setBusy(true);
-    opening = new AbortController();
-    const signal = AbortSignal.any([scope.signal, opening.signal]);
-    void record.openTable(page, id, signal).catch(error => {
+    const request = new AbortController();
+    opening = request;
+    const signal = AbortSignal.any([scope.signal, request.signal]);
+    if (quiet) {
+      // A restored selection must leave the list usable, even while the saved table is still loading.
+      const cancel = (event: Event) => { if (event.isTrusted) { request.abort(); opening = undefined; } };
+      for (const name of ["pointerdown", "keydown"]) document.addEventListener(name, cancel, { capture: true, signal });
+    } else page.setBusy(true);
+    void record.openTable(page, id, signal, quiet).catch(error => {
       if (!signal.aborted) page.showFailure(error);
     }).finally(() => {
-      if (signal.aborted) return;
+      request.abort();
+      if (opening !== request) return;
       opening = undefined;
-      page.setBusy(false);
+      if (!quiet) page.setBusy(false);
     });
   };
   bench.addEventListener("molis-work:select-item", event => {
-    const id = (event as CustomEvent<{ itemId?: string | null }>).detail?.itemId;
+    const { itemId: id, quiet, intent } = (event as CustomEvent<{ itemId?: string | null; quiet?: boolean; intent?: string }>).detail ?? {};
+    if (id === null && intent === "restore") return;
     if (id !== null && (typeof id !== "string" || !id)) return;
     event.preventDefault();
+    if (quiet && (s.busy || s.selected)) return;
     pending = id;
     if (opening) {
       opening.abort();
       opening = undefined;
-      page.setBusy(false);
-    } else select();
+      if (s.busy) return page.setBusy(false);
+    }
+    select(quiet);
   }, options);
 
   // Keep confirmation dialogs usable while preventing competing editor commands.

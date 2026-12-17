@@ -84,7 +84,7 @@
 
 | 用户操作 | 工作台怎样选定对象 |
 | --- | --- |
-| 在主区打开或分屏 | [窗格布局](../../apps/workbench/src/browser/shell/tab-workspace-panes.ts)在 CSS Grid 中为标签选根。双开可从模板创建独立副本，各有自己的位置、页面授权与端口。 |
+| 在主区打开或分屏 | [窗格布局](../../apps/workbench/src/browser/shell/tab-workspace-panes.ts)在 CSS Grid 中为标签选根。双开可从模板创建独立副本，各有自己的位置、页面授权与端口。分屏或合并时，同一窗格重画的[撤销按钮](../../apps/workbench/src/browser/shell/plugin-tab-groups.ts)沿用原到期时间。[标签栏](../../apps/workbench/src/browser/shell/tab-workspace-strip.ts)到期只移除按钮、重算宽度。原焦点所在的控件消失时，焦点回到当前可见的覆盖页、标签或组头。 |
 | 移到右栏，再移回 | [`moveToSide`、`showSideObject` 和 `moveToMain`](../../apps/workbench/src/browser/shell/tab-workspace-plugins.ts)沿用原标签 ID。已挂载的同一标签用 `moveBefore` 移动活节点，保留编辑与端口。刷新后按声明和保存的目标重新挂载。对象已删除或插件已移除时显示相应占位。 |
 | 在页内查看另一个对象 | `host.view.embed` → [`childEmbeds` 经调用页端口发给 `pageEmbeds`](../../apps/workbench/src/browser/plugin-frame/embed.ts) → 校验同项目目标和调用页授权 → 为该占位分配独立位置并直接 `mountObject`。目标插件用自己的授权，成果固定版本走自己的片段请求。就绪后复核页面授权、槽位与挂载仍有效再开放交互。失败、关闭或撤权释放对应挂载，旧结果不能关掉新目标。 |
 

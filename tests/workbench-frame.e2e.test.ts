@@ -161,6 +161,55 @@ test("writing in a page, the frame recedes until the focus leaves the page", san
   await b.waitFor("!document.body.hasAttribute('data-writing')");
 });
 
+test("when undo expires the current plugin tab keeps focus and Tab reaches its close button", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(TODO);
+  await b.plugin(PAGES);
+  await b.click(`[data-titlebar-tabs] [data-plugin="${PAGES}"] [data-tab-close]`);
+  const current = `[data-titlebar-tabs] [data-plugin="${TODO}"][aria-current]`;
+  const focused = `document.activeElement.matches('${current} .tab-item-trigger')`;
+  assert.ok(await b.evaluate(focused));
+  assert.ok(await b.evaluate("document.querySelector('[data-tab-undo]')?.checkVisibility()"));
+  await b.waitFor("!document.querySelector('[data-tab-undo]')");
+  assert.ok(await b.evaluate(focused), "the selected tab is still focused after the undo button leaves");
+  await b.key("Tab");
+  assert.ok(await b.evaluate(`document.activeElement.matches('${current} [data-tab-close]')`));
+});
+
+for (const destination of ["settings cover", "collapsed group"] as const) {
+  test(`when undo expires under keyboard focus, the ${destination} takes it back`, sandboxTimeout, async t => {
+    const b = await open(t);
+    if (!b) return;
+    await b.plugin(TODO);
+    await b.plugin(PAGES);
+    await b.click("[data-directory-toggle]");
+    await b.row("Entry guide");
+    await b.waitFor("document.title.startsWith('Entry guide')");
+    const group = `[data-titlebar-tabs] [data-plugin="${PAGES}"][data-tab-kind="plugin"] .tab-item-trigger`;
+    const covered = destination === "settings cover";
+    if (!covered) {
+      await b.evaluate(`document.querySelector('${group}').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 200, clientY: 20 }))`);
+      await b.click("[data-tab-menu-action=toggle-plugin-group]");
+      await b.waitFor(`document.querySelector('${group}').ariaExpanded === 'false'`);
+    }
+    await b.click(`[data-titlebar-tabs] [data-plugin="${TODO}"] [data-tab-close]`);
+    if (covered) {
+      await b.click('#mw-account-menu [data-directory-open="settings"]');
+      await b.waitFor("document.querySelector('[data-cover-chip=settings] [data-cover-close]')?.checkVisibility()");
+      await b.setViewport(390, 900);
+    }
+    await b.settle();
+    const neighbor = covered ? "[data-cover-close]" : "[data-titlebar-tabs] [data-tab-add]";
+    await b.evaluate(`document.querySelector('${neighbor}').focus()`);
+    await b.key("Tab", covered ? 0 : 8);
+    assert.ok(await b.evaluate("document.activeElement.matches('[data-tab-undo]')"));
+    await b.waitFor("!document.querySelector('[data-tab-undo]')");
+    const expected = covered ? "[data-cover-close]" : group;
+    assert.ok(await b.evaluate(`document.activeElement.matches('${expected}') && document.activeElement.checkVisibility()`));
+  });
+}
+
 test("a split stands in the top strip: each pane's tabs over its own sheet, clear of the keys at both ends", sandboxTimeout, async t => {
   const b = await open(t);
   if (!b) return;

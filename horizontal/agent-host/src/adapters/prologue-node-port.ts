@@ -322,7 +322,7 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
           boards: [], ...(session.state === "active" && writes && { acknowledgeUnknown: await acknowledgeWrites(deps.runtime, writes) }) })
           .catch(error => {
             if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT")
-              throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.closed" });
+              throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
             throw error;
           });
         const saved = await deps.index.read(next.id);

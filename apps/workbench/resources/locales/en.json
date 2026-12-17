@@ -5,6 +5,7 @@
     "workbench.handoff.changed": "This chat changed. Choose what to bring again.",
     "workbench.handoff.busy": "Finish pending work here before starting a new chat.",
     "workbench.handoff.closed": "This chat continues in a new one. The original is available to read.",
+    "workbench.handoff.conflict": "The previous handoff was accepted. Retry with the same selection.",
     "workbench.handoff.open": "Continue in a new chat",
     "workbench.handoff.full": "This chat is nearly full",
     "workbench.handoff.pick": "What should carry over?",

@@ -5,6 +5,7 @@
     "workbench.handoff.changed": "会話が更新されました。引き継ぐ内容を選び直してください。",
     "workbench.handoff.busy": "この会話の保留中の作業を済ませてから引き継いでください。",
     "workbench.handoff.closed": "新しい会話に引き継ぎました。元の会話は閲覧できます。",
+    "workbench.handoff.conflict": "前回の引き継ぎは確定しています。前回と同じ内容を選んで、もう一度お試しください。",
     "workbench.handoff.open": "新しい会話で続ける",
     "workbench.handoff.full": "会話がまもなく上限に達します",
     "workbench.handoff.pick": "何を引き継ぎますか？",

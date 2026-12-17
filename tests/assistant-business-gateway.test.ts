@@ -1113,7 +1113,7 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
         assert.deepEqual(await restored.handoffWrites!(original), [], "the live unknown set is now empty");
         assert.deepEqual(await f.service.handoff.preview(source, project), preview);
         await assert.rejects(transfer([preview.facts.findIndex(item => item.kind === "request")]),
-          { code: "actions.conflict", text_key: "workbench.handoff.closed" });
+          { code: "actions.conflict", text_key: "workbench.handoff.conflict" });
         assert.equal(f.store.successor("web-user", source), undefined);
         const next = await transfer([]);
         assert.deepEqual(await transfer([]), next);

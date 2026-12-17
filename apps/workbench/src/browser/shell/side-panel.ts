@@ -204,8 +204,8 @@ export const createSidePane = ({
     if (back) back.focus({ preventScroll: true });
     else (document.activeElement as HTMLElement | null)?.blur();
   };
-  // Chromium can hand the focus back to a nested frame as its block goes, after the focus was given back. Wait for that handoff
-  // to finish; a block shown again, or a focus the person moved elsewhere, wins.
+  // Chromium can hand the focus back to a nested frame as its block goes, after the focus was given back or stayed on the tool
+  // that put it away. Wait for that handoff to finish; a block shown again, or a focus the person moved elsewhere, wins.
   const heldByGone = () => document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) && !document.activeElement.checkVisibility();
   window.addEventListener("blur", () => {
     if (!givenBack || !heldByGone()) return;
@@ -227,6 +227,7 @@ export const createSidePane = ({
     const held = views.block(key)?.contains(document.activeElement);
     draw();
     if (held) giveFocusBack(key);
+    else givenBack = document.activeElement instanceof HTMLElement && !panel.contains(document.activeElement) ? document.activeElement : null;
     remember?.(record, () => reopen(record));
     window.molisAnnounce?.(text("workbench.side-panel.closed-plugin", { plugin: record.title! }));
     save();

@@ -54,12 +54,16 @@ test("closing a nested capture frame keeps the next Tab in the visible workbench
   await capture.press("[data-issue-composer] textarea");
   await capture.composerFocused();
 
-  await browser.click("[data-side-toggle]");
+  // The capture stands as a block on the right; its own tool puts it away and keeps the focus.
+  const tool = `[data-side-tool="${await browser.evaluate<string>("document.querySelector('[data-side-tool][aria-pressed=\"true\"]').dataset.sideTool")}"]`;
+  await browser.click(tool);
   await browser.waitFor("document.querySelector('[data-side-panel]').hidden");
   await browser.evaluate("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-  assert.equal(await browser.evaluate("document.hasFocus() && document.activeElement.matches('[data-side-toggle]')"), true);
+  assert.equal(await browser.evaluate(`document.hasFocus() && document.activeElement.matches(${JSON.stringify(tool)})`), true);
+  // The tool is the frame's last control, so the step back is the one that stays in the page: it reaches a visible control,
+  // never the frame that just went.
   for (const type of ["rawKeyDown", "keyUp"]) {
-    await browser.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 }, browser.sessionId);
+    await browser.command("Input.dispatchKeyEvent", { type, key: "Tab", code: "Tab", windowsVirtualKeyCode: 9, modifiers: 8 }, browser.sessionId);
   }
-  await browser.waitFor("document.hasFocus() && document.activeElement.matches(':focus-visible:not(body,[data-side-toggle])') && document.activeElement.checkVisibility()");
+  await browser.waitFor(`document.hasFocus() && document.activeElement.matches(':focus-visible:not(body,${tool})') && document.activeElement.checkVisibility()`);
 });

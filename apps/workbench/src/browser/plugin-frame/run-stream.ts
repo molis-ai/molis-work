@@ -1,6 +1,6 @@
 import { applyAgentRunFrame, freezeAgentRunView, type AgentRunStreamFrame, type AgentRunView } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { UiRunFollower } from "@molis-ai/molis-work-contracts/platform/ui";
-import { readEventStream } from "../event-stream.js";
+import { readFrameEventStream } from "./frame-stream.js";
 
 interface Subscriber {
   receive(view: AgentRunView): void;
@@ -39,23 +39,14 @@ export function frameRunFollower(path: string, fetchFrame: typeof fetch, lifetim
     const signal = stream.controller.signal;
     let ended = false;
     try {
-      const response = await fetchFrame(`${path}?${key}`, { signal, headers: { accept: "text/event-stream" } });
-      if (!response.body) return;
-      if (!response.ok || signal.aborted) {
-        // Across the frame bridge, an unread error response still owns both ends of the request.
-        await response.body.cancel();
-        return;
-      }
-      await readEventStream(response.body, {
-        message(data) {
-          if (signal.aborted || ended) return;
-          const frame = JSON.parse(data) as AgentRunStreamFrame;
-          if (frame.type === "end") { ended = true; return; }
-          const view = applyAgentRunFrame(stream.view, frame);
-          if (!view) return;
-          stream.view = freezeAgentRunView(view);
-          for (const listener of [...stream.listeners]) deliver(key, stream, listener, view);
-        },
+      await readFrameEventStream(fetchFrame, `${path}?${key}`, signal, data => {
+        if (signal.aborted || ended) return;
+        const frame = JSON.parse(data) as AgentRunStreamFrame;
+        if (frame.type === "end") { ended = true; return; }
+        const view = applyAgentRunFrame(stream.view, frame);
+        if (!view) return;
+        stream.view = freezeAgentRunView(view);
+        for (const listener of [...stream.listeners]) deliver(key, stream, listener, view);
       });
     } catch { /* A refused or interrupted stream is reported by done(false). */ }
     finally {

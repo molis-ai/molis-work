@@ -306,7 +306,11 @@ test("ASC-70 BL-917 S-plugin-connection-card a source the person adds without an
   assert.equal(await child.evaluate(`!!document.querySelector(${JSON.stringify(config(added) + " [data-feed-connection-need]")})`), true, "the card's place is in the new source's row");
   assert.equal(await child.evaluate(`document.querySelector(${JSON.stringify(picker(added))}).hidden`), true, "the picker steps aside while the card shows");
   await p.ready();
-  await p.press(p.control("use:" + account.connection_id));
+  // A refresh can move the new row after the card first reports ready. Wait for the chosen control itself to settle, then press once.
+  const use = p.control("use:" + account.connection_id);
+  await browser.evaluate(`document.querySelector(${JSON.stringify(use)}).focus({ preventScroll: true })`);
+  await browser.waitFor(`document.querySelector(${JSON.stringify(use + ":focus:not([aria-disabled])")})?.closest("${CARD}:not([data-unready])")`);
+  await p.press(use);
   // The page's requests to its own routes are carried by the outer document, so the pull is recorded there.
   await browser.waitFor(`window.cnSent.some(item => item.url.endsWith("/sources/" + ${JSON.stringify(added)} + "/sync"))`);
   assert.equal((await p.bound(added))?.connection_id, account.connection_id, "the chosen account is on the new source");

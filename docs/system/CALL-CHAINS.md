@@ -90,6 +90,8 @@
 
 [`prepareSurface`](../../apps/workbench/src/browser/shell/editing-graph.ts) 把选定的根交给 [`createDeferredClients`](../../apps/workbench/src/browser/shell/deferred-plugin-client.ts)。加载器按根暂存选择与记录请求，就绪后核对位置再交付。[父端](../../apps/workbench/src/browser/plugin-frame/parent.ts)在握手时核对实际框窗口、不透明源、本次挂载的随机值和端口。[子端](../../apps/workbench/src/browser/plugin-frame/child.ts)通过本次端口接收选择，先更新 `host.placeKey` 再向根投递 `molis-work:select-item`。启动恢复的空选择不能抹掉已有目标。[`open-record`](../../apps/workbench/src/browser/plugin-frame/open-record.ts) 用请求编号关联回答，取消或释放后旧回执无效。窗口消息不能代替对象端口。
 
+恢复已打开的主标签时，[外壳](../../apps/workbench/src/browser/shell/slow-surface.ts)在框后保留静止的加载环。[框文档](../../apps/workbench/src/browser/plugin-frame/document.ts)在正文隐藏时保持透明，收到可见状态后随正文一起绘制底色。收起[侧栏](../../apps/workbench/src/browser/shell/side-panel.ts)后，如果浏览器又把焦点交给已收起的框，外壳把焦点送回侧栏开关。
+
 工作台不再通过查询串向插件传递位置和选择。嵌入页的 `host.search` 为空。[Feed](../../plugins/native/feed/src/browser/stage.ts) 按位置保存筛选，[Goals](../../plugins/native/goals/src/browser/factory.ts) 接收对象与视图，[灵光](../../plugins/native/lingguang/src/browser/commands.ts) 接收记录与选择并在[读取完成时](../../plugins/native/lingguang/src/browser/load.ts)核对目标和位置。
 
 两份副本、移动与迟到恢复、嵌入中途关闭或撤权见[位置与嵌入用例](../../tests/plugin-place-key.e2e.test.ts)。[原处卡片与定位](../platform/UI-PLATFORM.md#原处卡片与定位)说明占位如何跟随页面。[工作台构建与调试](../../apps/workbench/README.md#浏览器模块与调试)列出实际交付的入口。

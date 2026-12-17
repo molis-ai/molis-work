@@ -197,11 +197,20 @@ export const createSidePane = ({
       });
     else views.block(key)?.querySelector<HTMLElement>("[data-side-fold]")?.focus({ preventScroll: true });
   };
+  let givenBack: HTMLElement | null = null;
   const giveFocusBack = (key: string) => {
     const back = [trigger, views.tool(key), tools.querySelector<HTMLElement>("[data-side-more]")].find((node) => node?.isConnected && node.checkVisibility());
+    givenBack = back ?? null;
     if (back) back.focus({ preventScroll: true });
     else (document.activeElement as HTMLElement | null)?.blur();
   };
+  // Chromium can hand the focus back to a nested frame as its block goes, after the focus was given back. Wait for that handoff
+  // to finish; a block shown again, or a focus the person moved elsewhere, wins.
+  const heldByGone = () => document.activeElement instanceof HTMLElement && panel.contains(document.activeElement) && !document.activeElement.checkVisibility();
+  window.addEventListener("blur", () => {
+    if (!givenBack || !heldByGone()) return;
+    setTimeout(() => { if (document.hasFocus() && heldByGone() && givenBack?.isConnected) givenBack.focus({ preventScroll: true }); });
+  });
   const open = (key: string, target?: unknown, focus: boolean | "content" = false) => {
     if (blockOf(key)?.kind !== "pane" && !offered(key)) return false;
     if (!panel.contains(document.activeElement)) trigger = document.activeElement as HTMLElement | null;

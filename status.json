@@ -1,17 +1,18 @@
 {
   "revision": "bf56978dc09984a6f4ef506eb444db9f731396b6",
-  "generatedAt": "2026-12-17T15:14:33Z",
+  "generatedAt": "2026-12-17T15:16:12Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
-    "active": 6,
-    "next": 4,
-    "ready": 4,
+    "active": 7,
+    "next": 5,
+    "ready": 3,
     "design": 12,
     "check": 0,
     "paused": 1
   },
   "groups": {
     "active": [
+      "62-4A",
       "63-1",
       "91-3",
       "91-4",
@@ -20,6 +21,7 @@
       "129-2"
     ],
     "next": [
+      "62-4B-1",
       "63-2",
       "111-3b",
       "128-2",
@@ -27,7 +29,6 @@
     ],
     "ready": [
       "62-2/3",
-      "62-4A",
       "91B-2",
       "91B-3"
     ],
@@ -3733,15 +3734,19 @@
       "batch": "62",
       "title": "长期目标、任务板、运行中补充和逐步确认",
       "kind": "实现",
-      "status": "待认领",
-      "progressText": "待认领",
-      "condition": "可开始",
-      "group": "ready",
-      "prs": [],
-      "openPrs": [],
+      "status": "实施中",
+      "progressText": "实施中",
+      "condition": "",
+      "group": "active",
+      "prs": [
+        "3356"
+      ],
+      "openPrs": [
+        "3356"
+      ],
       "parts": [],
-      "who": "",
-      "note": "",
+      "who": "yijunw0212",
+      "note": "开放 PR：#3356 lane/62-4a-review-skill-scope",
       "waiting": [],
       "partial": [],
       "externalPrereqs": []
@@ -6806,7 +6811,7 @@
       "status": "待认领",
       "progressText": "待认领",
       "condition": "等 62-4A",
-      "group": "personal",
+      "group": "next",
       "prs": [],
       "openPrs": [],
       "parts": [],

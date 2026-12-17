@@ -12,12 +12,11 @@ import { SKILL_SELECTION_SCHEMA } from "@molis-ai/molis-work-contracts/services/
 import type { SkillSelection } from "@molis-ai/molis-work-contracts/services/agent-definitions";
 import { offeredOriginalFile } from "./material-original-entry.js";
 import { withPluginInteraction } from "./plugin-interaction-answer.js";
-import { answerPluginRouteStream } from "./plugin-route-stream.js";
+import { answerPluginRouteStream, ownedRouteRefusal } from "./plugin-route-stream.js";
 import { hostErrors } from "./host-errors.js";
 import { readLocalWebJson, respondLocalWebRefusal, sendLocalWebJson, sendLocalWebRefusal, writeLocalJson } from "./web-http.js";
 import { runningPluginText } from "./running-plugin-text.js";
 import { localizeActionErrorResponse, localizeWebErrorBody, resolveActionErrorText } from "./ui-error-words.js";
-import { restoredPlatformRefusal } from "./extension-host/extension-host.js";
 
 /** Host lifecycle entries are never provided by a plugin page, even if its Manifest reuses one of these paths. */
 export const PLUGIN_MANAGEMENT_OPERATIONS = new Set(["retry", "enable", "disable", "uninstall", "restart", "release-quarantine", "upgrade"]);
@@ -253,10 +252,10 @@ export async function answerPluginRoute(target: RoutedInstallation, pluginId: st
       "content-disposition": disposition + "; filename*=UTF-8''" + encodeURIComponent(result.filename ?? "material"),
       "x-content-type-options": "nosniff", "content-security-policy": "sandbox", "cache-control": "no-store" });
     response.end(bytes);
-  // A failure reads with the dictionary of the plugin that answered: its own words, or the platform's for its code; never its message.
-  // A Host refusal the plugin handed back as it was given reads as the Host raised it.
+  // A failure reads with the dictionary of the plugin that answered: its own words, a shared refusal's or its kind's; never its message.
+  // A refusal it is not the owner of reads as its owner raised it (`ownedRouteRefusal`).
   } else {
-    const restored = result.status >= 400 ? restoredPlatformRefusal(result.body) : undefined;
+    const restored = result.status >= 400 ? ownedRouteRefusal(result) : undefined;
     const answer = restored ? localizeActionErrorResponse(restored) : { status: result.status, body: localizeWebErrorBody(result.status, result.body, undefined, words()) };
     const hostWords = !restored && controls.platformWords && result.status >= 400 ? resolveActionErrorText(result.body) : null;
     writeLocalJson(response, answer.status, withPluginInteraction(hostWords !== null ? { ...(answer.body as object), error: hostWords } : answer.body));

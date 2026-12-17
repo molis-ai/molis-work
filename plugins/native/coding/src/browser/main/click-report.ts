@@ -1,7 +1,7 @@
+import { showFailure } from "../dom.js";
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "../session-title.js";
-import { errorMessage } from "../dom.js";
 import { loadArtifacts, renderArtifacts } from "./artifacts.js";
 import type { ClickRule } from "./click-types.js";
 import type { Page } from "./page.js";
@@ -26,7 +26,7 @@ async function setReportOutput(page: Page, target: HTMLButtonElement) {
     if (!lifetime.alive) return;
     if (ticket === s.reportTicket && id === s.current) {
       await loadReportOutput(page, id, runId, ticket);
-      if (ticket === s.reportTicket) q("[data-coding-report-output-status]").textContent = uiText.text("coding.report.output-reread", { reason: errorMessage(error) });
+      if (ticket === s.reportTicket) showFailure(q("[data-coding-report-output-status]"), error, uiText.text("coding.report.output-reread"));
     }
   }
 }

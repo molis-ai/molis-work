@@ -5,7 +5,6 @@ import { readCurrent } from "./read.js";
 import { api, sessionPath, status } from "./request.js";
 import { renderRuns } from "./runs.js";
 import { SESSION_PAGE } from "../../session-window-sizes.js";
-import { errorMessage } from "../dom.js";
 import type { RunView } from "./shapes.js";
 
 /** A round followed live: the Host answers when the round changes, or after a wait with no change. */
@@ -96,7 +95,7 @@ export async function loadEarlier(page: Page) {
       if (pending.length) await lifetime.nextFrame();
     }
   } catch (error) {
-    if (s.current === id) status(page, errorMessage(error), true);
+    if (s.current === id) status(page, { error });
   } finally {
     if (ticket === s.generation) {
       s.pageLoading = false;

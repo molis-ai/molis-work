@@ -1,9 +1,9 @@
 import { renderBar } from "./bar.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { flushEdit } from "./edit.js";
 import { batch, clipById, hasFile, itemById } from "./model.js";
 import { download } from "./preview.js";
-import { post } from "./request.js";
+import { BatchFailure, post } from "./request.js";
 import { applySnapshot } from "./snapshot.js";
 import type { Item, ShelfPage, SnapshotAnswer } from "./types.js";
 
@@ -76,7 +76,7 @@ export async function joinClips(page: ShelfPage, ids: readonly string[]): Promis
       done += 1;
     }
   } catch (error) {
-    if (done) (error as Error).message = uiText.text("shelf.clips.done-added-the-rest-could", { done, reason: messageOf(error) });
+    if (done && !isAbort(error)) throw new BatchFailure(done, error);
     throw error;
   } finally {
     if (done) {

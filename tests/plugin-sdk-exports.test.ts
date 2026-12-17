@@ -132,13 +132,13 @@ test("R2-01/02/03: an author builds a closed action input and keeps its scope an
   assert.deepEqual(command.action.audiences, ["user"]);
 });
 
-test("R2-04: the public browser formatter keeps both Error messages and thrown values", async () => {
-  const { messageOf } = await import("@molis-ai/molis-work-plugin-sdk/browser");
-  assert.equal(messageOf(new Error("refused")), "refused");
-  assert.equal(messageOf("cancelled"), "cancelled");
-  assert.equal(messageOf(null), "null");
+test("R2-04: the browser exposes recovery from a failure, never from thrown words", async () => {
+  const browser = await import("@molis-ai/molis-work-plugin-sdk/browser");
+  assert.equal("messageOf" in browser, false);
+  assert.equal(browser.stepOf(Object.assign(new Error(), { recovery: "open_model_settings" })), "open_model_settings");
+  assert.equal(browser.stepOf("retry"), null);
+  assert.equal(browser.stepOf(null), null);
 });
-
 
 test("R2-04: shared HTML escaping preserves text, attributes and existing entities", async () => {
   const { escapeHtml } = await import("@molis-ai/molis-work-plugin-sdk/ui");

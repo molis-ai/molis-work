@@ -9,6 +9,7 @@ import { addProjectPlugin, createProject } from "@molis-ai/molis-work-test-kit/l
 import { PERSONAL_SPACE_PROJECT_ID } from "@molis-ai/molis-work-contracts/platform/actions";
 import { PROJECT_ARRIVAL_RELATIVE_PATH } from "../apps/local-host/dist/project-arrival.js";
 import { openGoalBrowser, sharedGoalChrome } from "./fixtures/goal-browser.js";
+import { pageText } from "./fixtures/page-text.js";
 
 const chrome = sharedGoalChrome();
 import { assertLayoutClean } from "./fixtures/layout-audit.js";
@@ -201,6 +202,18 @@ test("FSS-36 the project chooser opens sign-in methods in its own language", { t
     assert.equal(await browser.evaluate("document.activeElement?.matches('.arrival-titlebar [data-account-link]')"), true);
     assert.equal(await browser.evaluate("location.pathname"), "/");
     assert.equal(await browser.evaluate(selected), currentProject);
+  }
+});
+
+test("104-2 an address with no page goes back to the projects, which say so once in the page's own language", { timeout: 60_000 }, async t => {
+  const browser = await openGoalBrowser(t, "seeded", undefined, undefined, undefined, undefined, { chrome }); if (!browser) return;
+  for (const locale of ["en", "ja"] as const) {
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/locale?lang=${locale}&next=%2F` }, browser.sessionId));
+    await browser.waitFor("document.querySelector('.chooser')");
+    await browser.navigate(() => browser.command("Page.navigate", { url: `${browser.origin}/no-such-page` }, browser.sessionId));
+    const said = pageText(locale)("workbench.chooser.page-not-found");
+    await browser.waitFor(`document.querySelector('.chooser') && document.querySelector('[data-molis-host-toast], [data-toast]')?.textContent.includes(${JSON.stringify(said)})`);
+    assert.equal(await browser.evaluate("location.pathname + location.search + location.hash"), "/", "the projects keep their own address");
   }
 });
 

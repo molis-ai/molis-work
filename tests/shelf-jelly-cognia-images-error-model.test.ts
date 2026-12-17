@@ -101,6 +101,9 @@ const PLATFORM_WORDS: Readonly<Record<string, string>> = {
   "actions.connection_required": "common.error.connection-required", "actions.unredeemed": "common.error.unavailable",
 };
 
+/** What a plugin's own refusal with these platform codes reads as: its kind's sentence (the platform says more only for its own). */
+const PLUGIN_WORDS: Readonly<Record<string, string>> = { "actions.plugin_disabled": "common.error.forbidden", "actions.connection_required": "common.error.unavailable" };
+
 // ---- a loopback server around one Host edge, failing with whatever the test sets ---------------------------------------------------------------------------
 interface Answer { readonly status: number; readonly body: Record<string, unknown>; readonly text: string }
 
@@ -241,7 +244,10 @@ test("a platform code answers the status of its kind at every owner's edge", asy
     try {
       for (const [code, status] of PLATFORM) {
         const answer = await edge.fail(new ActionError(code, `平台 ${code}`));
-        if (answer.status !== status || answer.body.code !== code || answer.body.error !== words(PLATFORM_WORDS[code]!)) disagreements.push(`${owner}: ${code} answered ${answer.status} ${String(answer.body.code)}, not ${status}`);
+        // 104-2 SEC: an owner's own refusal reads as its kind, never the platform's sentence for its code (Shelf too: its own refusals pass
+        // its door like any plugin's; a refusal it passes on from the platform keeps the platform's words).
+        const key = PLUGIN_WORDS[code] ?? PLATFORM_WORDS[code]!;
+        if (answer.status !== status || answer.body.code !== code || answer.body.error !== words(key)) disagreements.push(`${owner}: ${code} answered ${answer.status} ${String(answer.body.code)} "${String(answer.body.error)}", not ${status} ${key}`);
       }
     } finally { await edge.close(); }
   }

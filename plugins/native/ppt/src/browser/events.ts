@@ -1,4 +1,4 @@
-import { messageOf, statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { statusOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import type { PptPage } from "./types.js";
 
 import { openDeck } from "./record-commands.js";
@@ -33,7 +33,7 @@ export function installEvents(page: PptPage): void {
       if (!s.busy || holding) { holding = mine; page.setBusy(true); }
       return openDeck(page, id, current).catch((error: unknown) => {
         if (current.aborted) return;
-        if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) page.showNote(messageOf(error), true);
+        if (!(detail.quiet || detail.intent === "restore") || statusOf(error) !== 404) page.showFailure(error);
       }).finally(() => {
         if (holding !== mine) return;
         holding = undefined;
@@ -47,7 +47,7 @@ export function installEvents(page: PptPage): void {
       s.aiAvailable = ai.available;
       s.aiUnavailableReason = ai.available ? "" : ai.reason;
       page.paintOutlineModes();
-    }).catch((error: unknown) => { if (!signal.aborted) page.showNote(messageOf(error), true); });
+    }).catch((error: unknown) => { if (!signal.aborted) page.showFailure(error); });
   }, { signal });
   window.addEventListener("beforeunload", (event) => {
     if (s.selected && (s.saveError || s.editRev > s.savedRev)) {

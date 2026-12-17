@@ -2,7 +2,7 @@ import { renderBar } from "./bar.js";
 import { isEditable, itemById, stageBusy } from "./model.js";
 import { readFullText, paintPreview } from "./preview.js";
 import { post } from "./request.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { SHELF_WRITE_BODY_BYTES } from "../../contract.js";
 import type { ShelfPage, SnapshotAnswer } from "./types.js";
 
@@ -42,10 +42,12 @@ export async function saveCopy(page: ShelfPage, id: string | undefined, text: st
   } catch (error) {
     if (!page.lifetime.alive) return;
     const status = page.preview.querySelector<HTMLElement>("[data-shelf-edit-status]");
-    if (page.selected?.item_id === id && status) {
+    if (page.selected?.item_id === id && status && !isAbort(error)) {
       status.hidden = false;
       status.dataset.mwState = "failed";
-      status.textContent = uiText.text("shelf.edit.the-copy-was-not-saved") + " " + messageOf(error);
+      const retry = () => { if (page.selected?.item_id === id) void flushEdit(page).catch(() => {}); };
+      molisWorkRequest.show(status, error, uiText.text("shelf.request.shelf-request-failed"), { retry, retry_save: retry });
+      status.prepend(uiText.text("shelf.edit.the-copy-was-not-saved"), " ");
     }
     throw error;
   }
@@ -82,7 +84,7 @@ export async function startEdit(page: ShelfPage): Promise<void> {
     paintPreview(page);
   } catch (error) {
     if (!page.lifetime.alive) return;
-    page.stickyHint = messageOf(error);
+    if (!isAbort(error)) page.stickyHint = { error };
     renderBar(page, page.lastBarKind);
   } finally {
     page.editLoading = false;

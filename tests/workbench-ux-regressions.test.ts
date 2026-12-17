@@ -790,6 +790,8 @@ test("R3-4 chooser-client preserves formatted error and diagnostic ID when cache
       addEventListener: () => {},
       matchMedia: () => ({ matches: false }),
     },
+    location: { pathname: "/", search: "", hash: "" },
+    history: { state: null, replaceState: () => {} },
     sessionStorage: { getItem: (k: string) => sessionMap.get(k) ?? null, setItem: (k: string, v: string) => sessionMap.set(k, v) },
     localStorage: { getItem: (k: string) => localMap.get(k) ?? null, setItem: (k: string, v: string) => localMap.set(k, v) },
     molisWorkRequest: request,

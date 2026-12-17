@@ -20,7 +20,7 @@ export interface Draft {
   repeat: boolean; weekdays: number[]; until: string;
   category_id: string; notes: string; scope: Scope;
   /** Set when the save met a newer version of this entry: the page says so and offers the latest. */
-  conflict: boolean; error: string; busy: boolean;
+  conflict: boolean; error: unknown; busy: boolean;
 }
 
 /** A note open for writing, in the day rail or on the notes tab. Saved a moment after typing stops. */
@@ -37,13 +37,12 @@ export interface JellyState {
   anchor: string; selected: string;
   categories: JellyCategory[]; occurrences: JellyOccurrence[]; loaded: { start: string; end: string } | null;
   filter: Set<string>; query: string;
-  load: "loading" | "ready" | "failed"; error: string;
+  load: "loading" | "ready" | "failed"; error: unknown;
   draft: Draft | null;
   /** The rail's note for the selected day and the notes tab's open note. */
   dayNote: NoteEditor; note: NoteEditor;
   notes: NoteSummary[]; notesCursor: string | null; noteQuery: string; noteRead: boolean;
   categoriesOpen: boolean;
-  /** Words the page says where the asked-for item would have been (a gone entry or note), until the next click. */
-  /** Words that stay at the top until the next click: a text key of Jelly's, or what the platform said about a refused read. */
-  notice: { gone: true } | { text: string } | null;
+  /** Keep the refused read until the next click so a repaint keeps its diagnostic controls. */
+  notice: { error: unknown } | null;
 }

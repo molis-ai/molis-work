@@ -1,3 +1,4 @@
+import { isAbort } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { Directory } from "./directory.js";
 import { required } from "./dom.js";
 import { pptRequest } from "./request.js";
@@ -44,6 +45,19 @@ export function createPage(host: PptHost, bench: HTMLElement): PptPage {
   const readText = uiText.text, el = elementsOf(bench), s = initialState();
   const page: PptPage = {
     host, readText, el, s, request: pptRequest(host), api: "/ppt",
+    showFailure(error, fallback = uiText.text("ppt.error.request")) {
+      const { note } = el;
+      if (!note || isAbort(error)) return;
+      const retry = () => {
+        if (s.saveError !== error) return;
+        s.saveError = null;
+        void page.save().catch(next => { if (s.saveError === next) page.showFailure(next, fallback); });
+      };
+      note.hidden = false;
+      note.classList.add("is-error");
+      molisWorkRequest.show(note, error, fallback, s.saveError === error ? { retry, retry_save: retry } : undefined);
+      note.scrollIntoView({ block: "nearest" });
+    },
     showNote(text, isError) {
       const { note } = el;
       if (!note) return;

@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fakeFailureView } from "./fixtures/page-request.js";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import type { PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { agentHostCapabilities as agent } from "@molis-ai/molis-work-contracts/services/agent-host";
@@ -517,8 +518,10 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
   const dlgEl = { open: false, dataset: {} as Record<string, string>, classList: makeClassList(), querySelector: () => null, close() {}, addEventListener() {} };
   const formEl = { addEventListener() {}, requestSubmit() {} };
   const toastEl = { innerHTML: "", hidden: true, offsetWidth: 0, dataset: {} as Record<string, string>, classList: makeClassList(), setAttribute() {}, removeAttribute() {}, addEventListener() {} };
+  const failures = fakeFailureView();
   const root = {
     hidden: false,
+    append() {},
     dataset: { wfMode: "list" } as Record<string, string>,
     classList: makeClassList(),
     contains: () => true,
@@ -554,13 +557,14 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
     document: {
       querySelector: (sel: string) => (sel === "[data-workflows=workbench]" ? root : null),
       activeElement: null,
+      createElement: failures.element,
       addEventListener() {},
       removeEventListener() {},
     },
     window: { setTimeout, clearTimeout, matchMedia: () => ({ matches: false }), addEventListener() {}, removeEventListener() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
     MutationObserver: class { observe() {} disconnect() {} },
-    molisWorkRequest: async (url: string, init?: { method?: string; body?: unknown }) => {
+    molisWorkRequest: Object.assign(async (url: string, init?: { method?: string; body?: unknown }) => {
       const path = url.replace("/api/plugins/workflows/workflows", "");
       if (init?.method === "POST") {
         const body = (typeof init.body === "string" ? JSON.parse(init.body) : init.body) as Record<string, unknown>;
@@ -583,7 +587,7 @@ test("Workflows P2: empty-state example uses live enabled stations (zero hardcod
           { plugin: extC, label: "Gamma Docs", icon: "file-text", supported: true, receives: true },
         ],
       };
-    },
+    }, failures.view),
   });
   t.after(() => {
     restoreText();

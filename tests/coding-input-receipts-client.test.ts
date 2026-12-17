@@ -42,7 +42,7 @@ function receipts(reply: (body: Record<string, unknown>) => Promise<Reply>, port
   return { ui: factory({ api, translate: pageText("zh"), refresh: () => { refreshed++; }, q: () => null, find: () => null, landed: () => {}, ...ports }), sent, paths, refreshed: () => refreshed };
 }
 /** A lost answer, as the page's request client reports it: the request may or may not have arrived. */
-const lostAnswer = () => Object.assign(new Error("ui_host"), { code: "ui_host.outcome_unknown" });
+const lostAnswer = () => Object.assign(new Error("ui_host"), { code: "ui_host.outcome_unknown", callId: "supplement-42", recovery: "check_result" });
 /** The round's record before it shows the supplement. */
 const nothing = { turns: [] };
 const taken = (delivered: "run" | "queued" = "run", replayed = false): Promise<Reply> => Promise.resolve({ receipt: { input_id: "steer-1", replayed, delivered } });
@@ -51,7 +51,9 @@ test("QEA-45: a retry identity includes its target and exact materials; a queued
   const { ui, sent } = receipts(() => Promise.reject(lostAnswer()));
   const material = { ref: { subject: { kind: "todo.item", id: "one" }, pin: { mode: "current", read_revision: "r1" } }, title: "selected" };
   let old = 0, current = 0;
-  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => old++), /没确认送到/u);
+  await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => old++), {
+    message: pageText("zh", "coding")("coding.sent.unconfirmed"), callId: "supplement-42", recovery: "check_result",
+  });
   await assert.rejects(ui.steer("s", "r1", "原话", "next-boundary", [material], () => current++), /没确认送到/u);
   assert.equal(sent[1]!.key, sent[0]!.key);
   ui.observe("other-session", [String(sent[1]!.key)]); ui.observe("s", []);

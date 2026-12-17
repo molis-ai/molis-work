@@ -10,13 +10,14 @@ import { fileURLToPath } from "node:url";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { MolisWorkProjectCatalog } from "@molis-ai/molis-work-app-local-host";
-import { gitActions, gitManifest, renderGitBrowserDirectory, renderGitBrowserResult } from "@molis-ai/molis-work-plugin-git";
+import { gitActions, gitManifest, projectGit } from "@molis-ai/molis-work-plugin-git";
 import { diffActions } from "@molis-ai/molis-work-plugin-diff";
 import type { ActionCallContext } from "@molis-ai/molis-work-contracts/platform/actions";
 import { installHostUiText, MolisWorkLocalHost, molisWorkHostProjectReference, recordInstallConsent, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { projectActionAvailability } from "@molis-ai/molis-work-app-local-host";
 import { molisWorkActionToolName } from "@molis-ai/molis-work-app-mcp";
 import { allowClientActions, clientGrants } from "./fixtures/mcp-client-grants.js";
+import { pageText } from "./fixtures/page-text.js";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 import { serveTestHost } from "./fixtures/test-home.js";
 
@@ -111,12 +112,6 @@ test("headless runtime companions are discovered and called by the official MCP 
   } finally { await host.close(); await rm(home, { recursive: true, force: true }); }
 });
 
-function gitMarkup() {
-  installHostUiText();
-  const gitWords = registeredBuiltinText(gitManifest)!;
-  return runWithLocale("zh", () => runWithRegisteredText(gitWords, () => renderGitBrowserDirectory() + renderGitBrowserResult()));
-}
-
 const flushMicrotasks = async (rounds = 8) => {
   for (let i = 0; i < rounds; i++) await new Promise(resolve => setImmediate(resolve));
 };
@@ -127,9 +122,46 @@ const gitStateAnswer = (workspace: string, changes: string[] = [], staged: strin
   view: { phase: "ready", head, counts: { conflicts: 0, changes: changes.length, staged: staged.length } },
 });
 
+test("VUX-40: Git localizes status failures and branch counts, and displays file names as plain text", async t => {
+  installHostUiText();
+  const gitWords = registeredBuiltinText(gitManifest)!;
+  for (const locale of ["zh", "en", "ja"] as const) {
+    const refusal = (message: string) => runWithLocale(locale, () => runWithRegisteredText(gitWords, () => projectGit({ phase: "error", status: null, message })));
+    const unreadable = pageText(locale, "git")("git.error.status-unreadable");
+    let view = refusal("first");
+    const f = mountGitClientHarness(t, path => {
+      if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
+        branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: [], conflicted: [], merging: false, revision: "one",
+      } };
+      if (path.endsWith("/operations")) return { workspace: { workspace_id: "ws" }, next_cursor: null, items: [] };
+      const result = gitStateAnswer("ws", view.phase === "ready" ? ["刷新.md", "<b>local</b>"] : []);
+      return { ...result, view: { ...view, counts: result.view.counts } };
+    }, { locale });
+    f.setVisible(true);
+    const status = f.q("[data-git-status]");
+    await waitUntil(() => status.textContent === unreadable, "Git mounted in " + locale);
+    for (const message of ["! [rejected] main -> main (fetch first)", "冲突路径已变化，原操作未执行", "原操作未完成；具体说明保留在宿主审查记录中。", "刷新.md", "<b>local</b>"]) {
+      view = refusal(message);
+      assert.equal(view.message, message);
+      await f.fireRefresh();
+      // The projection keeps the original. The page says the plugin's own failure sentence (decision 97).
+      assert.equal(status.textContent, unreadable);
+      assert.notEqual(status.textContent, message);
+      assert.equal(status.childElementCount, 0);
+    }
+    view = { ...view, phase: "ready", head: "main", upstream: { name: "origin/main", ahead: 2, behind: 1 }, message: "" };
+    await f.fireRefresh();
+    const labels = f.root.querySelectorAll("[data-git-path] strong");
+    assert.deepEqual(labels.map(label => label.textContent), ["刷新.md", "<b>local</b>"]);
+    for (const label of labels) assert.equal(label.childElementCount, 0);
+    assert.ok(status.textContent.includes("origin/main"));
+    if (locale === "en") assert.equal(status.textContent, "main · origin/main: 2 ahead · 1 behind");
+  }
+});
+
 test("T405-GIT-01: a late index decision cannot consume a preparing or pending commit review", async t => {
   let outcome = "pending", operationId = "";
-  const f = mountGitClientHarness(t, gitMarkup(), path => {
+  const f = mountGitClientHarness(t, path => {
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
@@ -181,7 +213,7 @@ test("T405-GIT-01: a late index decision cannot consume a preparing or pending c
 
 test("T405-GIT-02: a failed or hidden commit-result read preserves its identity and draft until its own success", async t => {
   let outcome = "pending", fail = false, operationId = "";
-  const f = mountGitClientHarness(t, gitMarkup(), path => {
+  const f = mountGitClientHarness(t, path => {
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };
@@ -230,7 +262,7 @@ test("T405-GIT-03: a commit settled before its prepare response arrives is recon
   let outcome = "pending", operationId = "", holdNextShow = false, showBlocked = false;
   const releaseShow = Promise.withResolvers<void>();
   t.after(() => releaseShow.resolve());
-  const f = mountGitClientHarness(t, gitMarkup(), path => {
+  const f = mountGitClientHarness(t, path => {
     if (path.endsWith("/summary")) return { workspace: { workspace_id: "ws" }, summary: {
       branch: "main", head_commit: "head", remotes: [], branches: ["main"], staged: ["note.md"], conflicted: [], merging: false, revision: "one",
     } };

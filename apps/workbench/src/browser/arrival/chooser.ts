@@ -16,6 +16,11 @@ export function startChooser(ui: Pick<ShellUi, "interaction" | "receipts">) {
   const assistant = createAssistant(chooserAssistantHost(ui, route));
   bindSearch();
   mountChooser(assistant);
+  // The Host sends an address with no page here (its fragment, which no server sees): say so once, and keep the projects' own address.
+  if (location.hash === "#page-not-found") {
+    history.replaceState(history.state, "", location.pathname + location.search);
+    window.molisToast?.(globalThis.t.text("workbench.chooser.page-not-found"), { duration: "long" });
+  }
 }
 
 export function chooserAssistantHost(ui: Pick<ShellUi, "interaction" | "receipts">, route: Host["route"]): Host {

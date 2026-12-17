@@ -1,5 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import { requireSynchronous, type ActionCallContext, type ActionExecutionContext, type ActionProvider, type ActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { TextRef } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { HostCapabilityDescriptor } from "@molis-ai/molis-work-contracts/platform/app-host";
 import { currentCallId, insideHandler, newCallId, withCallId, withCallIdSync } from "./call-scope.js";
 import { outsideDirectoryPass } from "./directory-pass.js";
@@ -17,10 +18,17 @@ export interface CallDescription extends ActionReference {
   readonly plugin?: { readonly uuid: string; readonly partition: string | null };
   readonly title: string;
   readonly provider_title: string;
+  /** The action's and its provider's display words as keys (decision 97): a record of the call reads them in its reader's language. */
+  readonly words?: CallWords;
   /** The definition says its input is an unsent draft, whose words the exit does not keep. */
   readonly draft?: true;
   /** The Host's registration classifies this call as one (today only a trial), not as real work. */
   readonly source_class?: "trial";
+}
+/** Whose words name a call, as keys: the action's `title_text` and its provider's, read by whoever shows the record. */
+export interface CallWords {
+  readonly title_text?: TextRef;
+  readonly provider: Pick<ActionProvider, "kind" | "plugin_id" | "title_text" | "title_args">;
 }
 /** How a call ended. `refused`: it was turned away before its handler ran, so nothing was done. */
 export type CallOutcome = ({ readonly ok: true } | { readonly ok: false; readonly code?: string; readonly message: string; readonly refused?: true }) & {
@@ -136,6 +144,8 @@ export function describeCall(source: ActionResolutionSource,
   if (!found?.action || !provider || (provider.project_id && provider.project_id !== call.project_id)) return describeUnknown(reference);
   return { ...reference, provider_id: provider.provider_id, operation: found.operation,
     ...(provider.kind === "plugin" && provider.plugin_id ? { plugin: { uuid: provider.plugin_id, partition: provider.project_id ?? null } } : {}), title: found.action.title, provider_title: provider.title,
+    words: { ...(found.action.title_text ? { title_text: found.action.title_text } : {}), provider: { kind: provider.kind, ...(provider.plugin_id ? { plugin_id: provider.plugin_id } : {}),
+      ...(provider.title_text ? { title_text: provider.title_text } : {}), ...(provider.title_args ? { title_args: provider.title_args } : {}) } },
     ...(found.action.draft ? { draft: true as const } : {}), ...(found.observation_source ? { source_class: found.observation_source } : {}) };
 }
 

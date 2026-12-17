@@ -42,7 +42,7 @@ export function scheduleClient(host: ScheduleHost): void {
       watch();
     }
   };
-  const retry = () => { void apply().catch(error => host.showToast(molisWorkRequest.text(error), true)); };
+  const retry = () => { void apply().catch(error => page.failure(error)); };
   const off = host.onRefresh?.(({ signal }) => { pendingRefresh = signal; return apply(); });
   host.scope.signal.addEventListener("abort", () => { observer?.disconnect(); off?.(); }, { once: true });
   list.addEventListener("click", event => {

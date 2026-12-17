@@ -2,7 +2,7 @@ import { codingRetryRequest } from "../continuation.js";
 import { cutWithEllipsis } from "@molis-ai/molis-work-plugin-sdk/whole-units";
 import { listArg, format, renderTaskAttemptBudget, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { setContentHtml } from "@molis-ai/molis-work-plugin-sdk/browser";
-import { el, errorMessage, part } from "./dom.js";
+import { el, part } from "./dom.js";
 import type { Child } from "./subagents.js";
 import type { PagePorts, ShowReviews, TimelineApi, Translate } from "./types.js";
 import { subtaskDescription } from "./subtask-words.js";
@@ -154,7 +154,7 @@ function stopButton(ports: SubagentCardPorts, run: CardsRun, child: Child) {
       status(uiText.text("coding.card.stop-asked"));
     } catch (error) {
       if (!lifetime.alive) return;
-      status(errorMessage(error), true);
+      status({ error });
       stop.disabled = false;
     }
     if (id === current()) await refresh();
@@ -221,7 +221,7 @@ function drawBudget(ports: SubagentCardPorts, node: HTMLElement, run: CardsRun, 
         ports.status(uiText.text("coding.card.budget-extended"));
       } catch (error) {
         if (!ports.lifetime.alive) return;
-        ports.status(errorMessage(error), true);
+        ports.status({ error });
         extendBtn.disabled = false;
       }
       if (id === ports.current()) await ports.refresh();
@@ -244,7 +244,7 @@ function retryButton(ports: SubagentCardPorts, run: CardsRun, child: Child) {
         status(uiText.text("coding.card.retry-asked"));
       } catch (error) {
         if (!lifetime.alive) return;
-        status(errorMessage(error), true);
+        status({ error });
         retry.disabled = false;
       }
       if (id === current()) await refresh();
@@ -258,7 +258,7 @@ function retryButton(ports: SubagentCardPorts, run: CardsRun, child: Child) {
         status(uiText.text("coding.card.retry-asked"));
       } catch (error) {
         if (!lifetime.alive) return;
-        status(errorMessage(error), true);
+        status({ error });
         retry.disabled = false;
       }
       if (id === current()) await refresh();
@@ -284,7 +284,7 @@ function drawFoot(ports: SubagentCardPorts, node: HTMLElement, run: CardsRun, ch
     ports.lifetime.listen(made.node, "click", made.action);
     foot.append(made.node);
   };
-  const conversation = button(uiText.text("coding.subtask.open"), () => ports.openConversation(session, run.ref.run_id, child.subagent_id).catch(error => ports.status(errorMessage(error), true)));
+  const conversation = button(uiText.text("coding.subtask.open"), () => ports.openConversation(session, run.ref.run_id, child.subagent_id).catch(error => ports.status({ error })));
   conversation.node.dataset.codingChildConversation = child.subagent_id;
   conversation.node.id = "coding-child-card-" + encodeURIComponent(JSON.stringify([session, run.ref.run_id, child.subagent_id]));
   add(conversation);

@@ -295,7 +295,8 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
     // A pane on the project home splits off another on it; only something shown can be moved.
     if (!pane || !source || !active && !source.viewPlugin && mode === "move") return state;
     if (active?.kind === "system") mode = "move";
-    if (mode === "move" && pane === source && !source.viewPlugin && (active ? pane.tabs.length === 1 : !source.tabs.length)) return state;
+    // Moving the only tab would empty the pane, unless the person is looking at home. Home has no tab.
+    if (mode === "move" && pane === source && !source.viewPlugin && source.activeTabId && pane.tabs.length === 1) return state;
     normalizeLayout(state);
     const before = edge === "left" || edge === "top";
     const place = (nextPane) => {
@@ -319,7 +320,7 @@ export function createTabWorkspaceOps(titles, pluginOfSurface = surface => surfa
       source.tabs = source.tabs.filter((tab) => tab.id !== active.id);
       if (source.activeTabId === active.id) source.activeTabId = source.tabs[0]?.id || null;
       pruneEmptyGroups(source);
-      if (!source.tabs.length && !source.viewPlugin) closePane(state, source.id);
+      if (source !== pane && !source.tabs.length && !source.viewPlugin) closePane(state, source.id);
     }
     return normalizeLayout(state);
   };
@@ -524,7 +525,7 @@ export function withPluginGroups(base, settlePane, loose) {
    */
   const relocate = (state, from, to, moving, followers) => {
     if (!to || to === from) return;
-    if (state.panes.includes(from)) {
+    if (state.panes.includes(from) && (from.tabs.length || from.viewPlugin)) {
       from.tabs = from.tabs.filter((tab) => !followers.includes(tab));
       if (from.viewPlugin === moving.plugin) { from.viewPlugin = null; if (!from.tabs.some((tab) => tab.id === from.activeTabId)) from.activeTabId = from.tabs[0]?.id || null; }
       if (!from.tabs.length) base.closePane(state, from.id);

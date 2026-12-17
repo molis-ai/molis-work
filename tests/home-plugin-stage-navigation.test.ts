@@ -344,6 +344,17 @@ for (const surface of ["workbench", "reader"]) test("a homepage record opens and
       await page.wait(`document.body.dataset.desktopSurface === "home"`);
       await open();
       assert.equal(await page.evaluate(`document.querySelectorAll('iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}"]').length`), 1);
+      // Closing the record leaves its plugin behind home. Splitting now should bring that page alongside it.
+      await page.click("[data-layout-open]");
+      await page.click("[data-layout-action=merge]");
+      await page.wait("document.querySelectorAll('[data-tab-pane]').length === 1");
+      await page.click(tab + " [data-tab-close]");
+      await page.wait(`document.querySelector('${row}')?.checkVisibility()`);
+      await page.click("[data-layout-open]");
+      await page.click("[data-layout-split=right]");
+      await page.wait(`document.querySelectorAll('[data-tab-pane]').length === 2 &&
+        document.querySelector('[data-tab-pane]:nth-of-type(2) iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}"]')?.checkVisibility()`);
+      assert.equal(await page.evaluate(`document.querySelector('${row}').checkVisibility()`), true);
     }
     assert.equal(await page.evaluate("document.querySelector('[data-home-peek][open]')"), null);
   } finally { await browser.close(); }

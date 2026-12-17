@@ -1,5 +1,5 @@
-/* 右下角：点一个，右边就多一块，主屏让开；能同时开几个，再点一下收起。右上角只管分屏 */
-let RAILS = () => [["shelf", "shelf", L("置物架", "Shelf")], ["idea", "bulb", L("灵光", "Ideas")], ["things", "folder", L("资料", "Materials")], ["web", "globe", L("浏览器", "Browser")], ["pc", "monitor", L("电脑", "Computer")], ["talk", "people", L("讨论", "Discussion")]];
+/* 右下角六格：点一个，右边就多一块，主屏让开；能同时开几个，再点一下收起。右上角只管分屏 */
+const RAILS = () => [["shelf", "shelf", L("置物架", "Shelf")], ["idea", "bulb", L("灵光", "Ideas")], ["things", "folder", L("资料", "Materials")], ["web", "globe", L("浏览器", "Browser")], ["pc", "monitor", L("电脑", "Computer")], ["talk", "people", L("讨论", "Discussion")]];
 const busyRail = v => (v === "web" && F().wb === "ai") || (v === "pc" && F().pc && F().pc !== "ask" && F().pc !== "me");
 A.rail = v => { const f = $(`.fc[data-id="${v}"]`); if (isUp(v) && !f?.classList.contains("fold")) drop(v); else lift(v); S.pop = null; S.conv = S.conv && kind() !== "phone"; draw(); };
 

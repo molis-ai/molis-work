@@ -1,5 +1,7 @@
-/* 111-3a 空间、发布与引用。一份状态走完整条路：发布、换版、另存、撤回都真的改这份状态，两边一起变。
-   内容、时间和断线是模拟的。规则照 111-1 的引擎写：版本发布时才产生，内容没变就还是那一版；撤回是对整版的，
+/* 111-3a 空间、发布与引用。一份状态走完整条路：放进待发布、发布、换版、另存、撤回都真的改这份状态，两边一起变。
+   发布和引用都在左边那份目录里（用户 2026-12-17 定）：个人空间看到想发的就放进「待发布」，攒够了在同一列里选项目、一起发；
+   项目里的引用是目录里单独一组，正文只读，换版和另存在正文那一页。右边和右下角六格不变。
+   内容、时间和断线是模拟的。规则照 111-1 的引擎写：点发布时才固定版本，内容没变就还是那一版；撤回是对整版的，
    所有项目一起失效，不能恢复，只能再发新版；换不换新版由项目自己定。 */
 
 (() => {
@@ -38,7 +40,8 @@ const pbNew = (x = {}) => (PB = {
   },
   use: { river: { "doc:sound": 3, "tb:shift": 1 }, boat: { "doc:sound": 3, "doc:films": 1 }, hill: { "tb:shift": 1 } },
   dirty: { "doc:sound": 1, "tb:shift": 1 }, /* 最近一版之后又改过 */
-  src: [], hand: {}, step: "form", tab: "pub", of: "", pick: false, making: false, made: {}, jobs: [], ask: 0, fault: "",
+  /* src 是待发布里的原件；col 是左边这一列现在放什么：目录、待发布、发过的 */
+  src: [], hand: {}, step: "form", col: "", of: "", pick: false, making: false, made: {}, jobs: [], ask: 0, fault: "",
   look: {}, diff: false, copies: [], retry: null, noted: [], jot: "todo", off: { diary: 1 }, ...x
 });
 pbNew();
@@ -63,20 +66,24 @@ const front = () => { const o = cur(); return ORIG()[o] && S.m === "p:me" ? o : 
 const reach = o => [...new Set(PB.v[o].filter(x => !x.gone).flatMap(x => Object.keys(x.to)))];
 const note1 = t => `<p class="low sm pbn">${t}</p>`;
 
-/* ---- 发布：个人空间右边这一列 ---- */
-REG.publish = {
-  meta: () => ({ t: L("发布", "Publish", "公開"), place: "side" }),
-  render(id) {
-    const n = Object.keys(ORIG()).filter(o => PB.v[o].length).length, tabs = PB.step === "form" && n ? `<div class="pbt">${seg(PB.tab, [["pub", L("发出去", "Send", "公開する")], ["went", L("发过的", "Sent", "公開したもの")]], "pbtab")}</div>` : "";
-    return `${hd(id)}<div class="sc">${tabs}${PB.step === "lost" ? LOST() : PB.step === "run" || PB.step === "done" ? SENT() : PB.tab === "went" ? WENT() : FORM()}</div>`;
-  }
-};
+/* ---- 待发布：在个人空间的左边这一列。目录里挑，这里选项目、一起发 ---- */
+const COLS = { cart: () => PB.step === "lost" ? LOST() : PB.step === "run" || PB.step === "done" ? SENT() : FORM(), went: () => WENT() };
+const incol = () => S.m === "p:me" && PB.col, unsent = () => Object.keys(PB.v).flatMap(o => PB.v[o].filter(x => !x.gone).flatMap(x => Object.keys(x.to).filter(p => x.to[p] === "wait").map(p => ({ o, n: x.n, p }))));
+const isOpen = () => { const x = $(`.paper[data-p="${firstPane()}"]`); return !!x && (x.classList.contains("nar") && !x.classList.contains("pin") ? !!S.p[firstPane()].peek : S.dirOn); };
+/* 打开左边这一列，停在要看的那一面；窄的时候它浮在正文上 */
+function showcol(c) { PB.col = c; PB.ask = 0; S.pop = null; S.conv = false; S.dirOn = true; draw(); const x = $(`.paper[data-p="${firstPane()}"]`); if (x?.classList.contains("nar") && !x.classList.contains("pin")) { S.p[firstPane()].peek = true; draw(); } }
+A.pbcol = c => showcol(c);
+const colhead = (t, back, v = "") => `<button class="pbl pbk0" data-a="${back}" data-v="${v}">${I("back")}${t}</button>`;
+const what = o => { const l = vers(o)[0]; return !l ? L("没发过", "Never sent", "未公開") : l.gone ? L("撤回过", "Withdrawn", "取り消し済み") : PB.dirty[o] ? L(`${v(l.n)}后改过`, `Edited since ${l.n}`, `${v(l.n)}のあと変更`) : L(`同${v(l.n)}`, `Same as ${l.n}`, `${v(l.n)}と同じ`); };
+/* 目录最下面常驻一行：有几份等着发、有没有没送完的 */
+const FOOT = () => { if (S.m !== "p:me" || PB.col) return ""; const n = PB.src.length, w = unsent().length; return `<div class="pbfoot"><button class="pbcart ${n ? "on" : ""}" data-a="pbcol" data-v="cart">${I("share")}<span class="nm">${L("待发布", "To publish", "公開待ち")}</span>${w ? `<span class="sm" style="color:var(--wait)">${L("有没送完的", "Unfinished", "未完了あり")}</span>` : ""}${n ? `<span class="num">${n}</span>` : ""}</button></div>`; };
+/* 目录收起时，左上角的按钮上带着：个人空间是待发布的份数，项目里是引用有了新版 */
+const MARK = () => (S.m === "p:me" ? (PB.src.length && !isOpen() ? `<i class="dtn num">${PB.src.length}</i>` : "") : anyNew() && !isOpen() ? `<i class="dtn dot"></i>` : "");
+/* 目录里的一行：个人空间里能发布的，指到就有「＋」；放进去了留一个勾 */
+const ROW = (r, html) => { if (S.m !== "p:me" || !ORIG()[r.v]) return html; const on = PB.src.includes(r.v), t = on ? L("从待发布里拿掉", "Take out of To publish", "公開待ちから外す") : L("放进待发布", "Add to To publish", "公開待ちに入れる"); return `<div class="pbw0 ${on ? "on" : ""}">${html}<button class="pbadd" data-a="pbsrc" data-v="${r.v}" aria-pressed="${on}" aria-label="${t} ${ORIG()[r.v].t}" title="${t}">${I(on ? "check" : "plus")}</button></div>`; };
+const DIR0 = DIR; DIR = (id, i, full) => (incol() && !INNER(meta(id).list) ? COLS[PB.col]() : DIR0(id, i, full));
 function FORM() {
-  const P = PROJ(), src = PB.src, go = going(), f = front(), on = [...new Set(go.flatMap(p => needs(p)))], all = src.length && src.every(same);
-  const what = src.map(o => {
-    const x = ORIG()[o], l = vers(o)[0], s = !l ? L("还没发布过", "Never published", "まだ公開していません") : l.gone ? L(`${v(l.n)}撤回了`, `${V(l.n)} was withdrawn`, `${v(l.n)}は取り消しました`) : PB.dirty[o] ? L(`${v(l.n)}之后改过`, `Edited since version ${l.n}`, `${v(l.n)}のあとに変更あり`) : L(`和${v(l.n)}一样`, `Same as version ${l.n}`, `${v(l.n)}と同じ`);
-    return `<div class="pbo">${I(x.i)}<span class="nm"><button class="el" data-a="open" data-v="${o}">${x.t}</button><small>${s}</small></span>${src.length > 1 ? ib("x", L(`不发「${x.t}」`, `Leave out ${x.t}`, `「${x.t}」を外す`), "pbsrc", o) : ""}</div>`;
-  }).join("");
+  const P = PROJ(), src = PB.src, all = src.length && src.every(same), left = unsent();
   const state = p => {
     if (has(p)) return src.every(o => used(p, o) === newest(o).n) ? L("在用这一版", "Using this version", "この版を使用中") : L("有了，还没换", "Has it, not switched", "届いている・未切替");
     const u = src.filter(o => used(p, o));
@@ -84,18 +91,21 @@ function FORM() {
   };
   /* 这个项目还没打开要用的插件：写在名字下面，勾上就是同意一起打开 */
   const adds = p => { const w = needs(p); return w.length ? `<small>${L(`会一起打开「${w.map(PLUGN).join("」「")}」`, `Also turns on ${list(w.map(PLUGN))}`, `「${w.map(PLUGN).join("」「")}」も追加`)}</small>` : ""; };
-  const others = Object.keys(ORIG()).filter(o => !src.includes(o));
-  return `${what || `<p class="pbe">${L("先选要发布的。", "Choose what to publish.", "公開するものを選んでください。")}</p>`}
-    ${PB.pick ? `<div class="pbk"><input class="tx" id="pbq" placeholder="${L("找一份", "Find one", "探す")}" aria-label="${L("找一份", "Find one", "探す")}"><div>${others.map(o => `<button class="rw" data-a="pbsrc" data-v="${o}">${I(ORIG()[o].i)}<span class="nm el">${ORIG()[o].t}</span><span class="r">${PLUGN(ORIG()[o].p)}</span></button>`).join("")}</div></div>`
-      : others.length ? `<button class="pbl" data-a="${src.length && f && !src.includes(f) ? "pbsrc" : "pbpick"}" data-v="${f || ""}">${I("plus")}${src.length && f && !src.includes(f) ? L(`加上眼前的「${ORIG()[f].t}」`, `Add ${ORIG()[f].t}, open now`, `開いている「${ORIG()[f].t}」も`) : src.length ? L("一起发别的", "Publish more with it", "ほかも一緒に") : L("选一份", "Choose one", "選ぶ")}</button>` : ""}
-    ${src.length ? `${gh(L("发给哪些项目", "Which projects get it", "どのプロジェクトへ"))}<div class="pbps" role="group" aria-label="${L("项目", "Projects", "プロジェクト")}">${Object.keys(P).map(p => {
+  const others = Object.keys(ORIG()).filter(o => !src.includes(o)), row = o => `<div class="pbo"><span class="nm pbt"><button class="el" data-a="open" data-v="${o}">${ORIG()[o].t}</button><span class="low">${what(o)}</span></span>${ib("x", L(`拿掉「${ORIG()[o].t}」`, `Take out ${ORIG()[o].t}`, `「${ORIG()[o].t}」を外す`), "pbsrc", o)}</div>`;
+  return `${colhead(L("目录", "Directory", "目次"), "pbcol")}<p class="pbh">${L("待发布", "To publish", "公開待ち")}</p>
+    ${left.length ? gh(L("上次没送完", "Left from last time", "前回の残り")) + left.map(j => `<div class="pbr"><span class="nm" style="line-height:1.35"><span class="el">${ORIG()[j.o].t}</span><small>${v(j.n)} → ${P[j.p].t}</small></span>${fix(j.o, j.n, j.p)}</div>`).join("") + (src.length ? gh(L("这次要发的", "This time", "今回公開するもの")) : "") : ""}
+    ${src.map(row).join("") || `<p class="pbe">${L("看到想给项目看的，点「＋」放进来。攒几份再一起发。", "Press + on anything you want a project to see. Collect a few, then publish them together.", "プロジェクトに見せたいものを「＋」で入れます。まとめて公開できます。")}</p>`}
+    ${PB.pick ? `<div class="pbk"><input class="tx" id="pbq" placeholder="${L("找一份", "Find one", "探す")}" aria-label="${L("找一份", "Find one", "探す")}"><div>${others.map(o => `<button class="rw" data-a="pbsrc" data-v="${o}">${I(ORIG()[o].i)}<span class="nm el">${ORIG()[o].t}</span></button>`).join("")}</div></div>` : others.length ? `<button class="pbl" data-a="pbpick">${I("search")}${L("找一份加进来", "Find one to add", "探して追加")}</button>` : ""}
+    ${src.length ? `${gh(L("一起发给", "Send them all to", "まとめて公開する先"))}<div class="pbps" role="group" aria-label="${L("项目", "Projects", "プロジェクト")}">${Object.keys(P).map(p => {
       const off = has(p), c = picked(p);
-      return `<button class="pbp" role="checkbox" aria-checked="${c}" ${off ? 'aria-disabled="true"' : ""} data-a="pbto" data-v="${p}"><i>${c || has(p) ? I("check") : ""}</i><span class="nm"><span class="el">${P[p].t}</span>${adds(p)}</span><span class="low sm">${state(p)}</span></button>`;
+      return `<button class="pbp" role="checkbox" aria-checked="${c}" ${off ? 'aria-disabled="true"' : ""} data-a="pbto" data-v="${p}"><i>${c || has(p) ? I("check") : ""}</i><span class="nm pbt"><span class="el">${P[p].t}</span><span class="low">${state(p)}</span>${adds(p)}</span></button>`;
     }).join("")}</div>
     ${PB.making ? `<form class="pbm"><input class="tx" id="pbnew" placeholder="${L("项目名，回车建好", "Project name, Return to create", "プロジェクト名（Enter で作成）")}" aria-label="${L("项目名", "Project name", "プロジェクト名")}"></form>` : `<button class="pbl" data-a="pbmake">${I("plus")}${L("新建项目", "New project", "新規プロジェクト")}</button>`}
     ${note1(all && Object.keys(P).every(has) ? L("内容没变，这些项目都有这一版了。", "Nothing has changed. These projects already have this version.", "変更はありません。どのプロジェクトにもこの版が届いています。") : L("项目里只读。以后发新版，换不换由项目自己定。", "Read-only there. When you publish again, each project decides whether to switch.", "プロジェクトでは読み取り専用です。新しい版に切り替えるかは、各プロジェクトが決めます。"))}
-    <div class="pbf go">${bt(on.length ? L("打开插件并发布", "Turn on and publish", "追加して公開") : go.length > 1 ? L(`发布给 ${go.length} 个项目`, `Publish to ${go.length} projects`, `${go.length} 件に公開`) : L("发布", "Publish", "公開"), "pbgo", "", "p", go.length ? "" : "disabled")}</div>` : ""}`;
+    <div class="pbf go">${GO()}</div>` : ""}`;
 }
+/* 发布按钮跟在单子后面，单子长了就贴着这一列的底 */
+const GO = () => { const go = going(), n = PB.src.length; return bt(go.some(p => needs(p).length) ? L("打开插件并发布", "Turn on and publish", "追加して公開") : n > 1 ? L(`发布 ${n} 份`, `Publish ${n}`, `${n} 件を公開`) : L("发布", "Publish", "公開"), "pbgo", "", "p", go.length ? "" : "disabled") + bt(L("发过的", "Sent", "公開済み"), "pbcol", "went", "q"); };
 /* 一件一件送。每一件是「哪一份、哪一版、给谁」，失败的只重来这一件，版本还是当时那一版 */
 A.pbgo = () => {
   const go = going(), P = PROJ(); PB.jobs = PB.src.flatMap(o => { const n = nextN(o); if (!ver(o, n)) PB.v[o].push({ n, at: NOW, to: {} }); delete PB.dirty[o]; return go.filter(p => ver(o, n).to[p] !== "ok").map(p => ({ o, n, p, s: "run" })); });
@@ -113,16 +123,17 @@ function SENT() {
   return `<p class="pbh">${run ? L("正在发", "Publishing", "公開しています") : w ? L(`还有 ${w} 个没到`, w > 1 ? `${w} did not get there` : "1 did not get there", `${w} 件が届いていません`) : L("发出去了", "Published", "公開しました")}</p>
     ${os.map(o => `<div class="gh">${ORIG()[o].t}　${V(PB.jobs.find(j => j.o === o).n)}</div>${PB.jobs.filter(j => j.o === o).map(j => `<div class="pbr">${st({ ok: "ok", run: "run", wait: "you" }[j.s])}<span class="nm el">${P[j.p].t}</span><span class="low sm">${j.s === "run" ? "" : j.s === "ok" ? landed(j) : fix(j.o, j.n, j.p)}</span></div>`).join("")}`).join("")}
     ${w ? note1(L("补的还是这里写的那一版，你后来改的不会带出去。", "Finishing sends exactly the version named here. Later edits stay with you.", "再送するのはここに書かれた版だけです。その後の変更は含まれません。")) : ""}
-    ${run ? "" : `<div class="pbf">${bt(L("好了", "Done", "完了"), "pbdone", "", "")}${bt(L("看发过的", "See sent", "公開したもの"), "pbtab", "went", "q")}</div>`}`;
+    ${run ? "" : `<div class="pbf">${bt(L("好了", "Done", "完了"), "pbdone", "", "s")}${bt(L("看发过的", "See sent", "公開済みを見る"), "pbdone", "went", "s q")}</div>`}`;
 }
 const LOST = () => `<p class="pbh">${L("断线了，不知道到了没有", "The connection dropped before the answer came", "接続が切れ、結果がわかりません")}</p><p class="low pbn" style="margin-top:0">${L("先查一下。只是看，不会多发一份。", "Check first. It only looks, nothing is sent twice.", "まず確認します。見るだけで、二重に公開されません。")}</p><div class="pbf">${bt(L("查一下", "Check", "確認する"), "pbcheck", "", "p")}</div>`;
 A.pbcheck = (x, el) => { const was = PB; el.disabled = true; el.innerHTML = st("run") + el.textContent; setTimeout(() => { if (PB === was) { PB.step = "done"; draw(); } }, 800); };
-A.pbdone = () => { Object.assign(PB, { step: "form", src: [], hand: {}, jobs: [] }); take(); draw(); };
+/* 发出去的都从待发布里移走；没送到的记在「上次没送完」，只补那一件 */
+A.pbdone = c => { const o = PB.jobs[0]?.o || ""; Object.assign(PB, { step: "form", src: [], hand: {}, jobs: [], of: new Set(PB.jobs.map(j => j.o)).size === 1 ? o : "" }); showcol(c); };
 
 /* 发过的：先选哪一份，再看每一版去了哪、谁在用 */
 function WENT() {
-  const P = PROJ(), o = PB.of; if (!o) return Object.keys(ORIG()).filter(x => PB.v[x].length).map(x => rw({ i: ORIG()[x].i, n: ORIG()[x].t, a: "pbof", v: x, r: reach(x).some(p => PB.v[x].some(y => !y.gone && y.to[p] !== "ok" && y.to[p])) ? `<span style="color:var(--wait)">${L("没送完", "Unfinished", "未完了")}</span>` : reach(x).length ? L(`${reach(x).length} 个项目`, `${reach(x).length} project${reach(x).length > 1 ? "s" : ""}`, `${reach(x).length} 件`) : L("都撤回了", "Withdrawn", "取り消し済み") })).join("");
-  return `<button class="pbl" data-a="pbof" data-v="">${I("back")}${L("全部", "All", "すべて")}</button><p class="pbh" style="margin-top:4px">${ORIG()[o].t}</p>${vers(o).map(x => {
+  const P = PROJ(), o = PB.of, top = colhead(o ? L("发过的", "Sent", "公開済み") : L("目录", "Directory", "目次"), o ? "pbof" : "pbcol"); if (!o) return `${top}<p class="pbh">${L("发过的", "Sent", "公開済み")}</p>` + Object.keys(ORIG()).filter(x => PB.v[x].length).map(x => rw({ i: ORIG()[x].i, n: ORIG()[x].t, a: "pbof", v: x, r: reach(x).some(p => PB.v[x].some(y => !y.gone && y.to[p] !== "ok" && y.to[p])) ? `<span style="color:var(--wait)">${L("没送完", "Unfinished", "未完了")}</span>` : reach(x).length ? L(`${reach(x).length} 个项目`, `${reach(x).length} project${reach(x).length > 1 ? "s" : ""}`, `${reach(x).length} 件`) : L("都撤回了", "Withdrawn", "取り消し済み") })).join("");
+  return `${top}<p class="pbh">${ORIG()[o].t}</p>${vers(o).map(x => {
     const to = Object.keys(x.to), bad = to.filter(p => x.to[p] === "left");
     const head = `<div class="pbv ${x.gone ? "low" : ""}"><b>${V(x.n)}</b><span class="low sm">${x.gone ? L(`${x.gone()}撤回`, `Withdrawn ${x.gone()}`, `${x.gone()}に取り消し`) : x.at()}</span><span class="sp"></span>${x.gone || PB.ask === x.n ? "" : bt(L("撤回", "Withdraw", "取り消す"), "pbask", x.n, "s q")}</div>`;
     if (PB.ask === x.n) return `${head}<div class="box pbq"><div>${L(`撤回后，${list(to.map(p => P[p].t))}马上打不开这一版。已经另存的不受影响。`, `${list(to.map(p => P[p].t))} will lose this version at once. Copies they saved are not affected.`, `${list(to.map(p => P[p].t))}では、この版がすぐに開けなくなります。保存済みのコピーはそのままです。`)}</div><div class="low sm">${L("撤回不能恢复，要给他们看就再发一版。", "This cannot be undone. Publish again to share it.", "取り消しは元に戻せません。必要なら新しい版を公開してください。")}</div><div class="fx wrap">${bt(L("不撤了", "Keep it", "やめる"), "pbask", 0, "s")}${bt(L(`撤回${v(x.n)}`, `Withdraw version ${x.n}`, `${v(x.n)}を取り消す`), "pbback", x.n, "s bad")}</div></div>`;
@@ -130,24 +141,25 @@ function WENT() {
     return head + to.map(p => `<div class="pbr">${x.to[p] === "ok" ? "" : st(x.to[p] === "run" ? "run" : "you")}<span class="nm el">${P[p].t}</span><span class="low sm">${x.to[p] === "wait" ? fix(o, x.n, p) : x.to[p] === "run" ? "" : used(p, o) === x.n ? L("在用", "In use", "使用中") : used(p, o) < x.n ? L(`还在用${v(used(p, o))}`, `Still on version ${used(p, o)}`, `${v(used(p, o))}を使用中`) : L("换到新版了", "Switched to newer", "新しい版に切替済み")}</span></div>`).join("");
   }).join("")}`;
 }
-A.pbtab = x => { Object.assign(PB, { tab: x, ask: 0, ...(PB.step === "done" ? { step: "form", of: PB.jobs[0]?.o || "", src: [], hand: {}, jobs: [] } : {}) }); if (x === "pub") take(); draw(); };
 A.pbof = x => { PB.of = x; PB.ask = 0; draw(); };
 A.pbask = x => { PB.ask = +x; draw(); if (PB.ask) $(".pbq .bt")?.focus(); };
 A.pbback = x => { const r = ver(PB.of, +x), half = PB.fault === "half"; PB.fault = ""; r.gone = NOW; PB.ask = 0; if (half) r.to[Object.keys(r.to).at(-1)] = "left"; PB.dirty[PB.of] = 1; draw(); toast(half ? L("还有一个项目没断开", "One project is not cut off yet", "まだ取り消せていないプロジェクトがあります") : L(`${v(+x)}撤回了`, `${V(+x)} withdrawn`, `${v(+x)}を取り消しました`)); };
 A.pbagain = x => { const [n, p] = x.split("|"); ver(PB.of, +n).to[p] = "ok"; draw(); toast(L("断开了，那边打不开了", "Cut off. They can no longer open it", "取り消しました。もう開けません")); };
-A.pbsrc = x => { PB.src = PB.src.includes(x) ? PB.src.filter(y => y !== x) : [...PB.src, x]; PB.pick = false; draw(); };
+/* 放进去或拿掉。目录收着的时候说一声放到哪了，顺手能去发 */
+A.pbsrc = (x, el) => {
+  if (PB.step !== "form") return toast(L("等这次发完再放", "Wait until this one is done", "今の公開が終わってから入れてください")); const on = PB.src.includes(x), far = !isOpen() || !!el?.closest(".hd"); PB.src = on ? PB.src.filter(y => y !== x) : [...PB.src, x]; PB.pick = false; draw();
+  if (far && !on) toast(L(`放进待发布了，共 ${PB.src.length} 份`, `Added. ${PB.src.length} to publish`, `公開待ちに入れました（${PB.src.length} 件）`), () => showcol("cart"), L("去发布", "Publish", "公開へ")); else if (!el?.closest(".pbk")) $(`.pbadd[data-v="${x}"]`)?.focus();
+};
 A.pbpick = () => { PB.pick = true; draw(); $("#pbq")?.focus(); };
 A.pbto = (x, el) => { if (el.getAttribute("aria-disabled")) return; PB.hand[x] = !picked(x); draw(); $(`.pbp[data-v="${x}"]`)?.focus(); };
 A.pbmake = () => { PB.making = true; draw(); $("#pbnew")?.focus(); };
-A.pbsel = x => { Object.assign(PB, { src: x.filter(o => ORIG()[o]), hand: {}, step: "form", tab: "pub" }); S.sel = []; open("publish"); };
+A.pbsel = x => { PB.src = [...new Set([...PB.src, ...x.filter(o => ORIG()[o])])]; S.sel = []; showcol("cart"); };
 document.addEventListener("submit", e => { if (!e.target.matches(".pbm")) return; e.preventDefault(); const t = $("#pbnew").value.trim(); if (!t) return; const k = "x" + Object.keys(PB.made).length; PB.made[k] = { t: esc(t), no: ["Dataset"] }; PB.hand[k] = true; PB.making = false; draw(); });
 document.addEventListener("input", e => { if (e.target.id !== "pbq") return; const q = e.target.value.trim().toLowerCase(); $$(".pbk .rw").forEach(x => { x.style.display = x.textContent.toLowerCase().includes(q) ? "" : "none"; }); });
-/* 第一次打开带上眼前这份；有草稿就不动它，换正文、开别的都不影响 */
-function take() { const f = front(); if (!PB.src.length && f && PB.step === "form") PB.src = [f]; }
-/* 原件页头的标注：去了几个项目、之后改没改 */
-const pbmark = (o, dot = true) => { const n = reach(o).length; return n ? bt(I("share") + L(`在 ${n} 个项目里`, `In ${n} project${n > 1 ? "s" : ""}`, `${n} 件で公開中`) + (dot && PB.dirty[o] ? `<span class="pbdot" title="${L("最近一版之后改过", "Edited since the last version", "最新版のあとに変更あり")}"></span>` : ""), "pbsee", o, "s q") : bt(I("share") + L("发布给项目", "Publish", "プロジェクトに公開"), "pbput", o, "s q"); };
-A.pbsee = o => { Object.assign(PB, { tab: "went", of: o, ask: 0 }); if (PB.step !== "run") PB.step = "form"; open("publish"); };
-A.pbput = o => { if (PB.step === "form") { PB.tab = "pub"; if (PB.src.length < 2 && !Object.keys(PB.hand).length) PB.src = [o]; } open("publish"); };
+/* 原件页头：去了几个项目、之后改没改；旁边放进待发布 */
+const pbmark = (o, dot = true) => { const n = reach(o).length; return n ? bt(I("share") + L(`在 ${n} 个项目里`, `In ${n} project${n > 1 ? "s" : ""}`, `${n} 件で公開中`) + (dot && PB.dirty[o] ? `<span class="pbdot" title="${L("最近一版之后改过", "Edited since the last version", "最新版のあとに変更あり")}"></span>` : ""), "pbsee", o, "s q") : ""; };
+const pbput = o => { const on = PB.src.includes(o); return bt(I(on ? "check" : "plus") + `<span class="hidn">${on ? L("在待发布里", "To publish", "公開待ち") : L("放进待发布", "Add to To publish", "公開待ちに入れる")}</span>`, "pbsrc", o, "s q", `aria-pressed="${on}"`); };
+A.pbsee = o => { PB.of = o; showcol("went"); };
 
 /* ---- 正文：原件、引用、另存的共用 ---- */
 const body = (o, t, edit) => (o === "tb:shift" ? `<div class="tw"><table class="tb">${t.map((r, i) => `<tr>${r.map(c => (i ? `<td ${edit ? 'contenteditable="true"' : ""}>${c}</td>` : `<th>${c}</th>`)).join("")}</tr>`).join("")}</table></div>` : t.map(p => `<p ${edit ? 'contenteditable="true"' : ""}>${p}</p>`).join(""));
@@ -157,30 +169,25 @@ function changes(o, a, b) {
   if (o === "tb:shift") return `<div class="tw"><table class="tb">${b.map((r, i) => `<tr class="${a[i] ? "" : "pbin"}">${r.map(c => (i ? `<td>${c}</td>` : `<th>${c}</th>`)).join("")}</tr>`).join("")}</table></div>`;
   return b.map((p, i) => (a[i] === undefined ? `<p><ins>${p}</ins></p>` : a[i] === p ? `<p class="low">${p}</p>` : `<p>${cut(a[i], p)}</p>`)).join("");
 }
-const orig = (o, sub) => ({ meta: () => ({ t: ORIG()[o].t, i: ORIG()[o].i, ...(o === "tb:shift" ? {} : { list: "pages" }), sub: sub?.() || L("只有你能看到", "Only you can see this", "自分だけに表示") }), render: id => `${hd(id, pbmark(o))}<div class="sc"><article class="doc"><h1 contenteditable="true">${ORIG()[o].t}</h1>${body(o, TEXT[o]().at(-1), true)}</article></div>` });
+const orig = (o, sub) => ({ meta: () => ({ t: ORIG()[o].t, i: ORIG()[o].i, list: o === "tb:shift" ? "tables" : "pages", sub: sub?.() || L("只有你能看到", "Only you can see this", "自分だけに表示") }), render: id => `${hd(id, pbmark(o) + pbput(o))}<div class="sc"><article class="doc"><h1 contenteditable="true">${ORIG()[o].t}</h1>${body(o, TEXT[o]().at(-1), true)}</article></div>` });
 for (const o of ["doc:notes", "doc:films", "doc:sound", "tb:shift"]) REG[o] = orig(o);
 document.addEventListener("input", e => { const p = e.target.closest?.(".paper"), o = p && S.p[+p.dataset.p]?.cur; if (!ORIG()[o] || S.m !== "p:me" || PB.dirty[o] || !PB.v[o].length) return; PB.dirty[o] = 1; const b = $(".hd [data-a=pbsee]", p); if (b) b.outerHTML = pbmark(o); });
 
-/* ---- 引用：项目右边这一列 ---- */
+/* ---- 引用：项目目录里单独一组，不管眼前开着哪个插件都在 ---- */
 const newer = (p, o) => { const n = used(p, o), l = vers(o).find(x => !x.gone && x.to[p] === "ok"); return l && l.n > n ? l.n : 0; };
-const anyNew = () => S.m !== "p:me" && Object.keys(PB.use[here()] || {}).some(o => newer(here(), o));
-REG.refs = {
-  meta: () => ({ t: L("引用", "References", "参照"), place: "side" }),
-  render(id) {
-    const p = here(), all = Object.keys(PB.use[p] || {}), up = all.filter(o => newer(p, o)), row = o => { const n = used(p, o), g = ver(o, n).gone; return rw({ i: ORIG()[o].i, n: ORIG()[o].t, v: "rf:" + o, cur: cur() === "rf:" + o, x: g ? "data-dim" : "", r: g ? L("已撤回", "Withdrawn", "取り消し済み") : V(n) }); };
-    if (F().rfs === "load") return `${hd(id)}<div class="sc" aria-busy="true">${[70, 48, 60].map(w => `<div class="sk" style="width:${w}%"></div>`).join("")}</div>`;
-    if (F().rfs === "bad") return `${hd(id)}<div class="sc"><p class="pbe">${L("没读到引用。", "References could not be read.", "参照を読み込めませんでした。")}</p><div class="pbf">${bt(L("再试一次", "Try again", "再試行"), "set", "rfs=", "s")}</div></div>`;
-    if (!all.length) return `${hd(id)}<div class="sc"><p class="pbe">${L("这里还没有引用。", "Nothing is referenced here yet.", "参照はまだありません。")}</p>${note1(L("在个人空间把写好的发布过来，项目里就能看到。", "Publish something from your personal space and it shows up here.", "個人スペースから公開すると、ここに表示されます。"))}<div class="pbf">${bt(L("去个人空间", "Go to personal space", "個人スペースへ"), "ws", "p:me", "s")}</div></div>`;
-    const rest = all.filter(o => !up.includes(o));
-    return `${hd(id)}<div class="sc">${up.length ? gh(L("有新版", "New version", "新しい版")) + up.map(row).join("") : ""}${rest.length ? (up.length ? gh(L("其他", "Others", "その他")) : "") + rest.map(row).join("") : ""}${note1(L("来自你的个人空间，只读。", "From your personal space, read-only.", "個人スペースから。読み取り専用です。"))}</div>`;
-  }
+const refsOf = p => { const a = Object.keys(PB.use[p] || {}); return [...a.filter(o => newer(p, o)), ...a.filter(o => !newer(p, o))]; };
+const anyNew = () => S.m !== "p:me" && refsOf(here()).some(o => newer(here(), o));
+LIST.refs = () => ({ t: L("来自个人空间", "From personal space", "個人スペースから"), g: [["", refsOf(here()).map(o => { const n = used(here(), o); return { v: "rf:" + o, n: ORIG()[o].t, r: ver(o, n).gone ? L("已撤回", "Withdrawn", "取り消し済み") : newer(here(), o) ? `<span class="pbnew">${L("有新版", "New version", "新しい版")}</span>` : "" }; })]] });
+const REFG = id => {
+  if (S.m === "p:me") return ""; const l = LIST.refs(), rows = l.g[0][1], f = F().rfs, note = f === "load" ? `<div class="sk" style="width:62%"></div><div class="sk" style="width:44%"></div>` : f === "bad" ? `<button class="rw" data-a="set" data-v="rfs="><span class="nm">${L("没读到，再试一次", "Could not read. Try again", "読み込めません。再試行")}</span></button>` : "";
+  return rows.length || note ? `<div class="dgh ${rows.some(r => r.v === id) ? "" : ""}" style="--tint:var(--low)"><button data-a="open" data-v="${rows[0]?.v || ""}">${I("home")}<span class="el">${l.t}</span></button></div>${note || rows.map(r => lrow(r, { cur: r.v === id })).join("")}` : "";
 };
 /* 引用打开是正文区的一页：眼前哪一版、要不要换、另存，都在这一页上 */
 REG.rf = {
-  meta: id => { const o = id.slice(3), n = PB.look[o] || used(here(), o), g = ver(o, n)?.gone; return { t: ORIG()[o].t, i: ORIG()[o].i, list: "pages", sub: L("来自个人空间", "From personal space", "個人スペースから") + (g ? "" : L(" · 只读", " · read-only", " · 読み取り専用")) }; },
+  meta: id => { const o = id.slice(3), n = PB.look[o] || used(here(), o), g = ver(o, n)?.gone; return { t: ORIG()[o].t, i: ORIG()[o].i, list: "refs", sub: (g ? "" : L("只读 · ", "Read-only · ", "読み取り専用 · ")) + L("来自个人空间", "from personal space", "個人スペースから") }; },
   render(id) {
     const o = id.slice(3), p = here(), n = used(p, o), at = PB.look[o] || n, x = ver(o, at), up = newer(p, o), T = TEXT[o](), txt = k => T[Math.min(k, T.length) - 1], look = at !== n;
-    const act = x.gone ? "" : PB.retry === id ? "" : bt(I("edit") + L("另存一份来改", "Save a copy to edit", "コピーして編集"), "rfcopy", id, "s q");
+    const act = x.gone ? "" : PB.retry === id ? "" : bt(I("edit") + `<span class="hidn3">${L("另存一份来改", "Save a copy to edit", "コピーして編集")}</span>`, "rfcopy", id, "s q", `aria-label="${L("另存一份来改", "Save a copy to edit", "コピーして編集")}"`);
     const strip = PB.retry === id ? `<div class="box pbs">${st("you")}<span class="nm">${L("不知道存好没有。再试不会存出两份。", "Not sure it was saved. Trying again will not make a second copy.", "保存できたかわかりません。再試行しても二重にはなりません。")}</span>${bt(L("再试一次", "Try again", "再試行"), "rfcopy", id, "s")}</div>`
       : look ? `<div class="box pbs wide"><span class="nm">${L(`在看${v(at)}，项目用的还是${v(n)}`, `Looking at version ${at}. The project still uses version ${n}`, `${v(at)}を表示中。プロジェクトは${v(n)}のままです`)}</span>${x.gone ? "" : `<label class="fx sm pbd">${sw(PB.diff, "rfdiff", "", L("标出改动", "Mark changes", "変更箇所を表示"))}${L("标出改动", "Mark changes", "変更箇所")}</label>`}${bt(L("先不换", "Not now", "今はしない"), "rflook", o + "|", "s q")}${x.gone ? "" : bt(L(`换成${v(at)}`, `Switch to version ${at}`, `${v(at)}に切り替える`), "rfuse", o + "|" + at, "s p")}</div>`
       : up ? `<div class="box pbs"><span class="nm">${L(`有${v(up)}`, `Version ${up} is out`, `${v(up)}があります`)}<span class="low"> · ${ver(o, up).at()}</span></span>${bt(L("看看", "Look", "見る"), "rflook", o + "|" + up, "s")}</div>` : "";
@@ -196,10 +203,6 @@ A.rfdiff = () => { PB.diff = !PB.diff; draw(); };
 A.rfuse = x => { const [o, n] = x.split("|"), p = here(), was = used(p, o); PB.use[p][o] = +n; PB.look[o] = 0; draw(); toast(L(`换成${v(+n)}了，引用它的地方不用改`, `Now on version ${n}. Places that refer to it stay as they are`, `${v(+n)}に切り替えました。参照はそのまま使えます`), () => { PB.use[p][o] = was; draw(); }); };
 A.rfcopy = (id, el) => { const o = id.slice(3), n = PB.look[o] || used(here(), o), was = PB; if (el) { el.disabled = true; el.innerHTML = st("run") + el.textContent; } setTimeout(() => { if (PB !== was) return; if (PB.fault === "copy") { PB.fault = ""; PB.retry = id; return draw(); } PB.retry = null; const k = PB.copies.push({ o, n }) - 1; open("cp:" + k, { place: 1 }); toast(L("另存好了，这份是项目自己的", "Saved. This one belongs to the project", "保存しました。これはプロジェクトのものです")); }, 620); };
 REG.cp = { meta: id => { const c = PB.copies[+id.slice(3)]; return { t: ORIG()[c.o].t, i: ORIG()[c.o].i, list: "pages", sub: L(`从个人空间的${v(c.n)}另存`, `Saved from version ${c.n} in personal space`, `個人スペースの${v(c.n)}から保存`) }; }, render: id => { const c = PB.copies[+id.slice(3)]; return `${hd(id)}<div class="sc"><article class="doc"><h1 contenteditable="true">${ORIG()[c.o].t}</h1>${body(c.o, TEXT[c.o]()[c.n - 1], true)}</article></div>`; } };
-/* 右下角多一格：个人空间叫发布，项目叫引用，有新版带一个蓝点 */
-const RAIL6 = RAILS; RAILS = () => [...RAIL6(), S.m === "p:me" ? ["publish", "share", L("发布", "Publish", "公開")] : ["refs", "share", L("引用", "References", "参照"), anyNew()]];
-const rail0 = A.rail; A.rail = (x, el, e) => { if (x === "publish" && !isUp(x)) take(); rail0(x, el, e); };
-
 /* ---- 随手记：一个地方写，后面选存到哪。项目里从左下角的空间菜单记，不用换过去 ---- */
 const JOT = () => ({ todo: ["check", L("待办", "To-dos", "ToDo")], idea: ["bulb", L("灵光", "Ideas", "ひらめき")], page: ["doc", L("文稿", "Documents", "文書")], diary: ["note", L("日历笔记", "Calendar notes", "カレンダーのメモ")] });
 const jotTo = () => `<button class="tok" id="jotto" data-a="pop" data-v="at|jotto" aria-label="${L("存到", "Save to", "保存先")} ${JOT()[PB.jot][1]}">${JOT()[PB.jot][1]}${I("down")}</button>`;
@@ -236,25 +239,26 @@ SET.disk = () => {
     <p class="low sm" style="margin-top:18px;line-height:1.8">${L("只算这台电脑。发布过的版本算在个人空间，项目里的引用不另算。", "This computer only. Published versions count in your personal space. References in projects add nothing.", "このパソコンの分だけです。公開した版は個人スペースに含み、プロジェクトの参照は数えません。")}<br>${L("想腾地方：", "To free space: ", "空きを増やすには：")}<button class="lk" data-a="open" data-v="plugins">${L("卸载插件", "uninstall a plugin", "プラグインを削除")}</button>${L("或", " or ", "、または")}<button class="lk" data-a="toast" data-v="${L("去项目管理", "Opens project management", "プロジェクト管理を開きます")}">${L("删掉项目", "delete a project", "プロジェクトを削除")}</button></p>`;
 };
 
-const me = (o = {}) => ({ m: "p:me", ...o }), PUB = (o, x, side = "publish") => { pbNew(x); F().rfs = ""; one(o, me({ side })); }, REF = (o, x, f = "") => { pbNew(x); F().rfs = f; one("rf:" + o, { side: "refs" }); };
+const me = (o = {}) => ({ m: "p:me", ...o }), PUB = (o, x, c = "cart") => { pbNew(x); F().rfs = ""; one(o, me()); showcol(c); }, REF = (o, x, f = "") => { pbNew(x); F().rfs = f; one("rf:" + o); if (wide()) showcol(""); };
 batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing", "スペースと公開"), s: [
   ["me-first", L("第一次进来", "First time", "初回起動"), L("直接进个人空间，引导是第一张卡；随手记一直在", "Straight into personal space. The guide is the first card"), () => { pbNew(); F().fresh = 1; F().half = ""; one("home", me()); }],
   ["me", L("个人空间", "Personal", "個人スペース"), L("一行随手记，后面选存到哪；发布出去的标着去了几个项目", "One line to jot, and what is published where"), () => { pbNew(); F().fresh = ""; one("home", me()); }],
   ["switch", L("换空间", "Switch spaces", "スペース切替"), L("个人空间在最上面，右边那支笔随手记过去", "Personal first, with a pen to jot into it"), () => { one("doc:guide"); A.pop("proj"); }],
   ["jot", L("在项目里记到个人", "Jot from a project", "プロジェクトからメモ"), L("不用换过去。没打开的当场打开", "No switching. Turn a plugin on in place"), () => { pbNew(); one("doc:guide"); jotopen(); }],
-  ["ref", L("项目里的引用", "A reference", "プロジェクトの参照"), L("右边一张单子，正文只读；有新版先看再换", "A list on the right, read-only text. Look before you switch"), () => REF("doc:sound")],
+  ["pick-pub", L("在目录里挑", "Pick in the directory", "目次で選ぶ"), L("指到一行就有「＋」，放进去留一个勾；底下一行写着几份", "Every row has a +. What you picked keeps a tick"), () => PUB("doc:notes", { src: ["doc:sound"] }, "")],
+  ["pick-far", L("目录收着也能放", "With it closed", "目次を閉じたまま"), L("页头也有「放进待发布」；左上角的按钮上带着份数", "The page has it too, and the button keeps count"), () => { pbNew({ src: ["doc:sound", "tb:shift"] }); one("doc:notes", me()); }],
+  ["publish", L("第一次发布", "First publish", "初めての公開"), L("没发过的，项目一个都不替你勾", "Nothing is ticked for you"), () => PUB("doc:notes", { src: ["doc:notes"] })],
+  ["publish-many", L("几份一起发", "Several at once", "まとめて公開"), L("文稿和表格一起，发给同一批项目；几份都在用的先勾上，取消了不会再勾回来", "One set of projects for all. Projects using all are ticked"), () => PUB("doc:sound", { src: ["doc:sound", "tb:shift"] })],
+  ["publish-part", L("没送完", "Cut short", "途中で止まったとき"), L("点发布：有一件没到；关掉也还记着，只补那一件、那一版", "Press Publish: one fails. It is remembered, and only that one is sent"), () => PUB("doc:sound", { src: ["doc:sound", "tb:shift"], fault: "part" })],
+  ["publish-lost", L("断线不知道结果", "No answer", "結果不明"), L("点发布：先查再说，不会重复发", "Press Publish: check before anything else"), () => PUB("doc:sound", { src: ["doc:sound"], fault: "lost" })],
+  ["uses", L("发过的", "Sent", "公開済み"), L("每一版去了哪、谁在用；撤回是整版一起", "Where each version went and who uses it"), () => PUB("doc:sound", { of: "doc:sound" }, "went")],
+  ["withdraw", L("撤回", "Withdraw", "取り消し"), L("说清谁会打不开；没断干净的单独标出来", "Says who loses it, and flags any not cut off"), () => { PUB("doc:sound", { of: "doc:sound", fault: "half" }, "went"); A.pbask(3); }],
+  ["ref", L("项目里的引用", "A reference", "プロジェクトの参照"), L("目录里单独一组，正文只读；有新版先看再换", "Its own group in the directory, read-only. Look before you switch"), () => REF("doc:sound")],
   ["ref-look", L("看新版改了什么", "Look at the new one", "新しい版を見る"), L("标出改动，换不换自己定；换完能换回来", "Changes marked. Switch or not, and back again"), () => REF("doc:sound", { look: { "doc:sound": 4 }, diff: true })],
   ["ref-copy", L("另存来改", "Own copy", "コピーして編集"), L("变成项目自己的；断线重试不会存出两份", "Becomes the project's own. Retrying never makes two"), () => REF("doc:sound", { fault: "copy" })],
   ["ref-gone", L("被撤回了", "Withdrawn", "取り消された版"), L("只剩标题、类型和时间；有新版就去看新版", "Title, type and date remain"), () => { REF("doc:sound"); ver("doc:sound", 3).gone = NOW; draw(); }],
-  ["ref-away", L("看不了", "Cannot open", "開けないとき"), L("还没同步到这台电脑；没读到和没有引用是两回事", "Not here yet. Failing to read is not the same as empty"), () => REF("doc:sound", {}, "away")],
-  ["ref-none", L("还没有引用", "None yet", "参照なし"), L("空的时候说清从哪来", "Empty, and where things come from"), () => { pbNew({ use: {} }); F().rfs = ""; one("doc:guide", { side: "refs" }); }],
-  ["publish", L("第一次发布", "First publish", "初めての公開"), L("带上眼前这份，项目一个都不替你勾", "Brings the open one. No project is ticked for you"), () => PUB("doc:notes", { src: ["doc:notes"] })],
-  ["publish-new", L("发新版", "A new version", "新しい版"), L("在用的项目先勾上，取消的不会再勾回来", "Projects using it are ticked. Untick stays unticked"), () => PUB("doc:sound", { src: ["doc:sound"] })],
-  ["publish-many", L("几份一起发", "Several at once", "まとめて公開"), L("文稿和表格一起；几份都在用的项目才先勾上", "A document and a table. Only projects using all are ticked"), () => PUB("doc:sound", { src: ["doc:sound", "tb:shift"] })],
-  ["publish-part", L("没送完", "Cut short", "途中で止まったとき"), L("点发布：有一个没到，只补那一件，还是当时那版", "Press Publish: one fails. Finish that one, same version"), () => PUB("doc:sound", { src: ["doc:sound", "tb:shift"], fault: "part" })],
-  ["publish-lost", L("断线不知道结果", "No answer", "結果不明"), L("点发布：先查再说，不会重复发", "Press Publish: check before anything else"), () => PUB("doc:sound", { src: ["doc:sound"], fault: "lost" })],
-  ["uses", L("发过的", "Sent", "公開したもの"), L("每一版去了哪、谁在用；撤回是整版一起", "Where each version went and who uses it"), () => PUB("doc:sound", { tab: "went", of: "doc:sound" })],
-  ["withdraw", L("撤回", "Withdraw", "取り消し"), L("说清谁会打不开；没断干净的单独标出来", "Says who loses it, and flags any not cut off"), () => PUB("doc:sound", { tab: "went", of: "doc:sound", ask: 3, fault: "half" })],
+  ["ref-away", L("看不了", "Cannot open", "開けないとき"), L("还没同步到这台电脑", "Not on this computer yet"), () => REF("doc:sound", {}, "away")],
+  ["ref-bad", L("目录没读到", "Could not read", "読み込めないとき"), L("没读到和没有引用是两回事：没有就不出现这一组", "Failing to read is not the same as having none"), () => { pbNew(); F().rfs = "bad"; one("doc:guide"); showcol(""); }],
   ["library", L("全部插件", "All plugins", "すべてのプラグイン"), L("按用途分八类", "Eight groups by purpose"), () => one("plugins")],
   ["disk", L("占用", "Storage", "ストレージ"), L("按空间或按插件看，展开是哪一类占的", "By space or plugin, then by kind"), () => { Object.assign(F(), { dk: undefined, dkb: "s", dks: "" }); one("set:disk"); }],
   ["disk-load", L("占用 · 正在量", "Storage, measuring", "計測中"), L("打开这一页才量", "Measured only when the page opens"), () => { F().dks = "load"; one("set:disk"); }],
@@ -265,7 +269,7 @@ batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing
   ["pack-add", L("加一个", "Add one"), L("一屏说清：会碰什么、要一起打开什么", "One screen: what it touches, what comes with it"), () => { F().adding = "Risk"; one("plugins", { dlg: "pack" }); }],
   ["plus", L("页签旁的「＋」", "The ＋ by the tabs"), L("这件事里的东西，和同一份插件", "What is in this matter, and the same plugins"), () => one("doc:guide", { pop: "add|0" })],
   ["layout", L("右上角：分屏", "Top right: splits"), L("只管页面怎么摆", "Only how pages are arranged"), () => one("doc:guide", wide() ? { pop: "lay" } : {})],
-  ["rail", L("右下角", "Bottom right"), L("一直在那里，停一下写出名字", "Always there, named on hover"), () => one("doc:guide")],
+  ["rail", L("右下角六格", "Bottom-right six"), L("一直在那里，停一下写出名字", "Six views stay bottom right, named on hover"), () => one("doc:guide")],
   ["floats", L("右边开几个", "Several at once"), L("各是一块，从上往下排；主屏让开，不遮挡", "Each is its own block, top to bottom. The page makes room"), () => { F().idx = ""; one("doc:guide", { side: ["things", "idea"] }); }],
   ["floats-fold", L("放不下时", "When full"), L("最久没碰的收成一条标题，点标题再展开", "The least used fold to a title. Tap to unfold"), () => one("doc:guide", { side: ["things", "talk", "web", "shelf"] })],
   ["side-files", L("资料", "Materials"), L("这个项目里的，和连着的文件夹", "This project and its linked folder"), () => one("doc:guide", { side: "things" })],
@@ -276,5 +280,5 @@ batch("111-3a", () => ({ n: L("空间、发布与引用", "Spaces and publishing
 ] }));
 /* 别的几批的列表也读这份状态 */
 Object.defineProperty(globalThis, "PB", { get: () => PB });
-Object.assign(globalThis, { ORIG, reach, used, ver, newer, here, vn: v, ME_HOME });
+Object.assign(globalThis, { ORIG, reach, used, ver, newer, here, vn: v, ME_HOME, PBDIR: { FOOT, MARK, ROW, REFG, wide: incol } });
 })();

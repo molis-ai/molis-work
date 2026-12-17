@@ -17,7 +17,7 @@
 1. 个人空间里的「用于项目」和「复制到项目」都收成「发布给项目」。入口在 `111-3a` 换掉；某个插件接上发布之前，它的旧入口先留着。不支持发布的内容以后只能移动到项目。移动、项目之间的复制不变。
 2. 发布新版时，默认勾选正在引用它且仍有资格的项目，可以逐个取消。没勾的项目看不到提示，也读不到新版。
 
-[工作台交互与验收](../product-experience-polish/spec.md#workbench-directory)于 2026-12-12 确认。操作集中在右栏，个人空间叫「发布」，项目叫「引用」。首次发布不预选目标，多份新版取符合上条的项目交集。手动取消后，本次草稿不自动勾回。浏览全局目录不改发布对象或目标。
+[工作台交互与验收](../product-experience-polish/spec.md#workbench-directory)于 2026-12-12 确认。操作集中在左边目录（[决定 105](../post-anticorruption-roadmap/reference/decisions.md#decision-105)，2026-12-17 改自右栏），个人空间攒进「待发布」一起发，项目里是单独一组引用。首次发布不预选目标，多份新版取符合上条的项目交集。手动取消后，本次草稿不自动勾回。浏览全局目录不改发布对象或目标。
 
 ## 2. 固定版本
 
@@ -192,4 +192,4 @@
 - 用同一编号写入不同内容；插件冒用别的插件的名义登记版本。
 - 把一次调用里的大内容句柄拿给别的插件或项目用。
 
-正式界面归 [111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a)，先出可点击原型。与 `91B-1` 联验左右栏切换、草稿与焦点。跨空间动效随 [128-2](../post-anticorruption-roadmap/reference/batches/128.md#batch-128-item-2) 的 T-12 在两边就绪时验证。
+正式界面归 [111-3a](../post-anticorruption-roadmap/reference/batches/111.md#batch-111-item-3a)，先出可点击原型。与 `91B-1` 的外壳联验目录开合、草稿与焦点。跨空间动效随 [128-2](../post-anticorruption-roadmap/reference/batches/128.md#batch-128-item-2) 的 T-12 在两边就绪时验证。

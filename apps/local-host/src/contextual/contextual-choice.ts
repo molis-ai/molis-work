@@ -33,11 +33,11 @@ export function chosenCandidate(views: readonly ActionView[], focus: SurfaceFocu
 /**
  * The key of the creation entry a page names by the id its owner declared (`data-context-intake`), among what is offered for exactly
  * this context. One match only: two providers declaring the same id is not a name to guess between, unless the page also names the
- * action that declares it (`capabilityId`).
+ * plugin whose entry it is (`pluginId`).
  */
-export function intakeKey(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, intakeId: string, capabilityId?: string): string {
+export function intakeKey(views: readonly ActionView[], focus: SurfaceFocus, landing: SurfaceLanding | undefined, intakeId: string, pluginId?: string): string {
   const named = contextualCandidates(views, focus, landing).filter(item => item.origin === "intake" && item.offer_id === intakeId
-    && (capabilityId === undefined || item.action.capability_id === capabilityId));
+    && (pluginId === undefined || views.some(({ capability_id, provider }) => provider.plugin_id === pluginId && provider.provider_id === item.action.provider_id && capability_id === item.action.capability_id)));
   if (named.length !== 1) throw contextualErrors.stale("Destination no longer resolves uniquely", { key: "workbench.contextual.error.destination-changed" });
   return named[0]!.key;
 }

@@ -15,7 +15,7 @@ import type { createPlacement } from "./shell/placement.js";
  * personal space's `/api/contextual/create`, as from anywhere else, and its owner's undo takes it back. What the person typed is sent
  * and kept exactly (decision 91): a sentence that was not saved stays in the field, also when the panel is closed and opened again.
  */
-interface Place { plugin: string; intake: { capability_id: string; intake_id: string }; name: string; on: boolean }
+interface Place { plugin: string; intake: string; name: string; on: boolean }
 
 /**
  * The sentence not saved yet. An account has one, the same in every field it is shown in (a split, another window). `sent`: the request it
@@ -23,7 +23,7 @@ interface Place { plugin: string; intake: { capability_id: string; intake_id: st
  */
 interface Draft { text: string; sent?: { id: string; plugin: string; words: string } }
 
-/** Where the last one went, and the draft: both the account's own (browser/account-cache.ts). */
+/** Where the last one went, or the next is to go, and the draft: both the account's own (browser/account-cache.ts). */
 const LAST = "molis.home-action:jot-to", DRAFT = "molis.jot-draft";
 const stored = (key: string) => { try { return localStorage.getItem(key); } catch { return null; } };
 const store = (key: string, value: string) => {
@@ -61,11 +61,14 @@ const api = createContextApi(path => "/projects/" + encodeURIComponent(PERSONAL)
 const card: ReturnType<typeof createPlacement>["card"] = (...args) =>
   (globalThis as unknown as { molisPlacement: ReturnType<typeof createPlacement> }).molisPlacement.card(...args);
 
-/** The person's own words, line by line, written in this space; taken from no object, so none is named for an owner to quote. */
+/**
+ * The person's own words, line by line, as written in the personal space; taken from no object, so none is named for an owner to quote.
+ * The same from whichever page they are sent, so that sent again from another they are the same request to their owner.
+ */
 const focusOf = (text: string): SurfaceFocus => {
   const lines = text.split("\n");
   return { context_id: "jot", plugin_id: "home", activity: "editing", granularity: lines.length > 1 ? "blocks" : "block",
-    object: { kind: "project", id: document.body.dataset.projectId || PERSONAL }, targets: lines.map(line => ({ kind: "block", role: "paragraph", text: line })) };
+    object: { kind: "project", id: PERSONAL }, targets: lines.map(line => ({ kind: "block", role: "paragraph", text: line })) };
 };
 
 function bindJot(form: HTMLFormElement, saved?: () => void) {
@@ -73,8 +76,8 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
   const note = form.querySelector<HTMLElement>("[data-jot-note]")!;
   const lifetime = new AbortController(), { signal } = lifetime;
   let mine: Set<string> | undefined, reading: Promise<void> | undefined, turning: Promise<void> | undefined, saving = false;
-  /** The place chosen in this field, or the one the draft was last sent to; it stays chosen also where the browser keeps nothing. */
-  let sentAs = unsaved().sent?.id, picked = unsaved().sent?.plugin;
+  /** The place chosen in this field; it stays chosen also where the browser keeps nothing. */
+  let sentAs = unsaved().sent?.id, picked: string | undefined;
 
   const tell = (words = "") => {
     delete note.dataset.tone;
@@ -176,10 +179,13 @@ function bindJot(form: HTMLFormElement, saved?: () => void) {
       const place = chosen();
       if (!place) { fail(t.text("workbench.jot.nowhere")); return; }
       if (!place.on) await turnOn(place);
+      // Saved from another window meanwhile, or written over there: what stands there now is for the person to send.
+      if (unsaved().text.trim() !== words) { tell(); return; }
       const before = unsaved().sent;
       const sent = before?.plugin === place.plugin && before.words === words ? before : { id: newRequestId(), plugin: place.plugin, words };
+      store(LAST, place.plugin);
       keep({ text: unsaved().text, sent });
-      const made = await api.create({ focus: focusOf(words), ...place.intake, request_id: sent.id });
+      const made = await api.create({ focus: focusOf(words), intake_id: place.intake, plugin_id: place.plugin, request_id: sent.id });
       if (!made.created) { fail(t.text("workbench.jot.needs-more", { plugin: place.name })); return; }
       // What another field wrote over it meanwhile is a sentence of its own.
       keep({ text: unsaved().text.trim() === words ? "" : unsaved().text });

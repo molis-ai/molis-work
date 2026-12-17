@@ -17,13 +17,12 @@ test("a plugin's place for a sentence is its entry that keeps one at once and ca
     const words = projectDirectoryWords({ plugin_uuid: plugin_id, name: "Ledger", ui: { views: [] }, actions } as never);
     return clientPluginDirectory(sanitizePluginDirectory([{ plugin_id, ...words }])).find(item => item.id === plugin_id)!.sentence_intake;
   };
-  const line = { capability_id: "ledger.line", intake_id: "line" };
-  assert.deepEqual(placeOf(entry({ intake_id: "blank", accepts: [] }), entry({ intake_id: "line" }), entry({ intake_id: "second" })), line, "the first that takes text, by its action and its own id");
-  assert.deepEqual(placeOf(entry({ intake_id: "line", places: ["side", "main"] })), line);
+  assert.equal(placeOf(entry({ intake_id: "blank", accepts: [] }), entry({ intake_id: "line" }), entry({ intake_id: "second" })), "line", "the first that takes text, by its own id");
+  assert.equal(placeOf(entry({ intake_id: "line", places: ["side", "main"] })), "line");
   for (const refused of [entry({ intake_id: "line" }, false), entry({ intake_id: "line", effect: "proposes" }), entry({ intake_id: "line", multiple: true }), entry({ intake_id: "line", accepts: [{ kind: "notification" }] }),
     entry({ intake_id: "line", prepare: undefined }), entry({ intake_id: "line", places: ["side", "assistant"] })]) {
     assert.equal(placeOf(refused), undefined);
-    assert.deepEqual(placeOf(refused, entry({ intake_id: "second" })), { capability_id: "ledger.second", intake_id: "second" }, "one that cannot is passed over");
+    assert.equal(placeOf(refused, entry({ intake_id: "second" })), "second", "one that cannot is passed over");
   }
   const built = BUILTIN_PLUGIN_CATALOG.filter(({ manifest }) => projectDirectoryWords(manifest).sentence_intake).map(({ manifest }) => manifest.name).sort();
   assert.ok(built.length >= 3, `the plugins that ship offer places: ${built}`);
@@ -36,7 +35,7 @@ test("a sentence written in a space is kept as it was written, with nothing quot
   const todoOffers = createTodoActionHandlers({} as never).find(handler => handler.capability_id === todoActions.fragmentOffers.capability_id)!;
   const { offers: [todo] } = await todoOffers.handle({ actor_id: "user", project_id: PERSONAL_SPACE_PROJECT_ID, audience: "user", permissions: [] } as never, input) as { offers: FragmentActionOffer[] };
   assert.deepEqual(todo!.input, { title: lines[0], notes: text, request_id: "r1" }, "no source: the store records it as noted by hand");
-  assert.equal((prepareLingguangFragmentOffers(input)[0]!.input as { body: string }).body, text);
+  assert.deepEqual(prepareLingguangFragmentOffers(input)[0]!.input, { title: lines[0], body: text, request_id: "r1" }, "the same from whichever space it is sent again");
   const page = preparePagesIntakeOffers(input)[0]!.input as { title: string; body: { content: { content: { text: string }[] }[] } };
   assert.equal(page.title, lines[0]);
   assert.deepEqual(page.body.content.map(block => block.content.map(part => part.text).join("")), lines);

@@ -23,7 +23,7 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
     text.append(el("small", "", brought && fact.kind === "approval" ? say("workbench.handoff.again") : names[fact.kind]), document.createTextNode(fact.text));
     return text;
   };
-  const carried = el("details", "assistant-handoff-carried"), end = el("div", "assistant-handoff-end");
+  const carried = el("details", "mw-disclosure assistant-handoff-carried"), end = el("div", "assistant-handoff-end");
   const open = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("workbench.handoff.open"));
   const reason = el("span", "", say("workbench.handoff.full"));
   const box = el("section", "assistant-handoff");

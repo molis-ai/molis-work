@@ -61,8 +61,7 @@ async function commitImport(page: CogniaPage): Promise<void> {
 async function saveMaterial(page: CogniaPage, data: FormData, path: string): Promise<void> {
   const result = await page.api<{ material: Material }>(path, { title: text(data, "title"), body: text(data, "body"), domain_id: text(data, "domain_id") || null });
   page.dialog.close();
-  await reload(page);
-  await openMaterial(page, result.material.id);
+  await openMaterial(page, result.material.id, undefined, { listReady: reload(page) });
 }
 
 async function generate(page: CogniaPage, data: FormData): Promise<void> {
@@ -82,8 +81,7 @@ async function saveDraft(page: CogniaPage): Promise<void> {
   const saved = draft.saved_id ? { material: { id: draft.saved_id } } : await page.api<{ material: { id: string } }>(`/drafts/${draft.id}/save`, {});
   draft.saved_id = saved.material.id;
   page.dialog.close();
-  await reload(page);
-  await openMaterial(page, saved.material.id);
+  await openMaterial(page, saved.material.id, undefined, { listReady: reload(page) });
 }
 
 async function runStep(page: CogniaPage, data: FormData): Promise<void> {

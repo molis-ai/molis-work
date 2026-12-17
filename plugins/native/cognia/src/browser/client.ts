@@ -24,14 +24,18 @@ export function cogniaClient(host: CogniaClientHost): void {
 
   // The workbench directory also lists materials outside this page's filters and loaded rows.
   root.addEventListener("molis-work:select-item", event => {
-    const detail = (event as CustomEvent<{ itemId?: unknown; quiet?: boolean }>).detail;
+    const detail = (event as CustomEvent<{ itemId?: unknown; intent?: string; quiet?: boolean }>).detail;
     const id = detail?.itemId;
-    if (id === null) { if (!page.dialog.open) fold(page); return; }
+    if (id === null) {
+      // Returning from settings restores the pane, which may have its own reader open.
+      if (detail.intent !== "restore" && !page.dialog.open) fold(page);
+      return;
+    }
     if (typeof id !== "string" || !id) return;
     event.preventDefault();
     // The edit dialog saves to the material it opened on. A selection must not change it underneath.
     if (page.dialog.open) return;
-    if (page.cur?.id === id && root.dataset.expanded === "true") { page.opening?.abort(); return; }
+    if (!page.opening && page.cur?.id === id && page.fixedRevision === undefined && root.dataset.expanded === "true") return;
     void openMaterial(page, id, undefined, { quiet: detail.quiet }).catch((error: unknown) => {
       const status = statusOf(error);
       if (status === 403 || status === 404) {

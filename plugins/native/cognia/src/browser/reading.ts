@@ -61,7 +61,7 @@ function readingHtml(page: CogniaPage, data: Detail): string {
 
 /** Opens a material (one fixed version when `revision` is given). Only the one opened last takes the reader: an earlier one, or folding, answered late does not. */
 export async function openMaterial(page: CogniaPage, id: string, revision?: string | number,
-  { refresh, quiet }: { refresh?: AbortSignal; quiet?: boolean } = {}): Promise<void> {
+  { refresh, quiet, listReady }: { refresh?: AbortSignal; quiet?: boolean; listReady?: Promise<void> } = {}): Promise<void> {
   page.opening?.abort();
   const opening = new AbortController();
   page.opening = opening;
@@ -74,6 +74,11 @@ export async function openMaterial(page: CogniaPage, id: string, revision?: stri
   }
   let data: Detail;
   try {
+    // Claim the reader before waiting for the post-save list. Back or a newer choice cancels this opening.
+    if (listReady) {
+      await listReady;
+      if (signal.aborted) return;
+    }
     data = await page.api<Detail>("/materials/" + encodeURIComponent(id) + (revision ? "?revision=" + revision : ""), undefined, signal);
   } catch (error) {
     if (signal.aborted || page.dialog.open) return;

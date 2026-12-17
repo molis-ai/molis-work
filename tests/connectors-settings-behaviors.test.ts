@@ -120,7 +120,7 @@ test("connector directory covers common Codex/Claude/Grok accounts without empty
   const github = HOST_CONNECTOR_DIRECTORY.find((row) => row.connector_id === "github");
   const gmail = HOST_CONNECTOR_DIRECTORY.find((row) => row.connector_id === "gmail");
   assert.equal(github?.availability, "live");
-  assert.match(github?.outbound_note ?? "", /连接设置.*检查当前 GitHub 账号/);
+  assert.match(github?.outbound_note ?? "", /外部连接.*检查当前 GitHub 账号/);
   assert.doesNotMatch(github?.outbound_note ?? "", /Functions|可勾/);
   assert.ok(gmail && gmail.availability === "live");
   const sendMail = builtinIntegrationDeclarations().connectionService("gmail")!.word({ key: "gmail.connection.send-mail" });

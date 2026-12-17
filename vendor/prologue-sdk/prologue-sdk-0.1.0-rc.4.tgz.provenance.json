@@ -9,17 +9,17 @@
   "source": {
     "repository": "git+https://github.com/molis-ai/molis-prologue.git",
     "path": "packages/sdk",
-    "commit": "2506a45b742ee842076ab763feaedf81e96b62df",
+    "commit": "de052c46ae8bff0d553120b00446616057857516",
     "dirty": false,
     "dirtyPaths": [],
     "patches": [],
-    "note": "Official main commit 2506a45b74 (Prologue PR #258 merge, tree 9ab7dfbda9853fa579dde1fff13b29d0162a229b), directly after #257. Same-model compaction accepts the round's maxOutputTokens for cold calls and rejects model-truncated snapshots on both the cold and same-prefix paths after accounting for usage. ToolRegistration.concurrentRead schedules reads independently of idempotent replay, with a per-call predicate for gateways. User approved the upstream change and swap on 2026-12-15 (Molis Work 62-1A)."
+    "note": "Official main commit de052c46ae (Prologue PR #259, tree c014c57784c8e63340f87e5a978451a8c0efa7fd), directly after #258. Session handoff validates acknowledgeUnknown against the original dispatches and returns stable checkFirst entries. Successor writes pause until settlement. User approved the SDK swap on 2026-12-15 and the handoff behavior on 2026-12-16 (Molis Work 62-1A)."
   },
   "artifact": {
     "file": "prologue-sdk-0.1.0-rc.4.tgz",
-    "bytes": 1985827,
-    "sha256": "5c52d7aa183ca36828cf4496f74d50c09238ae1cec8222a61c01ec6458fc0203",
-    "integrity": "sha512-s5w7cuwUIEcCQVStgBygmUPldOWCAB1YiGZydhCVqyva+T7AOigjncuTpxCV69auTSCJGoANUtCkkO8CKFPhlA=="
+    "bytes": 1989975,
+    "sha256": "a43d0d7f31d9a4044a93f34cedcc43b66cfae04c7bdd59172d9343a96a63e5e0",
+    "integrity": "sha512-Ny8KhoqwNBJcQ8qSAjF1zJ/VO4JNDoJIoJaPXwJBQosihXAVFK+hXyeh216Kcsi8oa6OyFlqv8HJIyieH20Gog=="
   },
   "build": {
     "node": "24.14.0",
@@ -27,11 +27,11 @@
     "platform": "darwin",
     "architecture": "arm64",
     "steps": [
-      "Extract git archive 2506a45b742ee842076ab763feaedf81e96b62df into three clean source directories.",
+      "Extract git archive de052c46ae8bff0d553120b00446616057857516 into three clean source directories.",
       "In each, run pnpm install --frozen-lockfile --offline, pnpm --filter @prologue/sdk build, and pnpm pack in packages/sdk; two with upstream Node 24.14.0 and pnpm 11.9.0.",
       "Compare the tarballs byte for byte and compute the size, SHA-256 and SHA-512 integrity of the matching archive."
     ],
-    "packedOn": "2026-12-16",
+    "packedOn": "2026-12-17",
     "note": "The third clean archive was built with Work's Node 24.15.0 and pnpm 11.9.0 and matched both pinned builds byte for byte."
   }
 }

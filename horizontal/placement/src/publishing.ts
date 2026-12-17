@@ -147,7 +147,7 @@ export class PublishingService {
 
   /** Everything published from the personal space, the latest first: one line for each original. */
   list(): PushPublished[] {
-    const waiting = new Set(this.waiting().map(target => target.publication.lineage_id)), byLineage = new Map<string, PushTarget[]>();
+    const waiting = new Set(this.waiting().map(target => target.publication.lineage_id)), byLineage = new Map<string, PushTarget[]>(), open = new Map<string, boolean>();
     for (const target of this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => publishingTargets(db).all())) {
       const { lineage_id } = target.publication, same = byLineage.get(lineage_id);
       if (same) same.push(target); else byLineage.set(lineage_id, [target]);
@@ -155,7 +155,7 @@ export class PublishingService {
     return [...byLineage.values()].map(targets => {
       const latest = targets[0]!.publication;
       return { subject: this.ports.version(PERSONAL_SPACE_PROJECT_ID, latest.version.owner, latest.version.asset_uuid)?.object ?? null, latest,
-        projects: this.reached(targets), unfinished: waiting.has(latest.lineage_id) };
+        projects: this.reached(targets, open), unfinished: waiting.has(latest.lineage_id) };
     });
   }
 
@@ -185,15 +185,18 @@ export class PublishingService {
     const artifact = versionRecord(newest, { artifact_id: newest.lineage_id, partition_id: PERSONAL_SPACE_PROJECT_ID, subject: object });
     // An owner that cannot compare this one says nothing about it; the others, and where it went, still stand.
     const { state } = await (compare.client.invoke(compare.caller, compare.action, { artifact }) as Promise<ArtifactCompareResult>).catch((error: unknown) => {
-      if (error instanceof ActionError && error.code === "actions.cancelled") throw error;
+      if (compare.caller.signal?.aborted) throw error;
       return { state: null };
     });
     return { targets, changed: state === "changed" ? true : state === "same" ? false : null };
   }
 
   /** The projects these really reached: given the read and the reference, and still among the person's projects. */
-  private reached(targets: readonly PushTarget[]): string[] {
-    return [...new Set(targets.filter(target => target.state === "published" && target.settled && !this.closed(target.partition_id)).map(target => target.partition_id))];
+  private reached(targets: readonly PushTarget[], open = new Map<string, boolean>()): string[] {
+    return [...new Set(targets.filter(target => target.state === "published" && target.settled).map(target => target.partition_id))].filter(partition => {
+      if (!open.has(partition)) open.set(partition, !this.closed(partition));
+      return open.get(partition)!;
+    });
   }
 
   /** A project's references; null when its library cannot be read now, so one project does not take the others with it. */

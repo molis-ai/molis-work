@@ -11536,6 +11536,8 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title": "カードの操作を実行",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-control.title": "作業を一時停止、再開、停止または取り消す",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title": "メッセージの下書きを保存",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title": "新しいチャットで続ける",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title": "引き継いだ結果を確認",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handover.title": "作業を引き渡す",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-mode.title": "作業の進め方を変更",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-question_draft.title": "回答の下書きを保存",

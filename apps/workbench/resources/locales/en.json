@@ -12115,6 +12115,8 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title": "Run the action on a card",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-control.title": "Pause, resume, stop or withdraw work",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title": "Save a message draft",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title": "Continue in a new chat",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title": "Check a handed-over result",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handover.title": "Hand off work",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-mode.title": "Change how work continues",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-question_draft.title": "Save a draft answer",

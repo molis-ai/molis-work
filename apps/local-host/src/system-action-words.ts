@@ -773,6 +773,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
   "system.assistant-panel/assistant.panel.works.cards.run": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title" } },
   "system.assistant-panel/assistant.panel.works.control": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-control.title" } },
   "system.assistant-panel/assistant.panel.works.draft": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title" } },
+  "system.assistant-panel/assistant.panel.works.handoff": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title" } },
+  "system.assistant-panel/assistant.panel.works.handoff_check": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title" } },
   "system.assistant-panel/assistant.panel.works.handover": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-handover.title" } },
   "system.assistant-panel/assistant.panel.works.mode": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-mode.title" } },
   "system.assistant-panel/assistant.panel.works.question_draft": { title: { key: "workbench.capability-library.system-assistant-panel--assistant-panel-works-question_draft.title" } },

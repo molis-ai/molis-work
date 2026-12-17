@@ -11686,6 +11686,8 @@
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-cards-run.title": "执行卡片上的操作",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-control.title": "暂停、继续、停止或撤回工作",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-draft.title": "保存消息草稿",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff.title": "在新对话继续",
+    "workbench.capability-library.system-assistant-panel--assistant-panel-works-handoff_check.title": "核对交接结果",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-handover.title": "转交工作",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-mode.title": "更改后续执行方式",
     "workbench.capability-library.system-assistant-panel--assistant-panel-works-question_draft.title": "保存回答草稿",

@@ -97,6 +97,13 @@ test("deleting the original leaves what was published, and a project's AI reads 
   const assistant = at(a, { audience: "agent", principal: { kind: "assistant" } });
   assert.match((await assistant.invoke(publishingActions.open, here)).file.data, /第一版正文/u);
   await assert.rejects(assistant.invoke(publishingActions.open, there), { code: "placement.reference_missing" });
+  // Where the person's things went is the person's to see.
+  const subject = { kind: PAGES_SUBJECT_KIND, id: document.id }, client = at(a, { audience: "mcp", principal: { kind: "mcp_client", client_id: "c" } });
+  for (const other of [assistant, client]) {
+    await assert.rejects(other.invoke(publishingActions.preview, { subjects: [subject] }), { code: "actions.forbidden" });
+    await assert.rejects(other.invoke(publishingActions.published, {}), { code: "actions.forbidden" });
+    await assert.rejects(other.invoke(publishingActions.targets, { subject }), { code: "actions.forbidden" });
+  }
   await assert.rejects(assistant.invoke(publishingActions.publish, { subject: { kind: PAGES_SUBJECT_KIND, id: document.id }, to_partition_ids: [a.project_id] }), { code: "placement.publish_not_allowed" });
   await assert.rejects(publish(a.project_id), { code: "pages.not_found" }, "there is nothing left to fix a new version of");
 });

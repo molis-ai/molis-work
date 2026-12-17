@@ -64,7 +64,7 @@ export interface PushPreview {
 }
 export interface PushPreviewItem {
   readonly subject: ActionSubject;
-  /** The newest version still published, and the projects that have it. */
+  /** The newest version still published, and the projects it reached. */
   readonly newest: PushPublication | null;
   readonly newest_in: readonly PartitionId[];
   /** Whether the object says something else than `newest`; null when there is none, or its owner cannot say. */
@@ -75,15 +75,15 @@ export interface PushPreviewProject {
   readonly title: string;
   /** The owner plugins that are off there and would be turned on with it. */
   readonly turns_on: readonly PluginUuid[];
-  /** What the project has of each item, in the items' order. */
-  readonly references: readonly (PushReference | null)[];
+  /** What the project has of each item, in the items' order; null when the project cannot be read now. */
+  readonly references: readonly (PushReference | null)[] | null;
 }
 
 /** One object of the personal space that was published. `subject` is null once its version is no longer kept here; the title it had stays. */
 export interface PushPublished {
   readonly subject: ActionSubject | null;
   readonly latest: PushPublication;
-  /** The projects that can read a version of it; none once every version was withdrawn. */
+  /** The projects a version of it reached and is still published to; none once every version was withdrawn. */
   readonly projects: readonly PartitionId[];
   /** Something recorded for it has not been carried out on this device yet. */
   readonly unfinished: boolean;

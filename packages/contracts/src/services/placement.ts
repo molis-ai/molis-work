@@ -208,7 +208,7 @@ export const publishingActions = {
     title: "Preview publishing", description: "Show what publishing these personal objects would meet: whether each changed since its newest published version, what every project already has, and which plugins would be turned on. Fix, enable and send nothing.",
     input_schema: inputSchemaFor<{ subjects: { kind: string; id: string }[] }>()(object({ subjects: { type: "array", items: subjectRef } })),
     output_schema: object({ kinds: { type: "array", items: kindSchema }, items: { type: "array", items: object({ subject: subjectRef, newest: nullable(publicationView), newest_in: { type: "array", items: projectRef }, changed: nullableBoolean }) },
-      projects: { type: "array", items: object({ project_id: projectRef, title: { type: "string" }, turns_on: { type: "array", items: uuidText }, references: { type: "array", items: nullable(referenceView) } }) } }) } } as ActionDefinition<{ subjects: { kind: string; id: string }[] }, PushPreview>,
+      projects: { type: "array", items: object({ project_id: projectRef, title: { type: "string" }, turns_on: { type: "array", items: uuidText }, references: nullable({ type: "array", items: nullable(referenceView) }) }) } }) } } as ActionDefinition<{ subjects: { kind: string; id: string }[] }, PushPreview>,
   published: { capability_id: "placement.publish.list", operation: "query", action: { ...read, audiences: ["user"],
     title: "List published objects", description: "List the personal objects that were published, the projects that can read them and whether something recorded is still to be carried out. Read only.",
     input_schema: inputSchemaFor<Record<string, never>>()(object({})),

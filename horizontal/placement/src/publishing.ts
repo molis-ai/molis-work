@@ -119,14 +119,12 @@ export class PublishingService {
       const publisher = this.publisherOf(subject.kind), { targets, changed } = await this.sent(subject, publisher);
       const newest = targets.find(target => target.state === "published")?.publication ?? null;
       return { publisher, lineage_id: lineageIdOf(this.ports.spaceId(), { owner: publisher.plugin_uuid, ...subject }), view: { subject, newest, changed,
-        newest_in: targets.filter(target => target.state === "published" && target.publication.version.asset_uuid === newest?.version.asset_uuid).map(target => target.partition_id) } };
+        newest_in: this.reached(targets.filter(target => target.publication.version.asset_uuid === newest?.version.asset_uuid)) } };
     }));
     const projects = (await this.ports.projects()).map(({ project_id, title }) => {
       const target = this.ports.target(project_id), plugins = [...new Set(items.map(item => item.publisher.plugin_uuid))] as PluginUuid[];
-      return { project_id, title, turns_on: plugins.filter(plugin => target && !target.pluginEnabled(plugin)), references: this.ports.read(project_id, db => {
-        const references = publishingReferences(db, project_id);
-        return items.map(item => references.get(referenceIdOf(item.lineage_id, project_id)));
-      }) };
+      return { project_id, title, turns_on: plugins.filter(plugin => target && !target.pluginEnabled(plugin)), references: this.referencesIn(project_id, references =>
+        items.map(item => references.get(referenceIdOf(item.lineage_id, project_id)))) };
     });
     return { kinds: [...this.ports.kinds()], items: items.map(item => item.view), projects };
   }
@@ -140,7 +138,7 @@ export class PublishingService {
     if (!publisher) return { targets: [], changed: null };
     const { targets, changed } = await this.sent(object, publisher);
     const using = new Map([...new Set(targets.map(target => target.partition_id))].map(partition =>
-      [partition, this.ports.target(partition) && this.ports.read(partition, db => new Map(publishingReferences(db, partition).list().map(reference => [reference.reference_id, reference.version.asset_uuid])))]));
+      [partition, this.ports.target(partition) && this.referencesIn(partition, references => new Map(references.list().map(reference => [reference.reference_id, reference.version.asset_uuid])))]));
     return { targets: targets.map(target => {
       const project = using.get(target.partition_id);
       return { ...target, in_use: project ? project.get(target.reference_id) === target.publication.version.asset_uuid : null };
@@ -157,7 +155,7 @@ export class PublishingService {
     return [...byLineage.values()].map(targets => {
       const latest = targets[0]!.publication;
       return { subject: this.ports.version(PERSONAL_SPACE_PROJECT_ID, latest.version.owner, latest.version.asset_uuid)?.object ?? null, latest,
-        projects: [...new Set(targets.filter(target => target.state === "published").map(target => target.partition_id))], unfinished: waiting.has(latest.lineage_id) };
+        projects: this.reached(targets), unfinished: waiting.has(latest.lineage_id) };
     });
   }
 
@@ -166,13 +164,13 @@ export class PublishingService {
     if (!isDirectHuman(caller)) throw publishingErrors.publish_not_allowed("Finishing a publication requires a direct human caller", { key: "workbench.placement.error.publish-not-allowed" });
     await caller.beforeEffect();
     const targets = this.ports.read(PERSONAL_SPACE_PROJECT_ID, db => {
-      this.assertNotWithdrawn(db, versionUuid);
+      if (publishingTargets(db).isWithdrawn(versionUuid)) throw publishingErrors.publish_withdrawn("Version was withdrawn", { key: "workbench.placement.error.version-withdrawn" });
       return publishingTargets(db).ofVersion(versionUuid);
     });
     if (!targets.length) throw publishingErrors.reference_missing("Version has no publication targets", { key: "workbench.placement.error.not-published" });
     const results: PushPublishTargetResult[] = [];
     for (const target of targets) {
-      const error_code = target.settled ? null : await this.carryOut(target, caller).then(() => null, failed);
+      const error_code = target.settled ? null : this.closed(target.partition_id) ?? await this.carryOut(target, caller).then(() => null, failed);
       results.push({ partition_id: target.partition_id, reference_id: target.reference_id, error_code });
     }
     this.ports.changed([PERSONAL_SPACE_PROJECT_ID, ...targets.map(target => target.partition_id)]);
@@ -185,8 +183,28 @@ export class PublishingService {
     const compare = newest && publisher.compare_action && await this.ownerAction(PERSONAL_SPACE_PROJECT_ID, publisher, publisher.compare_action);
     if (!compare) return { targets, changed: null };
     const artifact = versionRecord(newest, { artifact_id: newest.lineage_id, partition_id: PERSONAL_SPACE_PROJECT_ID, subject: object });
-    const { state } = await compare.client.invoke(compare.caller, compare.action, { artifact }) as ArtifactCompareResult;
+    // An owner that cannot compare this one says nothing about it; the others, and where it went, still stand.
+    const { state } = await (compare.client.invoke(compare.caller, compare.action, { artifact }) as Promise<ArtifactCompareResult>).catch((error: unknown) => {
+      if (error instanceof ActionError && error.code === "actions.cancelled") throw error;
+      return { state: null };
+    });
     return { targets, changed: state === "changed" ? true : state === "same" ? false : null };
+  }
+
+  /** The projects these really reached: given the read and the reference, and still among the person's projects. */
+  private reached(targets: readonly PushTarget[]): string[] {
+    return [...new Set(targets.filter(target => target.state === "published" && target.settled && !this.closed(target.partition_id)).map(target => target.partition_id))];
+  }
+
+  /** A project's references; null when its library cannot be read now, so one project does not take the others with it. */
+  private referencesIn<T>(partitionId: string, work: (references: ReturnType<typeof publishingReferences>) => T): T | null {
+    try { return this.ports.read(partitionId, db => work(publishingReferences(db, partitionId))); } catch { return null; }
+  }
+
+  /** Why nothing can be put into this project, as an error code; null when it is open. */
+  private closed(partitionId: string): string | null {
+    const target = this.ports.target(partitionId);
+    return !target ? "placement.project_missing" : target.archived ? "placement.publish_target_archived" : null;
   }
 
   /** Who publishes this kind; refused where nothing does. */
@@ -376,10 +394,9 @@ export class PublishingService {
 
   /** Why this project cannot take it, as an error code; null once it can. */
   private async unready(caller: ActionExecutionContext, partitionId: string, pluginUuid: string, enable: boolean): Promise<string | null> {
-    const target = this.ports.target(partitionId);
-    if (!target) return "placement.project_missing";
-    if (target.archived) return "placement.publish_target_archived";
-    if (target.pluginEnabled(pluginUuid)) return null;
+    const closed = this.closed(partitionId);
+    if (closed) return closed;
+    if (this.ports.target(partitionId)!.pluginEnabled(pluginUuid)) return null;
     // Turning a plugin on in a project stays the person's own decision, also when the Assistant publishes (§4).
     if (!enable || !isDirectHuman(caller)) return "placement.publish_plugin_off";
     await caller.beforeEffect();

@@ -33,7 +33,7 @@ export interface ActionPorts extends PagePorts {
   readonly interaction: (node: HTMLElement, options: { onAction: (action: string) => Promise<void> }) => UiPageInteraction;
   readonly make: <Tag extends keyof HTMLElementTagNameMap>(tag: Tag) => HTMLElementTagNameMap[Tag];
   readonly sessionPath: (id: string, runId?: string) => string;
-  readonly readCurrent: () => Promise<void>;
+  readonly readCurrent: () => Promise<unknown>;
   /** The way of working the next round is set to: only running offers actions that change things. */
   readonly intent: () => string;
 }

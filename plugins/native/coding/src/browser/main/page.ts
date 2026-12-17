@@ -85,11 +85,15 @@ export interface State {
   itemTicket: number;
   lastData: SessionData | null;
   lastRun: RunView | null;
-  liveRun: string;
-  liveTicket: number;
+  /** The running round the page follows, or none. */
+  live: import("./live.js").LiveRound | null;
+  /** How many times in a row the stream was cut before it gave anything. */
+  liveCuts: number;
   loading: boolean;
   /** A read was asked for while one was under way: read again after it. */
   readAgain: boolean;
+  /** The read under way, the one asked for during it included. */
+  reading: Promise<import("./read.js").ReadEnd>;
   materialSelections: Map<string, readonly unknown[]>;
   materialTicket: number;
   mcpChoices: McpToolRef[];
@@ -125,8 +129,12 @@ export interface State {
   reportSaving: boolean;
   reportTicket: number;
   reportTrigger: HTMLElement | undefined;
+  /** Tells when a round of the conversation has been laid out (round-heights.ts). */
+  roundSizes: ResizeObserver;
+  /** What the approvals on show were last asked for (run-block.ts). */
+  reviewsOf: string;
   runtimeSessionId: string | null;
-  selectionTask: Promise<void> | undefined;
+  selectionTask: Promise<unknown> | undefined;
   sending: boolean;
   sessionOnShow: boolean;
   state: StateRead;

@@ -207,9 +207,11 @@ export const CODING_STYLES = `
 .coding-workspace svg { width:12px; height:12px; margin-right:4px; }
 /* Tab and return-to-opener must leave room for the floating jump button. */
 .coding-turns { overflow-anchor:none; overscroll-behavior:contain; scroll-padding-block-end:64px; }
-/* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, and remember their last
-   size, so drawing earlier rounds while scrolling does not relayout every round already there. */
-.coding-turns > [data-run] { content-visibility:auto; contain-intrinsic-size:auto 480px; }
+/* A long session keeps dozens of rounds in the page. Rounds out of view skip layout and paint, so drawing earlier rounds while
+   scrolling does not relayout every round already there. A round is skipped once it has ended and its height is known (round-heights.ts); its
+   margins stay inside it either way, so that height is the same skipped or not. */
+.coding-turns > [data-run] { display:flow-root; }
+.coding-turns > [data-run][data-measured]:not([data-live]) { content-visibility:auto; contain-intrinsic-block-size:var(--run-h); }
 /* Earlier rounds of a long session load as the reader scrolls up; the control is also a button for keyboard and screen readers. */
 /* The slash menu opens above the composer; the palette is a centred list. Both keep the keyboard in the field. */
 dialog.coding-palette { position:fixed; inset:12vh auto auto 50%; translate:-50% 0; margin:0; width:min(560px,calc(100vw - 32px)); padding:0; border:1px solid var(--line); border-radius:14px; background:var(--paper); box-shadow: var(--lift-3); }

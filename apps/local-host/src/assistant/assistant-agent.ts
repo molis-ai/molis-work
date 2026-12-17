@@ -46,9 +46,9 @@ export const ASSISTANT_AGENT: AgentManifest = {
   compaction: { prompt_id: "assistant-compaction", above_tokens: 48_000, window_ratio: 0.4 },
   ending_review: { prompt_id: "assistant-ending-review" },
   roles: [{ role_id: "thread-reply", name: "评论中的个人助理", execution: "read-only", prompts: ["assistant-thread"], host_tools: [] }, {
-    // Reading a folder is offered only in a round the person gave one (the Host authorizes it each round); changing files is Coding's work.
+    // Only the person's selected round has a root. File changes require individual approval, commands stay out.
     role_id: ASSISTANT_ROLE_ID, name: "个人工作助理", execution: "operate",
-    prompts: ["assistant-base", "assistant-work"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "list", "search"],
+    prompts: ["assistant-base", "assistant-work"], host_tools: [...CONVERSATION_HOST_TOOLS, ...SUBAGENT_HOST_TOOLS, "read-file", "list", "search", "write", "edit-file"],
     skills: [assistantMethod("project-materials"), assistantMethod("connecting-services"), assistantMethod("skill-authoring")],
   }, {
     // A report of a task no conversation started (specs/work-line contract-design §9): read-only execution (queries only,

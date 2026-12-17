@@ -14,7 +14,7 @@ import { assertAssistantSessionSettled, assistantEndControl, assistantWorkEnding
 /** Assistant owns the business decision; only its own SDK Session follows that decision. */
 export async function changeAssistantSessionLifecycle(store: AssistantStore, ports: AssistantServicePorts, actorId: string,
   reads: AssistantWorkReads, followUps: AssistantFollowUps<StoredWork>, starting: ReadonlyMap<string, string>, work: StoredWork,
-  group: readonly StoredWork[], archived: boolean, caller?: AgentActionReviewControl): Promise<StoredWork> {
+  group: readonly StoredWork[], archived: boolean, caller?: AgentActionReviewControl, transfer?: import("./assistant-handoff.js").SessionTransfer): Promise<StoredWork> {
   let expected = work;
   const workId = work.work_id;
   const host = group.some(member => member.session_id || member.executor.kind === "plugin" && member.executor.session_id)
@@ -28,12 +28,6 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
   const beforeEffect = async () => { await caller?.beforeEffect(); current(); };
   const control = { beforeEffect, assertCurrent: current };
   current();
-  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member, true))) : [];
-  // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
-  if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
-  if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
-  // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
-  if (states.some(assistantUnderWay)) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
   let sessionArchived = false;
   if (adapter) {
     if (!lifecycle || !adapter.withEffect) throw assistantErrors.unsupported("Session lifecycle service missing", { key: "common.error.invalid" });
@@ -41,12 +35,31 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     if (found.owner.actor_id !== actorId || found.owner.plugin_id !== ASSISTANT_PLUGIN_ID || found.owner.install_id !== ASSISTANT_INSTALL_ID
       || found.owner.project_id !== workPartition(expected)) throw assistantErrors.scope("Original session belongs to another work", { key: "common.error.forbidden" });
     sessionArchived = found.view.state === "archived";
+    if (archived && host && transfer?.withdraw) {
+      if (sessionArchived) throw assistantErrors.state("The source is already archived", { key: "workbench.handoff.closed" });
+      expected = await transfer.withdraw(host, adapter, control) ?? expected;
+    }
+  }
+  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member.work_id === workId ? expected : member, true))) : [];
+  // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
+  if (states.includes("running")) throw assistantErrors.state("Cannot archive an active turn", { key: "workbench.assistant.error.archive-running" });
+  if (states.some(assistantStateUnknown)) throw assistantErrors.state("Work state unavailable", { key: "workbench.assistant.error.work-state" });
+  // `running` and an unreadable state were refused above: what is still under way is paused or waiting on the person.
+  // Only the source's ended writes are transferable. Never relax normal archive or a delegated work's checks.
+  const carrying = transfer?.checking || sessionArchived && !!store.successor(actorId, workId)?.handoff?.checks.length;
+  if (states.some((state, i) => assistantUnderWay(state) && !(carrying && group[i]?.work_id === workId && state === "needs-check"))) throw assistantErrors.state("Cannot archive a paused or waiting turn", { key: "workbench.assistant.error.archive-waiting" });
+  if (!archived && store.successor(actorId, workId)) throw assistantErrors.state("This session has a successor", { key: "workbench.handoff.closed" });
+  if (adapter) {
     const view = await adapter.readSession(sessionRef(expected));
-    if (view.checkpoint_busy || view.recovery || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase)) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
+    const ended = carrying && view.latest_run?.phase === "reconcile-required" && view.latest_run.ended_at !== null;
+    if (view.checkpoint_busy || view.recovery && !carrying || view.latest_run && !isTerminalAgentPhase(view.latest_run.phase) && !ended) throw assistantErrors.state("Session still active or awaiting reconciliation", { key: "workbench.assistant.error.finish-round" });
   }
   current();
   if (!archived && store.permissionTransitions.isArchiving(workId) && !sessionArchived) throw assistantErrors.state("Archive still in progress", { key: "workbench.assistant.error.archiving" });
   try {
+    if (transfer && archived && adapter) await transfer.commit(adapter, control, handoff_preview => {
+      expected = store.update(actorId, workId, expected.revision, { handoff_preview }, false);
+    });
     const finish = archived && host ? await beginAssistantWorkEnds(host, store, group, "archived", control) : undefined;
     if (archived && host) for (const member of group) {
       if (followUps.list(member.work_id).some(item => item.enabled)) await followUps.stopForArchive(member.work_id,
@@ -72,11 +85,13 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
       }
     }
     await beforeEffect();
-    expected = store.update(actorId, workId, expected.revision, { archived });
+    expected = store.update(actorId, workId, expected.revision, { archived, handoff_preview: undefined });
     if (!archived && lifecycle) await adapter!.withEffect!({ beforeEffect, assert_current: current }, () => lifecycle.unarchive(sessionRef(expected)));
     await finish?.();
     current(); return expected;
   } catch (error) {
+    // A different key on replay is a refusal, even while the original archive still needs recording.
+    if (transfer && sessionArchived && error instanceof ActionError && error.code === "actions.conflict") throw error;
     const business = store.get(actorId, workId).archived;
     const execution = lifecycle ? await lifecycle.read(sessionRef(expected)).catch(() => null) : null;
     if (adapter && (execution === null || business !== (execution.view.state === "archived"))) {

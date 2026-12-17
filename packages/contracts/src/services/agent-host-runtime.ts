@@ -2,7 +2,7 @@ import type { STATE_VOCABULARIES } from "../platform/state-vocabulary.js";
 /** The agent-host contract (`services/agent-host`): a runtime's capabilities, descriptor and health, session and run references and phases, and the adapter a runtime implements. */
 import type { AgentMemoryExecutionControl, AgentMemoryCapability } from "./agent-host-memory.js";
 import type { AgentRecoveryCapability, AgentScheduleCapability, AgentCheckpointsCapability, AgentMcpLibrary, AgentSubagentsCapability } from "./agent-host-ports.js";
-import type { AgentCreateSessionRequest, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
+import type { AgentCreateSessionRequest, AgentSessionOwner, AgentStartExecution, AgentStartRequest } from "./agent-host-start.js";
 import type { AgentSessionView, AgentSessionStatus, AgentRunHandle, AgentRunView, AgentRunControl, AgentCommandOutputRef, AgentCommandOutput, AgentWriteCheckResult } from "./agent-host-run-view.js";
 import type { AgentProjectBoardCapability, AgentSessionMessagesCapability, AgentBackgroundCapability } from "./agent-host-session.js";
 import type { AgentCollaborationPort } from "./agent-collaboration.js";
@@ -170,7 +170,26 @@ export interface AgentSessionWriteObservation {
   dispose(): void;
 }
 
+/** Host-only reference. The revision binds the preview to its dispatch without exposing tool input. */
+export interface AgentHandoffWrite {
+  effect_id: string;
+  run_id: string;
+  call_id?: string;
+  review_id?: string;
+  summary: string;
+  revision: string;
+}
+
+type HandoffWriteState = "pending" | "completed" | "failed";
+
 export interface AgentSessionLifecycleCapability {
+  /** Host-only, same owner. The SDK archives the predecessor and replays the same key to the same successor. */
+  handoffWrites?(session: AgentSessionRef): Promise<AgentHandoffWrite[]>;
+  handoff?(session: AgentSessionRef, key: string, title: string, writes?: readonly AgentHandoffWrite[]): Promise<AgentSessionRef & { checkFirst: string[] }>;
+  /** Read current outcomes in receipt order without inspecting or reconciling dispatches. */
+  readHandoffWrites?(session: AgentSessionRef, owner: AgentSessionOwner): Promise<{ effect_id: string; state: HandoffWriteState }[]>;
+  /** Inspect one original dispatch acknowledged for this successor. */
+  checkHandoffWrite?(session: AgentSessionRef, owner: AgentSessionOwner, effectId: string): Promise<HandoffWriteState>;
   observeWrites?(sessions: readonly AgentSessionRef[]): AgentSessionWriteObservation;
   /** Original App owner only, including after SDK root removal. Missing is explicit; malformed index is an error.
    * This grants no read/write or model permission. Used only to reconcile an already accepted fixed deletion. */

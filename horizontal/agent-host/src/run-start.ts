@@ -2,7 +2,7 @@ import { promptHash, replyLanguageLine } from "@molis-ai/molis-work-service-prom
 import { agentErrors } from "./errors.js";
 import { directoryReadOnly, type RunDirectories } from "@molis-ai/molis-work-contracts/modules/projects";
 import { assertChildRoleTools, childRoleToolsFit, type ChildParent } from "./child-role-tools.js";
-import { isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
+import { agentTool, isAgentTool, runtimeCapabilitiesFor, worksInFolder } from "./tool-catalog.js";
 import type { UiLanguageTag } from "@molis-ai/molis-work-contracts/platform/ui";
 import { actionErrorFromAvailability, actionViewFor, exactBoundActionView, requireSynchronous, type ActionReference, type ActionSkillRound, type ActionView, type ExactActionReference } from "@molis-ai/molis-work-contracts/platform/actions";
 import { skillSelectionKey } from "@molis-ai/molis-work-plugin-sdk/skill-ref";
@@ -207,7 +207,7 @@ export function placeOf(directory: AgentWorkingDirectory | undefined, authority:
 /** Where the round works, frozen into its record from the folders the Host read for it; none for a round without a directory. */
 export function runDirectoriesOf(authority: AgentStartAuthority, place: RunDirectories["execution"] | undefined): RunDirectories | undefined {
   const folders = authority.directories;
-  return place && folders ? { directories_revision: folders.revision, default: folders.default.workspace_id,
+  return place && folders ? { ...(folders.review_each_change ? { review_each_change: true as const } : {}), directories_revision: folders.revision, default: folders.default.workspace_id,
     read_write: folders.folders.filter(item => item.access === "read_write").map(item => item.workspace_id),
     read: folders.folders.filter(item => item.access === "read").map(item => item.workspace_id), execution: place } : undefined;
 }
@@ -230,6 +230,12 @@ export function checkStartRole(adapter: AgentRuntimeAdapter, runtimeId: string, 
   }
   if (request.directory === undefined) return { role, execution, place: undefined };
   if (!roleWorksInFolder(role)) throw agentErrors.role_execution_exceeded(`Role ${role.role_id} does not work in a folder`, { key: "workbench.agent-host.error.role-no-folder" });
+  if (request.directory.read_only && request.directory.realpath_verified && authority.readFolder?.canonical_path === request.directory.canonical_path) {
+    // The runtime enforces the directory's read-only posture on edits. A read root never admits a command role.
+    if (role.host_tools?.some(tool => worksInFolder(tool) && agentTool(tool)?.needs === "command"))
+      throw directoryReadOnly(authority.readFolder.workspace_id);
+    return { role, execution, place: { kind: "folder" as const, workspace_id: authority.readFolder.workspace_id } };
+  }
   return { role, execution, place: placeOf(request.directory, authority, worktrees) };
 }
 

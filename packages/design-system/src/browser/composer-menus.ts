@@ -1,7 +1,7 @@
 import { mentionSearchHits, searchHitCaption } from "../search-hit-caption.js";
 import type { ComposerPickItem } from "@molis-ai/molis-work-contracts/platform/composer";
 import type { SearchHit, SearchQueryResponse } from "@molis-ai/molis-work-contracts/services/search";
-import type { ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { ComposerChoiceMention, ComposerMention } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import { narrowComposerCommands, renderComposerAddMenu, renderComposerCommands, renderComposerDeliveryMenu, renderComposerMention, renderComposerPick } from "../composer-parts.js";
 import { composerDeliveries } from "../composer-rules.js";
 import { http, itemKey, mac, parentPicker, route, type Composer, type Source } from "./composer-state.js";
@@ -28,7 +28,7 @@ export interface ComposerMenus {
   /** Follows the text after an `@` (opened when `at` is given); closes when the caret leaves the words after it. */
   mention(at?: number): void;
   /** Takes the `@words` out of the text and gives the chosen hit. */
-  mentioned(index: number): SearchHit | ComposerMention | null;
+  mentioned(index: number): SearchHit | ComposerMention | ComposerChoiceMention | null;
   /** In a menu opened by typing, moves the active row (`1` down, `-1` up); false when no such menu is open. */
   step(delta: 1 | -1): boolean;
   /** In a menu opened by typing, takes the active row; false when there is none (Enter then writes a line break as always). */
@@ -128,8 +128,8 @@ export function composerMenus(c: Composer): ComposerMenus {
     if (list && group) list.replaceWith(group);
   }
   /** What `@` found, as its rows say it: the search's hits with their plugin, the page's own with where they are. */
-  const mentionRows = (found: readonly (SearchHit | ComposerMention)[] | string | undefined) => Array.isArray(found)
-    ? found.map((one) => "insert" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: searchHitCaption(one, globalThis.t!.text!) }) : found as string | undefined;
+  const mentionRows = (found: readonly (SearchHit | ComposerMention | ComposerChoiceMention)[] | string | undefined) => Array.isArray(found)
+    ? found.map((one) => "pick" in one ? one : "insert" in one ? { title: one.title, ...(one.hint ? { hint: one.hint } : {}) } : { title: one.title, hint: searchHitCaption(one, globalThis.t!.text!) }) : found as string | undefined;
   return {
     openAdd(focus, toggle = false, opener) {
       if (toggle && c.open === addMenu()) return c.close(true);
@@ -197,18 +197,23 @@ export function composerMenus(c: Composer): ComposerMenus {
       const glyph = own ? "file" : "package";
       // A bare `@` has nothing to look for yet (the search takes one word at least): the menu waits for it. A page's own `@` lists
       // what it has from the first keystroke (Coding: the workspace's files).
-      if (!words && !own) { c.close(); c.mention = now; return; }
+      if (!words && !own && !options.mentionChoices) { c.close(); c.mention = now; return; }
       const draw = () => { if (c.mention === now) { show(menu, renderComposerMention(labels, mentionRows(now.found), glyph), false); c.mention = now; } };
       draw();
       later(() => c.mention === now, 250, () => void c.queries.latest(
-        (aborted): Promise<readonly (SearchHit | ComposerMention)[]> => own ? own(words, aborted) : mentionSearchHits(words, aborted, body => http()!<SearchQueryResponse>(route("/api/search/query"), { body, signal: aborted })),
+        async (aborted): Promise<readonly (SearchHit | ComposerMention | ComposerChoiceMention)[]> => {
+          if (own) return own(words, aborted);
+          const [choices, hits] = await Promise.all([options.mentionChoices?.(words, aborted) ?? [],
+            words ? mentionSearchHits(words, aborted, body => http()!<SearchQueryResponse>(route("/api/search/query"), { body, signal: aborted })) : []]);
+          return [...choices, ...hits];
+        },
         (found) => { now.found = found; draw(); },
         (error) => { now.found = own && error instanceof Error && error.message ? error.message : c.fill(labels.unavailable, { name: "@" }); draw(); },
       ));
     },
     mentioned(index) {
       const now = c.mention, hit = now && Array.isArray(now.found) ? now.found[index] : undefined;
-      if (!now || !hit) return null;
+      if (!now || !hit || ("pick" in hit && hit.disabled)) return null;
       const end = now.at + 1 + now.query.length;
       field.value = field.value.slice(0, now.at) + field.value.slice(end);
       field.setSelectionRange(now.at, now.at);

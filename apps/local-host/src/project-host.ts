@@ -675,6 +675,38 @@ export class MolisWorkLocalHost {
     };
   }
 
+  /** The person can see their folder names. Only the selected project's live, UPS-readable roots are usable. */
+  assistantFolders(projectId: string, selected?: string) {
+    const catalog = this.webCatalog;
+    if (!catalog) throw new ActionError("actions.forbidden", "Project catalog unavailable", { text_key: "common.error.forbidden" });
+    return catalog.access.read(current => {
+      assertPassiveProjectAvailable(catalog.home, projectId);
+      const { directories: folders, revision } = current.projectDirectories(projectId);
+      const base = folders.find(folder => folder.default);
+      const available = folders.filter(folder => !selected || folder.workspace_id === selected).map(folder => {
+        const allowed = folder.state === "ok" && folder.realpath_verified && this.checkWorkspacePath({
+          projectId, workspaceId: folder.workspace_id, folders, resourcePath: folder.canonical_path,
+          caller: { project_id: projectId, principal: { kind: "assistant" } },
+        })?.verdict === "allow";
+        return { workspace_id: folder.workspace_id, name: folder.display_name, access: allowed ? folder.access : null,
+          ...(selected && allowed && base ? { canonical_path: folder.canonical_path, directories: {
+            revision, default: { workspace_id: base.workspace_id, canonical_path: base.canonical_path },
+            folders: folders.map(({ workspace_id, canonical_path, access }) => ({ workspace_id, canonical_path, access })),
+            instructions_trusted: false, review_each_change: true as const,
+          } } : {}) };
+      });
+      if (!selected) {
+        const known = new Set(available.map(row => row.workspace_id));
+        for (const folder of current.listWorkspaceMemberships()) {
+          if (known.has(folder.workspace_id) || folder.default) continue;
+          known.add(folder.workspace_id);
+          available.push({ workspace_id: folder.workspace_id, name: folder.workspace_name, access: null });
+        }
+      }
+      return available;
+    });
+  }
+
   /** One read-write folder of the project as the catalog has it now (undefined when it is not one, or is read-only), for holding a command's folder. */
   readAuthorizationFolder(projectId: string, workspaceId: string) {
     const catalog = this.webCatalog;

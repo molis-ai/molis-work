@@ -1,3 +1,5 @@
+import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
+import { askFolder, folderReceipt } from "./folders.js";
 import type { RecordElement } from "./step-row.js";
 import type { InteractionClient, InteractionClientHost } from "@molis-ai/molis-work-plugin-sdk/page-globals";
 import type {
@@ -94,6 +96,15 @@ export function createConversation({
   };
   const renderQuestion = (card: HTMLElement, work: AssistantWork, round: Round, question: Question) => {
     const path = "/works/" + encodeURIComponent(work.work_id), held = () => ({ pending_id: question.pending_id, values: client.read() }); let saving = 0;
+    const folder = folderQuestion(question.questions);
+    if (folder && question.answerable && work.executor.kind === "assistant" && !work.delegated_by && !work.reply_target && work.scope.project_id) {
+      void askFolder(card, JSON.stringify([question.pending_id, question.pending_revision]), folder.prompt, api, readText, async id => {
+        const next = await api(path + "/answer", "POST", { pending_id: question.pending_id, run_id: round.run_id,
+          pending_revision: question.pending_revision, ...(id ? { workspace_id: id } : { answers: [] }) });
+        if (adoptView(work.work_id, next)) poll();
+      }, cause => showWorkError(work.work_id, cause));
+      return;
+    }
     const client = drawn(card, question.html, {
       onAction: () => reaskQuestion(work, round, question),
       // A half-written answer is kept with the work, so a reload or another tab finds it.
@@ -254,21 +265,26 @@ export function createConversation({
     const entries: ({ key: string; order: number } & ({ turn: Round["turns"][number] } | { turn?: undefined; item: AssistantActivity }))[] = [];
     round.turns.forEach((turn, index) => entries.push({ key: "t:" + turn.turn_id, order: turn.sequence ?? index, turn }));
     const stepsShown = Boolean(round.steps && round.steps.length);
-    round.activity.forEach((item, index) => { if (!(stepsShown && item.verb === "todo")) entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item }); });
+    const choosingFolder = round.awaiting_input.some(question => question.answerable && folderQuestion(question.questions));
+    round.activity.forEach((item, index) => {
+      if (stepsShown && item.verb === "todo" || choosingFolder && item.verb === "ask" && item.state === "started") return;
+      entries.push({ key: "a:" + item.call_id, order: item.sequence ?? (1000 + index), item });
+    });
     entries.sort((a, b) => a.order - b.order);
     // Which Agent ran this round, when the work changed hands.
     if (round.executor === "plugin") { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); const carrier = getWork(); setText(tag, carrier && carrier.executor.kind === "plugin" ? globalThis.t.text("workbench.assistant-conversation.carried-name", { name: carrier.executor.title }) : globalThis.t.text("workbench.assistant-conversation.carried-executor-plugin")); put(tag); }
     else if (round.character) { const tag = keyed(node, "data-entry", "executor", () => el("p", "assistant-round-executor")); setText(tag, globalThis.t.text("workbench.assistant-conversation.carried-named", { title: round.character.title })); put(tag); }
     // What this round carried reads as a line under the person's own message; the side pane keeps the full list.
     let carried: HTMLElement | null = null;
-    if (round.materials && round.materials.length) {
+    if (round.folder || round.materials?.length) {
       carried = keyed(node, "data-entry", "materials", () => el("div", "assistant-attachments"));
       const compositionHere = host.positions && work.scope.project_id === session.project?.id;
-      const shown = round.materials.filter(material => !material.object || !compositionHere);
-      const signature = JSON.stringify(shown.map((material) => [material.material_id, material.title, material.draft]));
+      const shown = (round.materials ?? []).filter(material => !material.object || !compositionHere);
+      const signature = JSON.stringify([round.folder, shown.map((material) => [material.material_id, material.title, material.draft])]);
       if (carried.dataset.signature !== signature) {
         carried.dataset.signature = signature;
         carried.replaceChildren(...shown.map(attachmentChip));
+        if (round.folder) carried.prepend(folderReceipt(round.folder, readText));
       }
     }
     if (!round.turns.some((turn) => turn.kind === "user")) {

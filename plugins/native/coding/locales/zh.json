@@ -416,8 +416,6 @@
     "coding.composer.restored": "已恢复上次没发出的草稿 · {time}",
     "coding.composer.retry": "重试",
     "coding.composer.retry-file": "重试 {name}",
-    "coding.composer.running": "运行中",
-    "coding.composer.running-text": "正在做这一轮 · 再发会作为补充",
     "coding.composer.searching": "正在找…",
     "coding.composer.send": "发送",
     "coding.composer.send-title": "发送（↵）",

@@ -21,7 +21,7 @@ import { CONTEXT_LEDGER_HOME_TABLES } from "@molis-ai/molis-work-module-context-
 import { AssistantRelations } from "./assistant-relations.js";
 import { AssistantUsageLedger } from "./assistant-usage-ledger.js";
 import { AssistantObservedStates } from "./assistant-observed-states.js";
-import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
+import type { AssistantCardChoice, AssistantCharacter, AssistantContextSnapshot, AssistantHandoffFact, AssistantHandoffPreview, AssistantUnsettledChange, AssistantNotice, AssistantRule, AssistantExecutor, AssistantMaterial, AssistantSurfaceRef, AssistantWork, AssistantUndoable } from "@molis-ai/molis-work-contracts/services/assistant";
 import { CONVERSATION_ATTACHMENT_SUBJECT_KIND } from "@molis-ai/molis-work-contracts/services/materials";
 import type { LocalHostProjectReference } from "@molis-ai/molis-work-contracts/platform/app-host";
 import type { PartitionId } from "@molis-ai/molis-work-contracts/platform/partition-scope";
@@ -37,8 +37,13 @@ import { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE } from "../home-table-s
 
 export { ASSISTANT_HOME_TABLES, ASSISTANT_STORE_BASELINE };
 
+type HandoffCheck = { effect_id: string; title: string };
+
 /** A work as stored: the public record plus the project reference its actions and sessions are bound to. */
 export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by" | "character_selection_required"> {
+  handoff?: { source: string; session_id: string; key: string; facts: AssistantHandoffFact[]; checks: HandoffCheck[] };
+  /** Preserve the original positions of optional facts and the titles of operations until Work records the SDK handoff. */
+  handoff_preview?: { preview: AssistantHandoffPreview; checks: HandoffCheck[] };
   actor_id: string;
   thread_round?: AssistantThreadRound;
   /** Set only at Host creation. While waiting for the first round's receipts, keep its captions and dedupe keys, never its materials. */
@@ -72,7 +77,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
    */
   step_gate?: { id: string; path: "hand-back" | "continuation"; request_key: string; run_id: string | null; asked_at: string };
   /** The person's answer to the latest ask, for the continuation it was about: a yes lets that one start, a no keeps it from asking again. */
-  step_answer?: { request_key: string; decision: "approve" | "reject" };
+  step_answer?: { request_key: string; decision: "approve" | "reject"; handoff?: StoredWork["step_gate"] };
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */
@@ -116,6 +121,7 @@ function assistantNoticeReceipts(db: DatabaseSync) {
 }
 
 export interface StoredRound {
+  folder?: import("@molis-ai/molis-work-contracts/services/assistant").AssistantFolder;
   /** Graph node IDs of the endings included when this round started. Providers may reuse the same job ID. */
   delivered_jobs?: string[];
   run_id: string;
@@ -128,7 +134,7 @@ export interface StoredRound {
   /** Who wrote `text` when it was not the person: the Host (a standing request sent automatically), the Assistant (a sub-task's brief, a follow-up to it) or a page (what the bottom bar composes itself, or a plugin's page sends for them). Absent: the person typed it. Only what they typed is their words (memory's “you said”, what learning draws on). */
   written_by?: "host" | "assistant" | "page";
   /** Host-generated openings are rendered in the viewer's language. A standing request keeps its original `text`. */
-  opening?: { kind: "scheduled"; label: string } | { kind: "parked-answer" | "reask" }
+  opening?: { kind: "scheduled"; label: string } | { kind: "folder-answer" | "parked-answer" | "reask" }
     | { kind: "handback"; title: string; results: string[]; pending: number }
     | { kind: "report"; tasks: Pick<import("./assistant-task-reports.js").ReportFact, "title" | "outcome" | "origin" | "detail">[] };
   text: string;
@@ -284,19 +290,26 @@ export class AssistantStore {
     attentionChanged(null);
   }
 
-  create(input: { actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
+  successor(actorId: string, source: string): StoredWork | undefined {
+    const row = this.db.prepare("SELECT body FROM assistant_works WHERE actor_id=? AND predecessor_id=?").get(actorId, source);
+    return row && readStoredWork(row.body);
+  }
+
+  create(input: { handoff?: StoredWork["handoff"]; character?: AssistantCharacter; ask_each_step?: true; actor_id: string; title: string; scope: PartitionId; scope_title?: string; origin: AssistantSurfaceRef | null; project_ref: LocalHostProjectReference; executor?: AssistantExecutor;
     report?: StoredWork["report"]; delegated_by?: StoredWork["delegated_by"]; work_item_id?: string; serves?: StoredWork["serves"]; line_event?: true }): StoredWork {
     const at = this.now().toISOString();
     if (input.project_ref.project_id !== input.scope) throw assistantErrors.scope("Work partition does not match project", { key: "common.error.forbidden" });
     const work: StoredWork = { work_id: `work-${randomUUID()}`, revision: 1, title: input.title, scope: { kind: "project", project_id: input.scope }, origin: input.origin ? structuredClone(input.origin) : null,
+      ...(input.character ? { character: structuredClone(input.character) } : {}),
+      ...(input.ask_each_step ? { ask_each_step: true as const } : {}),
       ...(input.scope_title ? { scope_title: input.scope_title } : {}),
       ...(input.report ? { report: structuredClone(input.report) } : {}),
       executor: input.executor ?? { kind: "assistant" },
-      session_id: null, draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
+      session_id: input.handoff?.session_id ?? null, ...(input.handoff ? { handoff: input.handoff } : {}), draft: "", draft_revision: 1, created_at: at, updated_at: at, archived: false, actor_id: input.actor_id,
       project_ref: structuredClone(input.project_ref),
       ...(input.delegated_by ? { delegated_by: { ...input.delegated_by } } : {}), ...(input.work_item_id ? { work_item_id: input.work_item_id } : {}), ...(input.serves?.length ? { serves: input.serves.map(one => ({ ...one })) } : {}), ...(input.line_event ? { line_event: true as const } : {}) };
-    this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,body) VALUES (?,?,?,?,0,?)")
-      .run(work.work_id, work.actor_id, work.revision, work.updated_at, JSON.stringify(work));
+    this.db.prepare("INSERT INTO assistant_works(work_id,actor_id,revision,updated_at,archived,predecessor_id,body) VALUES (?,?,?,?,0,?,?)")
+      .run(work.work_id, work.actor_id, work.revision, work.updated_at, work.handoff?.source ?? null, JSON.stringify(work));
     this.#changed(work.work_id);
     return work;
   }
@@ -338,7 +351,7 @@ export class AssistantStore {
   }
 
   /** Optimistic: a caller holding an older revision gets a conflict instead of overwriting a newer change. */
-  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer">>, touch = true): StoredWork {
+  update(actorId: string, workId: string, expected: number | null, patch: Partial<Pick<StoredWork, "title" | "renamed" | "title_kept" | "report" | "session_id" | "draft" | "archived" | "executor" | "pending_handover" | "character" | "taskboard_id" | "delegated_by" | "question_drafts" | "reply_target" | "thread_round" | "continuation_hold" | "serves" | "line_event" | "ask_each_step" | "step_gate" | "step_answer" | "handoff_preview">>, touch = true): StoredWork {
     const current = this.get(actorId, workId);
     if (expected !== null && current.revision !== expected) throw assistantErrors.conflict("Work revision changed", { key: "workbench.assistant.error.refresh-work" });
     if (Object.hasOwn(patch, "session_id")) {

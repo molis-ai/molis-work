@@ -200,6 +200,8 @@ export interface ComposerCommonOptions {
    * `prompt` is the whole prompt that will be sent, drawn folded under the box; `remove` takes the command off. Null draws none.
    */
   chip?: () => ComposerChip | null;
+  /** A named group alongside system search. Only choosing a row invokes it, with no text insertion. */
+  mentionChoices?: (query: string, signal: AbortSignal) => Promise<readonly ComposerChoiceMention[]>;
   /**
    * What `@` names in this page's own text (Coding: a workspace's files and their definitions), in place of the system search: the
    * words after `@` (no space, at most 200 characters) are looked up after a pause, and choosing one puts its `insert` in their place.
@@ -275,9 +277,10 @@ export interface ComposerCommandMenu { groups?: readonly { label: string; empty?
  * The command chip at the start of the box (`chip`): its `/name`, where it is from, how to take it off, and the prompt it makes.
  * `name` is without its slash; `source` is where it is from, in the reader's words; `remove.label` names the command (「去掉 /补测试」).
  */
-export interface ComposerChip { name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
+export interface ComposerChip { kind?: "command" | "folder"; name: string; source: string; remove: { label: string; run(): void }; prompt?: { label: string; text: string } }
 
 /** One thing `@` names (`mentions`): its name, a line saying where it is, and the text put in place of the `@words`. */
+export interface ComposerChoiceMention { title: string; hint: string; group: string; icon: PluginIconName; disabled?: boolean; pick(): void }
 export interface ComposerMention { title: string; hint?: string; insert: string }
 
 /**

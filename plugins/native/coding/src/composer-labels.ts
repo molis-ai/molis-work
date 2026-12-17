@@ -23,7 +23,7 @@ export function codingComposerLabels(readText: (key: string) => string, mac: boo
       interrupt: { name: readText("coding.send-mode.interrupt"), title: readText("coding.send-mode.interrupt"), description: readText("coding.send-mode.interrupt-hint") },
       "after-run": { name: readText("coding.send-mode.after-run"), title: keys(readText("coding.send-mode.after-run-title")), description: readText("coding.send-mode.after-run-hint") },
     },
-    unsupported: readText("coding.send-mode.unsupported"), running: readText("coding.composer.running"), runningText: readText("coding.composer.running-text"),
+    unsupported: readText("coding.send-mode.unsupported"),
     queued: readText("coding.sent.just-ended"), replayed: readText("coding.sent.again"),
   };
 }

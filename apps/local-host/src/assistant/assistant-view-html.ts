@@ -1,3 +1,4 @@
+import { folderQuestion } from "@molis-ai/molis-work-contracts/services/assistant";
 import type { AgentSubagentConversation } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { InteractionNextStep } from "@molis-ai/molis-work-contracts/platform/ui";
 import type { InteractionValues } from "@molis-ai/molis-work-plugin-sdk/page-globals";
@@ -107,7 +108,7 @@ export function drawAssistantReply(body: unknown, ports: { say: (text: string, v
     if (isView(candidate)) {
       const drafts = ports.drafts(candidate.work.work_id);
       for (const round of candidate.rounds) {
-        const words = composerQuestion(round.awaiting_input);
+        const words = composerQuestion(round.awaiting_input.filter(item => !folderQuestion(item.questions)));
         // A closed question is asked again by a new round of the Assistant's own; an executor plugin's work has questions of the plugin's own.
         const reask = candidate.work.executor.kind !== "plugin";
         for (const question of round.awaiting_input) Object.assign(question, { html: agentQuestionHtml(question, ports.say, drafts[question.pending_id], undefined, reask), ...(question !== words?.question ? {} : words.field ? { draft_from_composer: words.field } : { from_composer: true }) });

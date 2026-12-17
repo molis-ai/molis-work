@@ -51,6 +51,7 @@ const reflow = (list: Element, change: () => void, { enter = GROW }: { readonly 
     // A child that was hidden had no place to come from: it comes in like a new one, not from the corner of the page.
     const was = seen.get(child);
     const now = child.getBoundingClientRect();
+    if (!now.width && !now.height) continue;
     const frames = !was || (!was.width && !was.height)
       ? enter
       : was.left !== now.left || was.top !== now.top

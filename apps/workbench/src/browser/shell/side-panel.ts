@@ -10,6 +10,7 @@ import { createSideViews } from "./side-views.js";
 
 /** A block coming into the column rises in from the right, as in the prototype. */
 const RISE: Keyframe[] = [{ opacity: 0, transform: "translateX(18px)" }, { opacity: 1, transform: "none" }];
+const GIVE_WAY = "mw-give-way";
 
 /**
  * The right column (decision 101; docs/design/whole-product): the blocks of `state.side` (tab-workspace-ops.ts `withSidePane`),
@@ -134,23 +135,26 @@ export const createSidePane = ({
     "loaded" in frame.dataset ? run() : frame.addEventListener("load", run, { once: true });
   /* The page gives way as the column comes and moves back as it goes (docs/design/whole-product; DESIGN.md names this the one
      layout property that moves). Only the column coming or going moves it: a width drag or a window resize follows at once. */
+  // A change of mind halfway goes on from where the sheet is seen, toward where it now belongs.
   const giveWay = (stage: HTMLElement, from: string) => {
+    for (const motion of stage.getAnimations()) if (motion.id === GIVE_WAY) motion.cancel();
     const to = getComputedStyle(stage).marginRight;
     if (from === to || matchMedia("(prefers-reduced-motion: reduce)").matches || document.documentElement.hasAttribute("data-craft-still")) return;
-    stage.animate([{ marginRight: from }, { marginRight: to }], { duration: motionDuration(), easing: motionCurve() });
+    stage.animate([{ marginRight: from }, { marginRight: to }], { duration: motionDuration(), easing: motionCurve(), id: GIVE_WAY });
   };
   const say = (key: string, open: boolean, target: unknown = null) =>
     document.dispatchEvent(new CustomEvent("molis:side-shown", { detail: { tab: key, target, open } }));
 
   /** Make the page say what the state says. `asked` is the view just asked for, with what to show in it. */
-  const draw = (asked?: { key: string; target?: unknown }) => {
+  const draw = (asked?: { key: string; target?: unknown }, moved = false) => {
     const blocks = inSight();
     const stage = document.querySelector<HTMLElement>("[data-plugin-stage]"), wasOpen = document.body.dataset.sideOpen === "true";
     const from = stage && !phone.matches && wasOpen !== blocks.length > 0 ? getComputedStyle(stage).marginRight : "";
     panel.hidden = !blocks.length;
     document.body.dataset.sideOpen = String(blocks.length > 0);
     paintWidth();
-    if (stage && from) giveWay(stage, from);
+    // Only the person opening or closing the column moves the sheet; one restored with the page or a space stands in place.
+    if (stage && from && moved) giveWay(stage, from);
     folds = phone.matches ? new Set() : foldForRoom(blocks, side().recent, panel.clientHeight || innerHeight);
     const place = () => {
       dropMadeBlocks();
@@ -229,7 +233,7 @@ export const createSidePane = ({
     if (blockOf(key)?.kind !== "pane" && !offered(key)) return false;
     if (!panel.contains(document.activeElement)) trigger = document.activeElement as HTMLElement | null;
     ops.openSide(getState(), key, offeredViews());
-    draw({ key, target });
+    draw({ key, target }, true);
     if (focus) focusBlock(key, focus === "content");
     save();
     return true;
@@ -239,7 +243,7 @@ export const createSidePane = ({
     const record = tab && ops.closeSide(getState(), tab.id);
     if (!record) return false;
     const held = views.block(key)?.contains(document.activeElement);
-    draw();
+    draw(undefined, true);
     if (held) giveFocusBack(key);
     else givenBack = document.activeElement && !panel.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
     remember?.(record, () => reopen(record));
@@ -249,7 +253,7 @@ export const createSidePane = ({
   };
   const reopen = (record: ClosedTab) => {
     if (!ops.reopenSide(getState(), record)) return false;
-    draw();
+    draw(undefined, true);
     save();
     return true;
   };
@@ -257,7 +261,7 @@ export const createSidePane = ({
     const held = panel.contains(document.activeElement),
       front = ops.sideFront(getState())?.itemId;
     ops.setSideOpen(getState(), !side().open);
-    draw();
+    draw(undefined, true);
     if (side().open) focusBlock(front!);
     else if (held) giveFocusBack(front!);
     save();

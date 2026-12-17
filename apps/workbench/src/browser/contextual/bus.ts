@@ -26,14 +26,25 @@ export function createBus(api: ContextApi, bar: Bar, landing: Landing, error: Sh
   }
 
   /* Writing in a page, the frame around it recedes until the pointer or the focus comes to a part of it
-     (docs/design/whole-product, `.quiet`). It starts with the first words written and lasts while that page keeps the focus,
-     pauses included; the focus going anywhere else ends it. */
+     (docs/design/whole-product, `.quiet`). It starts with the first words written in a page and lasts while that page keeps the
+     focus, pauses included; the focus going anywhere else, another pane's page too, ends it. */
+  let writingIn: Element | null = null;
   const quiet = () => {
-    const page = document.activeElement instanceof HTMLIFrameElement && document.activeElement.closest("[data-plugin-stage]");
-    if (!page) document.body.removeAttribute("data-writing");
-    else if (current?.focus.activity === "editing" && current.focus.place === "main") document.body.setAttribute("data-writing", "");
+    const at = document.activeElement;
+    const page = at?.tagName === "IFRAME" && at.closest("[data-plugin-stage]") ? at : null;
+    if (page !== writingIn) {
+      writingIn = null;
+      document.body.removeAttribute("data-writing");
+    }
+    const from = current?.source.element;
+    if (page && !writingIn && current?.focus.activity === "editing" && current.focus.place === "main" && from?.contains(page)) {
+      writingIn = page;
+      document.body.setAttribute("data-writing", "");
+    }
   };
   document.addEventListener("focusin", quiet);
+  // Leaving for something that takes no focus (a blank part of the frame) moves the focus to the page's body: no focusin says so.
+  document.addEventListener("focusout", () => setTimeout(quiet));
 
   function clear() {
     const leaving = current;

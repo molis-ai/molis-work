@@ -70,8 +70,10 @@ export function mountDirectoryList(host: DirectoryListHost) {
     const at = document.activeElement instanceof HTMLElement && list.contains(document.activeElement) ? document.activeElement : null;
     const back = at && [...Object.entries(at.dataset)].map(([key, value]) => `[data-${key.replace(/[A-Z]/g, (letter) => "-" + letter.toLowerCase())}="${CSS.escape(value!)}"]`).join("");
     const scroll = list.scrollTop;
+    // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts); a redraw while
+    // it floats (the rows' read answering) stands still instead of playing that again.
+    list.toggleAttribute("data-redrawn", Boolean(drawn) && Boolean(list.closest('[data-directory="over"]')));
     list.innerHTML = drawn = html;
-    // Where it floats over the page its lines come clear one after another, in this order (workbench-frame.ts).
     list.querySelectorAll<HTMLElement>(":is(button,p,a)").forEach((line, at) => line.style.setProperty("--n", String(at)));
     list.scrollTop = scroll;
     if (back) list.querySelector<HTMLElement>(back)?.focus({ preventScroll: true });

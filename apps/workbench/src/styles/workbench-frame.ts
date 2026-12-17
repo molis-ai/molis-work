@@ -127,6 +127,7 @@ ${PAGE} .settings-directory .mw-dir-row:is([aria-current],.is-selected)::before{
 ${PAGE} [data-directory="over"]>.workbench-directory{display:flex;position:absolute;grid-column:1/-1;z-index:33;top:0;bottom:0;left:var(--frame-gap);width:min(280px,calc(100% - 20px))}
 ${PAGE} [data-directory="over"]>.workbench-directory :is(button,p,a){animation:directory-line var(--dur-move) var(--ease-quint) backwards;animation-delay:calc(min(var(--n,0),16)*14ms)}
 @keyframes directory-line{from{opacity:0;filter:blur(6px);transform:translateY(5px)}}
+${PAGE} [data-directory="over"]>.workbench-directory [data-redrawn] :is(button,p,a){animation:none}
 ${STAGE}{transition:filter var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)}
 ${PAGE} .immersive-workspace[data-directory="over"]>.immersive-plugin-stage{filter:blur(14px);opacity:.22}
 ${PAGE} .immersive-sidebar-scrim{position:absolute;z-index:32;grid-area:2/1/3/-1;inset:0;display:block;width:auto;height:auto;padding:0;border:0;background:none;cursor:default}

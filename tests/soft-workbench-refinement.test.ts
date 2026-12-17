@@ -120,7 +120,7 @@ test("filter animates only in the fresh-text reveal and under the floating direc
     }
     assert.match(css, /@keyframes mw-fresh\{from\{opacity:0;filter:blur\(2px\)\}\}/, `${name}: the reveal starts from 2 px and ends on the text as it is`);
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])transition(?:-property)?\s*:\s*([^;}]+)/g)) {
-      if (name === "workbench" && DIRECTORY_HAZE.test(match[1]!.trim()) && /^filter /.test(match[2]!.trim())) { haze += 1; continue; }
+      if (name === "workbench" && DIRECTORY_HAZE.test(match[1]!.trim()) && match[2]!.trim() === "filter var(--dur-move) var(--ease-quint),opacity var(--dur-move) var(--ease-quint)") { haze += 1; continue; }
       assert.doesNotMatch(match[2]!, /(?<![\w-])(?:filter|backdrop-filter|all)(?![\w-])/, `${name}: ${match[1]!.trim().slice(-100)} → ${match[2]}`);
     }
     for (const match of css.matchAll(/([^{};]*)\{[^{}]*?(?<![\w-])animation(?:-name)?\s*:\s*[^;}]*(?<![\w-])mw-fresh(?![\w-])/g)) assert.equal(match[1]!.trim(), ".mw-fresh", `${name}: only .mw-fresh plays the reveal`);

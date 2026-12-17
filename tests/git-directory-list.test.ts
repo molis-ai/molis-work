@@ -9,8 +9,9 @@ import { LOCAL_PERSON_ACTOR_ID } from "@molis-ai/molis-work-contracts/platform/a
 import type { PluginVcsRunInput } from "@molis-ai/molis-work-contracts/platform/plugin-vcs";
 import { isDirectoryListSource } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
 import { assertManifest } from "@molis-ai/molis-work-plugin-sdk";
+import { compareChange } from "@molis-ai/molis-work-plugin-sdk/diff-view";
 import { createIsolatedPluginHarness } from "@molis-ai/molis-work-test-kit";
-import { createGitPlugin, gitActions, gitManifest, renderGitBrowserDirectory, renderGitBrowserResult } from "@molis-ai/molis-work-plugin-git";
+import { createGitPlugin, gitActions, gitManifest } from "@molis-ai/molis-work-plugin-git";
 import { mountGitClientHarness, waitUntil } from "./fixtures/git-client.js";
 import { installGitWordsZh } from "./fixtures/git-words.js";
 import { shippedPagePack } from "./fixtures/page-text-packs.js";
@@ -127,11 +128,12 @@ test("the shipped page opens the selected side by directory id, even before the 
   const staged = sections[0]!.rows[0]!, change = sections[1]!.rows.at(-1)!;
   assert.equal(staged.title, "src/" + name);
   assert.equal(change.title, staged.title);
-  const page = mountGitClientHarness(t, renderGitBrowserDirectory() + renderGitBrowserResult(), (path, _method, body, query) => {
+  const side = { workspace_id: "repo", workspace_name: "Repo", path: staged.title, source_plugin_id: gitManifest.plugin_uuid, content_version: 1 };
+  const page = mountGitClientHarness(t, (path, _method, body, query) => {
     if (path === "/git/state") return state(Number(query.get("page_size")), query.get("cursor"));
     if (path === "/git/summary") return { workspace: { workspace_id: "repo" }, summary: null };
     if (path === "/git/diff") return { result: { outcome: "diff" }, selected: { ...body, version: 1, reference: { version_uuid: body!.side } } };
-    if (path === "/api/host/plugin-page-actions") return { html: "comparison" };
+    if (path === "/api/host/plugin-page-actions") return { view: compareChange("git-change-set", { before: side, after: side }, { before: "", after: "comparison" }) };
     assert.fail(path);
   });
   const select = (itemId: string) => page.root.dispatchEvent({ type: "molis-work:select-item", detail: { itemId } });
@@ -140,7 +142,7 @@ test("the shipped page opens the selected side by directory id, even before the 
       && !page.q("[data-git-index-action]").hidden, "diff opened on " + side);
     assert.deepEqual(structuredClone(page.bodies.get("POST /git/diff")!.at(-1)), { workspace_id: "repo", path: ["src", name], side });
     assert.equal(page.q("[data-git-title]").textContent, staged.title);
-    assert.equal(page.q("[data-git-diff]").textContent, "comparison");
+    assert.equal(page.q("[data-git-diff] [data-kind=insert] code").textContent, "+comparison");
     assert.deepEqual(page.root.querySelectorAll("[data-git-path].is-selected").map(row => row.dataset.gitPath), [itemId]);
     assert.equal(JSON.parse(page.root.getAttribute("data-assistant-context")!).object.id, itemId);
   };
@@ -163,7 +165,7 @@ test("a newer choice on the first page wins while a directory selection is loadi
   writeFileSync(join(root, "note.txt"), "worktree\n");
   const { sections } = await list(2);
   const first = await state(1), second = await state(1, first.next_cursor);
-  const page = mountGitClientHarness(t, renderGitBrowserDirectory() + renderGitBrowserResult(), path => {
+  const page = mountGitClientHarness(t, path => {
     if (path === "/git/state") return first;
     if (path === "/git/summary") return { workspace: first.workspace, summary: null };
     if (path === "/git/diff") return { result: { outcome: "binary", message: "Binary file" } };

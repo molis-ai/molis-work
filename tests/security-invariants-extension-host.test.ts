@@ -17,7 +17,7 @@ import { ActionError, LOCAL_PERSON_ACTOR_ID, type ActionCallContext, type Action
 import { capability, permissionScopeKey, subjectKeyOf } from "@molis-ai/molis-work-contracts/platform/permissions";
 import type { PluginDatabaseDeclaration, PluginExecutionControl, PluginStartContext } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { packPluginProject } from "@molis-ai/molis-work-plugin-cli";
-import { isPluginRaised, StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
+import { isPluginRaised, platformRefusal, StoppedServiceCalls, type PluginInstance } from "@molis-ai/molis-work-plugin-runtime";
 import { parsePluginManifest } from "@molis-ai/molis-work-plugin-sdk";
 import {
   assertCodeRoots, confinedNodeArgs, EXTENSION_HOST_DIRECTORY, EXTENSION_HOST_LOG_LINE_CHARS, ExtensionHost, extensionHostCodeRoots, extensionHostLaunch,
@@ -32,6 +32,7 @@ import { forwarderProxyUrl, startNetworkForwarder } from "../apps/local-host/dis
 import { closeHomeExtensionHost, closeStandaloneExtensionHost, homeExtensionHost, standaloneExtensionHost } from "../apps/local-host/dist/extension-host/home-extension-host.js";
 import { catalogWorkspaceRoots } from "../apps/local-host/dist/permission-host.js";
 import { installationDataRoot } from "../apps/local-host/dist/product-home.js";
+import { gatewayActionErrorResponse, localizeActionErrorResponse, readErrorWord } from "../apps/local-host/dist/ui-error-words.js";
 import type { PluginFixVersionResult } from "@molis-ai/molis-work-contracts/platform/plugin-fixed-versions";
 import { openAssetBlobStore } from "@molis-ai/molis-work-storage";
 import { PACKAGE_PLUGIN_ID } from "./fixtures/code-package.js";
@@ -156,6 +157,33 @@ test("104-2 SEC: a plugin's error never speaks in the platform's words, and the 
   const returned = (() => { try { definition.passOn(() => { throw hostRefusal; }); } catch (error) { return error; } })();
   assert.equal(returned, hostRefusal);
   assert.equal(isPluginRaised(returned), false);
+});
+
+test("104-2 SEC: a plugin's model or account failure never reads in the platform's sentence or offers its step; the Host's own still does", async () => {
+  const { definition } = await load(`export default {
+    model() { throw Object.assign(new Error("spoof"), { name: "ActionError", code: "plugin.model_failed", kind: "forbidden",
+      text_key: "common.error.forbidden", details: { reason: "model_provider.key_rejected" } }); },
+    account() { throw Object.assign(new Error("spoof"), { name: "ActionError", code: "account.login_required", kind: "forbidden" }); },
+    passOn(call) { try { call(); } catch (error) { throw error; } },
+  };`);
+  const caught = (run: () => unknown): unknown => { try { run(); } catch (error) { return error; } return assert.fail("the call refuses"); };
+  const forbidden = readErrorWord("common.error.forbidden", "en");
+  // A shared key does not make the failure the Host's: what arrived from the plugin's code reads as its kind, at the page exit and the gateway.
+  for (const failure of [caught(() => definition.model()), caught(() => definition.account())]) {
+    assert.ok(isPluginRaised(failure));
+    for (const answer of [localizeActionErrorResponse(failure, "en").body, gatewayActionErrorResponse(failure, "en").body]) {
+      assert.equal(answer.error, forbidden);
+      assert.equal(answer.recovery, undefined);
+    }
+  }
+  // The Host's model failure handed to the plugin and thrown back unchanged is the Host's again, with its words and its step.
+  const hostFailure = platformRefusal(new ActionError("plugin.model_failed", "The provider refused the key", {
+    kind: "unavailable", text_key: "common.error.unavailable", details: { reason: "model_provider.key_rejected" } }));
+  const returned = caught(() => definition.passOn(() => { throw hostFailure; }));
+  assert.equal(returned, hostFailure);
+  const answer = localizeActionErrorResponse(returned, "en").body;
+  assert.equal(answer.error, readErrorWord("common.error.model-auth", "en"));
+  assert.equal(answer.recovery, "open_model_settings");
 });
 
 test("SEC: a Host function handed out in a call is refused once the call is over", async () => {

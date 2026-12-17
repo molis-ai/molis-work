@@ -10,6 +10,7 @@ import type {
 import { actionErrorResponse, createExecutionLifetime, dispatchChunkedJsonRoute, isCodedFailure } from "@molis-ai/molis-work-plugin-sdk";
 
 import type { PluginHostLifecycle } from "./lifecycle.js";
+import { isOwnedRefusal } from "./plugin-refusal-door.js";
 
 /** Every Plugin route lives under this prefix. A Plugin never owns a bare path. */
 export const PLUGIN_ROUTE_PREFIX = "/api/plugins";
@@ -42,6 +43,29 @@ interface CompiledRoute {
  */
 export function streamsLines(route: Pick<PluginRouteDeclaration, "method" | "stream">): boolean {
   return route.method === "POST" && route.stream === "ndjson";
+}
+
+const refusalAnswers = new WeakMap<PluginRouteResponse, unknown>();
+
+/**
+ * A route answer that stands for a refusal that is not the plugin's own words: the router's own, or one the Host knows the owner of that
+ * the handler let through unchanged (`isOwnedRefusal`). The Host's exit reads it as its owner raised it (`routeRefusal`); any other answer
+ * is the plugin's, read only in the words it may name.
+ */
+export function refusalAnswer(error: unknown): PluginRouteResponse {
+  const answer = actionErrorResponse(error);
+  refusalAnswers.set(answer, error);
+  return answer;
+}
+
+/** The answer a coded failure gives: as its owner raised it when the Host knows that owner (`refusalAnswer`), else as the plugin's own. */
+export function codedRouteAnswer(error: unknown): PluginRouteResponse {
+  return isOwnedRefusal(error) ? refusalAnswer(error) : actionErrorResponse(error);
+}
+
+/** The refusal a route answer stands for, when it is not the plugin's own (`refusalAnswer`). */
+export function routeRefusal(answer: PluginRouteResponse): unknown {
+  return refusalAnswers.get(answer);
 }
 
 function compile(manifest: PluginManifest): CompiledRoute[] {
@@ -164,15 +188,15 @@ export class PluginRouteRouter {
         }
         input.execution?.assert_authority_current?.();
       } catch (error) {
-        if (isCodedFailure(error)) return actionErrorResponse(error);
+        if (isCodedFailure(error)) return refusalAnswer(error);
         throw error;
       }
       // The router's own refusals are the platform's: the same facts the action layer already names, with the same sentences.
       if (match.permission !== null && !(input.holds?.(match.permission) ?? false)) {
-        return actionErrorResponse(new ActionError("actions.forbidden", "Caller no longer holds the plugin route permission", { text_key: "workbench.plugin-runtime.error.permission-required" }));
+        return refusalAnswer(new ActionError("actions.forbidden", "Caller no longer holds the plugin route permission", { text_key: "workbench.plugin-runtime.error.permission-required" }));
       }
       if (this.#lifecycle.generation(match.plugin_id) === undefined) {
-        return actionErrorResponse(new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" }));
+        return refusalAnswer(new ActionError("actions.plugin_disabled", "Plugin is disabled in this project", { text_key: "common.error.plugin-disabled" }));
       }
       return null;
     };
@@ -185,16 +209,16 @@ export class PluginRouteRouter {
     const refusedAfterStart = assertCallerReady();
     if (refusedAfterStart) return refusedAfterStart;
     if (this.#lifecycle.generation(match.plugin_id) !== generationBefore) {
-      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "Plugin generation changed during startup", { text_key: "workbench.plugin-runtime.error.installation-changed" }));
+      return refusalAnswer(new ActionError("actions.plugin_unavailable", "Plugin generation changed during startup", { text_key: "workbench.plugin-runtime.error.installation-changed" }));
     }
     if (!instance || !instance.active()) {
-      return actionErrorResponse(new ActionError("actions.plugin_unavailable", "Plugin is stopped or disabled", { text_key: "common.error.plugin-unavailable" }));
+      return refusalAnswer(new ActionError("actions.plugin_unavailable", "Plugin is stopped or disabled", { text_key: "common.error.plugin-unavailable" }));
     }
     const binding = (instance.contribution.routes ?? [])
       .find((candidate) => candidate.route_id === match.route_id);
     if (!binding) {
       // Redemption refuses this shape at start; should it happen anyway the caller did nothing wrong, and the call fails closed.
-      return actionErrorResponse(new ActionError("actions.execution_failed", "No handler for the declared plugin route", { text_key: "common.error.internal" }));
+      return refusalAnswer(new ActionError("actions.execution_failed", "No handler for the declared plugin route", { text_key: "common.error.internal" }));
     }
 
     const lifetime = match.stream ? createExecutionLifetime({ signal: input.execution?.signal }) : undefined;
@@ -214,7 +238,7 @@ export class PluginRouteRouter {
       const result = binding.chunked_json ? dispatchChunkedJsonRoute(binding, request) : binding.handle(request);
       return await (lifetime ? lifetime.wait(Promise.resolve(result)) : result);
     } catch (error) {
-      if (isCodedFailure(error)) return actionErrorResponse(error);
+      if (isCodedFailure(error)) return codedRouteAnswer(error);
       throw error;
     } finally {
       unwatch?.();

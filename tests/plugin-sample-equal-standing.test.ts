@@ -139,7 +139,7 @@ test("a settings refusal uses only the actual plugin's words or the shared words
   } finally { await browser.close(); }
 });
 
-test("unkeyed plugin refusals use the code's specific words on settings writes, pages and fragments", { timeout: 60_000 }, async t => {
+test("104-2 SEC an unkeyed plugin refusal reads in its kind's shared words, never the platform's sentence for its code, on settings writes, pages and fragments", { timeout: 60_000 }, async t => {
   const sample = (await import(new URL("index.mjs", SAMPLE).href)).default as PluginDefinition;
   const contribution_id = PLUGIN + ".notes";
   const manifest: PluginManifest = { ...sample.manifest, ui: { ...sample.manifest.ui,
@@ -163,10 +163,12 @@ test("unkeyed plugin refusals use the code's specific words on settings writes, 
   for (const locale of ["en", "zh", "ja"]) {
     const { messages } = JSON.parse(readFileSync(new URL(`../apps/workbench/resources/locales/${locale}.json`, import.meta.url), "utf8"));
     const headers = { cookie: `molis_work_locale=${locale}` };
-    for (const [refusal, status, key] of [["actions.plugin_disabled", 403, "common.error.plugin-disabled"],
-      ["actions.connection_required", 503, "common.error.connection-required"]] as const) {
+    // The platform's sentence for a code ("this plugin is turned off", "connect the service") is the Host's to say: a plugin's own refusal
+    // with that code keeps the code and its step, and reads as its kind.
+    for (const [refusal, status, key, platformKey] of [["actions.plugin_disabled", 403, "common.error.forbidden", "common.error.plugin-disabled"],
+      ["actions.connection_required", 503, "common.error.unavailable", "common.error.connection-required"]] as const) {
       code = refusal;
-      assert.ok(messages[key]);
+      assert.ok(messages[key] && messages[platformKey] && messages[key] !== messages[platformKey]);
       const check = async (response: Response) => {
         const body = await response.json();
         assert.deepEqual([response.status, body.code, body.error], [status, code, messages[key]], response.url);

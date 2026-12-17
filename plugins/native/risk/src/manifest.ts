@@ -24,6 +24,7 @@ export const riskManifest: PluginManifest = {
   plugin_uuid: RISK_PLUGIN_ID,
   name: "风险", name_text: { key: "risk.directory.name" },
   summary: "Record project risks, track them by status, and review them when due.", summary_text: { key: "risk.directory.summary" },
+  market: { category: "plan" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

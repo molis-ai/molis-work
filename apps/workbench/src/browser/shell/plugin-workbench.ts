@@ -46,7 +46,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
   const listOf = (value: string) => (value || "").split(" ").filter(Boolean);
   const marketName = (id: string) => {
     const card = market.querySelector<HTMLElement>('[data-market-plugin="' + id + '"]');
-    const heading = card && card.querySelector("h2");
+    const heading = card && card.querySelector("h3");
     return heading ? heading.textContent : id;
   };
   // One sentence with the names filled in; no sentence when the list is empty (so a button has no empty title).
@@ -155,7 +155,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
         const card = market.querySelector<HTMLElement>('[data-market-plugin="' + id + '"]');
         if (!card) return [];
         const item = document.createElement("button");
-        const name = card.querySelector("h2")!.textContent;
+        const name = card.querySelector("h3")!.textContent;
         item.type = "button";
         item.className = "plugin-market-installed-item";
         item.dataset.marketFocus = id;
@@ -171,7 +171,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
       const added = addedIds.includes(card.dataset.marketPlugin!);
       card.hidden =
         (onlyAdded && !added) ||
-        !(card.querySelector("h2")!.textContent + " " + card.querySelector("p")!.textContent).toLocaleLowerCase().includes(query);
+        !(card.querySelector("h3")!.textContent + " " + card.querySelector("p")!.textContent).toLocaleLowerCase().includes(query);
       if (!card.hidden) count++;
       const button = card.querySelector<HTMLButtonElement>("[data-market-add]")!;
       button.disabled = !current?.revision || current.canManagePlugins !== true || pending || marketDirty;
@@ -184,7 +184,7 @@ export const createPluginWorkbench = (host: MarketHost) => {
       openButton.disabled = pending;
       button.classList.toggle("mw-btn--ghost", added);
       button.classList.toggle("mw-btn--secondary", !added);
-      button.setAttribute("aria-label", action + " " + card.querySelector("h2")!.textContent);
+      button.setAttribute("aria-label", action + " " + card.querySelector("h3")!.textContent);
       // What the operation brings or takes: said on the button before it is pressed, and only when there is something to say.
       const needs = listOf(card.dataset.marketNeeds!),
         neededBy = listOf(card.dataset.marketNeededBy!);

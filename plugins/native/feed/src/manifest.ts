@@ -27,6 +27,7 @@ export const feedManifest: PluginManifest = {
   plugin_uuid: FEED_PLUGIN_ID,
   name: "Feed", name_text: { key: "feed.directory.name" },
   summary: "Follow sources, read updates, and save what matters.", summary_text: { key: "feed.directory.summary" },
+  market: { category: "inform" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: FEED_PERMISSIONS,

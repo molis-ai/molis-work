@@ -22,6 +22,7 @@ export const datasetManifest: PluginManifest = {
   sync: datasetSync,
   name: "Dataset", name_text: { key: "dataset.directory.name" },
   summary: "Work with tables, import CSV, and restore earlier versions.", summary_text: { key: "dataset.directory.summary" },
+  market: { category: "data" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: localizeManifestPermissions([

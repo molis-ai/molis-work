@@ -30,6 +30,7 @@ export const imagesManifest: PluginManifest = {
   sync: imagesSync,
   name_text: { key: "images.directory.name" },
   summary: "Generate images from descriptions using an authorized service, check jobs and read saved results. Only the person can view or manage service settings.", summary_text: { key: "images.directory.summary" },
+  market: { category: "media" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   actions: localizeManifestActions([...Object.values(imagesActions), ...publicationActions], ACTION_TEXT),

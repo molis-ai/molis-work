@@ -29,26 +29,31 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
       await waitFor(`document.documentElement.dataset.resolvedTheme === "${theme}"`);
       for (const width of [1440, 1024, 390]) {
         await setViewport(width, 840);
-        const layout = await evaluate<{ width: number; columns: number; spread: number; overflow: number; revealed: number; scrolled: boolean }>(`(() => {
-          const body = document.querySelector(".plugin-market-body"), grid = body.querySelector(".plugin-market-list");
-          const cards = [...grid.children].filter(n => n.checkVisibility());
+        const layout = await evaluate<{ scrolled: boolean; groups: { width: number; cards: number; columns: number; spread: number; overflow: number; revealed: number }[] }>(`(() => {
+          const body = document.querySelector(".plugin-market-body");
           body.scrollTop = 100;
           const scrolled = body.scrollTop > 0 && document.scrollingElement.scrollTop === 0;
           body.scrollTop = 0;
-          return {
-            width: grid.clientWidth,
-            columns: cards.filter(card => card.offsetTop === cards[0].offsetTop).length,
-            spread: Math.max(...cards.map(card => card.offsetHeight)) - Math.min(...cards.map(card => card.offsetHeight)),
-            overflow: Math.max(...[body, grid, ...cards].map(n => n.scrollWidth - n.clientWidth)),
-            revealed: [...grid.querySelectorAll("[hidden]")].filter(n => n.checkVisibility()).length,
-            scrolled,
-          };
+          return { scrolled, groups: [...body.querySelectorAll(".plugin-market-list")].map(grid => {
+            const cards = [...grid.children].filter(n => n.checkVisibility());
+            return {
+              width: grid.clientWidth,
+              cards: cards.length,
+              columns: cards.filter(card => card.offsetTop === cards[0].offsetTop).length,
+              spread: Math.max(...cards.map(card => card.offsetHeight)) - Math.min(...cards.map(card => card.offsetHeight)),
+              overflow: Math.max(...[body, grid, ...cards].map(n => n.scrollWidth - n.clientWidth)),
+              revealed: [...grid.querySelectorAll("[hidden]")].filter(n => n.checkVisibility()).length,
+            };
+          }) };
         })()`);
         const at = lang + " " + theme + " " + width + " " + JSON.stringify(layout);
-        assert.ok(layout.width > 0 && layout.width <= 960 && (width < 1440 || layout.width === 960), at);
-        assert.equal(layout.columns, width === 390 ? 1 : 2, at);
-        if (layout.columns === 2) assert.ok(layout.spread <= 1, at);
-        assert.ok(layout.overflow <= 1 && layout.revealed === 0, at);
+        assert.ok(layout.groups.length > 0, at);
+        for (const group of layout.groups) {
+          assert.ok(group.width > 0 && group.width <= 960 && (width < 1440 || group.width === 960), at);
+          assert.equal(group.columns, width === 390 ? 1 : Math.min(2, group.cards), at);
+          if (group.columns === 2) assert.ok(group.spread <= 1, at);
+          assert.ok(group.overflow <= 1 && group.revealed === 0, at);
+        }
         if (width === 390) assert.ok(layout.scrolled, at);
         if (shouldSaveReviewScreenshots()) {
           await mkdir(REVIEW_EVIDENCE, { recursive: true });
@@ -59,6 +64,17 @@ test("the market cover fits its space, keeps hidden actions out of the grid and 
     }
   }
   await setViewport(1440, 900);
+  const search = (words: string) => evaluate(`{
+    const field = document.querySelector("[data-market-search]");
+    field.value = ${words};
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  }`);
+  const shownGroups = () => evaluate<boolean[]>("[...document.querySelectorAll('.plugin-market-group h2')].map(title => title.checkVisibility())");
+  await search(`document.querySelector('${card} h3').textContent`);
+  assert.ok(await evaluate(`document.querySelector('${card}').closest(".plugin-market-group").querySelector("h2").checkVisibility()`));
+  assert.ok((await shownGroups()).includes(false), "a group with no matching plugin hides with its heading");
+  await search("''");
+  assert.ok((await shownGroups()).every(Boolean), "clearing the search brings every group back");
   await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: "no-preference" }] }, sessionId);
   await evaluate(`{
     const card = document.querySelector('${card}');

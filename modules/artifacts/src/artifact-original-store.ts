@@ -38,10 +38,15 @@ function projectDirectory(home: string, projectId: string): string {
   return join(home, ARTIFACTS_HOME_STORE.path, "projects", encodeURIComponent(projectId).replaceAll(".", "%2E"));
 }
 
+/** The project's folder of originals; it may not exist yet. */
+export function artifactOriginalsDirectory(home: string, projectId: string): string {
+  return join(projectDirectory(home, projectId), "originals");
+}
+
 /** Where a stored original is; only a well-formed digest names one (never a path a caller wrote). */
 export function artifactOriginalPath(home: string, projectId: string, sha256: string): string {
   if (!DIGEST.test(sha256)) throw new Error("invalid original digest");
-  return join(projectDirectory(home, projectId), "originals", sha256);
+  return join(artifactOriginalsDirectory(home, projectId), sha256);
 }
 
 /**
@@ -62,7 +67,7 @@ export interface StagedArtifactOriginal {
 
 /** Stream to a private name. Publish only during the synchronous version write after its last permission check. */
 export async function stageArtifactOriginal(home: string, projectId: string, sourcePath: string, signal?: AbortSignal): Promise<StagedArtifactOriginal> {
-  const directory = join(projectDirectory(home, projectId), "originals");
+  const directory = artifactOriginalsDirectory(home, projectId);
   await mkdir(directory, { recursive: true });
   const temporary = join(directory, `.incoming-${randomUUID()}`);
   const hash = createHash("sha256");

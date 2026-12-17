@@ -367,6 +367,19 @@ purge 之后仍留下的（由代码推出，没有在真实 Home 上试过）�
 - purge 的用例读登记（W4-11），`sessions/`、`shelf/`、`logs/`、`backups/`、`runtime-integrations/` 也在遍历用例里写入再断言被删。`tests/uninstall.test.ts` 仍有一份写死的目录，只是它自己的场景，不再是清单。
 - 结构由宿主文件定义的库（assistant、placement、agent-definitions、context-onboarding、connectors、项目库的几段）按“库归 owner 包”看是错放，处理在 W3-06 与 W5-01。
 
+`GET /api/settings/storage`（`apps/local-host/src/web-storage-use.ts`）把每个文件算进恰好一个数。分区目录之外，按分区归属的文件全部列在这里：
+
+| 路径 | 按什么归到分区 | 算进 |
+| --- | --- | --- |
+| `outputs/<id>/` | 目录名 | 这个分区的产出 |
+| `artifacts/projects/<id>/originals/` | 目录名 | 这个分区的平台部分 |
+| `blobs/<编号前两位>/` | `asset_blobs` 的 `partition_id` 与 `owner` | 这个分区里那个插件的固定版本；主人不是插件时算平台部分 |
+| `conversation-attachments/blobs/` | `attachments` 的 `project_id` 与 `plugin_id` | 只有一个分区里的一个插件带过的，算它的图片和文件；主人不是插件时算平台部分（助理带的都记在 `personal`） |
+
+其余都在 `shared`。里面有几处也和分区有关，但不拆：`conversation-attachments/blobs/` 里几个主人共用的同一份字节；Feed 证据正文 `security/evidence/blobs/`（同一份正文可以由几个分区一起持有）；写到一半的暂存（`blobs/.staging/`、`projects/.staging-*`、`projects/.deleting-*`、`context-onboarding/journeys/`、正在复制的项目）；Home 级的库（`home/`、`observation/`、`search/`、`sync/`、`agent-runtime/`）按行记着分区，文件只有一份。置物架的 `plugin-files/system.shelf/` 是 Home 级的，本来就没有分区。别的账号的 `spaces/` 和团队空间的 `teams/` 不在任何一个数里。
+
+新增一处按分区存放的文件时，同一个 PR 里在 `web-storage-use.ts` 把它归到分区，并补上这张表；不补就会落进 `shared`。
+
 维护：新增、改名或删除 Home 里任何库或文件的改动，在 owner 那里声明（或改 `home-stores.ts` 的宿主条目），并在同一个 PR 里改本表对应的行（路径、owner、备份类、卸载覆盖）、[CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)与 `tests/personal-plugins-review-fixes.test.ts` 钉死的名单；在 `tests/home-store-baselines.test.ts` 中覆盖干净 v1 幂等初始化与重开。开发前阶段所有持久化存储保持幂等 v1 基线，改结构直接原地修改基线，零迁移、零运行期版本拒开。
 
 ## 个人分支同步补充

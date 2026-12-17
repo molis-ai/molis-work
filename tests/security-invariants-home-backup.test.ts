@@ -218,14 +218,14 @@ test("HB-09 a restore brings back the Home as it was and leaves keys, the storag
   // The replaced contents stay until the person removes them, by name; each restore's are kept apart (user decision 2026-12-01).
   assert.ok(result.status === "restored" && result.originals_bytes > 0);
   const second = await restoreHomeSnapshot({ homeDirectory: f.home, source: f.snapshot });
-  const kept = listRestoredOriginals({ homeDirectory: f.home });
+  const kept = await listRestoredOriginals({ homeDirectory: f.home });
   assert.equal(kept.length, 2);
   assert.ok(second.status === "restored" && kept.some(item => item.path === second.originals_directory));
   await assert.rejects(removeRestoredOriginals({ homeDirectory: f.home, name: "plugin-files" }), refused);
   await assert.rejects(removeRestoredOriginals({ homeDirectory: f.home, name: "../outside" }), refused);
   const removed = await removeRestoredOriginals({ homeDirectory: f.home, name: kept[0]!.name });
   assert.equal(existsSync(removed.path), false);
-  assert.deepEqual(listRestoredOriginals({ homeDirectory: f.home }).map(item => item.name), [kept[1]!.name]);
+  assert.deepEqual((await listRestoredOriginals({ homeDirectory: f.home })).map(item => item.name), [kept[1]!.name]);
   assert.ok(existsSync(join(f.home, "plugin-files", "kept", "original.bin")), "removing replaced contents never touches the Home's own");
 });
 

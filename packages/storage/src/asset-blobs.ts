@@ -19,6 +19,8 @@ import { withHomeDatabase, withHomeTransaction, type HomeTables } from "./home-d
  */
 export const ASSET_BLOBS_DIRECTORY = "blobs";
 const STAGING = ".staging";
+/** Where a write puts its bytes first: until it is done no row names them. */
+export const ASSET_STAGING_DIRECTORY = join(ASSET_BLOBS_DIRECTORY, STAGING);
 /** A staged file this old belongs to a write that was cut short, not to one still running. */
 const STAGING_LEFTOVER_MS = 24 * 60 * 60 * 1000;
 const READ_CHUNK_BYTES = 64 * 1024;
@@ -54,6 +56,8 @@ export interface AssetBlobWrite {
 export interface AssetBlobStore {
   put(input: AssetBlobInput, options?: AssetBlobWrite): Promise<AssetBlobRecord>;
   record(assetUuid: AssetUuid): AssetBlobRecord | null;
+  /** How much each owner's assets take in each partition, from the rows alone. */
+  bytesByOwner(): Array<Pick<AssetBlobRecord, "partition_id" | "owner"> & { readonly bytes: number }>;
   /** The bytes in order; fails at the end when they are not the ones that were kept. */
   stream(assetUuid: AssetUuid, signal?: AbortSignal): AsyncIterable<Uint8Array>;
   /** For synchronous content codecs. Ordinary uploads use the asynchronous stream. */
@@ -222,6 +226,11 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
       if (!isAssetUuid(assetUuid)) return null;
       const row = rowOf(assetUuid);
       return row ? recordOf(row) : null;
+    },
+    bytesByOwner() {
+      return withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare(
+        "SELECT partition_id, owner, SUM(size) AS bytes FROM asset_blobs GROUP BY partition_id, owner",
+      ).all() as Array<{ partition_id: string; owner: AssetOwner; bytes: number }>);
     },
     bytesSync(assetUuid) {
       const { file, flags, verify } = source(assetUuid);

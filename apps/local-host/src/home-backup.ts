@@ -13,6 +13,7 @@ import { listCatalogPartitions, listProjectRoots, matchesPartitionPattern, PARTI
 import { agentRuntimeDirectory } from "./agent-runtime-paths.js";
 import { assertCurrentHomeStorageOwner, retainHomeStorageResources } from "./home-storage-lifetime.js";
 import { homeRestored } from "./partition-plugin-host.js";
+import { bytesIn } from "./path-bytes.js";
 import { hostLog } from "./host-log.js";
 import { resolveConfiguredHome } from "./product-home.js";
 import { HOME_RESTORE_ORIGINALS_PREFIX as ORIGINALS, HOME_RESTORE_STAGE_PREFIX as STAGE, homeRestoreLeftovers } from "./home-table-schemas.js";
@@ -462,7 +463,7 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
       swapIntoHome(home, stage, originals, manifest);
     } finally { rmSync(stage, { recursive: true, force: true }); }
     try { homeRestored(home); } catch (error) { hostLog.warn("home", "restore_overview_mark_failed", error); }
-    return { status: "restored", home_directory: home, originals_directory: originals, originals_bytes: bytesIn(originals) };
+    return { status: "restored", home_directory: home, originals_directory: originals, originals_bytes: await bytesIn(originals) };
   } finally {
     releaseHeldHomeSqlite(home);
     spaces?.release();
@@ -470,20 +471,14 @@ export async function restoreHomeSnapshot(options: HomeRestoreOptions): Promise<
   }
 }
 
-function bytesIn(path: string): number {
-  const info = lstatSync(path, { throwIfNoEntry: false });
-  if (!info) return 0;
-  if (!info.isDirectory() || info.isSymbolicLink()) return info.size;
-  return readdirSync(path).reduce((total, name) => total + bytesIn(join(path, name)), 0);
-}
-export function listRestoredOriginals(options: { readonly homeDirectory?: string } = {}): HomeRestoreOriginals[] {
+export async function listRestoredOriginals(options: { readonly homeDirectory?: string } = {}): Promise<HomeRestoreOriginals[]> {
   const home = existingHome(options.homeDirectory);
-  return readdirSync(home).filter(name => isPrefixedUuid(name, ORIGINALS) && lstatSync(join(home, name)).isDirectory())
-    .sort().map(name => ({ name, path: join(home, name), bytes: bytesIn(join(home, name)) }));
+  const names = readdirSync(home).filter(name => isPrefixedUuid(name, ORIGINALS) && lstatSync(join(home, name)).isDirectory()).sort();
+  return Promise.all(names.map(async name => ({ name, path: join(home, name), bytes: await bytesIn(join(home, name)) })));
 }
 export async function removeRestoredOriginals(options: { readonly homeDirectory?: string; readonly name: string }): Promise<HomeRestoreOriginals> {
   const home = existingHome(options.homeDirectory);
-  const found = listRestoredOriginals({ homeDirectory: home }).find(item => item.name === options.name);
+  const found = (await listRestoredOriginals({ homeDirectory: home })).find(item => item.name === options.name);
   if (!found) throw homeRestoreErrors.invalid("Restore originals not found", { key: "workbench.home-backup.error.originals-missing", args: { name: options.name } });
   await rm(found.path, { recursive: true, force: true });
   return found;

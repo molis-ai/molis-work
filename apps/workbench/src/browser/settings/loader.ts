@@ -1,5 +1,5 @@
 import { findPage, type SettingsContainer } from "./elements.js";
-import { load } from "./load.js";
+import { load, prepare } from "./load.js";
 import { mount as bindPluginEnableSettings } from "./plugins/enable.js";
 
 type Bind = (container?: SettingsContainer) => void;
@@ -8,6 +8,7 @@ declare global {
   var molisWorkBindAssistantSettings: Bind;
   var molisWorkBindWebSearchSettings: Bind;
   var molisWorkBindAgentDiagnostics: Bind;
+  var molisWorkBindStorageSettings: Bind & { prepare(): Promise<void> };
   var molisWorkBindPluginTrustSettings: Bind;
   var molisWorkBindPluginEnableSettings: Bind;
   var molisWorkBindProjectGuidance: (scope?: SettingsContainer, options?: { search?: string }) => void;
@@ -33,6 +34,10 @@ globalThis.molisWorkBindAgentDiagnostics = (container = document) => {
   const root = findPage(container, "[data-agent-diagnostics], [data-prompt-diagnostics]");
   if (root) load("diagnostics", root, (client) => client.mount(container));
 };
+globalThis.molisWorkBindStorageSettings = Object.assign((container: SettingsContainer = document) => {
+  const root = findPage(container, "[data-storage-settings]");
+  if (root) load("storage", root, (client) => client.mount(root));
+}, { prepare: () => prepare("storage") });
 globalThis.molisWorkBindPluginTrustSettings = (container = document) => {
   const selector = "[data-plugin-trust-settings]";
   const roots =
@@ -67,6 +72,7 @@ globalThis.molisWorkBindPromptSettings();
 globalThis.molisWorkBindAssistantSettings();
 globalThis.molisWorkBindWebSearchSettings();
 globalThis.molisWorkBindAgentDiagnostics();
+globalThis.molisWorkBindStorageSettings();
 document.addEventListener("molis-work:settings-embed", (event) =>
   globalThis.molisWorkBindPluginTrustSettings((event as CustomEvent<{ root?: HTMLElement }>).detail?.root),
 );

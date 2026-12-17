@@ -35,6 +35,7 @@ export const gitManifest: PluginManifest = {
   plugin_uuid: GIT_PLUGIN_ID,
   name: "Git", name_text: { key: "git.directory.name" },
   summary: "Inspect repository status, changes and operation results. Prepare staging, commit, branch, push and pull request operations for the person's approval.", summary_text: { key: "git.directory.summary" },
+  market: { category: "develop" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

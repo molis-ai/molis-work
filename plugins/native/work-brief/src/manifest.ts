@@ -22,6 +22,7 @@ export const workBriefManifest: PluginManifest = {
   plugin_uuid: WORK_BRIEF_PLUGIN_ID,
   name: "Work Brief", name_text: { key: "work-brief.directory.name" },
   summary: "Review project status, the evidence or gaps behind each claim, items needing attention and possible next steps.", summary_text: { key: "work-brief.directory.summary" },
+  market: { category: "inform" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

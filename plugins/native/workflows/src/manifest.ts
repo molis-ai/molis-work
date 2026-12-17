@@ -20,6 +20,7 @@ export const workflowsManifest: PluginManifest = {
   name: "工作流程",
   name_text: { key: "workflows.directory.name" },
   summary: "Connect plugins into a workflow and complete one step at a time.", summary_text: { key: "workflows.directory.summary" },
+  market: { category: "automate" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   permissions: [

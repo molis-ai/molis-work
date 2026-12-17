@@ -60,6 +60,7 @@ export const codingManifest: PluginManifest = {
   name: "Coding", name_text: { key: "coding.directory.name" },
   sync: codingSync,
   summary: "Plan, implement, and review code changes in an authorized workspace. Keep a record of each turn.", summary_text: { key: "coding.directory.summary" },
+  market: { category: "develop" },
   memory_scene: "coding",
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],

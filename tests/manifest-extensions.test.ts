@@ -108,6 +108,20 @@ function expectDeclarationRefusal(fn: () => unknown, detailPattern: RegExp): voi
   );
 }
 
+test("UPP-04 the directory carries the declared market category, and an unknown one leaves the plugin listed without it", () => {
+  const directoryOf = (manifest: PluginManifest) => sanitizePluginDirectory(runningPluginDirectory({
+    enabledPluginIds: () => [manifest.plugin_uuid],
+    state: () => ({ status: "running" }),
+    manifest: () => manifest,
+  }));
+  assert.deepEqual(directoryOf(makeManifest({ market: { category: "data" } }))[0]?.market, { category: "data" });
+  for (const manifest of [makeManifest(), makeManifest({ market: { category: "retired" as never } })]) {
+    const [entry] = directoryOf(manifest);
+    assert.equal(entry?.plugin_id, PLUGIN_UUID);
+    assert.equal(entry?.market, undefined);
+  }
+});
+
 // ============================================================================
 // 1. file_handlers (S07)
 // ============================================================================

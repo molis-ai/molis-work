@@ -36,6 +36,7 @@ export const diffManifest: PluginManifest = {
   plugin_uuid: DIFF_PLUGIN_ID,
   name: "Diff", name_text: { key: "diff.directory.name" },
   summary: "Read pinned comparisons and compare supplied texts line by line without changing files.", summary_text: { key: "diff.directory.summary" },
+  market: { category: "develop" },
   publisher: { publisher_id: "molis" },
   entrypoints: [{ deployment: "local", entrypoint: "./index.js" }],
   // Git's working-tree changes are read here; without Git, Diff still compares fixed versions (batch 109-2).

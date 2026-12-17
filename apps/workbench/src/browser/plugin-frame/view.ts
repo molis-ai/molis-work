@@ -187,10 +187,10 @@ export async function readInputPageDocument(root: HTMLElement, route: (path: str
 }
 
 /** Use the same pinned read on first open, re-open and refresh. No cached shell data crosses installations. */
-export async function readFrameData(root: HTMLElement, route: (path: string) => string, pageId: string, scope: FrameScope,
+export async function readFrameData(root: HTMLElement, route: (path: string) => string, pageId: string, scope: FrameScope | undefined,
   { input, object, signal }: UiPageQuery): Promise<UiPageData> {
   const language = document.documentElement.lang;
-  const current = () => scope.assertCurrent(signal);
+  const current = () => { signal?.throwIfAborted(); scope?.assertCurrent(signal); };
   const { pluginClient, pluginProducer, pluginSlot } = root.dataset;
   if (!pluginClient || !pluginProducer || pluginSlot !== "workbench.main") throw new Error("View unavailable");
   const check = () => molisWorkRequest(route("/api/host/plugin-page-check"), { body: object ? { object_surface: object.surface } : {},
@@ -209,7 +209,7 @@ export async function readFrameData(root: HTMLElement, route: (path: string) => 
 }
 
 export async function readPageDocument(port: MessagePort, id: number, root: HTMLElement, route: (path: string) => string,
-  pageId: string, scope: FrameScope, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
+  pageId: string, scope: FrameScope, project: (page: UiPageData) => UiPageData, object?: { id: string; surface: string }, signal?: AbortSignal, input?: Readonly<Record<string, string>>): Promise<void> {
   const language = document.documentElement.lang;
   const current = () => scope.assertCurrent(signal);
   try {
@@ -223,7 +223,7 @@ export async function readPageDocument(port: MessagePort, id: number, root: HTML
     const content = framePage(root);
     if (content) {
       const page = await readFrameData(root, route, pageId, scope, { input: input ?? (object ? undefined : content.request), object, signal });
-      port.postMessage({ type: "document", id, page } satisfies FrameDown);
+      port.postMessage({ type: "document", id, page: project(page) } satisfies FrameDown);
       return;
     }
     if (object !== undefined) {

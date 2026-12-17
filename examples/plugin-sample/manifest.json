@@ -4,6 +4,9 @@
   "name_text": {
     "key": "notes.main.title"
   },
+  "market": {
+    "category": "write"
+  },
   "publisher": {
     "publisher_id": "local-developer"
   },

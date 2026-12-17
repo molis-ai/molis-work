@@ -5,6 +5,7 @@ import test from "node:test";
 import { workbench as feedWorkbench } from "@molis-ai/molis-work-plugin-feed/registration";
 import { icon } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPickerExtend, renderPluginMarket } from "../apps/workbench/dist/immersive-shell.js";
+import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { builtinPluginDirectory, clientPluginDirectory, pluginMarketCards, sanitizePluginDirectory } from "@molis-ai/molis-work-app-workbench";
 import { projectDirectoryWords } from "@molis-ai/molis-work-ui-host";
 import { browserExport } from "./fixtures/workbench-browser-module.js";
@@ -37,6 +38,29 @@ test("plugin market is a catalog directory, not a centered landing form", () => 
   assert.doesNotMatch(html, /plugin-market-grid/);
   assert.doesNotMatch(html, /仅看已添加/);
   assert.doesNotMatch(html, /plugin-market-controls/);
+});
+
+test("UPP-04 the market lists each plugin under the category it declares, in the contract's order, and the rest under Other", () => {
+  const listed = (name: string, category?: string) => ({ plugin_id: name, name, summary: name,
+    ...(category ? { market: { category: category as PluginMarketCategory } } : {}),
+    ui: { views: [{ view_id: "main", slot: "stage" as const, title: name }] } });
+  const groups = (entries: readonly ReturnType<typeof listed>[]) =>
+    renderPluginMarket({ readText: value => value, escapeHtml: String, icon }, sanitizePluginDirectory(entries))
+      .split('<section class="plugin-market-group">').slice(1)
+      .map(html => ({ title: html.match(/<h2>(.+?)<\/h2>/)?.[1], plugins: [...html.matchAll(/<h3>(.+?)<\/h3>/g)].map(match => match[1]) }));
+  const other = pageText("zh")("workbench.immersive-shell.category-other");
+
+  const full = groups([listed("undeclared"), listed("unknown", "retired"), ...PLUGIN_MARKET_CATEGORIES.toReversed().map(category => listed(category, category))]);
+  assert.deepEqual(full.map(group => group.plugins), [...PLUGIN_MARKET_CATEGORIES.map(category => [category]), ["undeclared", "unknown"]]);
+  assert.equal(new Set(full.map(group => group.title)).size, full.length, "every group has a name of its own");
+  assert.equal(full.at(-1)?.title, other);
+
+  const some = groups([listed("second", "data"), listed("first", "write"), listed("third", "data")]);
+  assert.deepEqual(some.map(group => group.plugins), [["first"], ["second", "third"]], "a category with no plugin has no heading, and neither has Other");
+});
+
+test("UPP-04 every built-in plugin the market lists declares its category", () => {
+  assert.deepEqual(pluginMarketCards().filter(card => !card.category).map(card => card.label), []);
 });
 
 test("RAC-1310 a market card says what it brings and what it takes, from the directory's companions", () => {

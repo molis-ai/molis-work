@@ -1,7 +1,8 @@
+import { PLUGIN_MARKET_CATEGORIES, type PluginMarketCategory } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { UI_VIEW_GROUPS } from "@molis-ai/molis-work-contracts/platform/ui";
 import { listArg, t as uiText, icon as glyph, renderButton, renderMenuItem, renderPluginIconImg, type PluginIconName } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { renderPluginEventRecovery } from "./plugin-event-recovery.js";
-import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries } from "./plugin-catalog.js";
+import { builtinPluginDirectory, extendPluginIds, hostSurfaceEntries, islandEntries, pluginMarketCards, railEntries, pluginStageSummaries, type PluginMarketCard } from "./plugin-catalog.js";
 import type { PluginDirectory } from "./plugin-directory.js";
 import { renderBarCircles, renderToggleGroup } from "@molis-ai/molis-work-design-system";
 import { renderAssistantDock } from "./assistant-dock.js";
@@ -305,6 +306,17 @@ export function renderGlobalSearchOverlay({ icon }: Pick<ImmersiveShellPrimitive
   </dialog>`;
 }
 
+const MARKET_CATEGORY_TITLES = {
+  write: "workbench.immersive-shell.category-write",
+  plan: "workbench.immersive-shell.category-plan",
+  data: "workbench.immersive-shell.category-data",
+  media: "workbench.immersive-shell.category-media",
+  knowledge: "workbench.immersive-shell.category-knowledge",
+  develop: "workbench.immersive-shell.category-develop",
+  inform: "workbench.immersive-shell.category-inform",
+  automate: "workbench.immersive-shell.category-automate",
+} as const satisfies Record<PluginMarketCategory, string>;
+
 export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directory: PluginDirectory = builtinPluginDirectory()): string {
   const { readText, icon, escapeHtml } = primitives;
   // Sites a Plugin says it uses in the side panel browser are read before it is added (specs/archive/side-panel D16).
@@ -315,11 +327,15 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
   const marks = new Map(directory.map(entry => [entry.plugin_id, entry]));
   const companionsOf = (id: string): readonly string[] => marks.get(id)?.companions ?? [];
   const related = (ids: readonly string[]) => ids.filter(id => cardIds.has(id));
-  const rows = cards.map(plugin => {
+  const row = (plugin: PluginMarketCard) => {
     const needs = related(companionsOf(plugin.id).filter(id => id !== plugin.id));
     const neededBy = dependentPlugins(plugin.id, cardIds, companionsOf);
-    return `<article class="mw-card" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h2>${escapeHtml(plugin.label)}</h2><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
-  }).join("");
+    return `<article class="mw-card" data-market-plugin="${plugin.id}"${needs.length ? ` data-market-needs="${needs.join(" ")}"` : ""}${neededBy.length ? ` data-market-needed-by="${neededBy.join(" ")}"` : ""}><div class="plugin-market-icon">${renderPluginGlyph(icon, { glyph: plugin.glyph as PluginIconName, ...(plugin.icon_svg_data_uri ? { icon_svg_data_uri: plugin.icon_svg_data_uri } : {}) })}</div><div class="plugin-market-copy"><h3>${escapeHtml(plugin.label)}</h3><p>${escapeHtml(plugin.copy)}</p>${sites(plugin)}<small class="plugin-market-version" data-market-version hidden></small></div><button class="mw-btn mw-btn--secondary" type="button" data-market-upgrade hidden disabled>${uiText("workbench.immersive-shell.upgrade")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-open="${plugin.surface}" hidden>${uiText("common.control.open")}</button><button class="mw-btn mw-btn--secondary" type="button" data-market-add="${plugin.id}" disabled>${uiText("workbench.immersive-shell.add")}</button></article>`;
+  };
+  const group = (title: string, plugins: readonly PluginMarketCard[]) => plugins.length
+    ? `<section class="plugin-market-group"><div class="plugin-market-section-head"><h2>${title}</h2></div><div class="plugin-market-list">${plugins.map(row).join("")}</div></section>` : "";
+  const groups = PLUGIN_MARKET_CATEGORIES.map(category => group(uiText(MARKET_CATEGORY_TITLES[category]), cards.filter(card => card.category === category))).join("")
+    + group(uiText("workbench.immersive-shell.category-other"), cards.filter(card => !card.category));
   return `<div class="plugin-market-body">
     <header class="plugin-market-heading"><div><h1>${uiText("workbench.immersive-shell.plugin")}</h1><p>${uiText("workbench.immersive-shell.add-plugins-project-open-ones-already-use")}</p></div><div class="plugin-market-destination"><label id="plugin-market-destination-label" for="plugin-market-project-trigger">${uiText("workbench.immersive-shell.add-2")}</label><button type="button" class="plugin-market-project-trigger" id="plugin-market-project-trigger" data-market-project-trigger popovertarget="plugin-market-project-menu" aria-labelledby="plugin-market-destination-label plugin-market-project-label" aria-haspopup="listbox" aria-expanded="false" disabled><strong id="plugin-market-project-label" data-market-project-label></strong>${icon("chevron-down")}</button><div id="plugin-market-project-menu" popover="auto" class="plugin-market-project-popover" data-market-project-popover role="listbox" aria-labelledby="plugin-market-destination-label"><nav data-market-project-options></nav></div><select data-market-project hidden tabindex="-1" aria-hidden="true" disabled></select><template data-market-project-check>${icon("check")}</template></div></header>
     <label class="plugin-market-search mw-input-group">${icon("search")}<input class="mw-input" type="search" data-market-search placeholder="${uiText("workbench.immersive-shell.search-plugins")}" aria-label="${uiText("workbench.immersive-shell.search-plugins")}" autocomplete="off"></label>
@@ -327,7 +343,7 @@ export function renderPluginMarket(primitives: ImmersiveShellPrimitives, directo
     ${renderPluginEventRecovery(readText)}
     <section class="plugin-market-installed" data-market-installed hidden><div class="plugin-market-section-head"><h2>${uiText("workbench.immersive-shell.added")}</h2></div><div class="plugin-market-installed-row" data-market-installed-row></div></section>
     <div class="plugin-market-scope mw-toggle-group" role="group" aria-label="${uiText("workbench.immersive-shell.filter-plugins")}"><button class="mw-toggle is-current" type="button" data-market-scope="all" aria-pressed="true">${uiText("workbench.immersive-shell.all")}</button><button class="mw-toggle" type="button" data-market-scope="added" aria-pressed="false">${uiText("workbench.immersive-shell.added")}</button></div>
-    <section class="plugin-market-catalog" data-market-catalog><div class="plugin-market-section-head"><h2>${uiText("workbench.immersive-shell.built")}</h2></div><div class="plugin-market-list">${rows}</div></section>
+    <div class="plugin-market-catalog" data-market-catalog>${groups}</div>
     <p class="plugin-market-empty" data-market-empty hidden>${uiText("workbench.immersive-shell.no-matching-plugins")}</p>
   </div>`;
 }

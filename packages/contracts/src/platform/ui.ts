@@ -381,9 +381,11 @@ export interface UiStageDataDeclaration {
   readonly action: string;
   /** Additional parameters for readData, never forwarded from a URL opened by a person. */
   readonly read_input?: readonly string[];
+  /** The main stage provides picker entries without mounting the page. */
+  readonly frame_assets?: Readonly<Record<string, string>>;
   /** Optional project facts. An artifact subject still requires the page's existing read permission. */
   readonly context?: readonly ("creatable_kinds" | "artifacts")[];
-  /** The same owner's read-only query for one object, called with exactly `{ object_id }`. */
+  /** The same owner's read-only query for one object, with a path-bound `object_id` and only the additional inputs explicitly requested. */
   readonly object_action?: string;
   /**
    * The request parameters the stage reads (T-116, PG-060): names of parameters the same Manifest's `page_routes` declare, in a path
@@ -672,6 +674,24 @@ export interface OpenRecordRequest {
   readonly text?: string;
   /** Why the shell asks. A page may ignore `restore` (reopening the record last shown before a reload). */
   readonly reason: "search" | "restore" | "link";
+}
+
+/** Optional display records returned by a stage read. Identity, grants and drag handles are supplied by the shell. */
+export interface UiStageProjection {
+  readonly frame_assets?: {
+    readonly items: readonly Omit<UiSerializedFrameAsset, "sourceId">[];
+    readonly next_input?: Readonly<Record<string, string>>;
+  };
+  readonly connection_slots?: readonly { readonly slot_id: string; readonly record_key: string }[];
+}
+
+/** A provider's read-only excerpt. Only this field of an object result may cross into a different page. */
+export interface UiFrameReading {
+  readonly body: string;
+  readonly source: string;
+  readonly time: string;
+  readonly empty: string;
+  readonly original?: { readonly href: string; readonly label: string };
 }
 
 /** A serialized asset returned across the frame boundary for container frames (no DOM elements cross the port). */

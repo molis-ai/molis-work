@@ -370,6 +370,14 @@
       "types": "./dist/platform/plugin-builder.d.ts",
       "import": "./dist/platform/plugin-builder.js"
     },
+    "./services/material-formats": {
+      "types": "./dist/services/material-formats.d.ts",
+      "import": "./dist/services/material-formats.js"
+    },
+    "./services/conversation-attachments": {
+      "types": "./dist/services/conversation-attachments.d.ts",
+      "import": "./dist/services/conversation-attachments.js"
+    },
     "./services/materials": {
       "types": "./dist/services/materials.d.ts",
       "import": "./dist/services/materials.js"

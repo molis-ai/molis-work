@@ -47,6 +47,8 @@ Home 插件的 `PluginDatabaseDeclaration` / `PluginDatabase` 从 `platform/plug
 
 ## 接入与边界
 
+页面只需文件后缀时从 `@molis-ai/molis-work-contracts/services/material-formats` 读取 `documentExtensions`。图片选择器从 `@molis-ai/molis-work-contracts/services/conversation-attachments` 读取展示格式和大小限制。两者与服务端共用格式表和限制，页面无需初始化材料读取器。实际文件仍由服务端校验。
+
 公共子路径以 [package.json](package.json) 的 `exports`为准。合同包无数据库或网络依赖，业务类型按领域子路径导出。
 
 工作区依赖：无。其他运行依赖见 [package.json](package.json)。

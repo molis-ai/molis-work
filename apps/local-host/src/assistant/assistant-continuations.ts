@@ -1,5 +1,5 @@
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
-import { workPartition } from "./assistant-service-shared.js";
+import { sessionRef, workPartition } from "./assistant-service-shared.js";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRunRef } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentCollaborationSessionView, AgentCollaborationWait, AgentCollaborationWaitState, AgentContinuationStartAnswer, AgentContinuationStartRequest } from "@molis-ai/molis-work-contracts/services/agent-collaboration";
 import { type AssistantSendInput, type AssistantWorkState, assistantStateResumes } from "@molis-ai/molis-work-contracts/services/assistant";
@@ -35,8 +35,9 @@ type Ports = {
 export class AssistantContinuations {
   private readonly busy = new Map<string, number>();
   private readonly starts = new Map<string, { requestKey: string; promise: Promise<AgentContinuationStartAnswer> }>();
-  /** The runtime could not be reached to serve the starter: written when it starts failing, again once it has been served. */
+  private readonly waitReads = repeatingFailure("assistant", "continuation_state_unreadable");
   private readonly stopReads = repeatingFailure("assistant", "stop_receipt_unreadable");
+  /** The runtime could not be reached to serve the starter: written when it starts failing, again once it has been served. */
   private readonly starterFailures = repeatingFailure("assistant", "continuation_starter_failed");
   /** A work that could not be taken up stays where it was; said once per work until one take-up of it works again. */
   private readonly takeUpFailures = repeatingFailure("assistant", "continuation_take_up_failed");
@@ -104,9 +105,26 @@ export class AssistantContinuations {
     // A step held for the person's yes waits on them, whatever the session last said (PWA-156).
     if (work.step_gate && work.executor.kind === "assistant") return "waiting-review";
     if (!["completed", "idle"].includes(fallback)) return fallback;
-    const view = await this.view(work).catch(error => { if (inspectActual) throw error; return undefined; });
-    return view?.wait?.state === "waiting" || view?.continuation?.state === "eligible" ? "waiting-input"
-      : view?.continuation && ["blocked", "needs-reconciliation"].includes(view.continuation.state) ? "needs-check" : fallback;
+    try {
+      const view = await this.view(work), next = view?.continuation;
+      let state: AssistantWorkState = fallback;
+      if (next?.state === "blocked" || next?.state === "needs-reconciliation") state = "needs-check";
+      else if (view?.wait?.state === "waiting" || next?.state === "eligible") {
+        state = "waiting-input";
+        if (view?.wait?.background_subtasks && (next?.state !== "eligible" || next.auto)) {
+          // The parent wakes on a result or a question. Only the current board knows which child needs a person.
+          const board = await (await this.ports.host()).adapter(RUNTIME).conversationBoard?.read(sessionRef(work));
+          if (!board) return "unreadable";
+          if (!board.tasks.some(task => task.state === "waiting" && task.holder?.kind === "session" && task.holder.relation === "subtask")) state = "running";
+        }
+      }
+      this.waitReads.worked("home");
+      return state;
+    } catch (error) {
+      if (inspectActual) throw error;
+      this.waitReads.failed("home", error, { work_id: work.work_id });
+      return "unreadable";
+    }
   }
   /** A user Send invalidates a start being prepared, even before its first await. Its SDK wait is withdrawn separately. */
   begin(work: StoredWork, text?: string, options?: { writeDraft: boolean; target?: AssistantSendInput["target"] }) {

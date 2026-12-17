@@ -1542,11 +1542,21 @@ test("CUI-23: a child question wakes the parent without claiming the child ended
       const view = await f.service.read(work.work_id);
       return view.rounds[0]?.phase === "completed" && view.sdk_subtasks && "children" in view.sdk_subtasks && view.sdk_subtasks.children[0]?.state === "running" ? view : undefined;
     }, "parent waiting for an active child");
+    const listed = async () => (await f.service.list()).find(item => item.work_id === work.work_id)?.state;
+    assert.equal(during.work.state, "running", "waiting for a background result is not a question for the person");
+    assert.equal(await listed(), "running");
+    const unavailable = t.mock.method(f.adapter.conversationBoard!, "read", async () => { throw new Error("Board is unavailable"); });
+    try {
+      assert.equal((await f.service.read(work.work_id)).work.state, "unreadable", "a failed read proves neither a question nor completion");
+    } finally { unavailable.mock.restore(); }
+    assert.equal(await listed(), "running");
     ask.resolve();
     const again = await until(async () => {
       const view = await f.service.read(work.work_id);
       return view.rounds[1]?.phase === "completed" ? view : undefined;
     }, "question wakes the parent");
+    assert.equal(again.work.state, "waiting-input", "the open child question now needs the person");
+    assert.equal(await listed(), "waiting-input");
     const resumed = again.rounds[1]!;
     const event = roundEvent(f.parentBodies.at(-1)!);
     assert.equal(event.source, "wait");

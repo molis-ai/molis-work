@@ -31,6 +31,7 @@ test("storage is measured when its page is opened: real sizes by space and by pl
       reads.push(read);
       options.signal.addEventListener("abort", () => { read.left = true; });
       if (globalThis.held) return new Promise(() => {});
+      if (globalThis.lost) throw new Error("lost");
       return request(path, options);
     }, request);
   })()`);
@@ -79,4 +80,14 @@ test("storage is measured when its page is opened: real sizes by space and by pl
   await page.click("[data-bar-you]");
   await page.click('#mw-account-menu [data-directory-open="settings"]');
   await page.wait("reads.length === 4 && document.querySelector('[data-storage-measuring]').checkVisibility()");
+
+  // Not measured: asked again by keyboard, the person is taken to what came of it.
+  await page.evaluate("globalThis.held = false; globalThis.lost = true");
+  await section("diagnostics");
+  await section("storage");
+  await page.wait("document.querySelector('[data-storage-retry]').checkVisibility()");
+  await page.evaluate("globalThis.lost = false; document.querySelector('[data-storage-retry]').focus()");
+  await page.command("Input.dispatchKeyEvent", { type: "keyDown", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" });
+  await page.command("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
+  await page.wait("reads.length === 6 && document.activeElement.matches('[data-storage-by]')");
 });

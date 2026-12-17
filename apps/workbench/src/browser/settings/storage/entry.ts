@@ -36,6 +36,8 @@ export function mount(root: HTMLElement): void {
     if (reading) return;
     const run = reading = new AbortController();
     left = false;
+    // The button that asked again goes while it measures; whoever pressed it is taken to what came of it.
+    const asked = [error, retry].some(place => place.contains(document.activeElement));
     error.hidden = retry.hidden = true;
     busy(true);
     try {
@@ -44,12 +46,14 @@ export function mount(root: HTMLElement): void {
       use = answer;
       views.hidden = false;
       draw();
+      if (asked) views.querySelector<HTMLElement>("button")!.focus();
     } catch (failure) {
       if (reading !== run) return;
       if (!use) rows.replaceChildren();
       molisWorkRequest.show(error, failure, globalThis.t.text("workbench.settings-storage.failed"), { retry: () => void measure() });
       error.hidden = false;
       retry.hidden = Boolean(stepOf(failure));
+      if (asked) (retry.hidden ? error.querySelector<HTMLElement>("button, a") : retry)?.focus();
     }
     reading = undefined;
     busy(false);

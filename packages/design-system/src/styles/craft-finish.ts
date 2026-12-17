@@ -641,7 +641,7 @@ const CRAFT_ASSISTANT_STYLES = `  /* 概况: the state, what it is doing now, wh
   @media (min-width: 601px) {
     ${SHELL} dialog.global-search-dialog[open] { position: fixed; inset: auto 0 calc(var(--dock-h) + 4px) 0; margin: 0 auto; width: min(640px, calc(100vw - 32px)); max-height: min(70dvh, 560px); }
   }
-  @keyframes craft-dock-rise { from { opacity: 0; transform: translateY(12px) scale(.985); } to { opacity: 1; transform: none; } }
+  @keyframes craft-dock-rise { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
   ${SHELL} .dock-window-action {
     display: inline-flex; align-items: center; gap: 8px; width: auto; height: 28px; padding: 0 8px; border: 0; border-radius: 8px;
     background: transparent; color: var(--ink-soft); font: inherit; font-size: 12px; cursor: pointer;

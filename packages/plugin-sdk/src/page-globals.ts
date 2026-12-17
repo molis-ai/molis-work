@@ -98,9 +98,10 @@ export type ScrollFollower = {
   pin(): void; toLatest(): void; resume(): void; restore(top: number): void; release(): void; dispose(): void;
 };
 
-/** `window.molisReflow(list, change)`: runs `change` (which adds, removes or redraws the list's children in place) and eases
- * the children that stayed from where they were seen to where they now are; a new child grows in. */
-export type Reflow = (list: Element, change: () => void) => void;
+/** `window.molisReflow(list, change, options)`: runs `change` (which adds, removes or redraws the list's children in place) and
+ * eases the children that stayed from where they were seen to where they now are; a new child (or one that was not seen) grows
+ * in, or comes in as `enter` says. */
+export type Reflow = (list: Element, change: () => void, options?: { readonly enter?: Keyframe[] }) => void;
 
 /** What a questionnaire holds, read from its controls by their `data-ix-*` hooks. */
 export interface InteractionValues {

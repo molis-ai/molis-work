@@ -1,3 +1,4 @@
+import { createFailureToast } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { createRefreshHandlers } from "@molis-ai/molis-work-plugin-sdk/refresh";
 import type { InvalidateTarget } from "@molis-ai/molis-work-contracts/platform/refresh";
 import { pluginRouteBase } from "@molis-ai/molis-work-contracts/platform/plugin";
@@ -122,7 +123,14 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     copy: text => copyText(text),
     setTimeout: (callback, ms) => setTimeout(callback, ms), clearTimeout: id => clearTimeout(id as ReturnType<typeof setTimeout>) });
   view.install(document);
-  globalThis.molisWorkRequest = Object.assign(call, { text: view.text, show: view.show, toast: view.toast });
+  globalThis.molisWorkRequest = Object.assign(call, {
+    text: view.text,
+    show: view.show,
+    toast: ((target, error, fallback, options) => {
+      view.toast(target, error, fallback, options);
+      if (target instanceof Element) target.setAttribute("data-mw-state", "failed");
+    }) as typeof view.toast,
+  });
   globalThis.molisWorkControlHeaders = call.headers;
   const ownRoots = config.mount ? [...document.querySelectorAll<HTMLElement>("[data-ui-client-root]")] : [];
   if (config.mount && ownRoots.length !== 1) throw new Error("View unavailable");
@@ -194,7 +202,8 @@ export async function startChild(port: MessagePort, config: FrameConfig): Promis
     if (oldest !== undefined) undos.delete(oldest);
     return Object.fromEntries([...fields, ["undo", token]]);
   };
-  const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => intent("showToast", [globalThis.molisWorkRequest.text(error), true]));
+  const refreshFailure = createFailureToast(root, scope);
+  const refresh = createRefreshHandlers(scope.signal, active => send({ type: "refresh-subscribe", active }), error => refreshFailure(error, undefined, { retry: () => refresh.receive({ trigger: "manual" }) }));
   refresh.setVisible(scope.visible);
   const records = childOpenRecords(port, scope, select, root);
   const toolbarActions = childToolbarActions(scope);

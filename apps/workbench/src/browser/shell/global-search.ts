@@ -641,6 +641,14 @@ export const createGlobalSearch = (host: SearchHost) => {
     else openPlugin?.(surface);
     mobileDocument();
   };
+  let locateSeq = 0;
+  let stopLocate: (() => void) | null = null;
+  const cancelLocate = () => {
+    locateSeq += 1;
+    const stop = stopLocate;
+    stopLocate = null;
+    stop?.();
+  };
   // A plugin view listing the kind in `record_kinds` was opened on that view; hand it the record and the matched words (`open-record`,
   // which its frame claims once it is drawn) and let the page show and mark them itself. A record the page did not show gets one quiet line.
   const askRecord = (
@@ -649,11 +657,40 @@ export const createGlobalSearch = (host: SearchHost) => {
     request: { kind: string; id: string; text?: string; reason: string },
     report: Report,
   ) => {
+    cancelLocate();
+    const seq = locateSeq;
     const current = destination(surface);
+    const controller = new AbortController();
     const started = Date.now();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let frame = 0;
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      timer = undefined;
+      if (frame) {
+        if (typeof cancelAnimationFrame === "function") cancelAnimationFrame(frame);
+        frame = 0;
+      }
+      document.removeEventListener("molis-work:place-changed", onPlaceChanged);
+      if (stopLocate === abort) stopLocate = null;
+    };
+    const abort = () => {
+      settled = true;
+      cleanup();
+      controller.abort();
+    };
+    const onPlaceChanged = () => {
+      if (!current?.()) abort();
+    };
+    stopLocate = abort;
+    document.addEventListener("molis-work:place-changed", onPlaceChanged);
+    const active = () => !settled && seq === locateSeq && !controller.signal.aborted && Boolean(current?.());
     // Closing a tab settles its pending requests before the workspace finishes switching panes.
     const reply = (shown: boolean) => queueMicrotask(() => {
-      if (!current?.()) return;
+      if (!active()) return;
+      settled = true;
+      cleanup();
       if (!shown) {
         report("failed");
         showToast?.(globalThis.t.text("workbench.global-search.record-not-shown"));
@@ -663,20 +700,30 @@ export const createGlobalSearch = (host: SearchHost) => {
       if (request.text) report("highlighted");
     });
     const tick = () => {
-      if (!current?.()) return;
+      frame = 0;
+      timer = undefined;
+      const root = current?.();
+      if (settled || seq !== locateSeq || controller.signal.aborted || !root) {
+        cleanup();
+        return;
+      }
       const claimed = !document.dispatchEvent(
-        new CustomEvent("molis-work:open-record", { cancelable: true, detail: { surface, view, request, reply } }),
+        new CustomEvent("molis-work:open-record", {
+          cancelable: true,
+          detail: { root, surface, view, request, signal: controller.signal, reply },
+        }),
       );
       if (claimed) return;
       if (Date.now() - started > 5000) {
         reply(false);
         return;
       }
-      setTimeout(tick, 150);
+      timer = setTimeout(tick, 150);
     };
-    requestAnimationFrame(tick);
+    frame = requestAnimationFrame(tick);
   };
   const openHere = (target: Destination, kind: string, title: string, text: string, report: Report) => {
+    cancelLocate();
     // A reader may name a surface local to its contribution. The record handler belongs to the plugin that declared the kind.
     const { owner, id } = target;
     const view = Object.hasOwn(RECORD_VIEWS, owner) && Object.hasOwn(RECORD_VIEWS[owner], kind) ? RECORD_VIEWS[owner][kind] : "";
@@ -742,11 +789,13 @@ export const createGlobalSearch = (host: SearchHost) => {
     chose = true;
     chosen?.chosen(subject!, hits.indexOf(item));
     if (item.kind === "work_item") {
+      cancelLocate();
       close();
       requestAnimationFrame(() => document.dispatchEvent(new CustomEvent("molis-work:work-item-switch", { detail: { item_id: item.id } })));
       return;
     }
     if (item.kind === "plugin") {
+      cancelLocate();
       close();
       requestAnimationFrame(() => {
         openPlugin?.(item.id);
@@ -755,6 +804,7 @@ export const createGlobalSearch = (host: SearchHost) => {
       return;
     }
     if (item.kind === "action") {
+      cancelLocate();
       close();
       requestAnimationFrame(() => document.querySelector<HTMLElement>(item.selector)?.click());
       return;

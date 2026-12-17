@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { createServer, get, type IncomingMessage, type RequestOptions } from "node:http";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
 import { constants, gunzipSync, gzipSync } from "node:zlib";
-import { renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
+import { BUILTIN_PLUGIN_WORKBENCH, renderWorkbenchDocument, workbenchLanguageResource } from "@molis-ai/molis-work-app-workbench";
 import { createLocalWebAssets } from "../apps/local-host/dist/web-assets.js";
 import { currentLocale, runWithLocale } from "@molis-ai/molis-work-app-local-host";
 
@@ -151,4 +152,27 @@ test("W2-18-ASSET-JS-01 / RAC-19: served JavaScript compacts trivia while preser
   assert.deepEqual(new Function(served + "\nreturn result;")(), {
     text: "    // literal", template: "line\n    // template", interpolated: "head 1\n  literal", nested: "outer inner 2\n   kept\n  tail", block: undefined, regex: true, returned: undefined, first: 1, second: 3,
   });
+});
+
+test("pre-minified clientFactory URL plugin modules are served verbatim (compact: true) with opaque-frame CORS header", async t => {
+  const urlPack = BUILTIN_PLUGIN_WORKBENCH.find(pack => pack.clientFactory instanceof URL);
+  assert.ok(urlPack && urlPack.clientFactory instanceof URL, "at least one builtin plugin declares clientFactory as a pre-minified URL");
+  const expected = readFileSync(urlPack.clientFactory, "utf8");
+  const unused = () => assert.fail("unexpected renderer call");
+  const assets = createLocalWebAssets({ ptyClientFilePath: unused, renderer: {
+    renderMolisWorkWorkbenchStylesheet: unused, renderMolisWorkWorkbenchClientScript: unused,
+    renderMolisWorkArrivalStylesheet: unused, renderMolisWorkSettingsStylesheet: unused,
+  } });
+  const pathname = `/assets/molis-work-plugins/${urlPack.plugin_uuid}.js`;
+  const server = createServer((request, response) => {
+    const handled = assets.serveWorkbenchAsset(request, response, pathname);
+    if (!handled) { response.writeHead(404); response.end(); }
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => { server.closeAllConnections(); return new Promise<void>(resolve => server.close(() => resolve())); });
+  const port = (server.address() as { port: number }).port;
+  const reply = await fetch(`http://127.0.0.1:${port}${pathname}`);
+  assert.equal(reply.status, 200);
+  assert.equal(reply.headers.get("access-control-allow-origin"), "null");
+  assert.equal(await reply.text(), expected, "pre-minified clientFactory URL is served verbatim without re-running esbuild.transform");
 });

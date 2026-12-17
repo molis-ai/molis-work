@@ -49,9 +49,9 @@ test("An artifact's file is saved with the button waiting, a failure offers the 
   await evaluate("document.querySelector('dialog[open]').close()");
   await command("Network.setBlockedURLs", { urls: [file] }, sessionId);
   await click(".artifact-document-actions [data-artifact-download]");
-  await waitFor("document.querySelector('.mw-toast [data-toast-action]')?.checkVisibility()", 15_000);
+  await waitFor("document.querySelector('.mw-toast [data-molis-failure-step=\"retry\"]')?.checkVisibility()", 15_000);
   await waitFor("document.querySelector('.artifact-document-actions [data-artifact-download]').getAttribute('aria-busy') !== 'true'", 5_000);
   await command("Network.setBlockedURLs", { urls: [] }, sessionId);
-  await click(".mw-toast [data-toast-action]");
+  await click(".mw-toast [data-molis-failure-step=\"retry\"]");
   await waitFor(`document.body.innerText.includes(${JSON.stringify("已开始下载")})`, 15_000);
 });

@@ -1368,3 +1368,74 @@ test("F-host-subsystems-06 judgment cache isolates callers by directory and dist
   await service.judge({ pane_id: "p1", focus: sharedFocus, recent: ["总结"] }, callerA);
   assert.equal(evalCalls, 8, "changed recent actions with same context_id must miss cache");
 });
+
+test("#3329 contextual bus clears body[data-writing] on null focus, non-editing activity, and window blur in the same iframe", async () => {
+  const attrs = new Map<string, string>();
+  let docFocused = true;
+  const win = new EventTarget();
+  const doc = Object.assign(new EventTarget(), {
+    hidden: false,
+    hasFocus: () => docFocused,
+    body: {
+      setAttribute(name: string, value: string) { attrs.set(name, value); },
+      removeAttribute(name: string) { attrs.delete(name); },
+      hasAttribute(name: string) { return attrs.has(name); },
+    },
+    activeElement: null as unknown,
+  });
+  const stage = {};
+  const iframe = {
+    tagName: "IFRAME",
+    closest: (selector: string) => selector === "[data-plugin-stage]" ? stage : null,
+  };
+  const surface = {
+    isConnected: true,
+    getClientRects: () => [{}],
+    closest: () => null,
+    contains: (node: unknown) => node === iframe,
+  };
+  doc.activeElement = iframe;
+  const { createBus } = browserModule("contextual/bus", {
+    window: win, document: doc, Element: class {}, CustomEvent, AbortController,
+    setTimeout: (fn: () => void) => { fn(); return 0; }, clearTimeout() {},
+    setInterval: () => 0, clearInterval() {},
+  });
+  const bus = createBus(
+    { candidates: async () => ({ plan: { context_id: "c", primary: [], more: [], candidates: [] } }), judge: async () => null, cancel: async () => {}, dismiss: async () => {}, remember: async () => {} },
+    { plan: null, idle() {}, show() {}, reanchor() {}, interacting: () => false, pinned: () => [], judgeFailed() {}, clear() {}, dismiss() {} },
+    { current: () => null, forFocus: () => ({}), hint() {}, choose: async () => {} },
+    () => {},
+  );
+  const src = { pane: "main", element: surface as unknown as Element, frame: null };
+  const editFocus = focus({ context_id: "ctx-edit", activity: "editing" });
+
+  // Typing inside the main iframe sets data-writing.
+  bus.report(src, editFocus);
+  assert.equal(attrs.has("data-writing"), true);
+
+  // Switching to selecting inside the SAME iframe clears data-writing immediately.
+  bus.report(src, focus({ context_id: "ctx-edit", activity: "selecting" }));
+  assert.equal(attrs.has("data-writing"), false);
+
+  // Re-entering editing sets data-writing again, then null focus in the SAME iframe clears it.
+  bus.report(src, editFocus);
+  assert.equal(attrs.has("data-writing"), true);
+  bus.report(src, null);
+  assert.equal(attrs.has("data-writing"), false);
+
+  // Re-entering editing sets data-writing; window blur while document loses focus clears it.
+  bus.report(src, editFocus);
+  assert.equal(attrs.has("data-writing"), true);
+  docFocused = false;
+  win.dispatchEvent(new Event("blur"));
+  assert.equal(attrs.has("data-writing"), false);
+
+  // Focusing the same iframe (window blur with document.hasFocus() === true) does not clear editing.
+  docFocused = true;
+  bus.report(src, editFocus);
+  assert.equal(attrs.has("data-writing"), true);
+  win.dispatchEvent(new Event("blur"));
+  assert.equal(attrs.has("data-writing"), true);
+  bus.report(src, null);
+  await new Promise<void>(resolve => setImmediate(resolve));
+});

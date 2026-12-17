@@ -325,6 +325,10 @@ const SYNTHETIC = (how: "good" | "twice" | "closes" | "silent" | "cancelFirst", 
     } catch (caught) { ${how === "closes" || how === "silent" ? "" : "error.textContent = String(caught.message); error.hidden = false;"} }
     finally { pending = false; save.removeAttribute('data-loading'); }
   });
+  // Give each sample its own opener. In the deliberately broken close-on-click
+  // sample the second click can focus a Home row. If the next dialog restores
+  // that focus, its second Enter opens the row and is counted as a submission.
+  document.getElementById('vux-behind').focus({ preventScroll: true });
   ${modal ? "dialog.showModal();" : "dialog.show();"} dialog.dataset.ovLayer = ''; return true; })()`;
 
 test("VUX-29: Tab and Shift+Tab go round inside every modal dialog of the project page and the plugins", { timeout: 3_600_000 }, async (t) => {
@@ -399,6 +403,7 @@ test("VUX-29: the submit check notices a dialog that sends twice, closes, says n
     audit.result.twice.length = audit.result.lost.length = 0;
     await evaluate(SYNTHETIC(how, true));
     await audit.read(how);
+    if (how === "cancelFirst") assert.equal(await evaluate("document.activeElement.id"), "vux-behind", "cancelling returned focus to this dialog's opener");
     const { twice, lost } = audit.result;
     t.diagnostic(`${how}: ${JSON.stringify({ twice, lost })}`);
     await evaluate("document.getElementById('vux-dialog')?.close()");

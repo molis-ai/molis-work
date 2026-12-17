@@ -14,6 +14,7 @@ export const CATALOG_USAGE: Readonly<Record<string, { readonly when: UsageText; 
   widths: { when: say => say("workbench.catalog-board.use.widths-when"), avoid: say => say("workbench.catalog-board.use.widths-avoid"), names: ["--measure-reading", "--measure-form", "--measure-stage", "--measure-wide", "--master-w", "--master-w-wide"] },
   "window-blur": { when: say => say("workbench.catalog-board.use.window-blur-when"), avoid: say => say("workbench.catalog-board.use.window-blur-avoid"), names: ["[data-window-active=false]"] },
   reflow: { when: say => say("workbench.catalog-board.use.reflow-when"), avoid: say => say("workbench.catalog-board.use.reflow-avoid"), names: ["window.molisReflow"] },
+  transfer: { when: say => say("workbench.catalog-board.use.transfer-when"), avoid: say => say("workbench.catalog-board.use.transfer-avoid"), names: ["window.molisCraft.transfer", "data-mw-transfer-source"] },
   "content-states": { when: say => say("workbench.catalog-board.use.content-states-when"), avoid: say => say("workbench.catalog-board.use.content-states-avoid"), names: [".mw-empty", ".mw-empty--error", ".mw-skeleton", ".mw-alert"] },
   overflow: { when: say => say("workbench.catalog-board.use.overflow-when"), avoid: say => say("workbench.catalog-board.use.overflow-avoid"), names: ["[data-overflow-fade]", "window.molisShowMore"] },
   "before-after": { when: say => say("workbench.catalog-board.use.before-after-when"), avoid: say => say("workbench.catalog-board.use.before-after-avoid"), names: [".mw-diff", ".mw-diff-split"] },

@@ -3,11 +3,11 @@ import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { entryTable, setBusy, setStep, showDraft, showDrafts } from "./dialog.js";
 import { STATUS_KEY } from "./labels.js";
 import { load, reload } from "./list.js";
-import { fail, failure as showFailure, filterValue, tx, type CogniaPage } from "./page.js";
-import { openMaterial } from "./reading.js";
+import { fail, failure as showFailure, filterValue, noticeFailure, tx, type CogniaPage } from "./page.js";
+import { fold, openMaterial, readMaterial, showMaterial } from "./reading.js";
 import { grantDirectory } from "./request.js";
 import { uploadFiles } from "./upload.js";
-import type { Draft, Material, Preview, Receipt } from "./types.js";
+import type { Detail, Draft, Material, Preview, Receipt } from "./types.js";
 
 const uiText = globalThis.t;
 
@@ -60,9 +60,24 @@ async function commitImport(page: CogniaPage): Promise<void> {
 /** Writes a material (new, or a new version of the open one), then shows it. */
 async function saveMaterial(page: CogniaPage, data: FormData, path: string): Promise<void> {
   const result = await page.api<{ material: Material }>(path, { title: text(data, "title"), body: text(data, "body"), domain_id: text(data, "domain_id") || null });
+  if (page.flow === "edit") {
+    // Keep the form locked until the reader can show the saved version. Reopening it must never copy the old body.
+    let detail: Detail;
+    try { detail = await readMaterial(page, result.material.id); }
+    catch (error) {
+      page.dialog.close();
+      fold(page);
+      await reload(page);
+      noticeFailure(page, error);
+      return;
+    }
+    page.dialog.close();
+    showMaterial(page, detail);
+    await reload(page);
+    return;
+  }
   page.dialog.close();
-  await reload(page);
-  await openMaterial(page, result.material.id);
+  await openMaterial(page, result.material.id, undefined, { listReady: reload(page) });
 }
 
 async function generate(page: CogniaPage, data: FormData): Promise<void> {
@@ -82,8 +97,7 @@ async function saveDraft(page: CogniaPage): Promise<void> {
   const saved = draft.saved_id ? { material: { id: draft.saved_id } } : await page.api<{ material: { id: string } }>(`/drafts/${draft.id}/save`, {});
   draft.saved_id = saved.material.id;
   page.dialog.close();
-  await reload(page);
-  await openMaterial(page, saved.material.id);
+  await openMaterial(page, saved.material.id, undefined, { listReady: reload(page) });
 }
 
 async function runStep(page: CogniaPage, data: FormData): Promise<void> {

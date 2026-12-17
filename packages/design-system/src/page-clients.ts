@@ -38,6 +38,8 @@ export const COPY_FEEDBACK_CLIENT_SCRIPT = readFileSync(new URL("../dist/copy-fe
 export const ANCHORED_MENU_CLIENT_SCRIPT = readFileSync(new URL("../dist/anchored-menu-client.js", import.meta.url), "utf8").trim();
 /** The craft layer's presentation (`browser/craft-finish.ts`): arrival, landing washes, the completion moment and `window.molisCraft`. */
 export const CRAFT_FINISH_CLIENT_SCRIPT = readFileSync(new URL("../dist/craft-finish-client.js", import.meta.url), "utf8").trim();
+/** The flight behind `molisCraft.transfer` (`browser/transfer-client.ts`), for the workbench and complete pages; frames go without. */
+export const TRANSFER_CLIENT_SCRIPT = readFileSync(new URL("../dist/transfer-client.js", import.meta.url), "utf8").trim();
 /** `window.molisWorkLookFade`, the fade when a look is put to use. */
 export const LOOK_FADE_CLIENT_SCRIPT = readFileSync(new URL("../dist/look-fade-client.js", import.meta.url), "utf8").trim();
 /** The unified input's program (`browser/composer.ts`, specs/unified-input-voice §3.1, K2): one shared file, `/assets/molis-work-composer.js`. */

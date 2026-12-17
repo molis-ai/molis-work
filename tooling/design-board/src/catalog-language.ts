@@ -104,6 +104,7 @@ export function motionGrammarSpecimens(say: Say): string {
     [say("workbench.catalog.language.something-appears"), say("workbench.catalog.language.rises-7px-while-fading-in"), say("workbench.catalog.language.clock-420ms-quint"), "craft-rise"],
     [say("workbench.catalog.language.shown-again"), say("workbench.catalog.language.fades-in"), say("workbench.catalog.language.clock-130ms-quint"), "craft-fade-in"],
     [say("workbench.catalog.language.same-object-somewhere-else"), say("workbench.catalog.language.object-travels-rest-cross-fades"), say("workbench.catalog.language.clock-420ms-quint"), "molisCraft.carry"],
+    [say("workbench.catalog.language.went-elsewhere"), say("workbench.catalog.language.lifts-arcs-gathers-caught"), say("workbench.catalog.language.clock-420ms-quint"), "molisCraft.transfer"],
     [say("workbench.catalog.language.forward-back"), say("workbench.catalog.language.slides-16px-from-origin"), say("workbench.catalog.language.clock-420ms-quint"), "molisCraft.turn"],
     [say("workbench.catalog.language.a-new-row"), say("workbench.catalog.language.one-mist-blue-wash"), say("workbench.catalog.language.clock-640ms-quint"), "molisCraft.land"],
     [say("workbench.catalog.language.it-becomes-your-turn"), say("workbench.catalog.language.one-amber-ring-once"), say("workbench.catalog.language.clock-640ms-quint"), "molisCraft.ask"],

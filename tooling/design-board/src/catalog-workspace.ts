@@ -175,7 +175,7 @@ function directory(say: CatalogSay): string {
 
 const TOOLS = ["shelf", "idea", "files", "browser", "computer", "people"] as const;
 const TOOL_ICONS = { shelf: "library", idea: "idea", files: "folder", browser: "globe", computer: "system", people: "message" } as const;
-function toolLabel(say: CatalogSay, id: typeof TOOLS[number]): string {
+export function toolLabel(say: CatalogSay, id: typeof TOOLS[number]): string {
   switch (id) {
     case "shelf": return say("workbench.catalog-board.ws.tool-shelf");
     case "idea": return say("workbench.catalog-board.ws.tool-idea");
@@ -185,11 +185,11 @@ function toolLabel(say: CatalogSay, id: typeof TOOLS[number]): string {
     case "people": return say("workbench.catalog-board.ws.tool-people");
   }
 }
-const barTools = (say: CatalogSay, on: readonly string[] = [], live = false) => renderBarTools({ label: say("workbench.catalog-board.ws.tools-label"), items: TOOLS.map(id => ({ icon: TOOL_ICONS[id], label: toolLabel(say, id), on: on.includes(id), attrs: live ? { "data-ws-tool": id } : {} })) });
-const barCircles = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "user", label: say("workbench.catalog-board.ws.circle-you"), dot: "news" }, { icon: "folder", label: say("workbench.catalog-board.ws.circle-project") }, { icon: "grid", label: say("workbench.catalog-board.ws.circle-plugins") }] });
+export const barTools = (say: CatalogSay, on: readonly string[] = [], live = false) => renderBarTools({ label: say("workbench.catalog-board.ws.tools-label"), items: TOOLS.map(id => ({ icon: TOOL_ICONS[id], label: toolLabel(say, id), on: on.includes(id), attrs: live ? { "data-ws-tool": id } : {} })) });
+export const barCircles = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "user", label: say("workbench.catalog-board.ws.circle-you"), dot: "news" }, { icon: "folder", label: say("workbench.catalog-board.ws.circle-project") }, { icon: "grid", label: say("workbench.catalog-board.ws.circle-plugins") }] });
 /** One more circle while something waits to be published: how many, and in amber when some of it did not arrive. */
 const barCirclesWaiting = (say: CatalogSay) => renderBarCircles({ label: say("workbench.catalog-board.ws.circles-label"), items: [{ icon: "upload", label: say("workbench.publishing.waiting-n", { n: 2 }), badge: { text: "2" } }, { icon: "upload", label: say("workbench.publishing.missing-n", { n: 1 }), badge: { text: "1", tone: "wait" } }] });
-function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idle"; next?: boolean; role?: boolean; value?: string }): string {
+export function capsule(say: CatalogSay, options: { state: "wait" | "run" | "idle"; next?: boolean; role?: boolean; value?: string }): string {
   const status = { wait: say("workbench.catalog-board.ws.status-wait", { n: 2 }), run: say("workbench.catalog-board.ws.status-run", { n: 3 }), idle: say("workbench.catalog-board.ws.status-idle") }[options.state];
   const step = (id: string, label: string) => ({ id, label, source: label });
   return renderCapsule({
@@ -219,8 +219,8 @@ export function textDirectorySection(say: CatalogSay): string {
 
 // A name in the list may be cut short, so each row takes keyboard focus and the shared tip shows it whole.
 const list = (rows: readonly string[]) => `<ul class="mw-ws-list">${rows.map(row => `<li tabindex="0">${escapeHtml(row)}</li>`).join("")}</ul>`;
-const block = (say: CatalogSay, id: string, title: string, body: string, more: { folded?: boolean; fill?: boolean; attrs?: Record<string, string | boolean> } = {}) => renderSideBlock({ id, title, body, closeLabel: say("workbench.catalog-board.ws.close", { name: title }), ...more });
-const shelf = (say: CatalogSay) => list([say("workbench.catalog-board.ws.shelf-1"), say("workbench.catalog-board.ws.shelf-2"), say("workbench.catalog-board.ws.shelf-3")]);
+export const block = (say: CatalogSay, id: string, title: string, body: string, more: { folded?: boolean; fill?: boolean; attrs?: Record<string, string | boolean> } = {}) => renderSideBlock({ id, title, body, closeLabel: say("workbench.catalog-board.ws.close", { name: title }), ...more });
+export const shelf = (say: CatalogSay) => list([say("workbench.catalog-board.ws.shelf-1"), say("workbench.catalog-board.ws.shelf-2"), say("workbench.catalog-board.ws.shelf-3")]);
 
 /** The right column at two moments: the board with the whole height, and several blocks where the one left longest has become its name. */
 export function sideColumnSection(say: CatalogSay): string {

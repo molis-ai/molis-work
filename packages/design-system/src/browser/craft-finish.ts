@@ -1,10 +1,11 @@
 /**
  * Behaviour for the craft layer (`styles/craft-finish.ts`). Everything here is presentation: it never writes Goal state, never
  * moves focus and never cancels another handler. Without it the pages look the same, only without tooltips, landing washes and
- * the completion moment. It also publishes `window.molisCraft` (`celebrate`, `land`, `turn`, `ask`, `carry`) for plugins to mark
- * their own moments.
+ * the completion moment. It also publishes `window.molisCraft` (`celebrate`, `land`, `turn`, `ask`, `carry`, `transfer`) for
+ * plugins to mark their own moments.
  */
 import type { MolisCraft } from "@molis-ai/molis-work-plugin-sdk/page-globals";
+import type { createTransfer, Transfer } from "./transfer.js";
 
 const flags = globalThis as typeof globalThis & { __molisCraftFinish?: boolean };
 
@@ -160,8 +161,29 @@ function craftFinish(): void {
       name(carried(), "craft-carried");
     })).finished.then(clear, clear);
   };
+  /* Something went from one place to another (spatial transfer): it flies there and the place catches it. The spring is for
+     marks no larger than 32px: such a place springs, a control a little larger springs only its glyph (as a completed pill
+     springs only its mark), anything larger washes, and the person's turn rings. */
+  const catchAt = (node: Element, tone?: "ask") => {
+    if (reduced()) return;
+    if (tone === "ask") return ask(node);
+    const box = node.getBoundingClientRect(), side = Math.max(box.width, box.height);
+    const mark = side <= 32.5 ? node : side <= 48 ? node.querySelector("svg") : null;
+    if (!mark) return land(node);
+    mark.setAttribute("data-craft-catch", "");
+    setTimeout(() => mark.removeAttribute("data-craft-catch"), (parseFloat(getComputedStyle(mark).animationDuration) || 0) * 1000 + 100);
+  };
+  /* The flight itself comes with the documents that draw it (`transfer-client.ts`); without it, the place still answers. */
+  let fly: Transfer | undefined;
+  const transfer: MolisCraft["transfer"] = (from, to, options) => {
+    if (!to) return;
+    const kernel = (globalThis as typeof globalThis & { __molisCraftTransferKernel?: typeof createTransfer }).__molisCraftTransferKernel;
+    if (!kernel) return catchAt(to, options?.tone);
+    fly ??= kernel(() => reduced() || root.hasAttribute("data-craft-still"), catchAt);
+    fly(from, to, options);
+  };
   /* Plugins may mark their own moments; all of them are presentation only. */
-  const craft: MolisCraft = { celebrate, land, turn, ask, carry };
+  const craft: MolisCraft = { celebrate, land, turn, ask, carry, transfer };
   window.molisCraft = Object.freeze(craft);
 
   if (!workbench) return;

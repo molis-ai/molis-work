@@ -853,8 +853,8 @@ test("click and fill wait like a person for the element to be there, enabled and
   const field = { disabled: true, value: "old title", scrollIntoView() {}, getBoundingClientRect: () => ({ x: 10, y: 20, width: 100, height: 30 }), contains: (node) => node === field };
   let selected = false;
   let shown = null, onTop = field;
-  const document = { querySelector: () => shown, elementFromPoint: () => onTop, addEventListener() {}, removeEventListener() {} };
-  const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) });
+  const document = { querySelector: () => shown, elementFromPoint: () => onTop };
+  const run = pageRuntime(document, { window: { addEventListener() {}, removeEventListener() {} }, requestAnimationFrame: (callback) => setTimeout(callback, 1) });
   const mouse = [], typed = [];
   await withHarness((message, reply) => {
     if (message.method === "Target.attachToTarget") reply({ result: { sessionId: "s" } });
@@ -905,10 +905,10 @@ test("click measures again when the target moved before the press, names what is
     for (const listener of listeners.get(type) ?? []) listener(event);
     return event.held;
   };
-  const document = { querySelector: () => button, elementFromPoint: () => button,
-    addEventListener: (type, listener) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(listener); },
+  const document = { querySelector: () => button, elementFromPoint: () => button };
+  const window = { addEventListener: (type, listener) => { if (!listeners.has(type)) listeners.set(type, new Set()); listeners.get(type).add(listener); },
     removeEventListener: (type, listener) => listeners.get(type)?.delete(listener) };
-  const run = pageRuntime(document, { requestAnimationFrame: (callback) => setTimeout(callback, 1) }, { persistent: true });
+  const run = pageRuntime(document, { window, requestAnimationFrame: (callback) => setTimeout(callback, 1) }, { persistent: true });
   const mouse = [];
   let contextLost = false;
   await withHarness((message, reply) => {

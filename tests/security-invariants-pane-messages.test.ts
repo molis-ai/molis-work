@@ -1019,6 +1019,55 @@ test("S-30 molis:side-open strips close and molis:side-key Mod+Backslash/chord e
     sendMessage({ type: "molis:side-close" }, a.frame.contentWindow);
     assert.equal(a.block.hidden, true, "molis:side-close closes the sender's own block");
     assert.equal(b.block.hidden, false, "molis:side-close never closes another block");
+
+    // S-30: a main-stage sandboxed plugin sending molis:side-open over MessagePort (`plugin-frame/messages.ts`)
+    // must also have `close` stripped before dispatching onto `document` -> `side-panel.ts`.
+    const messagesEntry = fileURLToPath(new URL("../apps/workbench/src/browser/plugin-frame/messages.ts", import.meta.url));
+    const messagesBundle = buildSync({
+      entryPoints: [messagesEntry], bundle: true, write: false, platform: "browser", format: "iife", globalName: "pluginFrameMessages",
+    }).outputFiles[0]!.text;
+    const forwardedParentPosts: unknown[] = [];
+    const messagesSandbox: Record<string, unknown> = {
+      window: undefined,
+      parent: { postMessage: (msg: unknown) => forwardedParentPosts.push(msg) },
+      location: { origin: ORIGIN },
+      CustomEvent: class {
+        type: string;
+        detail: unknown;
+        defaultPrevented = false;
+        constructor(type: string, init?: { detail?: unknown }) { this.type = type; this.detail = init?.detail; }
+        preventDefault() { this.defaultPrevented = true; }
+      },
+      document: {
+        dispatchEvent(ev: { type: string; detail?: unknown }) {
+          for (const fn of documentListeners[ev.type] ?? []) fn(ev);
+          return true;
+        },
+      },
+    };
+    messagesSandbox.window = messagesSandbox;
+    vm.runInNewContext(messagesBundle, messagesSandbox);
+    const { pageMessages } = messagesSandbox.pluginFrameMessages as {
+      pageMessages(port: unknown, scope: unknown, pluginId: string, side: boolean, root: unknown): (msg: unknown) => void;
+    };
+    const fakeScope = { visible: true, listen() { return () => {}; } };
+    const fakeRoot = { closest: () => null, dispatchEvent() { return true; } };
+    const pluginOwnerId = issuesView.split("/")[0]!;
+    const mainReceive = pageMessages({ postMessage() {} }, fakeScope, pluginOwnerId, false, fakeRoot);
+    const sideReceive = pageMessages({ postMessage() {} }, fakeScope, pluginOwnerId, true, fakeRoot);
+
+    // Main-stage plugin opens block A legitimately (without close), then tries to close both A and B via close: true.
+    mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, focus: false });
+    assert.equal(a.block.hidden, false, "main-stage plugin can open side block via MessagePort");
+    assert.equal(b.block.hidden, false);
+    mainReceive({ type: "molis:side-open", tab: keyB, close: true });
+    mainReceive({ type: "molis:side-open", tab: "plugin", view: issuesView, close: true });
+    assert.equal(b.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close another block");
+    assert.equal(a.block.hidden, false, "main-stage MessagePort molis:side-open with close: true cannot close a plugin block");
+
+    // Side-hosted plugin forwarding to parent window also strips close before postMessage.
+    sideReceive({ type: "molis:side-open", tab: keyB, target: { id: "x" }, focus: true, close: true });
+    assert.deepEqual(JSON.parse(JSON.stringify(forwardedParentPosts)), [{ type: "molis:side-open", tab: keyB, target: { id: "x" }, focus: true }]);
   } finally { uninstall(); }
 });
 

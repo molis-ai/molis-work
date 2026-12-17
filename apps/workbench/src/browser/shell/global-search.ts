@@ -710,7 +710,7 @@ export const createGlobalSearch = (host: SearchHost) => {
       const claimed = !document.dispatchEvent(
         new CustomEvent("molis-work:open-record", {
           cancelable: true,
-          detail: { root, surface, view, request, signal: controller.signal, reply },
+          detail: { surface, view, request, signal: controller.signal, reply },
         }),
       );
       if (claimed) return;

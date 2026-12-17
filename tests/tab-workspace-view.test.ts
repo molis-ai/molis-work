@@ -595,11 +595,11 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   const rootQ = { isConnected: true, dataset: { workSurface: "plugin-q", paneTab: "tab-q" }, closest: () => null };
   let activeRoot: unknown = rootP;
   const toasts: unknown[] = [];
-  const openRecordAsks: Array<{ id: string; signal?: AbortSignal; reply(shown: boolean): void }> = [];
+  const openRecordAsks: Array<{ id: string; root: unknown; hasRoot: boolean; signal?: AbortSignal; reply(shown: boolean): void }> = [];
   document.addEventListener("molis-work:open-record", event => {
     event.preventDefault();
-    const detail = (event as CustomEvent<{ request: { id: string }; signal?: AbortSignal; reply(shown: boolean): void }>).detail;
-    openRecordAsks.push({ id: detail.request.id, signal: detail.signal, reply: detail.reply });
+    const detail = (event as CustomEvent<{ root?: unknown; request: { id: string }; signal?: AbortSignal; reply(shown: boolean): void }>).detail;
+    openRecordAsks.push({ id: detail.request.id, root: detail.root, hasRoot: "root" in detail, signal: detail.signal, reply: detail.reply });
   });
   let debounce: (() => void) | undefined;
   const hitA = { hit_id: "h-a", plugin_id: "plugin-p", subject: { kind: "note", id: "rec-a" }, title: "A", plugin_title: "P", project_id: "proj", partition_label: null, open: { surface: "plugin-p", id: "rec-a" } };
@@ -652,6 +652,8 @@ test("global-search askRecord cancels superseded same-plugin requests and tab sw
   assert.equal(openRecordAsks.length, 1);
   const firstAsk = openRecordAsks[0]!;
   assert.equal(firstAsk.id, "rec-a");
+  assert.equal(firstAsk.root, undefined, "detail.root stays undefined so bindRecordRoot redirects preview surfaces");
+  assert.equal(firstAsk.hasRoot, false, "detail omits root property");
   assert.equal(firstAsk.signal?.aborted, false);
 
   // Immediately open hit B in the same plugin before hit A finishes.

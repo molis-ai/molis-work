@@ -24,8 +24,8 @@ export interface PublishingHost {
 export interface DirectoryPublishing {
   groups(): TextDirectoryGroup[];
   row(row: DirectoryListRow): Pick<TextDirectoryRow, "note" | "key">;
-  /** A press on something it drew; true when it was. */
-  act(target: HTMLElement): boolean;
+  /** A press on something it drew, and whether that leads away from the list; null when it drew nothing there. */
+  act(target: HTMLElement): "stays" | "goes" | null;
   /** The directory came into sight. */
   shown(): void;
 }

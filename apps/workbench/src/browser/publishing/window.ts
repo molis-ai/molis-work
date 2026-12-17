@@ -1,4 +1,4 @@
-import type { PushPreview, PushPreviewProject, PushPublishResult, PushPublished, PushTargetView } from "@molis-ai/molis-work-contracts/platform/push-publication";
+import type { PushPreview, PushPreviewProject, PushPublishResult, PushPublished, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import type { SearchReferenceCandidate, SearchReferencesResponse } from "@molis-ai/molis-work-contracts/services/search";
 import { UI_HOST_CLIENT_CODES } from "@molis-ai/molis-work-contracts/platform/ui";
 import { escapeHtml, icon, listArg, renderButton, renderCheckbox, renderSkeleton, renderSpinner } from "@molis-ai/molis-work-plugin-sdk/ui";
@@ -39,6 +39,8 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     { ask, toPublish } = host;
   let step: PublishingFlow["state"] = "choosing",
     deliveries: Delivery[] = [],
+    /** What was put aside for this round and every chosen project had already. */
+    hadAll: readonly ToPublishItem[] = [],
     startedAt = "",
     look: PushPreview | null = null,
     looking: AbortController | null = null,
@@ -48,8 +50,12 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
     finding: { query: string; found: readonly SearchReferenceCandidate[] | null; problem?: unknown; seq: number } | null = null,
     naming = false;
 
-  const can = (item: PublishSubject) => host.kinds().includes(item.kind);
-  const going = () => toPublish.items().filter(can);
+  const known = () => toPublish.items().filter(({ kind }) => host.kinds().includes(kind));
+  /** Its plugin is on in the personal space, as the Host says it; until that is read, as the page's own directory does. */
+  const can = (item: PublishSubject) => (look?.kinds ?? host.kinds()).includes(item.kind);
+  const going = () => known().filter(can);
+  /** What a publishing before this one left unfinished. */
+  const stuck = () => (host.sent() ?? []).flatMap((one) => (one.unfinished && one.subject ? [{ ...one, subject: one.subject }] : []));
   const seen = (item: PublishSubject) => look?.items.findIndex((one) => sameSubject(one.subject, item)) ?? -1;
   const referenceOf = (item: PublishSubject, project: PushPreviewProject) => project.references?.[seen(item)] ?? null;
   const uses = (item: PublishSubject, project: PushPreviewProject) => {
@@ -70,17 +76,17 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
 
   /* ---- Reading ---- */
   const read = async (again = false) => {
-    const items = going(),
-      key = JSON.stringify(items.map(({ kind, id }) => [kind, id]));
+    const items = known(),
+      left = stuck(),
+      key = JSON.stringify([items.map(({ kind, id }) => [kind, id]), left.map(({ latest }) => latest.version.asset_uuid)]);
     if (!again && key === asked) return;
     asked = key;
     looking?.abort();
     const { signal } = (looking = new AbortController());
     try {
       const next = await ask<PushPreview>("preview", { subjects: items.map(({ kind, id }) => ({ kind, id })) }, { signal, look: true });
-      const stuck = (host.sent() ?? []).flatMap((one) => (one.unfinished && one.subject ? [{ ...one, subject: one.subject }] : []));
       const targets = await Promise.all(
-        stuck.map(async ({ subject, latest }) =>
+        left.map(async ({ subject, latest }) =>
           (await ask<{ targets: PushTargetView[] }>("targets", { subject }, { signal, look: true })).targets
             .filter((target) => !target.settled)
             .map((target) => ({ title: latest.version.snapshot.title, target })),
@@ -118,9 +124,10 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
   const send = async () => {
     const items = going(),
       projects = chosen();
-    if (!look || !projects.length || step !== "choosing") return;
+    if (!look || !items.length || !projects.length || step !== "choosing") return;
     const turnsOn = projects.some((project) => project.turns_on.length);
     deliveries = items.flatMap((item) => projects.filter((project) => !hasIt(item, project)).map((project): Delivery => ({ item, project, state: "running" })));
+    hadAll = items.filter((item) => !deliveries.some((one) => one.item === item));
     startedAt = new Date().toISOString();
     become("sending");
     for (const item of items) {
@@ -183,27 +190,32 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
   };
   /** Only this version, and only where it did not arrive; a later edit is not sent along. */
   const resume = async (version: string) => {
-    await ask("resume", { version_uuid: version })
-      .then(
-        () => undefined,
-        (error) => host.showToast(error, true),
-      )
-      .then(host.changed);
-    await read(true);
-  };
-  const withdrawAgain = async (version: string) => {
-    await ask("withdraw", { version_uuid: version }).catch((error) => host.showToast(error, true));
+    await ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid: version })
+      .then(({ targets }) => sayMissing(targets))
+      .catch((error) => host.showToast(error, true));
     await host.changed();
     await read(true);
   };
-  /** What went is no longer waiting. What was not recorded anywhere stays, to be published again. */
+  const sayMissing = (targets: PushPublishResult["targets"]) => {
+    const n = targets.filter(({ error_code }) => error_code).length;
+    if (n) host.showToast(t.text("workbench.publishing.missing-n", { n }), true);
+  };
+  const withdrawAgain = async (version: string) => {
+    await ask<PushWithdrawResult>("withdraw", { version_uuid: version })
+      .then(({ unfinished }) => unfinished.length && host.showToast(t.text("workbench.publishing.withdrawn-not-everywhere"), true))
+      .catch((error) => host.showToast(error, true));
+    await host.changed();
+    await read(true);
+  };
+  /** What went is no longer waiting. What was not recorded anywhere stays, to be published again, and so does what was put aside since. */
   const settle = () => {
     const sent = deliveries.map(({ item }) => item).filter((item) => !deliveries.some((one) => one.item === item && one.state === "refused"));
-    const there = going().filter((item) => !deliveries.some((one) => one.item === item));
+    const done = [...sent, ...hadAll];
     deliveries = [];
+    hadAll = [];
     asked = "";
     become("choosing");
-    toPublish.take(...sent, ...there);
+    toPublish.take(...done);
     if (toPublish.items().length) toPublish.chosenAgain();
   };
   const become = (next: PublishingFlow["state"]) => {
@@ -290,7 +302,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
               : naming
                 ? `<form data-publish-name><input class="mw-input" placeholder="${escapeHtml(t.text("workbench.publishing.project-name"))}" aria-label="${escapeHtml(t.text("workbench.publishing.project-name"))}" autocomplete="off"></form>`
                 : quiet(t.text("workbench.publishing.new-project"), "name", "plus")
-          }<p class="publish-note">${escapeHtml(t.text(look?.projects.length && look.projects.every(settled) ? "workbench.publishing.all-have-it" : "workbench.publishing.read-only-there"))}</p><footer>${button(label, "send", { variant: "primary", size: "md", disabled: !targets.length })}</footer>`
+          }<p class="publish-note">${escapeHtml(t.text(look?.projects.length && look.projects.every(settled) ? "workbench.publishing.all-have-it" : "workbench.publishing.read-only-there"))}</p><footer>${button(label, "send", { variant: "primary", size: "md", disabled: !targets.length || !going().length })}</footer>`
         : ""
     }`;
   };
@@ -401,21 +413,24 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
         (target as HTMLButtonElement).disabled = true;
         return void (target.dataset.publish === "resume" ? resume : withdrawAgain)(target.dataset.version!);
       case "deliver": {
-        const one = deliveries[at]!;
+        const round = deliveries,
+          one = round[at]!;
         one.state = "running";
         draw();
         return void ask<{ targets: PushPublishResult["targets"] }>("resume", { version_uuid: one.version!.asset_uuid })
           .then(({ targets }) => {
-            for (const other of deliveries.filter(({ version }) => version?.asset_uuid === one.version!.asset_uuid)) {
+            for (const other of round.filter(({ version }) => version?.asset_uuid === one.version!.asset_uuid)) {
               const answer = targets.find(({ partition_id }) => partition_id === other.project.project_id);
               if (answer) other.state = answer.error_code ? "missing" : "there";
             }
+            sayMissing(targets);
           })
           .catch((error) => {
             one.state = "missing";
             host.showToast(error, true);
           })
-          .then(() => become("sent"))
+          // Closed meanwhile, this round is over and the circle is at the next one.
+          .then(() => (deliveries === round ? become("sent") : undefined))
           .then(host.changed);
       }
       case "done":
@@ -452,7 +467,7 @@ export function mountPublishWindow(root: HTMLElement, host: PublishWindowHost) {
 
   return {
     draw() {
-      if (step === "choosing" && !toPublish.items().length && !unfinished.length && !finding && host.isOpen()) return host.close();
+      if (step === "choosing" && !toPublish.items().length && !stuck().length && !finding && host.isOpen()) return host.close();
       draw();
       if (step === "choosing" && host.isOpen()) void read();
     },

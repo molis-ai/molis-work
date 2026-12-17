@@ -48,7 +48,7 @@ export function markChanges(before: Element, after: Element): void {
     }
   }
   close();
-  for (const block of gone) (now.at(-1) ?? after.lastElementChild)?.after(went(block));
+  (now.at(-1) ?? after.lastElementChild)?.after(...gone.map(went));
 }
 const went = (block: HTMLElement) => {
   const copy = block.cloneNode(true) as HTMLElement;

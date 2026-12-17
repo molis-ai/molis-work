@@ -445,6 +445,7 @@ export const createPlacement = (host: PlacementHost) => {
     if (slot.dataset.placementPainted === signature) return;
     slot.dataset.placementPainted = signature;
     slot.textContent = "";
+    host.publishing?.()?.mark(slot, null);
     if (!object) return;
     const bar = node("button", undefined, "placement-bar");
     bar.type = "button";
@@ -643,8 +644,8 @@ export const createPlacement = (host: PlacementHost) => {
     };
     if (view.state === "ok") {
       // A plugin's object of the person's own reaches a project as a version they publish, or by moving there (publish-and-reference §1).
-      const own = view.location?.kind === "personal" && view.can.move,
-        publish = publishable(view);
+      const publish = publishable(view),
+        own = view.location?.kind === "personal" && (view.can.move || publish);
       if (publish) action("publish", readText("workbench.publishing.publish-to"), publish, true, "");
       if (!own)
         action(

@@ -13,7 +13,7 @@ export interface PublishingFlow {
 export interface PersonalPublishing {
   readonly directory: DirectoryPublishing;
   /** Beside an open object's place, in the header its plugin leaves the platform: where it went, and putting it aside to publish. */
-  mark(slot: HTMLElement, item: ToPublishItem): void;
+  mark(slot: HTMLElement, item: ToPublishItem | null): void;
   /** Puts it aside and opens the window; null when the personal space does not publish its kind. */
   publish(item: ToPublishItem): (() => void) | null;
   /** The same from an open page's own menu, for an object whose plugin leaves no header of its own; null for what is not published. */
@@ -64,7 +64,7 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     else delete circle.dataset.badge;
     if (missing || state === "unknown") circle.dataset.badgeTone = "wait";
     else delete circle.dataset.badgeTone;
-    if (circle.hidden) host.menus.close();
+    if (circle.hidden && host.menus.isOpen(MENU)) host.menus.close();
   };
   const sentPart = (item: ToPublishItem) => {
     const where = part("sent", t.text("workbench.publishing.in-projects", { n: goneTo(item) }), "upload");
@@ -73,6 +73,7 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     return where;
   };
   const drawMark = (slot: HTMLElement, item: ToPublishItem) => {
+    const held = (slot.contains(document.activeElement) && (document.activeElement as HTMLElement).dataset.placementPart) || "";
     slot.querySelectorAll("[data-placement-part]").forEach((part) => part.remove());
     const went = goneTo(item),
       put = toPublish.has(item);
@@ -81,6 +82,7 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     add.ariaPressed = String(put);
     add.onclick = () => toggle(item);
     slot.append(add);
+    if (held) slot.querySelector<HTMLElement>(`[data-placement-part="${held}"]`)?.focus({ preventScroll: true });
   };
   /** On the personal home: what is out in projects now, each with the way to where it went. */
   const home = document.querySelector<HTMLElement>("[data-home-published]");
@@ -192,7 +194,7 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
     },
     mark(slot, item) {
       marks.delete(slot);
-      if (!host.kinds().includes(item.kind)) return;
+      if (!item || !host.kinds().includes(item.kind)) return;
       marks.set(slot, item);
       drawMark(slot, item);
     },
@@ -215,8 +217,9 @@ export function mountPersonalPublishing(host: PublishingHost): PersonalPublishin
       },
       act(target) {
         const put = target.dataset.directoryPut;
-        if (put) toggle(JSON.parse(put) as ToPublishItem);
-        return Boolean(put);
+        if (!put) return null;
+        toggle(JSON.parse(put) as ToPublishItem);
+        return "stays"; // For the next one.
       },
       shown: () => undefined,
     },

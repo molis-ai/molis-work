@@ -46,6 +46,8 @@ export interface PlacementPorts {
   titles: { get(kind: string, id: string): string | null; set(kind: string, id: string, title: string): void };
   /** The presentation path follows only its original source partition and never records incidental reads. */
   surfaceSource?: PlacedObject;
+  /** Whether a plugin here publishes this kind (`push.kinds`). */
+  publishes?(kind: string): boolean;
   /** Reads a Workbench key in the caller's language. */
   text?(key: string, vars?: TextArgs): string;
   /**
@@ -765,11 +767,11 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
   }
   const copiedFrom = ports.ledger.query.get(ACCESS, key("copied_from", object.kind, object.id));
   if (copiedFrom) await origin(title => placementText(ports, "workbench.index.copied-title", { title }), "copied_from")(copiedFrom, copiedFrom.target);
-  // Saved here from a version the person published: the reference it was read through, which the project still has.
+  // Saved from a version the person published: the reference it was read through, in the project it was saved in.
   const savedFrom = ports.ledger.query.get(ACCESS, key("saved_from", object.kind, object.id));
   if (savedFrom) {
-    const [id] = JSON.parse(savedFrom.target.id) as [string], reference = { kind: PUSH_REFERENCE_KIND, id, project_id: object.project_id };
-    const found = await self.read(reference), name = found.context?.title || placementText(ports, "workbench.index.untitled");
+    const [id] = JSON.parse(savedFrom.target.id) as [string], reference = { kind: PUSH_REFERENCE_KIND, id, project_id: savedFrom.target.project_id ?? object.project_id };
+    const found = await self.read(reference), name = found.context?.title || ports.titles.get(reference.kind, id) || placementText(ports, "workbench.index.untitled");
     associations.push({ key: null, type: "copied_from", label: placementText(ports, "workbench.index.saved-from-title", { title: name }),
       target: { kind: "object", object: reference, title: name, state: found.state, location: null, plugin: found.plugin }, since: savedFrom.recorded_at, removable: false });
   }
@@ -779,7 +781,7 @@ async function describePlacement(ports: PlacementPorts, self: PlacementInstanceA
   const tools = read.state === "ok" ? await placementTools(ports, object) : { mover: null, copier: null, exporter: null }, movable = !!(tools.mover ?? tools.exporter);
   // A plugin's object in the personal space is published to projects, or moves there: that took the place of a link or a copy from there
   // (publish-and-reference §1). What only stays there, the Shelf's material, is still used by link.
-  const publishes = location?.kind === "personal" && movable;
+  const publishes = location?.kind === "personal" && (movable || !!ports.publishes?.(object.kind));
   return {
     state: read.state, reason: read.reason && placementText(ports, read.reason.text_key, read.reason.text_args), object, title, plugin: read.plugin, location,
     moved_from: located.moved ? placementLocation(ports, input.project_id, spaces) : null,

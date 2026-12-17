@@ -130,7 +130,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
   failInvoke?: number;
   /** Once the lease throws, opening a partition throws too, as the Host's call ports do. Undo uses `revert`, which does not. */
   deadLease?: boolean;
-  surfaceSource?: PlacedObject;
+  surfaceSource?: PlacedObject; publishes?(kind: string): boolean;
   beforeRead?: () => Promise<void>;
 }) {
   const actions = new ActionService();
@@ -170,7 +170,7 @@ function fixture(projects = ["personal", "q4", "interview"], hooks?: {
     return { client: actions, caller: owner(projectId) };
   };
   const service = new PlacementService({
-    ledger, surfaceSource: hooks?.surfaceSource,
+    ledger, surfaceSource: hooks?.surfaceSource, publishes: hooks?.publishes,
     text: placementText,
     beforeEffect: async () => { try { await hooks?.beforeEffect?.(); } catch (error) { dead = true; throw error; } },
     spaces: async () => projects.filter(id => !removed.has(id)).map(id => ({ project_id: id, title: id === "personal" ? "个人空间" : id === "q4" ? "Q4 新版发布" : "客户访谈计划", kind: id === "personal" ? "personal" as const : "project" as const })),
@@ -230,6 +230,8 @@ test("describe says where an object is and who can see it; deleted and unreadabl
   const clip = await f.service.describe(CLIP);
   assert.deepEqual([clip.location?.title, clip.location?.access], ["个人空间", "private"]);
   assert.equal(clip.can.move, false, "a kind without a mover stays where it is");
+  const published = await fixture(undefined, { publishes: kind => kind === "clip" }).service.describe(CLIP);
+  assert.deepEqual([clip.can.use_in_project, published.can.use_in_project], [true, false], "what its plugin publishes goes to a project as a version, whether or not it can move");
   f.notes.delete("n1");
   const gone = await f.service.describe({ kind: "note", id: "n1", project_id: "personal" });
   assert.deepEqual([gone.state, gone.reason, gone.title], ["missing", "原对象已删除", "上线前检查清单"]);

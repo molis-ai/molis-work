@@ -1,4 +1,4 @@
-import type { PushPreview, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
+import type { PushPreview, PushPublishResult, PushTargetView, PushWithdrawResult } from "@molis-ai/molis-work-contracts/platform/push-publication";
 import { escapeHtml, icon, listArg, renderButton, renderSkeleton } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { anchorRect } from "../shell/anchor.js";
 import type { PublishingHost, PublishingRequest } from "./ports.js";
@@ -98,10 +98,12 @@ export function openSent(anchor: HTMLElement, item: ToPublishItem, host: { reado
     button.disabled = true;
     const withdrawing = button.dataset.sent === "withdraw";
     void host
-      .ask<Partial<PushWithdrawResult>>(withdrawing ? "withdraw" : "resume", { version_uuid: uuid })
+      .ask<Partial<PushWithdrawResult> & Partial<Pick<PushPublishResult, "targets">>>(withdrawing ? "withdraw" : "resume", { version_uuid: uuid })
       .then(
-        ({ unfinished }) => {
+        ({ unfinished, targets }) => {
           asking = "";
+          const n = targets?.filter(({ error_code }) => error_code).length;
+          if (n) host.showToast(t.text("workbench.publishing.missing-n", { n }), true);
           if (withdrawing) host.showToast(t.text(unfinished?.length ? "workbench.publishing.withdrawn-not-everywhere" : "workbench.publishing.withdrawn-done"));
         },
         (error) => host.showToast(error, true),

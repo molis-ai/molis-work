@@ -104,12 +104,14 @@ export function mountProjectReferences(
     row: () => ({}),
     act(target) {
       const { directoryReference: id } = target.dataset;
-      if (target.hasAttribute("data-directory-references-retry")) void read();
-      else if (id || target.hasAttribute("data-directory-references")) {
-        const reference = id ? references?.find((one) => one.reference_id === id) : references?.[0];
-        if (reference) open(reference);
-      } else return false;
-      return true;
+      if (target.hasAttribute("data-directory-references-retry")) {
+        void read();
+        return "stays";
+      }
+      if (!id && !target.hasAttribute("data-directory-references")) return null;
+      const reference = id ? references?.find((one) => one.reference_id === id) : references?.[0];
+      if (reference) open(reference);
+      return "goes";
     },
     shown: () => void read(),
   };

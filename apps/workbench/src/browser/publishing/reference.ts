@@ -37,8 +37,9 @@ export function mountReferencePages(host: ReferencePagesHost) {
       versions: readonly PushReferenceVersion[] = [],
       looking = "",
       marking = true,
-      problem: unknown = null,
-      copy: { version: string; request_id: string; lost?: boolean } | null = null;
+      problem: unknown = null;
+    /** Copies asked for and not known to be made, by version: asking again is the same request, so it never makes two. */
+    const copies = new Map<string, { readonly request_id: string; lost?: boolean }>();
 
     const used = () => reference!.version.asset_uuid;
     const shown = () => versions.find(({ version }) => version.asset_uuid === (looking || used()));
@@ -49,7 +50,7 @@ export function mountReferencePages(host: ReferencePagesHost) {
 
     const controls = (version: PushReferenceVersion) => {
       const mine = { version: reference!.version };
-      if (copy?.lost) return strip(escapeHtml(t.text("workbench.publishing.copy-unknown")), act(t.text("workbench.publishing.try-again"), "copy"));
+      if (copies.get(version.version.asset_uuid)?.lost) return strip(escapeHtml(t.text("workbench.publishing.copy-unknown")), act(t.text("workbench.publishing.try-again"), "copy"));
       if (looking)
         return strip(
           escapeHtml(t.text("workbench.publishing.looking-at", { version: versionName(version), used: versionName(mine) })),
@@ -167,18 +168,17 @@ export function mountReferencePages(host: ReferencePagesHost) {
     };
     const save = async () => {
       const uuid = looking || used();
-      // The same request until it is known to have made one, so asking again never makes two.
-      copy = copy?.version === uuid ? copy : { version: uuid, request_id: crypto.randomUUID() };
-      const asked = copy;
+      const asked: { readonly request_id: string; lost?: boolean } = copies.get(uuid) ?? { request_id: crypto.randomUUID() };
+      copies.set(uuid, asked);
       try {
         const { open, title } = await host.ask<{ open: PlacementOpen; title: string }>("save-copy", { ...here, version_uuid: uuid, request_id: asked.request_id });
-        copy = null;
+        copies.delete(uuid);
         host.showToast(t.text("workbench.publishing.copy-saved"));
         host.openCopy(open, title);
       } catch (error) {
         if ((error as { code?: string }).code === UI_HOST_CLIENT_CODES.outcomeUnknown) asked.lost = true;
         else {
-          copy = null;
+          copies.delete(uuid);
           host.showToast(error, true);
         }
       }

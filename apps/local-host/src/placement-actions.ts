@@ -50,6 +50,8 @@ import { PLACEMENT_BASELINE, PLACEMENT_HOME_TABLES } from "./home-table-schemas.
 import { carryKeptVersions } from "./kept-version-carry.js";
 import { raisePublishedNotices } from "./assistant/assistant-publishing-notices.js";
 import { hostLog } from "./host-log.js";
+import { effectivePluginManifests } from "./effective-plugin-manifests.js";
+import { publisherOf } from "./fixed-local-refs.js";
 import { createPublishing, publishingHandlers, type PublishingHostPorts } from "./publishing-host.js";
 import { hasPersonalLibrary, onPublishingArrived } from "./publishing-record.js";
 
@@ -103,6 +105,7 @@ export function createPlacementHost(ports: PlacementHostPorts): PlacementHost {
       },
     },
     text: (zh, vars) => uiText.text(zh, vars),
+    publishes: kind => publisherOf(effectivePluginManifests(undefined, ports.homeDirectory), kind) !== null,
     carryKeptVersions: async (object, ownerPluginId, from, to) => {
       assertOpen();
       if (!carryKeptVersions(ports.homeDirectory, object, ownerPluginId, from, to)) return;

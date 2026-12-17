@@ -114,11 +114,9 @@ export function mountDirectoryList(host: DirectoryListHost, publishing: () => Di
   const act = (event: MouseEvent) => {
     const target = (event.target as Element).closest<HTMLElement>("button");
     if (!target) return;
-    if (publishing()?.act(target)) {
-      // Putting one aside leaves the list where it is, for the next.
-      if (!target.hasAttribute("aria-pressed")) host.chosen();
-      return;
-    }
+    const published = publishing()?.act(target);
+    if (published === "goes") host.chosen();
+    if (published) return;
     const { directoryPlace: place, directoryRow: id, directoryPlugin: plugin } = target.dataset;
     if (target.hasAttribute("data-directory-retry")) return refresh(true);
     const behind = event.metaKey || event.ctrlKey || event.button === 1;

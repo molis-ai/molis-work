@@ -130,3 +130,55 @@ test("an answer that never came is looked up, never sent again; two plugins' obj
   const { published } = await b.web.post<{ published: { projects: string[]; unfinished: boolean }[] }>(`${b.personal}/api/publishing/published`, {});
   assert.deepEqual(published.map(one => [one.projects, one.unfinished]), [[[river], false], [[river], false]]);
 });
+
+test("what did not arrive is finished from the same window, and what is put aside meanwhile stays for the next time", { timeout: 300_000 }, async t => {
+  const b = await workbench(t);
+  if (!b) return;
+  const { click, waitFor, evaluate, open, text, put, project, river, boat, original, personal } = b;
+  const paragraphs = (...lines: string[]) => ({ type: "doc", content: lines.map(line => ({ type: "paragraph", content: [{ type: "text", text: line }] })) });
+  const { document: notes } = await b.web.post<{ document: { id: string; version: number } }>(`${personal}/api/plugins/${PAGES}/pages`, { title: "Notes", markdown: "First.\n\nSecond.\n\nThird.\n\nFourth." });
+  await open(original);
+  await waitFor(`document.querySelector('${put(notes.id)}')`);
+  await click(put(b.guide.id)); await click(CIRCLE);
+  await waitFor(`document.querySelector('${project(boat)}')`);
+  // Recorded for both projects; the answer says one of them has not got it yet.
+  await evaluate(`(() => { const real = window.fetch; window.fetch = async (...args) => {
+    const reply = await real(...args);
+    if (!String(args[0]).endsWith("/api/publishing/publish")) return reply;
+    const body = await reply.json();
+    for (const target of body.targets) if (target.partition_id === "${boat}") target.error_code = "placement.project_missing";
+    return new Response(JSON.stringify(body), { status: reply.status, headers: { "content-type": "application/json" } }); }; })()`);
+  await click(project(river)); await click(project(boat)); await click("[data-publish=send]");
+  await waitFor("document.querySelector('[data-publish=deliver]')", 30_000);
+  assert.match(await text(PANEL), /^还有 1 个没到/u);
+  await click(put(notes.id));
+  await click("[data-publish=deliver]");
+  await waitFor("!document.querySelector('[data-publish=deliver]') && document.querySelector('[data-publish=done]')", 30_000);
+  await click("[data-publish=done]");
+  await waitFor(`document.querySelector('${CIRCLE}').dataset.badge === "1"`);
+  await click(CIRCLE);
+  await waitFor(`document.querySelector('${project(river)}')`);
+  assert.match(await text(PANEL), /^待发布 Notes /u, "only what went is gone from it");
+  await click("[data-publish=take]");
+  await waitFor(`!document.querySelector('${CIRCLE}').checkVisibility()`);
+
+  // With nothing waiting, what changes about publishing leaves the other circles' panels alone.
+  await b.web.post(`${personal}/api/publishing/publish`, { subject: { kind: "pages_document", id: notes.id }, to_partition_ids: [river] });
+  await waitFor("document.querySelector('[data-directory-list]').innerText.match(/个项目里/gu)?.length === 2", 20_000);
+  await click("[data-bar-menu=projects]");
+  const { targets } = await b.web.post<{ targets: { publication: { version: { asset_uuid: string } } }[] }>(`${personal}/api/publishing/targets`, { subject: { kind: "pages_document", id: b.guide.id } });
+  await b.web.post(`${personal}/api/publishing/withdraw`, { version_uuid: targets[0]!.publication.version.asset_uuid });
+  await waitFor("document.querySelector('[data-directory-list]').innerText.match(/个项目里/gu)?.length === 1", 20_000);
+  assert.equal(await evaluate("document.querySelector('[data-bar-panel=projects]').checkVisibility()"), true);
+
+  // What a newer version left out stands where it stood, in its order.
+  await b.web.post(`${personal}/api/plugins/${PAGES}/pages/${notes.id}`, { body: paragraphs("First."), read_version: notes.version });
+  await b.web.post(`${personal}/api/publishing/publish`, { subject: { kind: "pages_document", id: notes.id }, to_partition_ids: [river] });
+  await open(`/projects/${river}/`);
+  await waitFor("[...document.querySelectorAll('[data-directory-reference]')].some(one => one.innerText.includes('Notes'))");
+  await evaluate("[...document.querySelectorAll('[data-directory-reference]')].find(one => one.innerText.includes('Notes')).click()");
+  await waitFor("document.querySelector('[data-reference=look]')");
+  await click("[data-reference=look]");
+  await waitFor("document.querySelector('.publish-went')");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.publish-went')].map(one => one.textContent.trim())"), ["Second.", "Third.", "Fourth."]);
+});

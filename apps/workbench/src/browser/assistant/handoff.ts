@@ -5,6 +5,12 @@ import type { Api, Put, ReadText, View } from "./types.js";
 // Prologue DEFAULT_WORKING_WINDOW.triggerRatio, the point where compaction may start.
 const HANDOFF_WINDOW = 0.75;
 
+export function withdrawnCard(say: ReadText, summary: string) {
+  const card = el("article", "assistant-card assistant-card--review");
+  card.append(el("strong", "", summary), el("p", "", say("workbench.handoff.withdrawn")));
+  return card;
+}
+
 export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel: HTMLElement,
   switchTo: (id: string | null) => Promise<void>, error: (cause: unknown) => void) {
   const names = {
@@ -12,9 +18,9 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
     file: say("workbench.handoff.file"), todo: say("workbench.handoff.todo"), correction: say("workbench.handoff.correction"),
     approval: say("workbench.handoff.approval"), unknown: say("workbench.handoff.unknown"),
   };
-  const line = (fact: AssistantHandoffFact) => {
+  const line = (fact: AssistantHandoffFact, brought = false) => {
     const text = el("span", "assistant-handoff-text");
-    text.append(el("small", "", names[fact.kind]), document.createTextNode(fact.text));
+    text.append(el("small", "", brought && fact.kind === "approval" ? say("workbench.handoff.again") : names[fact.kind]), document.createTextNode(fact.text));
     return text;
   };
   const carried = el("details", "assistant-handoff-carried"), end = el("div", "assistant-handoff-end");
@@ -83,7 +89,23 @@ export function createHandoff(api: Api, say: ReadText, side: HTMLElement, panel:
       if (!view?.handoff?.length) { carried.remove(); return; }
       if (stamp !== id) {
         carried.open = !view.rounds.length;
-        carried.replaceChildren(el("summary", "", say("workbench.handoff.brought")), ...view.handoff.map(line));
+        carried.replaceChildren(el("summary", "", say("workbench.handoff.brought")), ...view.handoff.map(fact => line(fact, true)));
+        const source = view.handoff_source;
+        if (source) {
+          const original = el("button", "mw-btn mw-btn--ghost mw-btn--sm", say("workbench.handoff.original"));
+          original.type = "button";
+          original.onclick = async () => {
+            original.disabled = true;
+            try {
+              const old = await api("/works/" + encodeURIComponent(source));
+              if (id !== view.work.work_id) return;
+              if (!old.withdrawn_reviews?.length) throw new Error(say("workbench.handoff.unavailable"));
+              original.replaceWith(...old.withdrawn_reviews.map(review => withdrawnCard(say, review.summary)));
+            } catch (cause) { if (id === view.work.work_id) error(cause); }
+            finally { original.disabled = false; }
+          };
+          carried.append(original);
+        }
         stamp = view.work.work_id;
       }
       put(carried);

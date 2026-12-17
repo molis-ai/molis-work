@@ -36,10 +36,10 @@ export async function changeAssistantSessionLifecycle(store: AssistantStore, por
     sessionArchived = found.view.state === "archived";
     if (archived && host && transfer?.withdraw) {
       if (sessionArchived) throw assistantErrors.state("The source is already archived");
-      await transfer.withdraw(host, adapter, control);
+      expected = await transfer.withdraw(host, adapter, control) ?? expected;
     }
   }
-  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member, true))) : [];
+  const states = archived && host ? await Promise.all(group.map(member => reads.stateFor(host, member.work_id === workId ? expected : member, true))) : [];
   // A running round is stopped first; one paused or waiting on the person or a check is dealt with first.
   if (states.includes("running")) throw assistantErrors.state("这项工作还有一轮在进行，先停止它再归档");
   if (states.some(assistantStateUnknown)) throw assistantErrors.state("暂时读不到这项工作的状态，请稍后再归档");

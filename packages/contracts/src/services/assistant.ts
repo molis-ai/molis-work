@@ -460,6 +460,8 @@ export interface AssistantHandoffChoice { revision: string; omit: number[] }
 
 export interface AssistantWorkView {
   handoff?: AssistantHandoffFact[];
+  /** Read-only link to the source of withdrawn approvals, never supplied to the model. */
+  handoff_source?: string;
   withdrawn_reviews?: Pick<AssistantPendingReview, "review_id" | "version" | "run_id" | "summary">[];
   /** Original SDK dispatches, separate from delegated Works; read failure is never an empty child list. */
   sdk_subtasks?: { children: import("./agent-host.js").AgentSubagentView[] } | { error: string };

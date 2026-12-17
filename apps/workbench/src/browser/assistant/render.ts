@@ -6,6 +6,7 @@ import type { createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import type { createSidePath } from "./side-path.js";
 import { el, keyed, placer } from "./stage.js";
+import { withdrawnCard } from "./handoff.js";
 import type { createSummary } from "./summary.js";
 import type { ReadText, Host, Session, Round, View, Api, PositionList, Put, Problem } from "./types.js";
 
@@ -171,9 +172,7 @@ export function createRender({
       put(card);
     });
     if (work) for (const review of session.view!.withdrawn_reviews ?? []) {
-      const card = keyed(thread, "data-withdrawn", review.review_id, () => el("div", "assistant-card assistant-card--review"));
-      card.replaceChildren(el("strong", "", review.summary), el("p", "", readText("workbench.handoff.withdrawn")));
-      put(card);
+      put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));
     }
     handoff.after(work && session.view, put);
     thread.querySelector<HTMLElement>(":scope > .assistant-problem")?.remove();

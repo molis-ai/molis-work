@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
   type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
-import type { AgentActionReviewControl, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
 import { readWorkbenchText } from "../ui-error-words.js";
 import { inAssistantWorkEffect, stopOriginalRun } from "./assistant-work-permissions.js";
@@ -75,13 +75,13 @@ export function selectHandoff(preview: AssistantHandoffPreview, choice: Assistan
 }
 
 export interface SessionTransfer {
-  withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
+  withdraw?(host: AgentHost, adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<StoredWork | undefined>;
   commit(adapter: AgentRuntimeAdapter, control: AgentActionReviewControl): Promise<void>;
 }
 
 export class AssistantHandoff {
   constructor(private readonly store: AssistantStore, private readonly actor: string,
-    private readonly source: Pick<AssistantService, "read" | "rounds">,
+    private readonly source: Pick<AssistantService, "read" | "rounds" | "continuations">,
     private readonly archive: (id: string, control: AgentActionReviewControl, transfer?: SessionTransfer) => Promise<unknown>) {}
 
   private work(id: string, project: string) {
@@ -109,8 +109,11 @@ export class AssistantHandoff {
     const state = view.work.state;
     const last = view.rounds.at(-1), children = view.sdk_subtasks;
     const reviews = view.reviews.map(({ review_id, version }) => ({ review_id, version }));
-    const canWithdraw = state === "waiting-review" && last?.phase === "awaiting-review" && !last.awaiting_input.length &&
-      reviews.length > 0 && view.reviews.every(row => row.kind !== "next-step" && row.run_id === last.run_id && row.decisions.reject.available);
+    const step = work.step_gate && work.step_gate.run_id === last?.run_id && reviews.length === 1 && reviews[0]?.review_id === work.step_gate.id;
+    const canWithdraw = state === "waiting-review" && last && !last.awaiting_input.length &&
+      (step ? last.phase !== "unknown" && isTerminalAgentPhase(last.phase) :
+        last.phase === "awaiting-review" && reviews.length > 0 && view.reviews.every(row => row.kind !== "next-step" &&
+          row.run_id === last.run_id && row.decisions.reject.available));
     const revision = digest([work.session_id, last?.run_id, facts, handoffReviews(view).map(row => [row.review_id, row.version])]);
     const blocked = work.archived || assistantStateUnknown(state) || (assistantUnderWay(state) && !canWithdraw) ||
       !!view.queued_inputs?.length || !!view.scheduled?.some(item => item.enabled) || !!view.delegated?.some(child => assistantUnderWay(child.state)) ||
@@ -132,14 +135,23 @@ export class AssistantHandoff {
     const facts = selectHandoff(preview, choice);
     if (preview.busy) throw busy();
     const title = work.title;
+    let revision = work.revision;
     const withdraw: SessionTransfer["withdraw"] = async (host, adapter, control) => {
       if (!adapter.sessionLifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
       const fresh = await this.preview(id, project);
       if (fresh.busy || fresh.revision !== preview.revision || !run_id || this.work(id, project).revision !== work.revision) throw changed();
+      const note = readWorkbenchText("workbench.handoff.withdrawn");
+      if (work.step_gate) {
+        await control.beforeEffect();
+        if (work.step_gate.path === "continuation") await this.source.continuations.withdraw(work, note, control);
+        control.assertCurrent();
+        const updated = this.source.continuations.stepGate.withdrawForHandoff(work);
+        revision = updated.revision;
+        return updated;
+      }
       const run = { session_id: work.session_id!, run_id };
       // Denial can wake the model. Hold the original round before delivering any of its decisions.
       await inAssistantWorkEffect(adapter, control, () => adapter.control(run, { kind: "pause" }));
-      const note = readWorkbenchText("workbench.handoff.withdrawn");
       const results = await host.reviews.respondMany({ actor_id: this.actor, submission_id: key,
         items: reviews.map(row => ({ ...row, decision: "reject", note })) }, {
         withdrawForHandoff: true,
@@ -151,12 +163,13 @@ export class AssistantHandoff {
       });
       if (results.some(row => !("receipt" in row) || row.receipt.status !== "rejected" || row.receipt.delivery_error || row.receipt.decision_save_error)) throw changed();
       await stopOriginalRun(adapter, run, control);
+      return undefined;
     };
     const commit: SessionTransfer["commit"] = async (adapter, control) => {
       const lifecycle = adapter.sessionLifecycle;
       if (!lifecycle?.handoff || !adapter.withEffect) throw assistantErrors.unsupported("Session handoff unavailable");
       const current = this.work(id, project);
-      if (current.session_id !== work.session_id || current.revision !== work.revision) throw changed();
+      if (current.session_id !== work.session_id || current.revision !== revision) throw changed();
       const fresh = await this.preview(id, project);
       if (fresh.busy || fresh.revision !== preview.revision) throw changed();
       const session = await adapter.withEffect({ beforeEffect: async () => { await control.beforeEffect(); }, assert_current: control.assertCurrent },

@@ -703,6 +703,7 @@ test("handoff withdraws the old review without execution and a new round needs a
   assert.equal(receipt.effect_settled, false);
   const archived = await service.read(source);
   assert.equal(archived.work.archived, true);
+  assert.equal((await service.read(next.work_id)).handoff_source, source);
   assert.deepEqual(archived.withdrawn_reviews, [{ review_id: old.review_id, version: old.version, run_id: old.run_id, summary: old.summary }]);
   assert.deepEqual((await service.read(next.work_id)).handoff?.find(fact => fact.kind === "approval"), preview.facts[at]);
   assert.deepEqual(await start([]), next);
@@ -717,4 +718,44 @@ test("handoff withdraws the old review without execution and a new round needs a
   await until(async () => (await service.read(next.work_id)).work.state === "completed", "approved change");
   assert.equal(f.calls.length, 1);
   assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
+});
+
+test("handoff declines a held Host step without starting it or turning off ask_each_step", { timeout: 30_000 }, async t => {
+  const { store, service, project, completed, requests } = await assistantJourney(t, [() => reply()]);
+  const sent = await service.send({ text: "Check Saturday", request_id: "held-before" }, { project_ref: project });
+  const id = sent.work.work_id;
+  await completed(id);
+  const active = await service.continuations.stepGate.set(id, true);
+  assert.equal(service.continuations.stepGate.pass(active, "hand-back", "check-time", sent.run_id!), false);
+  const held = (await service.read(id)).reviews[0]!;
+  assert.equal(held.kind, "next-step");
+  const preview = await service.handoff.preview(id, project.project_id);
+  assert.equal(preview.busy, false);
+  const { work_id } = await service.handoff.start(id, project.project_id, { revision: preview.revision, omit: [] },
+    { beforeEffect() {}, assertCurrent() {} });
+  const next = await service.read(work_id);
+  assert.equal(next.work.ask_each_step, true);
+  assert.equal(store.get("web-user", id).step_answer?.decision, "reject");
+  assert.equal((await service.read(id)).withdrawn_reviews?.[0]?.review_id, held.review_id);
+  assert.deepEqual(next.handoff?.find(f => f.kind === "approval"), { kind: "approval", text: held.summary });
+  assert.equal(requests.length, 1);
+});
+
+test("handoff includes the actual answer and only the latest open steps", { timeout: 30_000 }, async t => {
+  const { service, project, completed } = await assistantJourney(t, [
+    () => reply({ name: "ask-user", input: { why: "Which entrance?" } }),
+    () => reply({ name: "update-todo", input: { items: [{ text: "Replace the guide" }] } }), () => reply(),
+    () => reply({ name: "update-todo", input: { items: [{ text: "Check English" }] } }), () => reply(),
+  ]);
+  const caller = { project_ref: project };
+  const sent = await service.send({ text: "Prepare the programme", request_id: "gate-before" }, caller);
+  const id = sent.work.work_id;
+  const ask = await until(async () => (await service.read(id)).rounds[0]?.awaiting_input[0], "entrance question");
+  await service.outcomes.answer(id, { run_id: sent.run_id!, pending_id: ask.pending_id, pending_revision: ask.pending_revision, text: "East gate" }, caller);
+  await completed(id);
+  await service.send({ work_id: id, text: "Skip the replacement", request_id: "gate-later" }, caller);
+  await completed(id);
+  const { facts } = await service.handoff.preview(id, project.project_id);
+  assert.deepEqual(facts.filter(fact => fact.kind === "decision" || fact.kind === "todo"),
+    [{ kind: "decision", text: "East gate" }, { kind: "todo", text: "Check English" }]);
 });

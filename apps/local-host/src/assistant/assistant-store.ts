@@ -72,7 +72,7 @@ export interface StoredWork extends Omit<AssistantWork, "state" | "delegated_by"
    */
   step_gate?: { id: string; path: "hand-back" | "continuation"; request_key: string; run_id: string | null; asked_at: string };
   /** The person's answer to the latest ask, for the continuation it was about: a yes lets that one start, a no keeps it from asking again. */
-  step_answer?: { request_key: string; decision: "approve" | "reject" };
+  step_answer?: { request_key: string; decision: "approve" | "reject"; handoff?: StoredWork["step_gate"] };
 }
 
 /** Preserve the original action separately from both its display label and the command that undoes it. */

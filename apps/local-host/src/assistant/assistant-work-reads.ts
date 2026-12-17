@@ -93,13 +93,17 @@ export class AssistantWorkReads {
     const waiting = new Set(rounds.filter(round => round.phase === "awaiting-review").map(round => round.run_id));
     // What each run really took from memory, from the runtime's own event.
     const memory = new Map([...views].filter(([, view]) => view.memory_recalled).map(([runId, view]) => [runId, view.memory_recalled!]));
-    const withdrawn = work.archived || rounds.at(-1)?.phase === "stopped" ? host.reviews.list(ownerOf(work), "rejected").flatMap(request => {
+    const withdrawn: NonNullable<AssistantWorkView["withdrawn_reviews"]> = work.archived || rounds.at(-1)?.phase === "stopped" ? host.reviews.list(ownerOf(work), "rejected").flatMap(request => {
       if (request.run?.session_id !== work.session_id) return [];
       const receipt = host.reviews.receipt(request.review_id);
       return receipt?.source?.kind === "person" && receipt.source.handoff && !receipt.delivery_error
-        ? [{ review_id: request.review_id, version: request.reference.version, run_id: request.run!.run_id,
+        ? [{ review_id: request.review_id, version: request.reference.version, run_id: request.run?.run_id ?? null,
           summary: describeReview(request.document).summary }] : [];
     }) : [];
+    if (work.step_answer?.handoff) {
+      const { review_id, version, run_id, summary } = stepReview({ step_gate: work.step_answer.handoff })[0]!;
+      withdrawn.push({ review_id, version, run_id, summary });
+    }
     return { rounds, ...earlier, ...(withdrawn.length ? { withdrawn_reviews: withdrawn } : {}), sourceViews: [...views.values()], reviews: [...(await this.reviewsFor(host, work)).filter(review => review.run_id !== null && waiting.has(review.run_id)), ...stepReview(work)], recovery: Boolean(recovery), memory,
       queued: queuedInputs(session),
       ...sessionProblem(recovery, rounds, session) };

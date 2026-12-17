@@ -1,6 +1,6 @@
 # SRV-8 · M2
 
-[执行目录](../../spec.md#server-batch) · [服务端批总则](../server-batch.md#server-batch) · [上一批 SRV-7](srv-7.md) · [执行规则](../execution-rules.md)
+[执行目录](../../spec.md#server-batch) · [服务端批总则](../server-batch.md#server-batch) · [上一批 SRV-7](srv-7.md) · [下一批 SRV-9](srv-9.md) · [执行规则](../execution-rules.md)
 
 <a id="srv-8"></a>
 

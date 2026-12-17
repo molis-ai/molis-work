@@ -1,7 +1,7 @@
 import { format, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { sessionTitle } from "./session-title.js";
 import type { BackgroundTask, Coop, Delegation, Delegations, Delivery, Mail, Side } from "./cooperation-types.js";
-import { el, errorMessage } from "./dom.js";
+import { el } from "./dom.js";
 import type { Translate } from "./types.js";
 
 type Variant = "secondary" | "ghost" | "";
@@ -51,7 +51,7 @@ async function act(coop: Coop, path: string, body: unknown, done?: string): Prom
   } catch (error) {
     if (!lifetime.alive) return false;
     if (current() === owner) {
-      status(errorMessage(error), true);
+      status({ error });
       await coop.again();
     }
     return false;
@@ -66,7 +66,7 @@ async function post(coop: Coop, path: string, said: string) {
     status(said);
   } catch (error) {
     if (!lifetime.alive) return;
-    status(errorMessage(error), true);
+    status({ error });
   }
   await coop.again();
 }

@@ -1,4 +1,3 @@
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { wireClicks } from "./click.js";
 import { wireDrag } from "./drag.js";
 import { statusOf } from "./dom.js";
@@ -11,11 +10,9 @@ import type { WorkflowsPage } from "./page.js";
 import { wirePopover } from "./pop-events.js";
 import { wireRoot } from "./root-events.js";
 import { restoreDrafts } from "./save.js";
-import { toast, wireToast } from "./toast.js";
+import { wireToast } from "./toast.js";
 import { mountWorkflowsWorkbench } from "./workbench.js";
 import type { WorkflowsHost } from "./types.js";
-
-const uiText = globalThis.t;
 
 /** Opens what the shell asked for; a workflow the person cannot read leaves the list with a note saying so. */
 async function selectFlow(page: WorkflowsPage, id: string | null, revision: number) {
@@ -25,8 +22,8 @@ async function selectFlow(page: WorkflowsPage, id: string | null, revision: numb
     catch (error) {
       if (revision !== page.navId) return;
       const status = statusOf(error);
-      if (status !== 404 && status !== 403) { if (!page.pickedQuiet) toast(page, messageOf(error), "error"); return; }
-      leaveUnreadable(page, id, page.pickedQuiet && status !== 403 ? null : status === 403 ? messageOf(error) : uiText.text("workflows.flow.gone"));
+      if (status !== 404 && status !== 403) { if (!page.pickedQuiet) page.failure(error); return; }
+      leaveUnreadable(page, id, page.pickedQuiet && status !== 403 ? null : error);
     }
     return;
   }
@@ -57,7 +54,7 @@ export function workflowsClient(host: WorkflowsHost) {
   const page = createPage(host, root);
   wireToast(page);
   restoreDrafts(page);
-  document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => toast(page, messageOf(error), "error")); });
+  document.addEventListener("molis-work:model-ready", () => { onModelReady(page).catch((error) => page.failure(error)); });
   wireClicks(page);
   wirePopover(page);
   wireRoot(page);

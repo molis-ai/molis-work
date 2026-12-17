@@ -1,7 +1,7 @@
 import { CODING_PLUGIN_ID } from "../../contract.js";
 import { t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { codingIntentOptions } from "../../composer-labels.js";
-import { el, errorMessage } from "../dom.js";
+import { el } from "../dom.js";
 import { sessionTitle } from "../session-title.js";
 import { renderDirectory } from "./directory.js";
 import { controls } from "./controls.js";
@@ -61,7 +61,7 @@ export function configurationChanged(page: Page) {
   const { readText, refs, s } = page, id = s.current;
   rememberConfiguration(page);
   controls(page);
-  void refs.draft.flush().then(() => surfaceChanged(page, id)).catch(error => status(page, readText("coding.configuration.unsaved", { reason: errorMessage(error) }), true));
+  void refs.draft.flush().then(() => surfaceChanged(page, id)).catch(error => status(page, { error, context: readText("coding.configuration.unsaved") }));
 }
 
 /** The next round's way of working, chosen in the bar, by a command or by a suggestion on the welcome. */

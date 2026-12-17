@@ -135,7 +135,7 @@ export async function removeIdleJourneyStaging(home: string, now = Date.now()): 
 /** The cleanup above, when the Host starts and every six hours. */
 export function registerOnboardingStagingCleanup(home: string, periodic: PeriodicTasks): void {
   const run = () => removeIdleJourneyStaging(home);
-  periodic.every({ id: "onboarding-staging-cleanup", title: "清理超过 30 天未继续的开始使用暂存", owner: "onboarding", intervalMs: 6 * 60 * 60_000, run,
+  periodic.every({ id: "onboarding-staging-cleanup", title: { key: "workbench.periodic-tasks.onboarding-staging-cleanup" }, owner: "onboarding", intervalMs: 6 * 60 * 60_000, run,
     onError: error => hostLog.warn("onboarding", "staging_cleanup_failed", error) });
   void run().catch(error => hostLog.warn("onboarding", "staging_cleanup_failed", error));
 }

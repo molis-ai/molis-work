@@ -1,5 +1,4 @@
 import { PANEL_DEFAULTS } from "./keys.js";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { paintPanelKeys, save, say, stopRecording } from "./save.js";
 import type { SettingsPage } from "./types.js";
 import type { ShelfPanelKeySlot } from "../../../contract.js";
@@ -53,7 +52,7 @@ export function bindModel(page: SettingsPage, scope: ParentNode, reload: () => P
         const value = input.value ? JSON.parse(input.value) as [string, string] : null;
         page.settings = await save(page, scope, { model_selection: value ? { provider_id: value[0], model_id: value[1] } : null }, input);
         saved = input.value;
-        await reload().catch((error) => say(scope, "[data-shelf-save-error]", messageOf(error)));
+        await reload().catch((error) => say(scope, "[data-shelf-save-error]", error));
       } catch {
         if (saved !== input.value) input.value = saved;
       }

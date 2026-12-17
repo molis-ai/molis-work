@@ -22,7 +22,7 @@ export function finishLeftOverDeletions(server: http.Server, home: string, catal
       if (!closed && kind !== warned) { warned = kind; hostLog.warn("projects", "leftover_deletion_unfinished", error); }
     } finally { running = false; }
   };
-  const cancel = periodic.every({ id: "projects.deletions", title: "完成上次没删完的项目", owner: "local-host", intervalMs, run: finish });
+  const cancel = periodic.every({ id: "projects.deletions", title: { key: "workbench.periodic-tasks.project-deletions" }, owner: "local-host", intervalMs, run: finish });
   server.once("close", () => { closed = true; cancel(); });
   void catalog.warm().then(finish, () => undefined);
 }

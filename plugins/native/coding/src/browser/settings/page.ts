@@ -1,5 +1,3 @@
-import { errorMessage } from "../dom.js";
-
 /** A directory the project has granted. */
 export interface Workspace { readonly workspace_id: string; readonly canonical_path: string }
 
@@ -7,5 +5,3 @@ export interface Workspace { readonly workspace_id: string; readonly canonical_p
 export function codingRequest<Answer>(pluginRoute: (path: string) => string, path: string, body?: unknown, fallback?: string): Promise<Answer> {
   return molisWorkRequest<Answer>(pluginRoute(path), body === undefined ? { fallback } : { body, fallback });
 }
-
-export { errorMessage };

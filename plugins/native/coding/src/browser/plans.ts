@@ -2,7 +2,7 @@ import type { ArtifactReference } from "@molis-ai/molis-work-contracts/modules/a
 import { isTerminalAgentPhase } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { listArg, t as uiText } from "@molis-ai/molis-work-plugin-sdk/ui";
 import { isValidFibonacciStoryPoints, submittedPlan, type CodingPlanContent } from "../plan-content.js";
-import { el, errorMessage } from "./dom.js";
+import { el, showFailure } from "./dom.js";
 import type { PagePorts } from "./types.js";
 
 /** A session's plan, as `GET /sessions/<id>/plan` answers it. */
@@ -299,7 +299,7 @@ async function action(state: Plans, job: (id: string) => Promise<unknown>) {
     await job(id);
   } catch (error) {
     if (!lifetime.alive) return;
-    if (id === current()) status(errorMessage(error), true);
+    if (id === current()) status({ error });
   } finally {
     state.busy = false;
     state.renderKey = "";
@@ -424,7 +424,7 @@ async function save(state: Plans, event: Event) {
     }
   } catch (error) {
     if (!lifetime.alive) return;
-    q("[data-coding-plan-error]").textContent = errorMessage(error);
+    showFailure(q("[data-coding-plan-error]"), error);
   } finally {
     state.busy = false;
     submit.disabled = false;

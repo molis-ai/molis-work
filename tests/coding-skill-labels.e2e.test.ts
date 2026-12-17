@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { build } from "esbuild";
 import { ChromeHarness } from "@molis-ai/molis-work-test-kit/browser";
+import { UI_REQUEST_CLIENT_SCRIPT } from "@molis-ai/molis-work-ui-host";
 import { installHostUiText, pluginInteraction, registeredBuiltinText, runWithLocale, runWithRegisteredText } from "@molis-ai/molis-work-app-local-host";
 import { codingInteractionHtml, codingManifest, CODING_STYLES } from "@molis-ai/molis-work-plugin-coding";
 import { requiredHeadlessTestBrowser } from "./fixtures/dedicated-headless-browser.js";
@@ -91,6 +92,8 @@ test("A Coding pick and the run details follow the exact installation's current 
         } finally { restore(); }
       };
     ` }, format: "iife", bundle: true, write: false, platform: "browser" });
+    // The page's shared failure view, as every plugin page has it: a refused redo says why there.
+    await page.evaluate(UI_REQUEST_CLIENT_SCRIPT);
     await page.evaluate(bundle.outputFiles[0]!.text);
     await page.evaluate(`{const style = document.createElement("style"); style.textContent = ${JSON.stringify(CODING_STYLES)}; document.head.append(style);}`);
     const ref = { source: { kind: "plugin" as const, plugin_id: "b74e75a3-04d1-43c9-a8d9-9a8a1cffee0a" }, skill_id: "notes", install_id: "in-use" };

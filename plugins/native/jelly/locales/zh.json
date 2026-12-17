@@ -24,7 +24,6 @@
     "jelly.permission.artifact-write.reason": "将所选内容固定为可发布的版本",
     "jelly.action.cancel": "取消",
     "jelly.action.close": "关闭",
-    "jelly.action.retry": "再试一次",
     "jelly.action.save": "保存",
     "jelly.cap.calendar-list.description": "按日期范围分页列出单次和重复日程，第一页附全部分类",
     "jelly.cap.calendar-list.title": "读取日历",

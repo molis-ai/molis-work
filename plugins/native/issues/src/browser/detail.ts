@@ -1,5 +1,4 @@
 import { dateArg } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { statusOf } from "./dom.js";
 import { kindLabel } from "./list.js";
 import { isPending } from "./page.js";
@@ -22,7 +21,7 @@ export function reportUnreadable(page: IssuesPage, id: string, error: unknown, q
   const status = statusOf(error);
   if (status !== 404 && status !== 403) throw error;
   if (!quiet || status === 403) {
-    page.el.gone.textContent = status === 404 ? t.text("issues.detail.missing") : messageOf(error);
+    molisWorkRequest.show(page.el.gone, error, status === 404 ? t.text("issues.detail.missing") : t.text("issues.error.failed"));
     page.el.gone.hidden = false;
   }
   page.el.root.dispatchEvent(new CustomEvent("molis-work:item-unreadable", { bubbles: true, detail: { itemId: id } }));
@@ -49,7 +48,6 @@ export function installDetail(page: IssuesPage): void {
     $("view").hidden = state.editing;
     el.editor.hidden = !state.editing;
     $("edit").hidden = $("delete").hidden = state.editing;
-    $("redo").hidden = false;
     $("cancel").textContent = page.draft() ? t.text("issues.editor.discard") : t.text("issues.editor.cancel");
     if (!page.draft()) { page.primary("save"); page.primary("redo", false); }
     if (state.editing) page.scope.frame(() => page.fit(el.detailInput));
@@ -104,7 +102,7 @@ export function installDetail(page: IssuesPage): void {
       state.current = item;
       state.editing = true;
       page.fill(item.card ? { ...item, ...item.card } : item);
-      page.flag(item.note, item.missingShots);
+      page.flag(item.note, item.missingShots, item.failure);
       el.home.hidden = true;
       el.detail.hidden = false;
       page.mode();

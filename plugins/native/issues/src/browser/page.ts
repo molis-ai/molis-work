@@ -1,5 +1,4 @@
-import { escapeHtml as esc } from "@molis-ai/molis-work-plugin-sdk/ui";
-import { messageOf } from "@molis-ai/molis-work-plugin-sdk/browser";
+import { createFailureToast, stepOf } from "@molis-ai/molis-work-plugin-sdk/browser";
 import { DraftStore, formDraft } from "@molis-ai/molis-work-plugin-sdk/page-drafts";
 import { isAbort, required } from "./dom.js";
 import { renderIssuesWorkbench } from "./workbench.js";
@@ -50,15 +49,12 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
   scope.own(() => composerDraft.stop());
   const api = issuesRequest(host, scope);
 
-  const toast = (text: string, action = "", then: (() => Promise<void>) | null = null, failed = false) => {
+  const failureToast = createFailureToast(root, scope);
+  const toast = (text: string, action = "", then: (() => Promise<void>) | null = null) => {
     scope.clearTimeout(state.toastTimer);
     state.toastRun = then;
     required<HTMLElement>(el.toastBox, ":scope > span").textContent = text;
     required<HTMLElement>(el.toastBox, "[data-issue-toast-action]").textContent = action;
-    el.toastBox.classList.toggle("is-error", failed);
-    // The one toast (.mw-toast): a failure carries the failed mark and nudges once; anything else has no mark.
-    if (failed) el.toastBox.dataset.mwState = "failed";
-    else { delete el.toastBox.dataset.mwState; delete el.toastBox.dataset.ringMounted; el.toastBox.querySelector(":scope > .mw-state-ring")?.remove(); }
     el.toastBox.hidden = false;
     state.toastTimer = scope.timeout(() => { el.toastBox.hidden = true; state.toastRun = null; }, action ? 7000 : 3500);
   };
@@ -72,7 +68,7 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
   const page = {
     host, scope, el, state, $, api, mac: /Mac|iP/.test(navigator.platform), drafts, composerDraft, toast, values, changed,
     read: (id: string, signal?: AbortSignal) => api<Issue>("read?id=" + encodeURIComponent(id), undefined, signal),
-    run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (!isAbort(error)) toast(messageOf(error), "", null, true); }); },
+    run: (work: () => Promise<unknown>) => { void Promise.resolve().then(work).catch((error: unknown) => { if (scope.alive && !isAbort(error)) failureToast(error, t.text("issues.error.failed")); }); },
     primary: (key: string, yes = true) => { $(key).className = "mw-btn mw-btn--sm mw-btn--" + (yes ? "primary" : "secondary"); },
     // The shared box (host.confirmBox): with a run function the request goes out inside it and a refusal is said there.
     confirm: (title: string, text: string, label: string, run?: () => Promise<unknown>) => {
@@ -83,13 +79,22 @@ export function issuesPage(host: IssuesHost): IssuesPage | null {
       ok.textContent = label;
       return host.confirmBox(dialog, ok, run);
     },
-    flag: (note?: IssueNote, missingShots?: boolean) => {
+    flag: (note?: IssueNote, missingShots?: boolean, failure?: unknown) => {
       const box = $("flag");
-      const text = issueNoteText(note, missingShots);
-      box.hidden = !text;
-      box.textContent = text;
+      const text = issueNoteText(note, !failure && missingShots);
+      $("redo").hidden = stepOf(failure) === "retry";
+      box.hidden = !text && !failure;
+      if (failure) {
+        molisWorkRequest.show(box, failure, text, {
+          retry: () => page.run(async () => {
+            const item = state.current;
+            if (isPending(item)) await page.redo(item); else await page.reviewIssue();
+          }),
+        });
+        if (failure instanceof Error && text) box.prepend(text, " ");
+        if (missingShots) box.append(" ", t.text("issues.capture.unfinished-shots"));
+      } else box.textContent = text;
       if (typeof note !== "object") return;
-      if ("models" in note && note.models) box.insertAdjacentHTML("beforeend", ` <a href="/settings/models">${esc(t.text("issues.models-link"))}</a>`);
       if ("reply" in note && note.reply) {
         const reply = document.createElement("span");
         reply.className = "issues-reply";

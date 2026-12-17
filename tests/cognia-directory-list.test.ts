@@ -29,11 +29,11 @@ test("the directory groups materials by domain in list order and keeps unfiled m
         .handle({ ...caller, beforeEffect: async () => assert.fail("listing must not write") }, input);
     },
   }] });
-  const artsSection = { title: "Arts", rows: [{ id: late.id, title: "Sketch" }, { id: early.id, title: "Draft" }] };
+  const artsSection = { title: "Arts", rows: [{ id: late.id, title: "Sketch", kind: "cognia_material" }, { id: early.id, title: "Draft", kind: "cognia_material" }] };
   assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 4 }), { sections: [
     artsSection,
-    { title: "Work", rows: [{ id: plan.id, title: "Plan" }] },
-    { title_text: { key: "cognia.domain.unfiled" }, rows: [{ id: loose.id, title: "Notes" }] },
+    { title: "Work", rows: [{ id: plan.id, title: "Plan", kind: "cognia_material" }] },
+    { title_text: { key: "cognia.domain.unfiled" }, rows: [{ id: loose.id, title: "Notes", kind: "cognia_material" }] },
   ], more: 0 });
   assert.deepEqual(await boundActions.invoke(cogniaActions.directoryList, { limit: 2 }), { sections: [artsSection], more: 2 });
 });

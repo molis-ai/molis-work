@@ -30,6 +30,6 @@ test("the directory shows only notes by last edit with the same Markdown title a
       created_at: recent, updated_at: recent, revision: 1, completed_at: null });
   });
   assert.deepEqual(await boundActions.invoke(jellySearchActions.directoryList, { limit: 10 }), { sections: [{
-    title_text: { key: "jelly.tab.notes" }, rows: [{ id: "b", title: "Draft" }, { id: "a", title: "Ideas" }],
+    title_text: { key: "jelly.tab.notes" }, rows: [{ id: "b", title: "Draft", kind: "jelly_note" }, { id: "a", title: "Ideas", kind: "jelly_note" }],
   }], more: 0 });
 });

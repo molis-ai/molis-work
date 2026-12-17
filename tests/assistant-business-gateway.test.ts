@@ -1178,7 +1178,12 @@ async function lateWriteReceipt(t: TestContext, scenario: "stop" | "carry" | "re
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
     assert.equal(settled.work.state, "stopped", "the owner's late receipt does not restart this work");
-    assert.equal(await listed(), "stopped");
+    assert.equal(settled.work.archived, carry, "a late receipt preserves the original conversation's archive state");
+    if (successor) {
+      const active = (await f.service.list()).map(item => item.work_id);
+      assert.ok(active.includes(successor), "the successor remains active");
+      assert.ok(!active.includes(source), "the archived original must not reappear in the active list");
+    } else assert.equal(await listed(), "stopped");
     assert.equal(settled.objects.some(object => object.relation === "result"), false, "the old grant cannot publish a result relation");
     const receipt = await until(async () => {
       await f.queue.refresh(f.project.project_id);

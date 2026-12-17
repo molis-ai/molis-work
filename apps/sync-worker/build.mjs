@@ -7,4 +7,4 @@ execFileSync(process.env.MOLIS_WORK_WORKER_BUILD || 'worker-build', ['--release'
 const dist = new URL('./dist/', import.meta.url);
 const entry = new URL('index.js', dist);
 renameSync(entry, new URL('rust-worker.js', dist));
-writeFileSync(entry, "export {default, RealtimeAuthority, RealtimeRoom, TeamAIInvocation} from '../src/realtime-worker.mjs';\n");
+writeFileSync(entry, "export {default, RealtimeAuthority, RealtimeRoom, TeamAIInvocation, AIBillingGuard} from '../src/realtime-worker.mjs';\n");

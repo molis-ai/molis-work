@@ -54,8 +54,11 @@ export async function cloudFixture(t,{authOrigin='https://auth.example.test',mod
     options.modules.unshift(...[
       './dist/index.js','./src/realtime-worker.mjs','../../server/src/team-content.mjs','../../server/src/realtime/operations.mjs','../../server/src/realtime/protocol.mjs','../../server/src/realtime/room.mjs',
       '../../server/src/team-ai/results.mjs','../../server/src/team-ai/gateway.mjs','../../server/src/team-ai/bindings.mjs','../../server/src/team-ai/invocation.mjs',
+      '../../server/src/ai-gateway/router.mjs','../../server/src/ai-gateway/errors.mjs','../../server/src/ai-gateway/pricing.mjs',
+      '../../server/src/ai-gateway/auth-client.mjs','../../server/src/ai-gateway/billing-client.mjs','../../server/src/ai-gateway/deepseek.mjs',
+      '../../server/src/ai-gateway/ledger.mjs','../../server/src/ai-gateway/guard-do.mjs','../../server/src/ai-gateway/reconciliation.mjs',
     ].map(path=>({type:'ESModule',path:fileURLToPath(new URL(path,import.meta.url))})));
-    options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true}};
+    options.durableObjects={REALTIME_ROOMS:{className:'RealtimeRoom',useSQLite:true},TEAM_AI_INVOCATIONS:{className:'TeamAIInvocation',useSQLite:true},AI_BILLING_GUARDS:{className:'AIBillingGuard',useSQLite:true}};
     options.bindings.AUTH_INTERNAL_SECRET='fixture-secret';
     options.serviceBindings={
       AuthInternal:request=>teamAuth.policy(request,Response),

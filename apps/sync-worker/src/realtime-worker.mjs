@@ -1,6 +1,8 @@
 import RustWorker from '../dist/rust-worker.js';
 import {accessRequest, roomKey} from '../../../server/src/realtime/protocol.mjs';
 import {teamAI} from "../../../server/src/team-ai/gateway.mjs";
+import {aiGateway} from '../../../server/src/ai-gateway/router.mjs';
+export {AIBillingGuard} from '../../../server/src/ai-gateway/guard-do.mjs';
 export {TeamAIInvocation} from "../../../server/src/team-ai/invocation.mjs";
 export {RealtimeRoom} from '../../../server/src/realtime/room.mjs';
 
@@ -14,6 +16,7 @@ const changes = new Set(['/v1/changes', '/v1/policy', '/v1/history/archive', '/v
 export default class extends RustWorker {
   async fetch(request) {
     const url = new URL(request.url);
+    if (url.pathname === '/v1/ai' || url.pathname.startsWith('/v1/ai/')) return aiGateway(request, this.env, this.ctx);
     const tenant = request.headers.get('X-Molis-Team-Id');
     const rooms = this.env.REALTIME_ROOMS;
     if (url.pathname.startsWith("/v1/team/ai/")) return teamAI(request, this.env, req => super.fetch(req));

@@ -1,3 +1,5 @@
+import {internalQuote, internalRun} from '../ai-gateway/router.mjs';
+
 export class GatewayError extends Error {
   constructor(status, code) {
     super(code);
@@ -30,6 +32,16 @@ export async function billing(env, state, action, extra = {}) {
 }
 
 export async function inference(env, action, payload, reference, signal) {
+  if (!env.ManagedInference && env.DEEPSEEK_API_KEY) {
+    try {
+      return action === 'quote'
+        ? await internalQuote(env, payload, reference)
+        : await internalRun(env, payload, reference, signal);
+    } catch (error) {
+      if (error instanceof GatewayError) throw unavailable();
+      throw unavailable();
+    }
+  }
   if (!env.ManagedInference) throw unavailable();
   const response = await env.ManagedInference.fetch(new Request('https://inference.internal/' + action, {
     method:'POST', redirect:'manual', signal,

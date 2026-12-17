@@ -210,7 +210,7 @@ impl Team {
         &self,
         quota: Value,
         auth_url: String,
-        billing_url: String,
+        _billing_url: String,
         credits: Option<i64>,
         writable: bool,
     ) -> Value {
@@ -224,6 +224,6 @@ impl Team {
                 "manageProjectPlugins": self.allows("work.plugin.manage"),
             },
             "limitBytes": self.entitlement.limit, "usedBytes": quota["usedBytes"], "planCode": self.entitlement.plan,
-            "creditBalance": credits, "authConsoleUrl": format!("{auth_url}/console"), "billingConsoleUrl": billing_url})
+            "creditBalance": credits, "authConsoleUrl": format!("{auth_url}/console"), "billingConsoleUrl": format!("{auth_url}/console")})
     }
 }

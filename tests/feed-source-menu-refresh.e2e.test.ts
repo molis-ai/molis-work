@@ -509,12 +509,40 @@ test("Global search opens the selected source in its owner's declared record vie
   await view.click("[data-feed-rail-toggle]");
   await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${other.source}"]`);
   await expectSource(other, first);
-  await b.click("[data-global-search-open]");
-  await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
-  await b.command("Input.insertText", { text: first.name }, b.sessionId);
-  const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${first.source}"]`;
-  await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
-  await b.click(hit);
+  const search = async (row: typeof first) => {
+    await b.click("[data-global-search-open]");
+    await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
+    await b.command("Input.insertText", { text: row.name }, b.sessionId);
+    const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${row.source}"]`;
+    await b.waitFor(`document.querySelector('${hit}')?.checkVisibility()`, 15_000);
+    await b.click(hit);
+  };
+  await search(first);
   await expectSource(first, other);
   assert.equal(await b.evaluate("document.body.dataset.desktopSurface"), plugin);
+
+  // Hold the answer at the shell's boundary. The first refusal belongs to a live tab.
+  const notice = `[...document.querySelectorAll('.mw-toast.is-visible')].some(node =>
+    node.checkVisibility() && node.innerText.includes(window.t.text('workbench.global-search.record-not-shown')))`;
+  const ask = async () => {
+    await b.evaluate(`document.addEventListener('molis-work:open-record', event => {
+      event.preventDefault();
+      window.recordAnswer = event.detail.reply;
+    }, { capture: true, once: true })`);
+    await search(other);
+    await b.waitFor("!!window.recordAnswer");
+  };
+  const refuse = () => b.evaluate("window.recordAnswer(false); delete window.recordAnswer");
+  await ask();
+  await refuse();
+  await b.waitFor(notice);
+  await b.waitFor(`!(${notice})`);
+
+  // A page being disposed also settles its outstanding request as unshown.
+  await ask();
+  const tab = `[data-tab-kind="plugin"][data-plugin="${plugin}"]`;
+  await b.click(tab + " [data-tab-close]");
+  await b.waitFor(`!document.querySelector('${tab}') && !document.querySelector('[data-work-surface="${plugin}"] iframe[data-plugin-frame]')`);
+  await refuse();
+  assert.equal(await b.evaluate(notice), false);
 });

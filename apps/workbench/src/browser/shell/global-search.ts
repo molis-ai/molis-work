@@ -633,6 +633,7 @@ export const createGlobalSearch = (host: SearchHost) => {
     const current = destination(surface);
     const started = Date.now();
     const reply = (shown: boolean) => {
+      if (!current?.()) return;
       if (!shown) {
         report("failed");
         showToast?.(globalThis.t.text("workbench.global-search.record-not-shown"));

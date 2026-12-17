@@ -31,7 +31,7 @@
   - 核实全部有状态插件均将业务表建在 `<partition>/libraries/<plugin_uuid>.db`（`WAL + synchronous=NORMAL`、懒打开连接池），确认分区主库 `molis-work.db` 无插件业务表残留。
   - 插件严禁直接 `import` 另一插件代码或跨库 SQL 查询他人的 `.db`；跨插件协同必须经 `services.actions.directory` 以 `ActionReference`（`{ capability_id }`）委托调用，并在可选兄弟插件未启用时优雅降级。
 - **插件页面的挂载和隔离**
-  - 分开查初始 HTML 由谁生成、插件客户端在哪里执行。客户端应按需在隔离的 `srcdoc` 中运行并共用轻量基础样式（`molis-work-plugin-base.css` 小于 80 KB）。对照 [129-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-2) 和受检版本的交付记录。尚未迁移的内置贡献由 Local Host 调用渲染函数生成 HTML，不能仅据此判隔离失效。已迁移入口退回旧路径或绕过隔离时按实际影响报告。
+  - 分开查初始 HTML 由谁生成、插件客户端在哪里执行。客户端应按需在隔离的 `srcdoc` 中运行并共用轻量基础样式（`molis-work-plugin-base.css` 小于 80 KB）。对照 [129-2 的范围](../../../specs/post-anticorruption-roadmap/reference/batches/129.md#batch-129-item-2) 与 [`delivery-status.json`](../../../specs/post-anticorruption-roadmap/reference/delivery-status.json) 中 `batch-129-item-2`（`129-2`）的当前清单区分已迁移与尚在推进的入口，已迁移入口退回旧路径或绕过隔离时按实际影响报告。
   - **对象、位置、实例各指什么？** 沿[对象移位与嵌入](../../../docs/system/CALL-CHAINS.md#对象移位与嵌入)追到宿主选定的根。移动同一标签保留编辑和位置键，双开与不同嵌入槽分别核对授权和实例，启动恢复不能覆盖新选择。插件需要区分位置时读 `host.placeKey`，按结构化目标打开对象。允许读取 `host.search` 的公开参数、按对象存业务数据。无需区分位置的页面可以不读位置键。
   - **隐藏后哪些工作还在运行？** 同源父文档逐层下发 `molis:frame-visible`，隔离框走端口。检查新增承载文档、复显重读与销毁清理，子页不能读外层 DOM 推断位置或可见性。隐藏期间保留挂载和草稿是允许的，持续测量或订阅累积要用[实测](06-ui-craft-and-gui-operations.md#静置与动态定位)判断。
   - **右栏只有一条声明与打开路径**：插件只经 `ui.views[slot="side"]` 声明；平台页签与插件页签共用工作台的一份描述、同一条排序与打开路径（`molis:side-open` → `state.side`）。新增右栏能力时追到这条路径，查有无第二份登记表、第二份右栏状态或按插件名与出身的分支。不该拦：平台自己的页面由宿主直接绘制、插件视图进隔离框，挂载方式不同属正常。

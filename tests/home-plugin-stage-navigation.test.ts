@@ -262,7 +262,8 @@ test("RAC-2621.3 the framed page carries the project page's policy and a project
   });
 });
 
-for (const surface of ["workbench", "reader"]) test("a homepage record opens and focuses the signed plugin's " + surface + " surface", sandboxTimeout, async t => {
+for (const target of ["workbench", "reader", "moved record"]) test("a homepage record opens and focuses the signed plugin's " + target + " surface", sandboxTimeout, async t => {
+  const surface = target === "moved record" ? "workbench" : target;
   const chrome = locateTestChrome();
   if (!chrome) return t.skip("A dedicated test browser is required");
   const h = await navHome(t);
@@ -306,24 +307,41 @@ for (const surface of ["workbench", "reader"]) test("a homepage record opens and
   try {
     const page = await browser.page();
     await page.viewport(1440, 900);
-    const frame = await pluginFrameBrowser(t, { sessionId: page.sessionId, command: browser.command.bind(browser),
-      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, surface === "workbench" ? PACKAGE_PLUGIN_ID : PACKAGE_PLUGIN_ID + ":" + surface);
+    const driver = { sessionId: page.sessionId, command: browser.command.bind(browser),
+      on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) };
+    const key = surface === "workbench" ? PACKAGE_PLUGIN_ID : PACKAGE_PLUGIN_ID + ":" + surface;
+    const side = surface === "reader" ? "[data-own-surface-preview]" : "[data-side-pane-tab]";
+    const sideFrame = `#side-panel ${side} iframe[data-plugin-frame="${key}"]`;
+    const frame = await pluginFrameBrowser(t, driver, key);
     await page.command("Page.navigate", { url: h.home.origin + h.projectPath });
     const row = `[data-home-subject-kind="${kind}"][data-home-subject-id="${id}"] .mw-presentation__row-title`;
-    const open = async (side = false) => {
+    const open = async (inSide = false, into = frame) => {
       await page.wait(`document.querySelector('${row}')?.checkVisibility() && document.querySelector('${row}').innerText.includes('${title}')`);
       await page.click(row);
       const peek = '[data-home-peek] [data-presentation-action$=":peek-open"]';
       await page.wait(`document.querySelector('${peek}')?.checkVisibility() || !document.querySelector('${row}')?.checkVisibility()`);
       if (await page.evaluate(`document.querySelector('${peek}')?.checkVisibility()`)) await page.click(peek);
-      if (side) await page.wait(`document.querySelector('#side-panel [data-own-surface-preview] iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}:reader"]')?.checkVisibility()`);
+      if (inSide) await page.wait(`document.querySelector('${sideFrame}')?.checkVisibility()`);
       else await page.wait(`document.body.dataset.desktopSurface === "${PACKAGE_PLUGIN_ID}"`);
-      await frame.waitFor(`document.hasFocus() && document.activeElement.dataset.opened === "${id}"`);
-      assert.equal(await frame.evaluate("document.activeElement.innerText"), surface);
+      await into.waitFor(`document.hasFocus() && document.activeElement.dataset.opened === "${id}"`);
+      assert.equal(await into.evaluate("document.activeElement.innerText"), surface);
     };
     await open();
     const tab = "[data-titlebar-tabs] [data-tab-id][aria-current]";
     if (surface === "workbench") assert.ok(await page.evaluate(`document.querySelector('${tab}').innerText.includes('${title}')`));
+    if (target === "moved record") {
+      await frame.evaluate("window.originalRecord = document.activeElement");
+      await moveTabToSide(page);
+      await page.wait(`document.querySelector('${sideFrame}')?.checkVisibility()`);
+      const moved = await pluginFrameBrowser(t, driver, key, undefined, sideFrame);
+      await page.click("[data-tab-home]");
+      await open(true, moved);
+      assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), "home");
+      assert.equal(await page.evaluate("document.querySelector('[data-home-peek][open]')"), null);
+      assert.equal(await moved.evaluate("window.originalRecord === document.activeElement"), true);
+      assert.equal(await page.evaluate(`document.querySelectorAll('${sideFrame}').length`), 1);
+      return;
+    }
     await page.click(tab + " [data-tab-close]");
     await page.wait(`document.body.dataset.desktopSurface === "home"`);
     await open();

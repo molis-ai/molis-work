@@ -397,15 +397,21 @@ export function createOpenings(
   // `opened.from`: the plugin whose own frame asked (plugin-frame/parent), never read from the page's own words.
   const openItem = (plugin: string, itemId: string, title?: string, view?: string, opened?: { from?: string; focus?: boolean } | string) => {
     const from = opened && typeof opened === "object" && typeof opened.from === "string" ? opened.from : undefined;
-    if (workspace.openInSide(plugin, itemId, title) || workspace.openItemInSide(plugin, itemId, title, from) || recall(plugin, itemId))
+    if (workspace.openInSide(plugin, itemId, title) || workspace.openItemInSide(plugin, itemId, title, from)) return;
+    const focus = typeof opened === "object" && opened?.focus;
+    if (recall(plugin, itemId)) {
+      // An explicit opening selects the existing record in its own frame, also while that frame is mounting.
+      const root = focus && recordRoot();
+      if (root && root.dataset.workSurface === plugin) selectItem(root, itemId, view, "open");
       return;
+    }
     workspace.column = "main";
     const tab = workspace.ops.openItem(workspace.state, plugin, itemId, titleForItem(plugin, itemId, title));
     if (view !== undefined) workspace.ops.writeView(workspace.state, workspace.ops.focused(workspace.state).id, view, tab.id);
     const pane = workspace.ops.focused(workspace.state);
     const current = paneSurface(pane, plugin);
     if (current) delete (current as HTMLElement).dataset.paneKey;
-    workspace.panes.apply(typeof opened === "object" && opened?.focus ? pane : undefined);
+    workspace.panes.apply(focus ? pane : undefined);
     workspace.panes.persist();
     workspace.host.prepareSurface?.(paneSurface(workspace.ops.focused(workspace.state), plugin) as HTMLElement, "open");
     workspace.setMobileView("document");

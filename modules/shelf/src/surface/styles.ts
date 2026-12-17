@@ -579,6 +579,11 @@ export const SHELF_STYLES = `
   /* The one way in is named, and an empty shelf is a place to drop things. */
   [data-shelf] .shelf-side-op--add { width: auto; padding: 0 10px 0 8px; grid-auto-flow: column; column-gap: 6px; }
   [data-shelf] .shelf-side-op--add b { font-weight: 500; font-size: 12px; white-space: nowrap; }
+  /* Too narrow for both words: the search keeps its hint, and adding keeps its plus with the name on hover and for screen readers. */
+  @container shelf (width < 320px) {
+    [data-shelf] .shelf-side-op--add { width: 30px; padding: 0; }
+    [data-shelf] .shelf-side-op--add b { display: none; }
+  }
   [data-shelf] .shelf-drop-line {
     display: flex; align-items: center; gap: 8px; margin: 4px 8px 8px 24px; padding: 14px 12px; border: 1px dashed var(--line-strong); border-radius: 8px;
     font-size: 12px; color: var(--muted); cursor: pointer;

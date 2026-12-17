@@ -426,8 +426,6 @@
     "coding.composer.restored": "未送信だった下書きを復元しました · {time}",
     "coding.composer.retry": "再試行",
     "coding.composer.retry-file": "{name}を再試行",
-    "coding.composer.running": "実行中",
-    "coding.composer.running-text": "このターンを実行中 · 今送信すると補足として届きます",
     "coding.composer.searching": "検索しています…",
     "coding.composer.send": "送信",
     "coding.composer.send-title": "送信（↵）",

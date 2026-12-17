@@ -4483,7 +4483,6 @@
     "workbench.composer.stop-this-turn": "このターンを停止",
     "workbench.composer.this-was-already-sent-it-was-not-sent": "この内容はすでに送信済みのため、再送信しませんでした",
     "workbench.composer.waits-for-the-start-of-the-next": "次のターンの先頭に並び、あなたが開始すると一緒に渡されます",
-    "workbench.composer.working-on-this-turn-a-new-message": "このターンを実行中 · 新しいメッセージは補足として追加されます",
     "workbench.settings-skills.connect": "接続する",
     "workbench.settings-skills.details": "詳細を見る",
     "workbench.settings-skills.its-text-or-files-are-missing": "本文または同梱ファイルが不足しています",

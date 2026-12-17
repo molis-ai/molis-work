@@ -17,7 +17,7 @@ export function assistantComposerLabels(readText: (key: string) => string, mac: 
       interrupt: { name: readText("workbench.composer.interrupt-and-redirect"), title: readText("workbench.composer.interrupt-and-redirect"), description: readText("workbench.composer.drops-the-reply-in-progress-and-follows-this") },
       "after-run": { name: readText("workbench.composer.do-it-next-turn"), title: keys(readText("workbench.composer.do-it-next-turn-2")), description: readText("workbench.composer.waits-for-the-start-of-the-next") },
     },
-    unsupported: readText("workbench.assistant-composer-labels.this-work-does-not-take-that-way-of"), running: readText("workbench.settings-plugins.running"), runningText: readText("workbench.composer.working-on-this-turn-a-new-message"),
+    unsupported: readText("workbench.assistant-composer-labels.this-work-does-not-take-that-way-of"),
     // Queued is both a send after the turn ended and one put off on purpose (⌘⇧↵): the words say what is true of both.
     queued: readText("workbench.assistant-send.saved-takes-effect-next-turn"), replayed: readText("workbench.composer.this-was-already-sent-it-was-not-sent"),
   };

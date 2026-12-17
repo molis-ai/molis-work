@@ -309,13 +309,14 @@ for (const surface of ["workbench", "reader"]) test("a homepage record opens and
       on: browser.on.bind(browser), evaluate: <T = unknown>(expression: string) => page.evaluate<T>(expression) }, surface === "workbench" ? PACKAGE_PLUGIN_ID : PACKAGE_PLUGIN_ID + ":" + surface);
     await page.command("Page.navigate", { url: h.home.origin + h.projectPath });
     const row = `[data-home-subject-kind="${kind}"][data-home-subject-id="${id}"] .mw-presentation__row-title`;
-    const open = async () => {
+    const open = async (side = false) => {
       await page.wait(`document.querySelector('${row}')?.checkVisibility() && document.querySelector('${row}').innerText.includes('${title}')`);
       await page.click(row);
       const peek = '[data-home-peek] [data-presentation-action$=":peek-open"]';
       await page.wait(`document.querySelector('${peek}')?.checkVisibility() || !document.querySelector('${row}')?.checkVisibility()`);
       if (await page.evaluate(`document.querySelector('${peek}')?.checkVisibility()`)) await page.click(peek);
-      await page.wait(`document.body.dataset.desktopSurface === "${PACKAGE_PLUGIN_ID}"`);
+      if (side) await page.wait(`document.querySelector('#side-panel [data-own-surface-preview] iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}:reader"]')?.checkVisibility()`);
+      else await page.wait(`document.body.dataset.desktopSurface === "${PACKAGE_PLUGIN_ID}"`);
       await frame.waitFor(`document.hasFocus() && document.activeElement.dataset.opened === "${id}"`);
       assert.equal(await frame.evaluate("document.activeElement.innerText"), surface);
     };
@@ -325,5 +326,25 @@ for (const surface of ["workbench", "reader"]) test("a homepage record opens and
     await page.click(tab + " [data-tab-close]");
     await page.wait(`document.body.dataset.desktopSurface === "home"`);
     await open();
+    await page.click(tab + " [data-tab-close]");
+    await page.wait(`document.querySelector('${row}')?.checkVisibility()`);
+    if (surface === "reader") {
+      await page.command("Page.navigate", { url: h.home.origin + h.projectPath + "?openSurface=" + PACKAGE_PLUGIN_ID });
+      await page.wait(`document.body?.dataset.desktopSurface === "${PACKAGE_PLUGIN_ID}" && document.querySelector("[data-layout-open]")?.checkVisibility()`);
+      await page.click("[data-layout-open]");
+      await page.click("[data-layout-action=to-side]");
+      await page.wait(`document.querySelector('#side-panel [data-side-pane-tab] iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}"]')?.checkVisibility()`);
+      await open(true);
+      assert.equal(await page.evaluate("document.body.dataset.desktopSurface"), "home");
+    } else {
+      await page.click("[data-layout-open]");
+      await page.click("[data-layout-split=right]");
+      await page.wait("document.querySelectorAll('[data-tab-pane]').length === 2");
+      await open();
+      // Open the same record from the remaining home. The original pane should regain focus.
+      await open();
+      assert.equal(await page.evaluate(`document.querySelectorAll('iframe[data-plugin-frame="${PACKAGE_PLUGIN_ID}"]').length`), 1);
+    }
+    assert.equal(await page.evaluate("document.querySelector('[data-home-peek][open]')"), null);
   } finally { await browser.close(); }
 });

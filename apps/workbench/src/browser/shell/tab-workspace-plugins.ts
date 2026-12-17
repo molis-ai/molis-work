@@ -524,6 +524,11 @@ export function createOpenings(
     );
     return true;
   };
+  const selectSideView = (tab: Tab, selection: Selection) => {
+    if (!projectOwnSurface(null, tab.plugin, selection, { id: tab.id, kind: tab.item ? "item" : "plugin", itemId: tab.item })) return false;
+    writeSideView(tab, selection.id);
+    return true;
+  };
   const selectPluginView = (pane: Pane, plugin: string, selection: Selection) => {
     const tab =
       pane.tabs.find((tab) => tab.id === pane.activeTabId) || pane.tabs.find((tab) => tab.kind === "plugin" && tab.plugin === plugin);
@@ -621,9 +626,13 @@ export function createOpenings(
     }
     openPlugin(plugin);
     if (!selection.panel && !subview) return true;
-    return selectPluginView(workspace.ops.focused(workspace.state), plugin, subview
-      ? { ...selection, id: result.item_id }
-      : { id: selection.id, panel: selection.panel, intent: selection.intent });
+    const target = subview ? { ...selection, id: result.item_id }
+      : { id: selection.id, panel: selection.panel, intent: selection.intent };
+    if (workspace.column === "side") {
+      const tab = workspace.ops.sideActive(workspace.state);
+      return tab?.kind === "pane" && tab.plugin === plugin && !tab.item && selectSideView(tab, target);
+    }
+    return selectPluginView(workspace.ops.focused(workspace.state), plugin, target);
   };
   const homeNavigationFrom = (source: HTMLElement) => {
     const pane = workspace.panes.paneById(source.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane!)!;
@@ -659,10 +668,7 @@ export function createOpenings(
         openPlugin(plugin, selection.id, selection.panel);
         return true;
       }
-      if (!projectOwnSurface(null, plugin, selection, { id: tab!.id, kind: tab!.item ? "item" : "plugin", itemId: tab!.item }))
-        return false;
-      writeSideView(tab!, selection.id);
-      return true;
+      return selectSideView(tab!, selection);
     }
     const pane =
       workspace.panes.paneById(origin.closest<HTMLElement>("[data-tab-pane]")?.dataset.tabPane!) || workspace.ops.focused(workspace.state);

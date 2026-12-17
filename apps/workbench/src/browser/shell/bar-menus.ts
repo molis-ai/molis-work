@@ -25,19 +25,21 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     node.style.bottom = Math.round(frame.bottom - from.top + 9) + "px";
     node.style.maxHeight = Math.round(from.top - 9 - 12) + "px";
   };
-  const close = (focus = false) => {
+  const close = (focus?: boolean) => {
     if (!shown) return;
-    const was = shown;
+    const was = shown, menu = panel(was)!;
+    // Navigation may close us before the click reaches this listener. Leave a new destination's focus alone.
+    const giveBack = focus ?? menu.contains(document.activeElement);
     shown = "";
-    panel(was)!.hidden = true;
+    menu.hidden = true;
     circle(was)?.setAttribute("aria-expanded", "false");
     hooks.get(was)?.closed?.();
-    if (focus) circle(was)?.focus({ preventScroll: true });
+    if (giveBack) circle(was)?.focus({ preventScroll: true });
   };
   const open = (id: string) => {
     const node = panel(id);
     if (!node || shown === id) return;
-    close();
+    close(false);
     shown = id;
     node.hidden = false;
     circle(id)?.setAttribute("aria-expanded", "true");
@@ -58,8 +60,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     // A circle sees to its own panel; something elsewhere that adds to what this one shows (`data-bar-keeps`) leaves it open.
     if (path.some((node) => node instanceof Element && (node.matches("[data-bar-menu]") || node.getAttribute("data-bar-keeps") === shown))) return;
     const goes = path.some((node) => node instanceof Element && node.matches("a[href], [data-work-surface-open], [data-directory-open], [data-global-search-open]"));
-    const menu = panel(shown)!;
-    if (goes || !path.includes(menu)) close(goes && menu.contains(document.activeElement));
+    if (goes) close();
+    else if (!path.includes(panel(shown)!)) close(false);
   });
   document.addEventListener("keydown", (event) => {
     if (!shown || event.defaultPrevented || event.isComposing || document.querySelector("dialog[open]")) return;
@@ -78,8 +80,8 @@ export function createBarMenus(bar: HTMLElement): BarMenus {
     next?.focus();
   });
   document.addEventListener("molis-work:place-changed", () => close());
-  addEventListener("molis:surface-interaction", () => close());
-  addEventListener("blur", () => close());
+  addEventListener("molis:surface-interaction", () => close(false));
+  addEventListener("blur", () => close(false));
   addEventListener("resize", place);
   return { on: (id, hook) => void hooks.set(id, { ...hooks.get(id), ...hook }), open, close, isOpen: (id) => shown === id };
 }

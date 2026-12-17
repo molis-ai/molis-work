@@ -24,8 +24,11 @@ async function open(t: TestContext, width = 1440, height = 900, extra: string[] 
   await b.waitFor("document.querySelector('.mw-bar-circles') && document.querySelector('[data-directory]')");
   const box = (selector: string) => b.evaluate<Box>(`(() => { const r = document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect(); return { left: r.left, top: r.top, right: r.right, bottom: r.bottom, width: r.width, height: r.height }; })()`);
   const key = async (key: string, modifiers = 0) => {
-    const code = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Tab: 9 }[key] ?? 0;
-    for (const type of ["rawKeyDown", "keyUp"]) await b.command("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: code, modifiers }, b.sessionId);
+    const code = { Escape: 27, ArrowDown: 40, ArrowUp: 38, Tab: 9, Enter: 13 }[key] ?? 0;
+    const event = { key, code: key, windowsVirtualKeyCode: code, modifiers };
+    const down = key === "Enter" && !modifiers ? { type: "keyDown", text: "\r", unmodifiedText: "\r" } : { type: "rawKeyDown" };
+    await b.command("Input.dispatchKeyEvent", { ...event, ...down }, b.sessionId);
+    await b.command("Input.dispatchKeyEvent", { ...event, type: "keyUp" }, b.sessionId);
   };
   const plugin = async (id: string) => {
     await b.click('[data-bar-menu="plugins"]');
@@ -281,10 +284,42 @@ test("choosing a plugin keeps the next key in the workbench and releases a late 
       const todo = await pluginFrameBrowser(t, b, TODO);
       await todo.waitFor(visibleFocus);
     } else await b.waitFor(visibleFocus);
+
+    // A warm page already has a frame. There is no new load to move focus out of the hidden panel.
+    await b.plugin(PAGES);
+    await b.settle();
+    await b.waitFor("document.hasFocus() && document.activeElement.matches('button[data-bar-menu=plugins]')");
+    await b.key("Tab");
+    await b.waitFor("document.hasFocus() && document.activeElement !== document.body && document.activeElement.checkVisibility()");
   } finally {
     off();
     await b.command("Fetch.disable", {}, b.sessionId);
   }
+});
+
+test("opening a plugin beside the current page from search gives the keyboard back to the bar", sandboxTimeout, async t => {
+  const b = await open(t);
+  if (!b) return;
+  await b.plugin(PAGES);
+  await b.surfaceReady(PAGES);
+  const menu = 'button[data-bar-menu="plugins"]';
+  await b.click(menu);
+  await b.waitFor("document.activeElement.matches('input[type=search]')");
+  const name = await b.evaluate<string>(`document.querySelector('[data-bar-panel="plugins"] button[data-plugin-id="${TODO}"]').textContent.trim()`);
+  assert.ok(name);
+  await b.command("Input.insertText", { text: name }, b.sessionId);
+  await b.key("Enter", 1);
+  await b.waitFor(`document.querySelector('${menu}').getAttribute('aria-expanded') === 'false'`);
+  await b.surfaceReady(TODO);
+  await b.settle();
+  for (const id of [PAGES, TODO]) {
+    assert.equal(await b.evaluate(`document.querySelector('iframe[data-plugin-frame="${id}"]')?.checkVisibility()`), true);
+  }
+  assert.equal(await b.evaluate(`document.hasFocus() && document.activeElement.matches('${menu}')`), true);
+  await b.key("Enter");
+  await b.waitFor("document.activeElement.matches('input[type=search]')");
+  await b.key("Escape");
+  await b.waitFor(`document.activeElement.matches('${menu}')`);
 });
 
 test("at every width the bar's parts keep clear of each other", sandboxTimeout, async t => {

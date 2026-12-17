@@ -629,7 +629,7 @@ export function createOpenings(
     const target = subview ? { ...selection, id: result.item_id }
       : { id: selection.id, panel: selection.panel, intent: selection.intent };
     if (workspace.column === "side") {
-      const tab = workspace.ops.sideActive(workspace.state);
+      const tab = workspace.ops.sideFront(workspace.state);
       return tab?.kind === "pane" && tab.plugin === plugin && !tab.item && selectSideView(tab, target);
     }
     return selectPluginView(workspace.ops.focused(workspace.state), plugin, target);

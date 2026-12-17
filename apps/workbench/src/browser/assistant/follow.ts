@@ -1,4 +1,4 @@
-import type { Host, View } from "./types.js";
+import type { View } from "./types.js";
 
 interface FollowEntry {
   id: string; controller: AbortController; stream: { close(): void } | null;
@@ -7,7 +7,7 @@ interface FollowEntry {
 }
 
 /** Coalesce updates from the shell stream. A stopped entry can never publish to its successor. */
-export const createFollower = (input: { route: Host["route"]; current(): string | null; show(view: View): void; followed(view: View): boolean; onMissing?(id: string, error: unknown): void }) => {
+export const createFollower = (input: { read(id: string, signal: AbortSignal): Promise<View>; current(): string | null; show(view: View): void; followed(view: View): boolean; onMissing?(id: string, error: unknown): void }) => {
   let active: FollowEntry | null = null;
   const stop = () => {
     if (!active) return;
@@ -35,7 +35,7 @@ export const createFollower = (input: { route: Host["route"]; current(): string 
     if (document.hidden) { entry.dirty = true; return; }
     entry.inFlight = true;
     try {
-      const next = await molisWorkRequest<View>(input.route("/api/assistant/works/" + encodeURIComponent(entry.id)), { signal: entry.controller.signal });
+      const next = await input.read(entry.id, entry.controller.signal);
       if (entry.stopped || active !== entry || input.current() !== entry.id) return;
       input.show(next);
       if (!input.followed(next)) { stop(); return; }

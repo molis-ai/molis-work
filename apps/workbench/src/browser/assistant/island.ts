@@ -74,9 +74,19 @@ export function createAssistant(host: Host) {
   const scoped = (name: string) => "molis.assistant." + name + (session.project ? ":" + session.project.id : "") + (session.currentWorkItem ? ":item:" + session.currentWorkItem.id : "");
   session.curId = store.get(scoped("current"));
 
-  const api: Api = (path,method,body,route=host.route("/api/assistant"+path))=>molisWorkRequest(route,{method:method||"GET",
+  // Views of a work come back from reads, the follower and every action that answers with the work, and they can arrive in any order.
+  // Each is numbered by how new it is at least: a read by when it was sent (it read the work no earlier), an action's answer by when it
+  // came (its effect is in it). A view is shown only if nothing newer has been shown (`adoptView`), so an answer that was on its way
+  // while the work changed (a task moved to another event, say) never puts the older state back.
+  let count = 0, shownAt = 0;
+  const asOf = new WeakMap<object, number>();
+  const numbered = <T>(request: Promise<T>, read: boolean): Promise<T> => {
+    const sent = read ? ++count : 0;
+    return request.then((result) => { if (result && typeof result === "object") asOf.set(result, read ? sent : ++count); return result; });
+  };
+  const api: Api = (path,method,body,route=host.route("/api/assistant"+path))=>numbered(molisWorkRequest(route,{method:method||"GET",
     ...(path==="/attachments" && body instanceof File ? { file:body, headers:{"x-molis-work-filename":encodeURIComponent(body.name)} } : { body }),
-    fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")});
+    fallback:readText("workbench.assistant-island.assistant-could-not-finish-right-now")}), !method || method === "GET");
   const receipts = createReceipts({
     readText,
     shared: host.receipts,
@@ -135,7 +145,11 @@ export function createAssistant(host: Host) {
   const WAITING = new Set(Object.entries(ASSISTANT_WORK_STATE_TRAITS).flatMap(([state, traits]) => traits.waits_on_person ? [state] : []));
   const when = (iso: string) => { const at = new Date(iso); return Number.isFinite(at.getTime()) ? readText("common.generated.formatted", { value: { kind: "date", at: at.toISOString(), style: "datetime" } }) : ""; };
   const showError = (next: unknown) => { session.problem = problemOf(next); renderer.render(); };
-  const adoptView = (workId: string, next: View) => { if (session.curId !== workId) return false; session.view = next; renderer.render(); return true; };
+  const adoptView = (workId: string, next: View) => {
+    const at = asOf.get(next) ?? ++count;
+    if (session.curId !== workId || at < shownAt) return false;
+    shownAt = at; session.view = next; renderer.render(); return true;
+  };
   const showWorkError = (workId: string, next: unknown) => { if (session.curId === workId) showError(next); };
   /* A change the Assistant made is announced once, so the surface that owns that data can show it (and not overwrite it). */
   const announced = new Set();
@@ -208,7 +222,7 @@ export function createAssistant(host: Host) {
   const reload = async () => {
     if (!session.curId) return;
     const id = session.curId;
-    try { const next = await api("/works/" + encodeURIComponent(id)); if (id === session.curId) { session.view = next; void choices.ensureExecutors(); renderer.render(); } }
+    try { const next = await api("/works/" + encodeURIComponent(id)); if (adoptView(id, next)) void choices.ensureExecutors(); }
     catch (error) {
       if (id !== session.curId) return;
       if ((error as Problem).code === "assistant.not_found") { session.curId = null; remember(); session.view = null; renderer.render(); return; }
@@ -217,7 +231,8 @@ export function createAssistant(host: Host) {
   };
   // A work is followed while it, its last round (stopped, the work answers before the round has ended) or a sub-task it handed out is live.
   const followed = (seen: View) => isLive(seen.work.state) || /^(starting|running|compacting)$/.test(seen.rounds?.at(-1)?.phase || "") || (seen.delegated || []).some((child) => !child.taken_back && isLive(child.state)) || (seen.sdk_subtasks?.children || []).some(child => child.state === "running");
-  const follower = createFollower({ route: host.route, followed, current: () => session.curId, show: (next) => { session.view = next; renderer.render(); },
+  const follower = createFollower({ read: (id, signal) => numbered(molisWorkRequest<View>(host.route("/api/assistant/works/" + encodeURIComponent(id)), { signal }), true), followed,
+    current: () => session.curId, show: (next) => { adoptView(next.work.work_id, next); },
     onMissing: (id) => { if (session.curId === id) { session.curId = null; remember(); session.view = null; renderer.render(); } } });
   const poll = () => { if (session.curId && session.view && session.view.work.work_id === session.curId && followed(session.view)) follower.follow(session.curId); else follower.stop(); };
   document.addEventListener("visibilitychange", () => { if (!document.hidden) { reload().then(poll); listing.loadWorks(); } });
@@ -343,7 +358,7 @@ export function createAssistant(host: Host) {
   const threadReply = createThreadReply({ api, listing, switchTo, setPanel, showError });
   const messages = createPageMessages({
     threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
-    switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, session, renderer, showError,
+    switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, adoptView, session, showError,
   });
   display.stepRow = nextRow && createStepRow({ row: nextRow, thread, readText, el, drawn: conversation.drawn, jumpTo: stripPanel.jumpTo, bindText: conversation.bindText, setReviewWord: reviews.setReviewWord, view: () => (session.view?.work.work_id === session.curId ? session.view : null), open: () => Boolean(panel && !panel.hidden),
     // A page's words and materials go in the input, in the work it named; nothing is sent.

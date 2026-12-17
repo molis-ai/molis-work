@@ -7,9 +7,8 @@ import type { createComposer } from "./composer.js";
 import type { createHead } from "./head.js";
 import type { createInfo } from "./info.js";
 import type { createMaterials } from "./materials.js";
-import type { createRender } from "./render.js";
 import type { createThreadReply } from "./thread-reply.js";
-import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject, Round } from "./types.js";
+import type { ReadText, Host, Session, Selection, Display, Editor, Tray, Api, Subject, Round, View } from "./types.js";
 import type { createWorks } from "./works.js";
 
 // Assistant requests accept 8–80 [A-Za-z0-9-] key characters. Hash any key outside that shape into a separate namespace.
@@ -53,13 +52,13 @@ interface Options {
   poll: () => void;
   api: Api;
   session: Session;
-  renderer: ReturnType<typeof createRender>;
+  adoptView: (id: string, view: View) => boolean;
   showError: (error: unknown) => void;
 }
 
 export function createPageMessages({
   threadReply, display, editorState, getWork, choices, readText, host, targeting, paintAim, composer, listing,
-  switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, session, renderer, showError,
+  switchTo, heading, setPanel, info, input, tray, materials, reload, poll, api, session, adoptView, showError,
 }: Options) {
   /* ─── What plugin pages tell the Assistant (spec 8.3): by purpose, never by wording ───────────────────────── */
   const heard = new Set();
@@ -209,9 +208,10 @@ export function createPageMessages({
       return;
     }
     if (message.purpose === "reply") {
-      if (!message.work_id || !message.object) return;
-      void api("/works/" + encodeURIComponent(message.work_id) + "/results", "POST", { object: message.object, source: message.source })
-        .then((res) => { if (session.curId === message.work_id) { session.view = res; renderer.render(); } })
+      const id = message.work_id;
+      if (!id || !message.object) return;
+      void api("/works/" + encodeURIComponent(id) + "/results", "POST", { object: message.object, source: message.source })
+        .then((res) => { adoptView(id, res); })
         .catch((error) => showError(error));
     }
   });

@@ -4,6 +4,7 @@ import { IncomingMessage, ServerResponse } from "node:http";
 import { Socket } from "node:net";
 import { setImmediate } from "node:timers/promises";
 import test from "node:test";
+import { browserModule } from "./fixtures/workbench-browser-module.js";
 import type { AgentConversationBoardFrame, AgentConversationBoardView, AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { followPluginBoard } from "../apps/local-host/dist/plugin-board-stream.js";
 
@@ -127,4 +128,72 @@ test("the plugin page guard admits the board stream request of an open page and 
     await authority.finish(opened.page_id, undefined);
     await assert.rejects(authority.bind(request(opened.page_id, "GET"), url), { code: "actions.forbidden" }, "a closed page has no board stream");
   } finally { rmSync(home, { recursive: true, force: true }); }
+});
+
+const { frameBoardFollower }: typeof import("../apps/workbench/src/browser/plugin-frame/board-stream.js") =
+  browserModule("plugin-frame/board-stream", { AbortController, AbortSignal, URLSearchParams, TextDecoder });
+
+test("a refused board response releases its unread body before reconnecting", async () => {
+  let calls = 0, cancelled = 0;
+  const received: AgentConversationBoardView[] = [];
+  let unreadableCalls = 0;
+  const follower = frameBoardFollower("/api/host/plugin-board-stream", async () => {
+    if (++calls === 1) return new Response(new ReadableStream<Uint8Array>({
+      start(controller) { controller.enqueue(new TextEncoder().encode("unavailable")); },
+      cancel() { cancelled++; },
+    }), { status: 503 });
+    return new Response(`data: ${JSON.stringify({ type: "view", view: board(1) })}\n\n`);
+  }, new AbortController().signal);
+  const next = () => new Promise<void>(resolve => {
+    follower.follow(session, v => { received.push(v); }, () => { unreadableCalls++; }, resolve);
+  });
+  await next();
+  assert.equal(cancelled, 1, "an unread 503 response body must be cancelled before reconnect");
+  assert.equal(received.length, 0);
+  await next();
+  assert.deepEqual(structuredClone(received), [board(1)]);
+  assert.equal(unreadableCalls, 0);
+  assert.equal(calls, 2);
+});
+
+test("frameBoardFollower cancels an unread body arriving after abort and does not invoke done when frame lifetime aborts", async () => {
+  // 1. A 200 response arriving after unfollow must still cancel its unread body without firing receive or done.
+  let resolveLate!: (res: Response) => void;
+  let cancelled = 0, lateDone = 0;
+  const lateViews: AgentConversationBoardView[] = [];
+  const lateFollower = frameBoardFollower("/api/host/plugin-board-stream", () => new Promise<Response>(resolve => {
+    resolveLate = resolve;
+  }), new AbortController().signal);
+  const unfollow = lateFollower.follow(session, v => { lateViews.push(v); }, undefined, () => { lateDone++; });
+  unfollow();
+  resolveLate(new Response(new ReadableStream<Uint8Array>({
+    start(controller) { controller.enqueue(new TextEncoder().encode(`data: ${JSON.stringify({ type: "view", view: board(2) })}\n\n`)); },
+    cancel() { cancelled++; },
+  }), { status: 200 }));
+  await setImmediate();
+  assert.equal(cancelled, 1, "an unread response arriving after abort must cancel its body");
+  assert.deepEqual(lateViews, []);
+  assert.equal(lateDone, 0);
+
+  // 2. Aborting frame lifetime while awaiting fetch/stream must NOT invoke done, and following after abort does not fetch.
+  const lifetime = new AbortController();
+  let doneCalls = 0, fetchCalls = 0;
+  let fetchStarted!: () => void;
+  const startedPromise = new Promise<void>(resolve => { fetchStarted = resolve; });
+  const follower = frameBoardFollower("/api/host/plugin-board-stream", (_url, init) => {
+    fetchCalls++;
+    fetchStarted();
+    return new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true });
+    });
+  }, lifetime.signal);
+  follower.follow(session, () => {}, undefined, () => { doneCalls++; });
+  await startedPromise;
+  lifetime.abort(new Error("frame unmounted"));
+  await setImmediate();
+  assert.equal(doneCalls, 0, "frame unmount must not fire done on a disposed frame");
+  follower.follow(session, () => {}, undefined, () => { doneCalls++; });
+  await setImmediate();
+  assert.equal(fetchCalls, 1, "following after frame unmount must not open a new stream");
+  assert.equal(doneCalls, 0);
 });

@@ -67,7 +67,7 @@ export async function runHomeCommand(args: string[]): Promise<number> {
         if (values.has("--json")) printCliJson({ status: "removed", ...removed });
         else printCliLine(cliText("workbench.cli.home-og-removed", { path: removed.path, size: megabytes(removed.bytes) }));
       } else {
-        const items = listRestoredOriginals(options);
+        const items = await listRestoredOriginals(options);
         if (values.has("--json")) printCliJson({ originals: items }); else printCliLine(originalsMessage(items));
       }
     } else if (operation === "snapshot") {

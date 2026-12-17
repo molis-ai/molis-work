@@ -1,9 +1,9 @@
 import { type PluginActiveInstance } from "@molis-ai/molis-work-plugin-runtime";
 import type { PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { directoryWordResolver, drawRegisteredText, registeredBuiltinText } from "./ui-text-provider.js";
-import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry } from "@molis-ai/molis-work-ui-host";
+import { pluginTextReader, projectDirectoryWords, type DirectoryWordSource, type PluginDirectory, type PluginDirectoryEntry, type PluginTextReader } from "@molis-ai/molis-work-ui-host";
 import { projectCompanions, type ProjectPluginDeclaration, PLATFORM_PLUGIN_REGISTRATIONS, buildRegistration } from "./plugin-registry.js";
-import { effectiveManifestText, effectivePluginManifests, installedProjectPlugins } from "./effective-plugin-manifests.js";
+import { effectiveManifestText, effectivePluginManifests, homeInstallationDirectory, installedProjectPlugins } from "./effective-plugin-manifests.js";
 import { activationMatchesInstallation } from "./installed-stage-identity.js";
 import { isPersonalScopePackage } from "./installed-release.js";
 import { HOST_SURFACE_REGISTRATIONS } from "./host-surface-list.js";
@@ -115,6 +115,20 @@ export function pagePluginDirectory(home?: string): PluginDirectoryEntry[] {
     });
   }
   return [...builtins, ...external];
+}
+
+/**
+ * Looks up the declaration and words of a plugin whose data is still here: a library can outlive the running plugin, so both are read together
+ * without starting it. None when neither the build nor a kept package declares that UUID.
+ */
+export function keptPluginDeclarations(home: string): (pluginId: string) => { readonly manifest: PluginManifest; readonly text: PluginTextReader | null } | undefined {
+  const installations = homeInstallationDirectory(home), packages = new PluginPackageStore(home);
+  return pluginId => {
+    const entry = installations.get(pluginId);
+    const release = entry?.source === "installed" && entry.record && entry.manifest ? packages.installedDeclaration(entry.record) : undefined;
+    const manifest = entry?.source === "builtin" ? entry.manifest : release?.manifest;
+    return manifest && { manifest, text: release?.localePacks ?? registeredBuiltinText(manifest) };
+  };
 }
 
 /** Several Runtimes' entries as one directory: a plugin that runs in more than one is listed once, by its first. */

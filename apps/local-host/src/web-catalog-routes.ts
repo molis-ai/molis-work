@@ -40,6 +40,7 @@ import type { ProjectDeletionPorts } from "./project-deletion-service.js";
 import { dispatchWebRoutes, type WebRoute } from "./web-route-table.js";
 import { handlePluginSettingsPage, handleSettingsPage } from "./web-catalog-settings.js";
 import { handleBlueprintHttp } from "./blueprint-http.js";
+import { handleStorageUseHttp } from "./web-storage-use.js";
 import type { SetProjectPluginFromWeb } from "./web-project-settings.js";
 
 /** What every catalog request carries: the request, and the Host's parts a page of the catalog (no project open) is built from. */
@@ -134,6 +135,7 @@ export const CATALOG_ROUTES: readonly WebRoute<CatalogRequestContext>[] = [
   { id: "mcp-action-settings", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleMcpActionSettingsHttp(request, response, url, serverOptions.homeDirectory, localHost, composition.withCatalog, serverOptions.assertAccountCurrent) },
   { id: "mcp-personal-access", handle: ({ request, response, url, serverOptions, localHost }) => handlePersonalAccessHttp(request, response, url, serverOptions.homeDirectory, localHost, serverOptions.assertAccountCurrent) },
   { id: "runtime-settings", handle: ({ request, response, url, runtimeIntegrations, webService, serverOptions }) => handleLocalRuntimeSettingsHttp(request, response, url, runtimeIntegrations, webService, serverOptions.assertAccountCurrent) },
+  { id: "storage-use", handle: ({ request, response, url, serverOptions, localHost, composition }) => handleStorageUseHttp(request, response, url, serverOptions.homeDirectory, composition.withCatalog, localHost, serverOptions.assertAccountCurrent) },
   { id: "project-settings", handle: context => {
     const { request, response, url, serverOptions, projectCount, deletionPorts, composition } = context;
     return composition.projectSettings.handle(request, response, url, serverOptions.homeDirectory, projectCount, deletionPorts, projectPluginSetter(context), serverOptions.assertAccountCurrent);

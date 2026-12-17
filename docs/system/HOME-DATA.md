@@ -367,6 +367,8 @@ purge 之后仍留下的（由代码推出，没有在真实 Home 上试过）�
 - purge 的用例读登记（W4-11），`sessions/`、`shelf/`、`logs/`、`backups/`、`runtime-integrations/` 也在遍历用例里写入再断言被删。`tests/uninstall.test.ts` 仍有一份写死的目录，只是它自己的场景，不再是清单。
 - 结构由宿主文件定义的库（assistant、placement、agent-definitions、context-onboarding、connectors、项目库的几段）按“库归 owner 包”看是错放，处理在 W3-06 与 W5-01。
 
+分区目录之外又按分区存放的内容，现在有 `outputs/<id>/`、`artifacts/projects/<id>/originals/` 和 `blobs/`（按 `asset_blobs` 的分区与主人）。再加一处时，同一个 PR 里在 `apps/local-host/src/web-storage-use.ts` 把它归到分区，否则 `GET /api/settings/storage` 会把它算进不属于任何分区的 `shared`。
+
 维护：新增、改名或删除 Home 里任何库或文件的改动，在 owner 那里声明（或改 `home-stores.ts` 的宿主条目），并在同一个 PR 里改本表对应的行（路径、owner、备份类、卸载覆盖）、[CHECKLIST.md 第 3 节](../releases/CHECKLIST.md#3-各库版本表)与 `tests/personal-plugins-review-fixes.test.ts` 钉死的名单；在 `tests/home-store-baselines.test.ts` 中覆盖干净 v1 幂等初始化与重开。开发前阶段所有持久化存储保持幂等 v1 基线，改结构直接原地修改基线，零迁移、零运行期版本拒开。
 
 ## 个人分支同步补充

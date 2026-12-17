@@ -54,6 +54,8 @@ export interface AssetBlobWrite {
 export interface AssetBlobStore {
   put(input: AssetBlobInput, options?: AssetBlobWrite): Promise<AssetBlobRecord>;
   record(assetUuid: AssetUuid): AssetBlobRecord | null;
+  /** How much each owner's assets take in each partition, from the rows alone. */
+  bytesByOwner(): Array<Pick<AssetBlobRecord, "partition_id" | "owner"> & { readonly bytes: number }>;
   /** The bytes in order; fails at the end when they are not the ones that were kept. */
   stream(assetUuid: AssetUuid, signal?: AbortSignal): AsyncIterable<Uint8Array>;
   /** For synchronous content codecs. Ordinary uploads use the asynchronous stream. */
@@ -222,6 +224,11 @@ export function openAssetBlobStore(home: string, options: { now?: () => Date } =
       if (!isAssetUuid(assetUuid)) return null;
       const row = rowOf(assetUuid);
       return row ? recordOf(row) : null;
+    },
+    bytesByOwner() {
+      return withHomeDatabase(home, ASSET_BLOBS_HOME_TABLES, ({ reader }) => reader.prepare(
+        "SELECT partition_id, owner, SUM(size) AS bytes FROM asset_blobs GROUP BY partition_id, owner",
+      ).all() as Array<{ partition_id: string; owner: AssetOwner; bytes: number }>);
     },
     bytesSync(assetUuid) {
       const { file, flags, verify } = source(assetUuid);

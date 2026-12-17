@@ -1,4 +1,4 @@
-import { copyTabBeside } from "./fixtures/workbench-bar.js";
+import { copyTabBeside, openGlobalSearch } from "./fixtures/workbench-bar.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
 import { molisWorkHostProjectReference } from "@molis-ai/molis-work-app-local-host";
 import { searchActions } from "@molis-ai/molis-work-contracts/services/search";
@@ -507,7 +507,7 @@ test("Global search opens the selected source in its owner's declared record vie
   await view.click(`[data-feed-source-menu][open] [data-feed-task-toggle="${other.source}"]`);
   await expectSource(other, first);
   const search = async (row: typeof first) => {
-    await b.click("[data-global-search-open]");
+    await b.evaluate(openGlobalSearch);
     await b.waitFor("document.activeElement === document.querySelector('[data-global-search]')");
     await b.command("Input.insertText", { text: row.name }, b.sessionId);
     const hit = `[data-global-search-hit][data-global-search-kind="source"][data-global-search-id="${row.source}"]`;

@@ -1080,7 +1080,7 @@ for (const carry of [false, true]) test(carry
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
     let successor: string | undefined;
     if (carry) {
-      const writes = await lifecycle.handoffWrites!(original, []);
+      const writes = await lifecycle.handoffWrites!(original);
       assert.equal(writes.length, 1);
       await assert.rejects(asHost(() => lifecycle.handoff!(original, "changed-dispatch", "Check the note",
         [{ ...writes[0]!, revision: "changed" }])), { code: "actions.conflict" });
@@ -1102,7 +1102,13 @@ for (const carry of [false, true]) test(carry
       assert.equal(fresh.problem, undefined);
       await assert.rejects(f.service.handoff.check(successor, "wrong-project", 0, control), { code: "assistant.scope" });
       await assert.rejects(f.service.handoff.check(successor, project, 1, control), { code: "assistant.stale" });
-      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "pending" });
+      const ref = { runtime_id: original.runtime_id, session_id: fresh.work.session_id! };
+      const { owner } = await lifecycle.read(ref);
+      const other = { ...owner, actor_id: "another-person" };
+      const effect = writes[0]!.effect_id;
+      await assert.rejects(lifecycle.checkHandoffWrite!(original, owner, effect), { code: "agent.history_scope" });
+      await assert.rejects(lifecycle.checkHandoffWrite!(ref, other, effect), { code: "agent.history_scope" });
+      await assert.rejects(lifecycle.readHandoffWrites!(ref, other), { code: "agent.history_scope" });
       assert.deepEqual((await f.service.read(successor)).handoff_checks, fresh.handoff_checks);
       assert.equal(f.requests.length, 1, "handoff and checking do not start a model");
       await f.service.send({ work_id: successor, text: "Write a different note", request_id: "try-write-paused" }, {});
@@ -1117,6 +1123,13 @@ for (const carry of [false, true]) test(carry
     }
     // The owner finishes after all: it happened once, and the work says so.
     finish();
+    if (successor) {
+      const view = await until(async () => {
+        const current = await f.service.read(successor!);
+        return current.handoff_checks?.[0]?.state === "completed" ? current : undefined;
+      }, "late receipt reaches the successor without a manual check");
+      assert.deepEqual(view.handoff_checks, [{ title: "Slow · Save slowly", state: "completed" }]);
+    }
     const settled = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.unsettled?.[0]?.state === "completed" ? v : undefined; }, "the owner's late answer");
     assert.ok(settled.unsettled![0]!.settled_at);
     assert.equal(settled.objects.some(object => object.relation === "result"), false, "the old grant cannot publish a result relation");
@@ -1130,9 +1143,8 @@ for (const carry of [false, true]) test(carry
     assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1);
     if (successor) {
       const saved = f.store.get("web-user", successor).handoff!;
+      assert.deepEqual(saved.checks, [{ effect_id: saved.checks[0]!.effect_id, title: "Slow · Save slowly" }]);
       await f.reopen();
-      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "completed" });
-      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "completed" });
       assert.deepEqual((await f.service.read(successor)).handoff_checks, [{ title: "Slow · Save slowly", state: "completed" }]);
       const replay = await asHost(() => f.adapter.sessionLifecycle!.handoff!(original, saved.key, "Check the note"));
       assert.equal(replay.session_id, saved.session_id);
@@ -1144,6 +1156,8 @@ for (const carry of [false, true]) test(carry
       await f.service.outcomes.decide(successor, { review_id: review.review_id, version: review.version, decision: "approve" });
       await until(() => f.seen.length === 1, "separate approved write");
       assert.deepEqual(f.seen, [{ text: "new after check" }]);
+      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "completed" });
+      assert.deepEqual(await f.service.handoff.check(successor, project, 0, control), { state: "completed" });
       assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes WHERE audit='slow'").get()!.n, 1);
       return;
     }

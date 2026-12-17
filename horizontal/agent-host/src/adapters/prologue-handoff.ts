@@ -1,9 +1,9 @@
 import { createHash } from "node:crypto";
-import type { ExactRef, Runtime, UnknownForHandoff } from "@prologue/sdk";
+import type { Effect, ExactRef, Runtime, UnknownForHandoff } from "@prologue/sdk";
 import type { AgentHandoffWrite } from "@molis-ai/molis-work-contracts/services/agent-host";
 import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
 import { agentErrors } from "../errors.js";
-import { inspectReviewEffect } from "./prologue-review-effects.js";
+import { inspectReviewEffect, readReviewEffect } from "./prologue-review-effects.js";
 
 const effectRef = (id: string): ExactRef<"effect"> => ({ kind: "effect", id, revision: 1 });
 const stamp = (fingerprint: string) => createHash("sha256").update(fingerprint).digest("hex");
@@ -43,11 +43,18 @@ export async function acknowledgeWrites(runtime: Runtime, writes: readonly Agent
   }));
 }
 
+function writeState(effect: Effect | undefined) {
+  if (!effect) throw agentErrors.review_unreadable("Original write unavailable", { key: "common.error.unavailable" });
+  return effect.state === "completed" || effect.state === "failed" ? effect.state : "pending" as const;
+}
+
+export async function readHandoffWrite(runtime: Runtime, effect_id: string) {
+  return { effect_id, state: writeState(await readReviewEffect(runtime, effectRef(effect_id))) };
+}
+
 /** Use the same original receipt and in-flight settlement as the review queue. Never invoke the tool here. */
 export async function checkHandoffWrite(runtime: Runtime, id: string) {
-  const { effect, dispatch, inspectionFailure } = await inspectReviewEffect(runtime, effectRef(id));
-  if (inspectionFailure || !effect) throw agentErrors.review_unreadable("Cannot inspect the original dispatch", { key: "common.error.unavailable" });
-  if (dispatch.state === "unknown" || effect.state === "reconcile-required") return "pending" as const;
-  if (effect.state === "completed" || effect.state === "failed") return effect.state;
-  return "pending" as const;
+  const { effect, inspectionFailure } = await inspectReviewEffect(runtime, effectRef(id));
+  if (inspectionFailure) throw agentErrors.review_unreadable("Cannot inspect the original dispatch", { key: "common.error.unavailable" });
+  return writeState(effect);
 }

@@ -603,7 +603,7 @@ test("a folder answer returns before completion and another question leaves the 
 });
 
 test("the SDK successor starts with just the selected facts, and replay opens that same conversation", { timeout: 60_000 }, async t => {
-  const { service, project, requests, completed } = await assistantJourney(t, [() => reply(undefined, "obsolete-plan-31")]);
+  const { service, store, project, requests, completed } = await assistantJourney(t, [() => reply(undefined, "obsolete-plan-31")]);
   const caller = { project_ref: project };
   const original = "核对  场次 🟢";
   const source = (await service.send({ text: original, request_id: "handoff-source" }, caller)).work.work_id;
@@ -620,6 +620,8 @@ test("the SDK successor starts with just the selected facts, and replay opens th
   const choice = { revision: preview.revision, omit: [preview.facts.findIndex(f => f.text === "skip-me-52")] };
   const next = await service.handoff.start(source, project.project_id, choice, control);
   assert.deepEqual(await service.handoff.start(source, project.project_id, choice, control), next);
+  assert.equal(store.successor("web-user", source)?.work_id, next.work_id);
+  assert.equal(store.successor("another-person", source), undefined);
   const fresh = await service.read(next.work_id);
   assert.notEqual(fresh.work.session_id, old.work.session_id);
   assert.equal(fresh.work.ask_each_step, true);

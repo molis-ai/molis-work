@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
+import { ASSISTANT_INSTALL_ID, ASSISTANT_PLUGIN_ID, assistantStateUnknown, assistantUnderWay, requiredHandoffFact, type AssistantHandoffChoice, type AssistantHandoffFact,
   type AssistantHandoffPreview, type AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { isTerminalAgentPhase, type AgentActionReviewControl, type AgentHandoffWrite, type AgentRuntimeAdapter } from "@molis-ai/molis-work-contracts/services/agent-host";
 import type { AgentHost } from "@molis-ai/molis-work-service-agent-host";
@@ -13,6 +13,21 @@ import { RUNTIME, sessionRef, workPartition } from "./assistant-service-shared.j
 const digest = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const changed = () => assistantErrors.stale("Review the latest handoff facts", { key: "workbench.handoff.changed" });
 const busy = () => assistantErrors.busy("The source session has not settled", { key: "workbench.handoff.busy" });
+const owner = (work: StoredWork) => ({ actor_id: work.actor_id, project_id: workPartition(work), plugin_id: ASSISTANT_PLUGIN_ID, install_id: ASSISTANT_INSTALL_ID });
+
+/** The page and the next round read the same SDK outcomes. Only the operation titles belong to Work. */
+export async function handoffChecks(work: StoredWork, host: AgentHost) {
+  const lifecycle = host.adapter(RUNTIME).sessionLifecycle;
+  if (!lifecycle?.readHandoffWrites) throw assistantErrors.unsupported("Cannot read original writes", { key: "common.error.unavailable" });
+  const writes = await lifecycle.readHandoffWrites(sessionRef(work), owner(work));
+  const checks = work.handoff?.checks;
+  if (writes.length !== checks?.length) throw changed();
+  return writes.map(({ effect_id, state }, index) => {
+    const check = checks[index];
+    if (check?.effect_id !== effect_id) throw changed();
+    return { title: check.title, state };
+  });
+}
 
 // If the SDK was busy after withdrawal, retry from the same receipts. They confer no new authority.
 function handoffReviews(view: AssistantWorkView) {
@@ -126,7 +141,7 @@ export class AssistantHandoff {
     const host = await this.host(), lifecycle = host.adapter(RUNTIME).sessionLifecycle;
     if (!lifecycle?.handoffWrites) throw assistantErrors.unsupported("Session handoff unavailable", { key: "common.error.unavailable" });
     const prior = new Map(work.handoff?.checks.map(check => [check.effect_id, check.title]));
-    const writes = await lifecycle.handoffWrites(sessionRef(work), [...prior.keys()]);
+    const writes = await lifecycle.handoffWrites(sessionRef(work));
     const titles = new Map(writes.map(write => [write.effect_id, prior.get(write.effect_id) ?? operationTitle(host, view, write)]));
     const facts = handoffFacts(view, originals, [...titles.values()]);
     const state = view.work.state;
@@ -151,17 +166,12 @@ export class AssistantHandoff {
     if (typeof index !== "number" || !Number.isSafeInteger(index) || work.archived) throw changed();
     const check = work.handoff?.checks[index];
     if (!check) throw changed();
-    if (check.state !== "pending") return { state: check.state };
     const adapter = (await this.host()).adapter(RUNTIME), lifecycle = adapter.sessionLifecycle;
     if (!lifecycle?.checkHandoffWrite) throw assistantErrors.unsupported("Cannot check original dispatch", { key: "common.error.unavailable" });
-    const state = await inAssistantWorkEffect(adapter, caller, () => lifecycle.checkHandoffWrite!(check.effect_id));
+    const state = await inAssistantWorkEffect(adapter, caller, () => lifecycle.checkHandoffWrite!(sessionRef(work), owner(work), check.effect_id));
     caller.assertCurrent();
     const current = this.work(id, project), handoff = current.handoff;
     if (!handoff || current.archived || handoff.checks[index]?.effect_id !== check.effect_id) throw changed();
-    const item = handoff.checks[index]!;
-    if (item.state !== "pending" || state === "pending") return { state: item.state };
-    item.state = state;
-    this.store.update(this.actor, id, current.revision, { handoff });
     return { state };
   }
 
@@ -221,7 +231,7 @@ export class AssistantHandoff {
           throw error;
         });
       // Record the SDK's acceptance even if the browser disconnects. A retry uses the same permanent successor.
-      const checks = session.checkFirst.map(effect_id => ({ effect_id, title: titles.get(effect_id)!, state: "pending" as const }));
+      const checks = session.checkFirst.map(effect_id => ({ effect_id, title: titles.get(effect_id)! }));
       next = this.store.create({ actor_id: this.actor, title, origin: null, scope: work.scope.project_id,
         character: work.character, ask_each_step: work.ask_each_step,
         project_ref: work.project_ref, scope_title: work.scope_title, work_item_id: work.work_item_id,

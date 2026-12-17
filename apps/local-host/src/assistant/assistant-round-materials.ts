@@ -17,6 +17,7 @@ import { identity } from "./assistant-relations.js";
 import type { AssistantStore, StoredWork } from "./assistant-store.js";
 import type { AssistantJobs } from "./assistant-jobs.js";
 import { assistantErrors } from "./assistant-errors.js";
+import { handoffChecks } from "./assistant-handoff.js";
 import type { MemoryService } from "@molis-ai/molis-work-service-memory";
 import type { PersonActions } from "./assistant-executor.js";
 import { landingMaterials } from "./assistant-landing.js";
@@ -157,7 +158,7 @@ export class AssistantRoundMaterials {
     const semiStatic: AgentTextMaterial[] = [], dynamic: AgentTextMaterial[] = [];
     if (work.handoff?.checks.length) {
       dynamic.push(planTextMaterial({ material_id: "handoff-checks", title: "Original writes from the previous conversation",
-        text: JSON.stringify(work.handoff.checks.map(({ title, state }) => ({ title, state }))) }, budgets.untrustedChars));
+        text: JSON.stringify(await handoffChecks(work, await this.ports.host())) }, budgets.untrustedChars));
     }
     if (work.handoff && !this.store.rounds(work.work_id).length) {
       dynamic.push(planTextMaterial({ material_id: "handoff", title: "Selected conversation facts",

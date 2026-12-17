@@ -15,7 +15,7 @@
     "dataset.agent-prompt.dataset-name-column.used-by-1": "Dataset の生成列",
     "dataset.ai.by-name": "この列名で追加",
     "dataset.ai.invalid-reply": "AI の回答を列名にできなかったため、列は追加されませんでした。依頼内容を変更してもう一度お試しください。",
-    "dataset.ai.no-model": "利用できるテキストモデルがまだありません。「設定 › モデル」または「設定 › サービス連携」を確認すると続行できます。",
+    "dataset.ai.no-model": "利用できるテキストモデルがまだありません。「設定 › モデル」または「設定 › 外部接続」を確認すると続行できます。",
     "dataset.ai.open-settings": "モデル設定を開く",
     "dataset.ai.prompt-label": "列名または AI への指示",
     "dataset.ai.prompt-placeholder": "例：完了日",

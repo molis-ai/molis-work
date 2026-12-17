@@ -78,7 +78,7 @@ The Host keeps this display-time metadata in the existing encrypted SessionIndex
 
 A plugin's `agent.compaction` names its own prompt and threshold. The Host reads that registered prompt, keeps the executing role's default prompt out of it, and overrides anything a caller forges; the configuration is frozen only on adapters that support compaction. Prologue Node composes the shared [working snapshot guidance](../platform/PROLOGUE-AI.md) with that Manifest's emphasis. The SDK uses the round's current model, reusing its prefix when possible. It protects instructions and complete recent tool turns and atomically replaces the previous snapshot as untrusted data. The original ledger is unchanged.
 
-The Host replays activity from SDK events. The frozen threshold estimates when to compact. The SDK checkpoints accepted snapshots in persistent sessions and reports compaction usage to the parent run. The optional `beforeCompaction` selector leaves memory access under the SDK's existing permission checks.
+The Host replays activity from SDK events. The frozen threshold estimates when to compact. The SDK checkpoints accepted snapshots in persistent sessions and reports compaction usage to the parent run. Both same-prefix and cold calls use the round's output limit. If the model stops at that limit, the SDK accounts for the call and keeps the old history. The next request can still use it while it fits the window. The optional `beforeCompaction` selector leaves memory access under the SDK's existing permission checks.
 
 ### Correcting undeclared tool calls
 

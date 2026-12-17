@@ -32,6 +32,7 @@ export type {
   AgentRuntimeDiagnostics,
   AgentRuntimeAdapter,
   AgentSessionLifecycleCapability,
+  AgentHandoffWrite,
   AgentConversationEnded,
   AgentSessionWriteObservation,
   AgentSessionLifecycleView,

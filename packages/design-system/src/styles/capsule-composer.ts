@@ -1,6 +1,6 @@
 /**
  * The workbench's one input (decisions 101 and 104; docs/design/whole-product): the platform's composer drawn as one capsule.
- * While the words fit one line (`data-rest`, kept by browser/composer-view.ts) it is one row — the state circle's place, who it
+ * While the words fit one line (`data-rest`, kept by browser/composer-view.ts; a turn running with nothing written too, stop in send's place) it is one row — the state circle's place, who it
  * goes to when that is not plainly the Assistant, the words, what to bring, send; past one line the words take the rows above
  * and the rest stays where it was, so nothing under the hand moves. The parts are the composer's own elements; the foot lets
  * its two groups into the box's columns.

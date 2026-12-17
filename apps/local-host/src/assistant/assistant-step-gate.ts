@@ -73,6 +73,14 @@ export class AssistantStepGate {
     return true;
   }
 
+  /** Transfer refuses only the displayed step, without starting it or changing the person's preference. */
+  withdrawForHandoff(work: StoredWork): StoredWork {
+    const gate = work.step_gate;
+    if (!gate) throw assistantErrors.stale("The step is no longer waiting", { key: "workbench.assistant.error.step-changed" });
+    return this.ports.store.update(this.ports.actorId, work.work_id, work.revision,
+      { step_gate: undefined, step_answer: { request_key: gate.request_key, decision: "reject", handoff: gate } }, false);
+  }
+
   /** Switch it on or off. Off while a step is held answers yes for it: nothing asks any more, so the step goes on. */
   async set(workId: string, on: unknown): Promise<StoredWork> {
     if (typeof on !== "boolean") throw assistantErrors.invalid("Step gate requires a boolean", { key: "common.error.invalid" });

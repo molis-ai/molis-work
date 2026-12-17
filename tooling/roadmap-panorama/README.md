@@ -20,7 +20,7 @@
 
 ## 发布
 
-路线书、生成器或本工作流的改动合入 main，以及指向 main 的 PR 发生开关、转 Ready、编辑回执或合入事件时，GitHub Actions 均从受信任的 main 分支读取最新路线书，拉取开放 PR 与切分点（`receipt-cutoff.json`）后的已合 PR 回执，生成并测试 `index.html` 与 `status.json`，更新 `gh-pages` 并请求 Pages 构建。每小时定时刷新留作兜底。需要重试时，在 [Roadmap panorama](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-board-sync.yml) 的 main 分支选择 Run workflow。生成失败会保留上次成功发布的页面。
+任意提交合入 main（`push`），或指向 main 的 PR 发生开关、转 Ready、编辑回执等事件并完成 [Roadmap PR check](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-pr-check.yml)（经 `workflow_run` 通知，无需放宽公开仓 `pull_request_target` 限制）时，GitHub Actions 均从受信任的 main 分支读取最新路线书，拉取开放 PR 与切分点（`receipt-cutoff.json`）后的已合 PR 回执，生成并测试 `index.html` 与 `status.json`，有实质变化时更新 `gh-pages` 并请求 Pages 构建。每小时定时刷新留作兜底。需要重试时，在 [Roadmap panorama](https://github.com/molis-ai/molis-work/actions/workflows/roadmap-board-sync.yml) 的 main 分支选择 Run workflow。生成失败会保留上次成功发布的页面。
 
 历史基线与手工状态（`暂停`、`无需处理`）保留在[交付状态表](../../specs/post-anticorruption-roadmap/reference/delivery-status.json)；日常交付 PR 不再手改该文件，改为在 PR 正文末尾填写 `<!-- delivery ... -->` 结构化回执，由 PR 门禁（`pr_gate.py`）校验、合入 main 后自动结算，合后纠偏直接 `gh pr edit` 即可。本地实时查询请运行 `pnpm roadmap:status [交付号]`（或读 `gh-pages` 的 `status.json`）。批次正文不作进度输入。[历史认领板](https://github.com/molis-ai/molis-work/issues/1743)已关闭。
 

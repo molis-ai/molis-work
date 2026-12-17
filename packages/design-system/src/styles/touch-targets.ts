@@ -9,7 +9,7 @@
  *
  * So is the rest of the panel. One rule covers every button, summary, link and field inside it (the list of all works, the details
  * of a work, and what a conversation holds), so a control the island makes later needs no entry here; a select is drawn as a picker
- * whose button is the target. Two things sit inside a sentence and cannot be boxes: a link is as wide as its words and its padding
+ * whose button is the target, and a checkbox row is one target the height of a finger, its words included. Two things sit inside a sentence and cannot be boxes: a link is as wide as its words and its padding
  * (above and below, taking no line room) makes it 44px tall, and an object chip keeps its look while an invisible area around it
  * (44px tall, at least 44px wide) answers to a finger. tests/touch-targets.e2e.test.ts reads the kinds of control from the script
  * the page runs and measures each.
@@ -24,6 +24,7 @@ export const TOUCH_TARGET_STYLES = `
   @media (max-width: 600px), (pointer: coarse) {
     ${ASSIST} .assistant-strip-chip { height: 44px; }
     ${ASSIST} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) :is(button:not(.assistant-inline-object), summary, a[href]:not(.assistant-link), input:not([type=checkbox], [type=radio]), select, textarea) { min-width: 44px; min-height: 44px; }
+    ${ASSIST} :is(.assistant-popover, .assistant-next-row, .assistant-context-strip, .assistant-panel) .mw-check-row { min-height: 44px; }
     ${ASSIST} .assistant-head { height: 52px; }
     /* At 44px the key is no longer a small part: it comes back without overshooting (POLISH-35). */
     ${ASSIST} .assistant-head .dock-window-action { width: 44px; height: 44px; transition-timing-function: var(--ease-quint); }

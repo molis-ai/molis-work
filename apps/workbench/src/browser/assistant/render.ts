@@ -7,6 +7,7 @@ import type { createReceipts } from "./receipts.js";
 import type { createSideKit } from "./side-kit.js";
 import type { createSidePath } from "./side-path.js";
 import { el, keyed, placer } from "./stage.js";
+import { withdrawnCard } from "./handoff.js";
 import type { createSummary } from "./summary.js";
 import type { ReadText, Host, Session, Round, View, Api, PositionList, Put, Problem } from "./types.js";
 
@@ -50,6 +51,7 @@ interface Options {
   paintAim: (sync?: boolean) => void;
   paintList: () => void;
   info: ReturnType<typeof createInfo>;
+  handoff: ReturnType<typeof import("./handoff.js").createHandoff>;
   conversation: ReturnType<typeof createConversation>;
   thread: HTMLElement;
   session: Session;
@@ -60,7 +62,7 @@ interface Options {
 export function createRender({
   panel, host, island, pathPanel, surroundings, sideContext, results, usagePane, announceEffects, empty,
   showError, eventHint, receipts, kit, api, adoptView, showWorkError, readText, setPanel, paintAim, paintList,
-  info, conversation, thread, session, heading,
+  info, conversation, thread, session, heading, handoff,
 }: Options) {
   const objectSurface = el("div", "assistant-conversation-objects"); objectSurface.dataset.assistantObjectSurface = "";
   let surfaceWork: string | null = null, conversationObjects: PositionList | null = null, conversationRevision = "";
@@ -114,6 +116,7 @@ export function createRender({
     const put = placer(thread);
     heading.eventSurface();
     if (empty) put(empty);
+    handoff.before(work && session.view, put);
     let earlier = thread.querySelector<HTMLButtonElement>("[data-earlier-rounds]");
     if (work && session.view!.earlier_rounds) {
       if (!earlier) {
@@ -173,6 +176,10 @@ export function createRender({
       conversation.renderReview(card, work!, review);
       put(card);
     });
+    if (work) for (const review of session.view!.withdrawn_reviews ?? []) {
+      put(keyed(thread, "data-withdrawn", review.review_id, () => withdrawnCard(readText, review.summary)));
+    }
+    handoff.after(work && session.view, put);
     thread.querySelector<HTMLElement>(":scope > .assistant-problem")?.remove();
     const shown = session.problem || (work && session.view!.problem) || null;
     if (shown) {

@@ -20,6 +20,6 @@ export const COMPOSER_AI_LABELS: MwComposerAiLabels = {
     interrupt: { name: "打断并改向", title: "打断并改向", description: "丢掉正在写的回复，改按这句做；已做的不撤销" },
     "after-run": { name: "下一轮再做", title: "下一轮再做（⌘⇧↵）", description: "排到下一轮开头，你开下一轮时带上" },
   },
-  unsupported: "这个对象不收这种送达方式", running: "运行中", runningText: "正在做这一轮 · 再发会作为补充",
+  unsupported: "这个对象不收这种送达方式",
   queued: "这一轮刚结束，留到下一轮", replayed: "这句已经发过，没有再发一次",
 };

@@ -46,6 +46,8 @@ const MAX_ACTION_TOOLS = 1000;
 
 /** A due request or accepted answer may only start its own turn. Neither can steer another run. */
 function assertDispatchTarget(latest: Pick<AgentRunView, "ref" | "phase"> | null | undefined, intent?: SendIntent) {
+  if (intent?.folder && ((latest && !isTerminalAgentPhase(latest.phase)) || (intent.folderAnswerRun && latest?.ref.run_id !== intent.folderAnswerRun)))
+    throw assistantErrors.stale("A folder can only start its own round", { key: "workbench.assistant.error.work-changed" });
   if (intent?.schedule_label && latest && !isTerminalAgentPhase(latest.phase))
     throw assistantErrors.busy("Previous round still active", { key: "workbench.assistant-followup.busy" });
   if (intent?.subtask) assertSubtaskRun(intent.subtask.binding, latest, intent.subtask.operation);
@@ -60,6 +62,7 @@ function opening(intent: SendIntent | undefined, title: string): StoredRound["op
     results: [...intent.event.results], pending: intent.event.pending };
   if (intent?.event?.source === "report") return { kind: "report",
     tasks: intent.event.tasks.map(({ title, outcome, origin, detail }) => ({ title, outcome, origin, detail })) };
+  if (intent?.event?.source === "folder-answer") return { kind: "folder-answer" };
   if (intent?.event?.source === "parked-answer") return { kind: "parked-answer" };
   if (intent?.reask) return { kind: "reask" };
 }
@@ -176,7 +179,7 @@ export class AssistantDispatch {
         case "report": return { author, kind: event.kind, tasks: event.tasks.map(({ title, outcome }) => ({ title, outcome })) };
         case "handback": return { author, kind: event.kind, results: event.results, pending: event.pending };
         case "scheduled": return { author, kind: event.kind, text: round.text };
-        case "parked-answer": case "reask": return { author, kind: event.kind };
+        case "folder-answer": case "parked-answer": case "reask": return { author, kind: event.kind };
         default: return { author, text: round.text };
       }
     });
@@ -336,6 +339,7 @@ export class AssistantDispatch {
     /** The work is still the Assistant's, live, in the same project or personal space as when this send began. */
     const stillHeld = (current: StoredWork) => !current.archived && !current.delegated_by?.taken_back_at && current.executor.kind === "assistant" && ownerOf(current) === ownerOf(work);
     const assertDispatchCurrent = () => {
+      intent?.folder?.assertCurrent();
       requireSynchronous(base.assertBeforeDispatch?.(), "Final authority check must be synchronous");
       const current = this.store.get(this.actorId, work.work_id);
       if (!stillHeld(current) || current.session_id !== work.session_id) throw assistantErrors.state("Executor changed before approval", { key: "workbench.assistant.error.approval-owner" });
@@ -441,12 +445,12 @@ export class AssistantDispatch {
         if (event) directives.push(event.prompt);
         if (intent?.schedule_label) directives.push(SCHEDULED_REQUEST);
         const task = intent?.reask ? { text: QUESTION_REASK.task } : event ? fencedMaterialText(event.event, "EVENT_" + randomUUID()) : { text };
-        const started = await host.start(RUNTIME, roundStartInput(work, { maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
+        const started = await host.start(RUNTIME, roundStartInput(work, { directory: intent?.folder?.directory, maxTurns: this.store.preferences.budgets(this.actorId).roundTurns, history: "session", actor_id: this.actorId, session: sessionRef(work), role_id: role, task, reask: intent?.reask, text_materials: ready.materials, materials, original_input, continued_from: intent?.continued_from, resume_answer: intent?.resume_answer,
           ...(!autoSkills ? { auto_skills: false as const } : {}),
           ...(intent?.subtask && intent.resume_answer ? { queued: [intent.resume_answer.queued_input_id] } : {}),
           ...(intent?.report_only ? { report_only: true as const } : {}) }),
           // The request counts as possibly taken in only once the Host hands the round to the runtime: a refusal before that is a known no.
-          { ...authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
+          { ...authority, ...intent?.folder?.authority, ...(delegation ? { delegation } : {}), ...(roundGetsSidePanel(work, intent?.report_only) ? { sidePanel: true as const } : {}),
             round_instructions: directives, prompt_materials: work.thread_round ? undefined : intent?.roles,
             handing: () => intent?.handed?.() });
         handoff.accepted(started.ref.run_id); return started;
@@ -465,7 +469,7 @@ export class AssistantDispatch {
     }
     const persisted = stripExternalSessionPersistence(materials, context);
     this.store.markTold(this.actorId, prepared.told);
-    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
+    this.store.addRound(work.work_id, { run_id: handle.ref.run_id, ...(intent?.folder ? { folder: intent.folder.folder } : {}), ...(prepared.deliveredJobs?.length ? { delivered_jobs: prepared.deliveredJobs } : {}), text, materials: persisted.materials, context: persisted.context, started_at: startedAt, ...(writtenBy ? { written_by: writtenBy } : {}), opening: opening(intent, work.title), ...(intent?.report_only ? { report_only: true as const } : {}), ...(work.character ? { character: { ...work.character } } : {}), ...(this.recalled.get(work.work_id) ? { memory_receipt: this.recalled.get(work.work_id)! } : {}) });
     this.recalled.delete(work.work_id); this.chosenMemory.delete(work.work_id); this.starting.delete(work.work_id);
     this.link.continuations.watch(work, handle.ref);
     return this.result(work, "started", handle.ref.run_id, stillCurrent, intent?.draftCurrent, Boolean(intent?.report_only));

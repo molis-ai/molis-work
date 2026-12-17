@@ -739,7 +739,14 @@ export function withLayout(base) {
     const pane = base.focused(state), shown = pane.tabs.find((tab) => tab.id === pane.activeTabId);
     const plugin = shown?.plugin ?? pane.viewPlugin;
     const other = pane.tabs.findLast((tab) => tab !== shown && !(tab.kind === "plugin" && tab.plugin === plugin));
-    return other ? base.splitPane(state, pane.id, edge, "move", pane.id, other.id) : base.splitPane(state, pane.id, edge, "empty");
+    if (other && (plugin || pane.tabs.length > 1)) return base.splitPane(state, pane.id, edge, "move", pane.id, other.id);
+    base.splitPane(state, pane.id, edge, "empty");
+    if (!other) return state;
+    // The strip keeps home on screen. Dragging the last tab would instead close its source pane.
+    const beside = base.focused(state);
+    beside.tabs = pane.tabs.splice(0);
+    beside.groups = pane.groups.splice(0);
+    return base.activate(state, beside.id, other.id);
   };
   const splitAround = (state) => {
     const find = (node) => node?.children ? node.children.some((child) => child.paneId === state.focusedPaneId) ? node : node.children.map(find).find(Boolean) : null;

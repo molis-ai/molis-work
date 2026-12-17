@@ -123,3 +123,84 @@ test("CUI-07 CUI-11: two editions, two claims from one edition and an unreadable
     await key("Escape");
   }
 });
+
+test("CUI-07: replay coalesces bursts, closes inline Markdown once and leaves the reader in control", { timeout: 90_000 }, async t => {
+  const b = await openBoardBrowser(t, "empty", undefined, null); if (!b) return;
+  const { evaluate, click, navigate, command, sessionId, waitFor, origin } = b;
+  const show = async (section: string, sample: string) => {
+    await waitFor(`document.querySelector('${section} .mw-example-nav select')`);
+    await evaluate(`(() => {
+      const example = document.querySelector('${sample}').closest("[data-example]");
+      const select = document.querySelector('${section} .mw-example-nav select');
+      select.value = example.dataset.example; select.dispatchEvent(new Event("change"));
+      example.scrollIntoView({ block: "center", behavior: "instant" });
+    })()`);
+    await waitFor(`document.querySelector('${sample}').checkVisibility()`);
+  };
+  for (const [width, lang, blur] of [[1440, "zh", 2], [1024, "en", 6], [390, "ja", 2]] as const) {
+    const reduced = width === 390;
+    await b.setViewport(width, 860, reduced);
+    await command("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-motion", value: reduced ? "reduce" : "no-preference" }] }, sessionId);
+    await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=motion&lang=${lang}#foundation` }, sessionId));
+    const box = `[data-catalog-stream="${blur}"]`;
+    await show("#foundation", box);
+    const replay = "#foundation [data-current-example] [data-catalog-replay]";
+    assert.ok(await evaluate(`document.querySelector('${replay}')?.checkVisibility()`), "replay belongs to the visible specimen");
+    await evaluate(`(() => {
+      const box = document.querySelector('${box}'), stream = window.molisStreamText;
+      const seen = window.revealProof = { calls: 0, bursts: 0, paints: 0, waves: false, closures: {} };
+      let calls = 0, before = "";
+      window.molisStreamText = (where, html, options) => {
+        if (where === box && html) {
+          seen.calls++;
+          if (++calls === 1) queueMicrotask(() => { calls = 0; });
+          else seen.bursts++;
+        }
+        return stream(where, html, options);
+      };
+      const watch = new MutationObserver(() => {
+        if (before !== box.textContent) seen.paints++;
+        seen.waves ||= !!box.querySelector(".mw-fresh");
+        for (const tag of ["strong", "code", "a"]) {
+          const node = box.querySelector(tag);
+          if (node) seen.closures[tag] ??= before.includes(node.textContent) && !node.querySelector(".mw-fresh");
+        }
+        before = box.textContent;
+      });
+      document.querySelector('${replay}').addEventListener("click", () => watch.observe(box,
+        { childList: true, subtree: true, characterData: true }), { once: true, capture: true });
+    })()`);
+    await click(replay);
+    await waitFor("Object.keys(revealProof.closures).length === 3");
+    const proof = await evaluate<{ calls: number; bursts: number; paints: number; waves: boolean; closures: object }>("revealProof");
+    assert.ok(proof.bursts > 0 && proof.paints > 1 && proof.paints < proof.calls);
+    assert.deepEqual(proof.closures, { strong: true, code: true, a: true }, "the letters were already visible without replaying their reveal");
+    assert.equal(proof.waves, !reduced);
+  }
+
+  const log = "document.querySelector('[data-catalog-follow]')";
+  await show("#foundation", "[data-catalog-follow]");
+  await waitFor(`${log}.scrollTop > 0`);
+  await evaluate(`${log}.dispatchEvent(new WheelEvent("wheel", { deltaY: -80 })); ${log}.scrollTop = 0`);
+  const count = await evaluate<number>(`${log}.childElementCount`);
+  await waitFor(`${log}.childElementCount > ${count} && document.querySelector('[data-catalog-latest]').checkVisibility()`);
+  assert.equal(await evaluate(`${log}.scrollTop`), 0);
+  await click("[data-catalog-latest]");
+  await waitFor(`${log}.scrollHeight - ${log}.clientHeight - ${log}.scrollTop <= 1 && document.querySelector('[data-catalog-latest]').hidden`);
+
+  await navigate(() => command("Page.navigate", { url: `${origin}/__ui/catalog?chapter=feedback&lang=zh#platform-feedback` }, sessionId));
+  await show("#platform-feedback", "[data-fb-ring-next]");
+  await waitFor("document.querySelector('[data-fb-ring-demo] [data-ring-segments] path')");
+  await evaluate("window.originalRing = document.querySelector('[data-fb-ring-demo] [data-ring-segments] path')");
+  for (const [state, key] of [
+    ["waiting", "workbench.catalog-board.ds.ring-state-waiting"], ["done", "workbench.catalog-board.ds.ring-state-done"],
+    ["failed", "workbench.catalog-board.ds.ring-state-failed"], ["running", "workbench.catalog-board.ds.ring-state-running"],
+  ]) {
+    await click("[data-fb-ring-next]");
+    await waitFor(`document.querySelector('[data-fb-ring-demo]').dataset.mwState === '${state}'`);
+    assert.ok(await evaluate("originalRing.isConnected && originalRing.getAttribute('d').length > 0"));
+    const label = await evaluate<string>("document.querySelector('[data-fb-ring-label]').innerText");
+    assert.ok(label && label !== state);
+    assert.equal(label, await evaluate(`globalThis.t.text('${key}')`), "the visible name follows the state in this language");
+  }
+});

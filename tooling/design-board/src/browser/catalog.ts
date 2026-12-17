@@ -2,6 +2,7 @@
 // The component board's own behaviour (`/__ui/catalog`): opening the overlay specimens, the motion and craft demos, the
 // composition menus, and the small toggles that make a specimen feel real. Presentation only; nothing here is a product control.
 import { renderCalendar } from "@molis-ai/molis-work-plugin-sdk/ui";
+import { RING_STATE_KEY } from "../status-ring-catalog.js";
 import { wireCatalogKeepEdits } from "./catalog-keep-edits.js";
 import { wireCatalogAppearance } from "./catalog-appearance.js";
 import { wireCatalogPatterns } from "./catalog-patterns.js";
@@ -314,7 +315,7 @@ function wireCatalogPlatformFeedback(): void {
         const next = states[idx]!;
         ring.dataset.mwState = next;
         if (label) {
-          label.textContent = next;
+          label.textContent = say(RING_STATE_KEY[next]);
         }
       }
       return;

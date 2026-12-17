@@ -105,9 +105,6 @@ export interface MwComposerAiLabels extends MwComposerLabels {
   /** The running send is `modes["next-boundary"]`; a mode the receiver does not say it takes is `unsupported`. */
   modes: Readonly<Record<AgentSteerMode, MwComposerDeliveryWords>>;
   unsupported: string;
-  /** While a turn runs: "运行中", "正在做这一轮 · 再发会作为补充". */
-  running: string;
-  runningText: string;
   /** What the receipt says of the send: it waits for the next turn ("这一轮刚结束，留到下一轮"), or it had gone already. */
   queued: string;
   replayed: string;
@@ -223,7 +220,8 @@ function sendControl(options: MwComposerOptions, state: ShellState | undefined, 
 }
 
 /**
- * Pause (where the target takes it), stop and send at the end, while a turn runs. The microphone's place is first, before them: a page that takes voice gives its name and it is drawn
+ * Pause (where the target takes it), stop and send at the end, while a turn runs; with nothing written then, stop stands in send's
+ * place (user 2026-12-17: the input keeps its one row while a turn runs). The microphone's place is first, before them: a page that takes voice gives its name and it is drawn
  * there, `aria-disabled` (so it keeps its focus stop and tooltip) until voice input is connected; without it nothing is drawn.
  */
 function endGroup(options: MwComposerOptions, state: ShellState | undefined): string {
@@ -233,7 +231,8 @@ function endGroup(options: MwComposerOptions, state: ShellState | undefined): st
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,
     attrs: { title: options.pause.title, "data-composer-pause": "" } }) : "";
   const stop = running ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
-  return `<div class="mw-composer__end">${mic}${pause}${stop}${sendControl(options, state, !options.text?.trim())}</div>`;
+  const empty = !options.text?.trim();
+  return `<div class="mw-composer__end">${mic}${pause}${stop}${running && empty ? "" : sendControl(options, state, empty)}</div>`;
 }
 
 /**

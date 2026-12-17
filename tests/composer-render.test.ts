@@ -136,6 +136,8 @@ test("UIC-13: the board's #composer specimens are renderComposer's structure, pl
       kind: "ai", labels: LABELS, receiver: { label: "r", ...(/data-tag-remove/.test(specimen) ? { resetLabel: "x" } : {}) }, voice: "v",
       ...(state === "disabled" ? { disabled: { caption: "c", reason: "t" } } : state ? { state: state as "running" } : {}),
       ...(status && state !== "disabled" ? { status } : {}),
+      // Running with nothing written, stop stands in send's place; with words the delivery split button is drawn too.
+      ...(/<textarea[^>]*>[^<]+<\/textarea>/.test(specimen) ? { text: "w" } : {}),
     });
     assert.deepEqual(skeleton(specimen), skeleton(expected), `specimen ${state ?? "(ordinary)"}`);
   }

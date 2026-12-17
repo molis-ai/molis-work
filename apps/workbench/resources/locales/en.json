@@ -4633,7 +4633,6 @@
     "workbench.composer.stop-this-turn": "Stop this turn",
     "workbench.composer.this-was-already-sent-it-was-not-sent": "This was already sent; it was not sent again",
     "workbench.composer.waits-for-the-start-of-the-next": "Waits for the start of the next turn, which you start",
-    "workbench.composer.working-on-this-turn-a-new-message": "Working on this turn · a new message is added to it",
     "workbench.settings-skills.connect": "Connect",
     "workbench.settings-skills.details": "Details",
     "workbench.settings-skills.its-text-or-files-are-missing": "Its text or files are missing",

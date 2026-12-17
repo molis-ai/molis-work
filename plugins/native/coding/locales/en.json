@@ -429,8 +429,6 @@
     "coding.composer.restored": "Restored the draft you hadn’t sent · {time}",
     "coding.composer.retry": "Retry",
     "coding.composer.retry-file": "Retry {name}",
-    "coding.composer.running": "Running",
-    "coding.composer.running-text": "This turn is running · sending now adds to it",
     "coding.composer.searching": "Looking…",
     "coding.composer.send": "Send",
     "coding.composer.send-title": "Send (↵)",

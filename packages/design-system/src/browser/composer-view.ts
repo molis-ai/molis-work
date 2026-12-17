@@ -34,7 +34,7 @@ function failedStatus(c: Composer): Status {
   return { ...base, action: labels.retry, actionId: "retry" };
 }
 
-/** The one status line: what is under way first, then what stops a send, then notes, then the turn running. */
+/** The one status line: what is under way first, then what stops a send, then notes. A turn running is the page's to say (its state circle, its conversation): the input stays as it was, so nothing above it moves when the turn starts or ends. */
 function status(c: Composer): Status {
   const { labels } = c;
   if (c.phase === "sending") return { caption: labels.sending, text: labels.sendingText };
@@ -43,7 +43,6 @@ function status(c: Composer): Status {
   if (c.items.some((item) => item.state === "failed")) return { caption: labels.notice, text: labels.blocked, tone: "blocked" };
   if (c.note) return c.note;
   if (c.unsaved) return { caption: labels.notice, text: labels.unsaved, tone: "attention" };
-  if (c.ai && c.running) return { caption: c.ai.labels.running, text: c.ai.labels.runningText };
   return undefined;
 }
 
@@ -80,9 +79,14 @@ function oneLine({ shell, field }: Composer) {
   return fits;
 }
 
-/** At rest: no more than a line written, nothing attached or brought back, nothing to say and no state (the SDK's first screen marks an empty one the same way). */
+/**
+ * At rest: no more than a line written, nothing attached or brought back, nothing to say and no state (the SDK's first screen marks
+ * an empty one the same way). A turn running with nothing written stays at rest, stop in send's place, so the input does not move
+ * when a turn starts or ends; words written while it runs take the rows above, with stop and the delivery choice at the foot.
+ */
 function atRest(c: Composer) {
-  return c.delivery === "next-boundary" && oneLine(c) && !c.field.disabled && !c.items.length && !c.restored && !shownState(c) && !status(c);
+  const state = shownState(c);
+  return c.delivery === "next-boundary" && oneLine(c) && !c.field.disabled && !c.items.length && !c.restored && (!state || state === "running" && !c.field.value) && !status(c);
 }
 
 const SETTLE = "mw-composer-settle";

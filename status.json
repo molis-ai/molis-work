@@ -1,6 +1,6 @@
 {
   "revision": "79e7ff4b6f67834fda280625a954b8d05d5103e7",
-  "generatedAt": "2026-12-17T18:00:13Z",
+  "generatedAt": "2026-12-17T18:12:57Z",
   "cutoff": "2026-12-17T10:27:00Z",
   "counts": {
     "active": 6,
@@ -10268,6 +10268,10 @@
     {
       "number": 3367,
       "title": "fix(decision-63): close window-inactive desaturation and single-slot NUX queue"
+    },
+    {
+      "number": 3368,
+      "title": "fix(plugins): harden Group B native plugin lifecycles, error codes, and selectors"
     }
   ]
 }

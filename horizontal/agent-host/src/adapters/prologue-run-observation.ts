@@ -13,6 +13,11 @@ const text = (role: string, body: string, media_type = "text/plain"): Observatio
 const kept = (role: string): ObservationEvidenceInput => ({ role, ref: { kind: "missing", reason: "by_rule" } });
 /** The Assistant's fixed tools that call the action their input names; its other fixed tools look things up, offer or talk. */
 const CALLING_TOOLS: ReadonlySet<string> = new Set([GATEWAY_TOOLS.read, GATEWAY_TOOLS.change, GATEWAY_TOOLS.direct]);
+/** The action a gateway tool was asked to call, where what the model wrote is an identity at all: what was asked for, not proof that it was called. */
+function askedFor(input: Record<string, unknown> | undefined): ObservationDetail {
+  const { provider_id, capability_id } = input ?? {}, identity = (value: unknown): value is string => typeof value === "string" && /^[\w.-]+$/u.test(value);
+  return identity(provider_id) && identity(capability_id) ? { provider_id, capability_id } : {};
+}
 /** A code and its sort, and never the message (S-18). */
 const failed = (code: string | undefined): ObservationDetail => code === undefined ? {} : { code, failure_class: runtimeFailureClass(code) };
 
@@ -164,13 +169,13 @@ export function observeRun(recorder: ObservationRecorder, ref: AgentRunRef, froz
     "tool-result": event => {
       // An action tool is recorded by the provider and capability the Host bound to its name, so concurrent and repeated calls of same-named
       // capabilities stay apart. A gateway tool names its action only in what the model wrote, so it is marked as one that calls (`calls_action`)
-      // and the action is read from the exit's record. Either way the input and result are that record's, which carries the same run and tool call
-      // number (`withToolAttempt`): a success keeps them there, and a failed or refused call keeps them nowhere (S-18).
+      // beside the identity it asked for. Either way the input and result are the exit's record's, which carries the same run and tool call number
+      // (`withToolAttempt`): a success keeps them there, and a failed or refused call has them in neither record (S-18).
       const call = tools.get(event.callId), action = actionTools.get(event.name), calls = action !== undefined || CALLING_TOOLS.has(event.name);
       tools.delete(event.callId);
       record("agent.tool", event.outcome === "failed" ? "failed" : "succeeded", { stage: event.name, detail: { tool_call_id: event.callId,
         ...(event.outcome === "failed" ? event.errorCode ? failed(event.errorCode) : { failure_class: "unclassified" } : {}),
-        ...(action ? { provider_id: action.provider_id, capability_id: action.capability_id } : calls ? { calls_action: true } : {}) },
+        ...(action ? { provider_id: action.provider_id, capability_id: action.capability_id } : calls ? { calls_action: true, ...askedFor(call?.input) } : {}) },
         evidence: calls ? [kept("input"), kept("result")] : [text("input", JSON.stringify(call?.input ?? {}), "application/json"), text("result", event.text ?? "")] });
     },
     "usage-recorded": event => usage("model", event),

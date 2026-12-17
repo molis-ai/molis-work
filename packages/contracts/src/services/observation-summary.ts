@@ -70,8 +70,9 @@ export interface ObservationKnownSum { readonly known: number; readonly reported
 
 /**
  * Tool attempts of Agent rounds, joined to the actions they made by run and tool call. `linked`: at least one action call is on record.
- * `no_action`: a tool that calls actions ended without success and no action call is on record. `runtime`: a tool that calls no action at all.
- * Not attributable, and never guessed: `unlinked` succeeded, yet no action call can be read in this scope; `ambiguous`: the round used the
+ * `no_action`: a tool that calls actions ended without success and no action call is on record. `runtime`: a tool that calls no action, or
+ * one whose call the platform keeps no record of by rule (reading the work records themselves). Not attributable, and never guessed: `unlinked`
+ * succeeded, or was sent with its outcome unknown, and no action call can be read in this scope; `ambiguous`: the round used the
  * same tool call number more than once. A subagent's own tool events do not reach the Host: its attempts are not here, though the actions they
  * made are in `actions`.
  */

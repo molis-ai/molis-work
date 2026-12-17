@@ -37,8 +37,8 @@ export interface ExitObservation {
  * real work records with observation/evaluation meta-calls; OCL-17). Replayed target actions run under their own providers inside
  * `withObservationSource("replay", ...)` and ARE recorded as `source_class: "replay"`.
  */
-export const exitSkips = (action: Pick<ExitAction, "provider_id">): boolean =>
-  action.provider_id === OBSERVATION_PROVIDER_ID || action.provider_id === EVALUATION_PROVIDER_ID;
+export const UNRECORDED_PROVIDERS: readonly string[] = [OBSERVATION_PROVIDER_ID, EVALUATION_PROVIDER_ID];
+export const exitSkips = (action: Pick<ExitAction, "provider_id">): boolean => action.provider_id !== undefined && UNRECORDED_PROVIDERS.includes(action.provider_id);
 
 const json = (value: unknown): string | undefined => {
   try { return value === undefined ? undefined : JSON.stringify(value); }

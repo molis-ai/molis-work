@@ -120,6 +120,11 @@ test("63-1 C-08: a write that was sent stays the attempt's when the tool returns
       const stopped = way === "cancelled" ? f.adapter.control({ run_id, session_id }, { kind: "cancel" }) : undefined;
       // The tool has answered; the owner, where it was asked, is still at work.
       await until(async () => (await observed.records({ fact: "agent.tool" })).length, `the ${way} tool's return`);
+      if (way === "cancelled") {
+        // Until the owner's answer arrives the attempt is a gap to be checked, not a call that was never made.
+        const { tools: open } = (await observed.summary()).totals;
+        assert.deepEqual([open.unlinked, open.no_action], [1, 0]);
+      }
       finish();
       await stopped;
       const calls = () => observed.records({ fact: "action.call" });
@@ -127,6 +132,7 @@ test("63-1 C-08: a write that was sent stays the attempt's when the tool returns
       const [attempt] = await observed.records({ fact: "agent.tool" }), { tools, actions } = (await observed.summary()).totals;
       assert.deepEqual((await calls()).map(call => [call.work.run_id, call.detail.tool_call_id]), way === "rejected" ? [] : [[run_id, attempt!.detail.tool_call_id]], way);
       assert.deepEqual([tools.attempts, tools.linked, tools.no_action, tools.runtime, actions.from_tools], way === "rejected" ? [1, 0, 1, 0, 0] : [1, 1, 0, 0, 1], way);
+      assert.deepEqual([attempt!.detail.provider_id, attempt!.detail.capability_id], [owner, "report.publish"], "what was asked for, whether or not it was allowed");
     } finally { await f.close(); }
   }
 });

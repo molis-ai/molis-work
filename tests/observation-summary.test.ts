@@ -30,13 +30,16 @@ test("63-1: an attempt with no link of its own is said to have none, never given
   agentRecords.record(tool("run-1", "t1"));
   agentRecords.record(tool("run-1", "t2", "failed")); agentRecords.record(tool("run-1", "g2", "failed", "gateway"));
   await call(undefined); agentRecords.record(tool("run-1", "t3")); agentRecords.record(tool("run-1", "g3", "succeeded", "gateway"));
+  // Sent, and nobody knows with what result: not "nothing was called". Reading the records themselves is kept nowhere by rule, so it is no gap.
+  agentRecords.record({ ...tool("run-1", "g4", "failed", "gateway"), detail: { tool_call_id: "g4", calls_action: true, failure_class: "outcome_unknown" } });
+  agentRecords.record({ ...tool("run-1", "g5", "succeeded", "gateway"), detail: { tool_call_id: "g5", calls_action: true, provider_id: "system.observation", capability_id: "observation.records.query" } });
   // The model gave two calls of one round the same number: which of them saved is not known.
   await call({ run_id: "run-1", tool_call_id: "same" }); agentRecords.record(tool("run-1", "same", "failed")); agentRecords.record(tool("run-1", "same"));
   // The same number in another round is another attempt, and a tool of the runtime's own calls no action.
   await call({ run_id: "run-2", tool_call_id: "t1" }); agentRecords.record(tool("run-2", "t1"));
   agentRecords.record(tool("run-2", "t9", "succeeded", "runtime"));
   const { totals } = await home.summary();
-  assert.deepEqual(totals.tools, { attempts: 9, outcomes: { succeeded: 6, failed: 3 }, linked: 2, no_action: 2, runtime: 1, unlinked: 2, ambiguous: 2 });
+  assert.deepEqual(totals.tools, { attempts: 11, outcomes: { succeeded: 7, failed: 4 }, linked: 2, no_action: 2, runtime: 2, unlinked: 3, ambiguous: 2 });
   assert.equal(totals.tools.attempts, (await home.records({ fact: "agent.tool" })).length);
   assert.deepEqual([totals.actions.calls, totals.actions.from_tools], [5, 4]);
 });
@@ -97,7 +100,7 @@ test("63-1: a delivery is its owner's, once: repeats, references, undoing and th
   const untouched = (await home.summary({ all_projects: true })).totals.work;
   assert.deepEqual([untouched.referenced_unconfirmed, untouched.completed_then_undone, untouched.undone], [1, 0, 0]);
   const replayed = (await home.summary({ all_projects: true, include_simulated: true })).totals.work;
-  assert.deepEqual([replayed.completed, replayed.completed_then_undone, replayed.undone], [6, 0, 1], "shown beside the real work, the replay is still its own");
+  assert.deepEqual([replayed.completed, replayed.completed_then_undone, replayed.undone], [6, 0, 1], "shown beside the real work, the replay still takes nothing back from it");
   // Taken back later: it was delivered, and then undone.
   home.at("2026-12-02T08:00:00.000Z");
   await home.report(pluginCaller(A), { fact: `${A}.delivery`, stage: "undone", outcome: "succeeded", work: { work_ref: "report" } });

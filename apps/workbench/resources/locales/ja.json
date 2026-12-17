@@ -816,6 +816,8 @@
     "workbench.capability-library.system-skills--skills-sources-read.description": "コピー時は参照から項目と出典を読みます。自作スキルの ID を指定した場合は最新の出典に元の置換を適用します。保存はしません。",
     "workbench.capability-library.system-skills--skills-trials-run.title": "スキルを試す",
     "workbench.capability-library.system-skills--skills-trials-run.description": "正解例を使い、対象の各入口で試します。現行版またはコピー元と下書きを正解例に照らし、一致、差異、判断できない点を示します。文章モデルだけを使い、ツールの実行や保存は行いません。モデルがなければ設定先を案内します。",
+    "workbench.capability-library.system-surfaces--surfaces-candidates.title": "操作画面で使えるものを一覧",
+    "workbench.capability-library.system-surfaces--surfaces-candidates.description": "ここで本人が使え、AI も提案できる操作、接続中の MCP ツール、有効なスキルを一覧にします。実行はせず、スキルの本文も含みません。",
     "workbench.capability-library.system-surfaces--surfaces-compose.title": "操作画面を構成",
     "workbench.capability-library.system-surfaces--surfaces-compose.description": "呼び出し元、場所、対象に合わせて表示形式、項目、操作を決めます。ホームのプラグイン概要の抜粋を除き、値や準備済みの入力は含めません。モデルは呼び出しません。",
     "workbench.capability-library.system-surfaces--surfaces-correct.title": "操作画面を調整",

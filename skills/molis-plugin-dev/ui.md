@@ -24,6 +24,12 @@ Use this only when another surface needs to show a plugin-owned object.
 2. Supply the values reader with `definePresentationValuesAction` and `bindPresentationValuesHandler` from the SDK. Return only permitted fields for requested objects. Keep unavailable data out of the response and include `read_at` for stale values. Reference registered actions, preparing inputs via `input_from` and limiting visibility via `when` as needed. A rendered control carries no authority to execute.
 3. A receiving contribution declares `slots[].accepts_forms` in order from simple to rich. Check `validatePresentationDeclaration` and `presentationFormFields` from the SDK's `/presentation` export. Inspect the fallback when a requested representation is unavailable. Check the actual host slot and action path, including loss of access. In developer mode, compare against `/__ui/catalog?section=presentation-forms`.
 
+## Actions and Skills on composed surfaces
+
+A surface composed for the person can offer your actions and Skills with no further declaration. An action qualifies when it is available, its `audiences` include both `user` and `agent`, and it is not a query with an `input_type`, which marks a read for one platform protocol. A Skill qualifies while it is enabled and the person can name it.
+
+A model chooses by `title`, `description`, `effect` and `subject_kinds`. Say what the action does and to which object. Leave `agent` out of an action that only your own page calls.
+
 ## Keep the frame contract
 
 - The host provides `molis-work-plugin-base.css`, `mw-*` controls and theme variables in the lazy `srcdoc` frame. Import UI helpers from the SDK. Never import the internal design system or UI host packages. Size the view to its container, including narrow and side slots.

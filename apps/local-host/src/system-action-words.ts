@@ -658,6 +658,8 @@ export const SYSTEM_LIBRARY_WORDS: Readonly<Record<string, { readonly title: Tex
     description: { key: "workbench.capability-library.system-skills--skills-sources-read.description" } },
   "system.skills/skills.trials.run": { title: { key: "workbench.capability-library.system-skills--skills-trials-run.title" },
     description: { key: "workbench.capability-library.system-skills--skills-trials-run.description" } },
+  "system.surfaces/surfaces.candidates": { title: { key: "workbench.capability-library.system-surfaces--surfaces-candidates.title" },
+    description: { key: "workbench.capability-library.system-surfaces--surfaces-candidates.description" } },
   "system.surfaces/surfaces.compose": { title: { key: "workbench.capability-library.system-surfaces--surfaces-compose.title" },
     description: { key: "workbench.capability-library.system-surfaces--surfaces-compose.description" } },
   "system.surfaces/surfaces.correct": { title: { key: "workbench.capability-library.system-surfaces--surfaces-correct.title" },

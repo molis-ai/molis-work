@@ -130,6 +130,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     }),
   };
   readonly sessionLifecycle?: AgentRuntimeAdapter["sessionLifecycle"];
+  readonly conversation?: AgentRuntimeAdapter["conversation"];
   readonly descriptor: AgentRuntimeDescriptor;
   readonly mcpLibrary?: AgentMcpLibrary;
   readonly recovery?: import("@molis-ai/molis-work-contracts/services/agent-host").AgentRecoveryCapability;
@@ -156,6 +157,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     if (runtime.collaboration) this.collaboration = { ...runtime.collaboration, revise: (run, amendment, actor) => this.#revise(run, amendment, actor) };
     if (runtime.background) this.background = runtime.background;
     if (runtime.conversationBoard) this.conversationBoard = this.#boards(runtime.conversationBoard);
+    if (runtime.conversation) this.conversation = runtime.conversation;
     if (runtime.schedule) this.schedule = runtime.schedule;
     if (runtime.memory) this.memory = runtime.memory;
     if (runtime.subagents) this.subagents = guardedSubagents(runtime.subagents, run => this.read(run), this.#store);
@@ -197,6 +199,7 @@ export class PrologueAgentAdapter implements AgentRuntimeAdapter {
     const queued = view && !isTerminalOrReconcilingAgentPhase(view.phase) ? undefined : await this.#runtime.sessions.queued?.(session.session_id);
     return {
       session: { ...session }, owner: { ...record.owner }, title: record.title,
+      ...(record.continues ? { continues: { ...session, session_id: record.continues } } : {}),
       runs: record.runs.map((ref) => ({ ...ref })),
       checkpoint_busy: this.#runtime.checkpoints?.busy?.(session) ?? false,
       latest_run: view,

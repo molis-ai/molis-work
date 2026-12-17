@@ -15,7 +15,6 @@ import { roundTextReader } from "./prologue-text-reader.js";
 import { skillAutoChars } from "@molis-ai/molis-work-contracts/services/skills";
 import { roundGateway } from "./prologue-round-gateway.js";
 import { bindRoundTools } from "./prologue-action-tools.js";
-import { ensureStopGuard } from "./prologue-stop-guard.js";
 import type { PrologueSubagentRoot } from "./prologue-subagents.js";
 import { prologueToolName, sameRef, stageInstructions } from "./prologue-node-kit.js";
 import type { RunDeps } from "./prologue-run.js";
@@ -215,8 +214,6 @@ export async function bindChildGateway(deps: Pick<RunDeps, "runtime" | "state" |
   deps.state.actionToolSessions.add(ref.id);
   deps.state.childActionControllers.get(ref.id)?.abort();
   deps.state.childActionControllers.set(ref.id, parts.actionController);
-  ensureStopGuard(deps.runtime, deps.state, ref.id);
-  deps.state.stopGuards.set(ref.id, { writing: role.execution === "operate", actions: true, reader: "work", task: "", materials: [],
-    signal: parts.actionController.signal, runs: new Map() });
+  deps.state.replyScopes.set(ref.id, { actions: true, reader: "work", task: "" });
   return tools.effects;
 }

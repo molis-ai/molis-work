@@ -4,7 +4,7 @@ import type { TestContext } from "node:test";
 import { withMolisWorkProjectCatalog } from "@molis-ai/molis-work-app-desktop";
 import { withConnectorConnections, type MolisWorkLocalHost } from "@molis-ai/molis-work-app-local-host";
 import { runWithMolisWorkHome, resetSecretStoreCache } from "@molis-ai/molis-work-storage";
-import { asideReply } from "./ending-review.js";
+import { asideReply } from "./background-calls.js";
 import { requestAsWorkTitle } from "./work-title.js";
 import { pluginPromptBody, systemTextOf } from "./prompt-body.js";
 

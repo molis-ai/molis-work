@@ -17,7 +17,7 @@ import { emptyCapabilityMatrix } from "@molis-ai/molis-work-service-agent-host";
 import { openTestHome } from "./fixtures/test-home.js";
 import { seedConfiguredModels } from "./fixtures/configured-models.js";
 import { cogniaModelResponse, cogniaScriptedResponse } from "./fixtures/cognia-model-response.js";
-import { asideReply } from "./fixtures/ending-review.js";
+import { asideReply } from "./fixtures/background-calls.js";
 import { createLocalFeedApplication } from "./fixtures/feed-library.js";
 import { observed } from "./fixtures/observation-block.js";
 import { fireScheduleDue, openScheduleDatabase } from "./fixtures/schedule-runtime.js";

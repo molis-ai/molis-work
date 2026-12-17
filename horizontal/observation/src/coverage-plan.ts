@@ -71,8 +71,8 @@ export const OBSERVATION_COVERAGE_PLAN: readonly CoveragePlanEntry[] = [
   // Images shown to a round are runtime resources that do not outlive it; only that there was one, and which, is kept.
   { owner: "service:agent", fact: "agent.materials.image", entries: ["agent"], state: "unavailable", reason: "image_resources_not_kept" },
   // Each request the round's loop sent, as the runtime handed it to the Host (Prologue `onModelRequest`, #119); attachment bytes stay
-  // placeholders there, and an image a round was shown is the row above. Compaction summaries and ephemeral ending-review runs are
-  // outside the main loop's per-turn `onModelRequest` stream (ending-review still forwards `promptCache` for cache reuse).
+  // placeholders there, and an image a round was shown is the row above. Compaction summaries are
+  // outside the main loop's per-turn `onModelRequest` stream.
   { owner: "service:agent", fact: "agent.model_request", entries: ["agent"], state: "complete" },
   { owner: "service:agent", fact: "agent.model_request.compaction", entries: ["agent"], state: "by_rule", reason: "runtime_reports_loop_turns_only" },
   // A subagent's round: its start and end are in the dispatching round's stream and each request it sent is recorded as its own run's work

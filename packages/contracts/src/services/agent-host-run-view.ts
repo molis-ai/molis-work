@@ -247,11 +247,6 @@ export interface AgentRunView {
   stop_category?: AgentStopCategory;
   /** With `stop_category` `model-failed`: why the provider failed the model call, as for a single call (`model_provider.<reason>`). */
   model_failure?: ModelProviderCheckReason;
-  /**
-   * The round ended only saying what it would do: the Host held that ending (its review read it as a promise), let it
-   * go on once, and it still called nothing. Set by the Host from the round's facts, never from the reply's words.
-   */
-  ended_without_acting?: true;
   /** What the Run took from memory at its start (references only), when it was given memory. */
   memory_recalled?: AgentMemoryRecallFact;
   /** The steps this Run keeps for itself (the runtime's todo list), the latest list as a whole; absent when it keeps none. */
@@ -307,6 +302,8 @@ export interface AgentSessionView {
   owner: AgentSessionOwner;
   session: AgentSessionRef;
   title: string;
+  /** The session this one took its conversation over from: the conversation's earlier rounds are there. */
+  continues?: AgentSessionRef;
   runs: AgentRunRef[];
   latest_run: AgentRunView | null;
   /**

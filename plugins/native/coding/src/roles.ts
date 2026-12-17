@@ -56,7 +56,6 @@ export const codingAgentManifest: AgentManifest = {
   compaction: { prompt_id: "coding-compaction", above_tokens: 48_000, window_ratio: 0.4 },
   // A writable round that called no tool has its last words checked against the round's facts (D1②): the person's
   // 2026-09-28 decision to continue an ending that only announces covers Coding too.
-  ending_review: { prompt_id: "coding-ending-review" },
   skills: codingSkills.map(({ body: _body, ...declaration }) => declaration),
   roles: [
     {

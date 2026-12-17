@@ -106,6 +106,8 @@ export { definePlacementRelationAction, type PlacementRelationCandidates, type P
 export { defineSearchEntriesAction, searchText, searchRevisionOf, SEARCH_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 /** The workbench's directory: the rows your plugin lists while a page of it is in front. */
 export { defineDirectoryListAction, type DirectoryList, type DirectoryListInput, type DirectoryListRow, type DirectoryListSection } from "@molis-ai/molis-work-contracts/platform/workbench-directory";
+/** A conversation's goal, step pause and sessions, the question asked beside it, and your own check of its goal (`agent.conversation_board`). */
+export { agentConversationActions, defineGoalCheckAction, type AgentGoalCheckInput, type AgentGoalCheckResult } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 export { defineFileEntriesAction, defineFileContentAction, fileContentOf, FILE_SOURCE_AUDIENCES } from "@molis-ai/molis-work-contracts/platform/actions";
 export type { FileEntry, FileContent, FileSourceKind } from "@molis-ai/molis-work-contracts/platform/actions";
 /** Taking on work the Assistant hands over: publish all six roles at once; the Assistant calls them as the person at this computer. */

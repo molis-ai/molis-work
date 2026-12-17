@@ -885,7 +885,7 @@ test("W1-c2 S-reserved-host-prefix a development plugin whose text_prefix is the
   try {
     const sample = join(directory, "sample");
     mkdirSync(join(sample, "locales"), { recursive: true });
-    for (const file of ["index.mjs", "package.json"]) cpSync(join(REPO_ROOT, "examples/plugin-sample", file), join(sample, file));
+    for (const file of ["index.mjs", "package.json", "prompts"]) cpSync(join(REPO_ROOT, "examples/plugin-sample", file), join(sample, file), { recursive: true });
     const rekey = (text: string) => text.replaceAll('"notes.', '"workbench.');
     for (const locale of ["en", "ja", "zh"]) {
       writeFileSync(join(sample, `locales/${locale}.json`), rekey(readFileSync(join(REPO_ROOT, `examples/plugin-sample/locales/${locale}.json`), "utf8")));

@@ -4,7 +4,6 @@ import test from "node:test";
 import type { AssistantSendResult, AssistantSubtaskBinding, AssistantWorkView } from "@molis-ai/molis-work-contracts/services/assistant";
 import { codingProductHost } from "./fixtures/coding-product-host.js";
 import { cogniaScriptedResponse as reply } from "./fixtures/cognia-model-response.js";
-import { endingReviewAnswer } from "./fixtures/ending-review.js";
 
 async function until<T>(read: () => Promise<T | undefined>, label: string): Promise<T> {
   const deadline = Date.now() + 20_000;
@@ -16,8 +15,6 @@ for (const parked of [false, true]) test(`SAI-02/06/08/10/15: a delegated Work c
   let delegated = false, coding = false, asked = false;
   const codingBodies: string[] = [], systems: string[] = [];
   const f = await codingProductHost(t, request => {
-    const review = endingReviewAnswer(request, () => []);
-    if (review) return reply(undefined, review);
     if (!coding) {
       if (!delegated) { delegated = true; return reply({ name: "delegate-work", input: { title: "Confirm duration", brief: "确认时长再交回", acceptance: "明确时长" } }); }
       return reply(undefined, "已完成初次确认。");

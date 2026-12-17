@@ -117,12 +117,13 @@ export interface AgentCompactionDeclaration {
   window_ratio?: number;
 }
 
-/**
- * The prompt a writable round's last words are checked with against the round's facts when the round changed nothing
- * (D1②): what they say it did, or will now do, that the facts do not show is held once and continued. Absent: not checked.
- */
-export interface AgentEndingReviewDeclaration {
-  prompt_id: string;
+/** How the plugin's conversations use their task board beyond what every conversation does by itself. */
+export interface AgentConversationBoardDeclaration {
+  /**
+   * One of the plugin's own actions, written with `defineGoalCheckAction`: asked whether a conversation's goal is reached once its tasks
+   * are finished. Absent: the goal is reached when its tasks are.
+   */
+  goal_verifier_action?: string;
 }
 
 /**
@@ -290,7 +291,7 @@ export interface AgentManifest {
   text_sources?: AgentTextSourceDeclaration[];
   roles: AgentRoleDeclaration[];
   compaction?: AgentCompactionDeclaration;
-  ending_review?: AgentEndingReviewDeclaration;
+  conversation_board?: AgentConversationBoardDeclaration;
   skills?: AgentSkillDeclaration[];
   mcp?: boolean;
   /** Absent means a role is not accepted. The caller names a stable choice; the Host pins the version (the person's own roles only). */

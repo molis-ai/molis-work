@@ -2,8 +2,9 @@ import {
   SUBMIT_RESULT_TOOL, SUBAGENT_HOST_TOOLS,
   type AgentManifest, type AgentRoleDeclaration, type AgentSubagentRoleDeclaration, type AgentSubagentsDeclaration,
 } from "@molis-ai/molis-work-contracts/platform/plugin-agent";
-import type { PluginDeclarationProblem } from "@molis-ai/molis-work-contracts/platform/plugin";
+import type { PluginDeclarationProblem, PluginManifest } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { promptDeclarationProblems, type PromptDeclaration } from "@molis-ai/molis-work-contracts/platform/model-prompts";
+import { GOAL_CHECK_INPUT_TYPE, GOAL_CHECK_OUTPUT_TYPE } from "@molis-ai/molis-work-contracts/services/agent-conversations";
 import { assertJsonSchema } from "./json-schema.js";
 import { validToken, validVersion } from "./declaration-problems.js";
 import { skillFieldProblems } from "./skill-declarations.js";
@@ -32,6 +33,7 @@ export function inspectAgentDeclaration(
   prompts: unknown,
   declaredInputPorts: readonly string[],
   methods: unknown,
+  actions: PluginManifest["actions"],
 ): Array<string | PluginDeclarationProblem> {
   const declared = reviewPrompts(prompts);
   if (!agent) return [...declared.problems, ...instructionRoleProblems(declared.instructions, new Set())];
@@ -46,7 +48,7 @@ export function inspectAgentDeclaration(
     ...roles.problems,
     ...agentCharacterProblems(agent, roles.ids),
     ...agentCompactionProblems(agent, promptIds),
-    ...(agent.ending_review && !promptIds.has(agent.ending_review.prompt_id) ? [`Agent 收尾核对 Prompt ${agent.ending_review.prompt_id} 未声明`] : []),
+    ...conversationBoardProblems(agent, actions),
     ...agentSkillProblems(agent),
     ...agentSkillMethodProblems(agent, methods),
     ...agentSubagentProblems(agent, roles.ids, promptIds, roles.workspaceParents),
@@ -70,6 +72,16 @@ function agentPortProblems(agent: AgentManifest, declaredInputPorts: readonly st
     }
   }
   return problems;
+}
+
+/** The goal check is this plugin's own, in the shape `defineGoalCheckAction` writes, so a round can ask it and read its answer. */
+function conversationBoardProblems(agent: AgentManifest, actions: PluginManifest["actions"]): string[] {
+  const named = agent.conversation_board?.goal_verifier_action;
+  if (named === undefined) return [];
+  const check = Array.isArray(actions) ? actions.find(item => item?.capability_id === named) : undefined;
+  return check?.operation === "query" && check.action?.effect === "read" && check.action.audiences?.includes("agent")
+    && check.action.input_type === GOAL_CHECK_INPUT_TYPE && check.action.output_type === GOAL_CHECK_OUTPUT_TYPE ? []
+    : [`agent.conversation_board.goal_verifier_action ${named} must be one of this plugin's actions written with defineGoalCheckAction`];
 }
 
 /** A role may only name `agent` prompts the Manifest declares. */

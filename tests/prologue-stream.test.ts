@@ -628,7 +628,7 @@ test("terminal phases refuse late resurrecting events, and mixed pendings preser
   assert.equal(applyRunEvent(ended, { type: "text-delta", text: "迟到文本" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-approval", effectRef: { kind: "effect", id: "e-late", revision: 1 }, pendingRef: { kind: "pending", id: "p-late", revision: 1 }, why: "late" }, AT), false);
   assert.equal(applyRunEvent(ended, { type: "awaiting-input", pendingRef: { id: "q-late" }, kind: "text", why: "late" }, AT), false);
-  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "stop-held" }, AT), false);
+  assert.equal(applyRunEvent(ended, { type: "model-response-repair", reason: "tool-not-declared" }, AT), false);
   assert.equal(ended.phase, "completed");
   assert.deepEqual(ended.awaiting_approval, []);
   assert.deepEqual(ended.awaiting_input, []);

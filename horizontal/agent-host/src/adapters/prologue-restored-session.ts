@@ -5,12 +5,12 @@ import type { AgentRunView } from "@molis-ai/molis-work-contracts/services/agent
 import { agentErrors } from "../errors.js";
 import type { PrologueControlPort, PrologueRestoredSession, PrologueRuntimePort } from "./prologue-ports.js";
 import type { RunRecord, SessionRecord } from "./prologue-run-store.js";
-import { emptyRoundFacts, noteRoundEvent, sanitizeInternalIds } from "./announce-guard.js";
+import { noteResultIds, sanitizeInternalIds } from "./internal-ids.js";
 import { applyRunEvent, closeInterruptedPrologueStream, runStreamState } from "./prologue-stream.js";
 
 /** Restore only immutable observations. SDK reads and active execution stay with their existing owners. */
 export function restoredSessionRecords(restored: PrologueRestoredSession, readCall?: PrologueRuntimePort["unexecutedApprovalCall"]): { session: SessionRecord; records: RunRecord[] } {
-  const session: SessionRecord = { title: restored.title, owner: restored.owner, runs: [],
+  const session: SessionRecord = { title: restored.title, owner: restored.owner, runs: [], ...(restored.continues ? { continues: restored.continues } : {}),
     ...(restored.recovery ? { recovery: restored.recovery } : {}) };
   const records: RunRecord[] = [];
   for (const saved of restored.runs) {
@@ -34,13 +34,13 @@ export function restoredSessionRecords(restored: PrologueRestoredSession, readCa
 /** One interpretation of persisted progress for both the directory and full history. */
 export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number], readCall?: Parameters<typeof closeInterruptedPrologueStream>[1], actions = false) {
   const state = runStreamState(saved.frozen.model_context?.prompt_includes_cache ?? false, saved, saved.frozen);
-  const facts = actions ? emptyRoundFacts() : undefined;
+  const ids = actions ? new Set<string>() : undefined;
   state.turns.push({ turn_id: "user-1", kind: "user", text: saved.task, at: saved.started_at, sequence: 0 });
   const isSubmitted = submittedOpening(saved.task_opening ?? saved.task);
   let endedAt: string | null = null;
   for (const event of saved.events ?? []) {
     if (isSubmitted(event)) continue;
-    if (facts) noteRoundEvent(facts, event as { type: string; [key: string]: unknown });
+    if (ids) noteResultIds(ids, event as { type: string; [key: string]: unknown });
     const atMs = (event as { atMs?: unknown }).atMs;
     const at = typeof atMs === "number" && Number.isFinite(atMs) ? new Date(atMs).toISOString() : null;
     applyRunEvent(state, event, at, readCall);
@@ -78,9 +78,9 @@ export function restorePrologueRun(saved: PrologueRestoredSession["runs"][number
       state.stop_category = "outcome-unknown";
     }
   }
-  if (facts) {
+  if (ids) {
     for (const turn of state.turns) {
-      if (turn.kind === "assistant" && turn.text) turn.text = sanitizeInternalIds(turn.text, facts.ids, saved.task).text;
+      if (turn.kind === "assistant" && turn.text) turn.text = sanitizeInternalIds(turn.text, ids, saved.task).text;
     }
   }
   if (state.phase === "cancelled" && saved.stop_intent === "stopped") {

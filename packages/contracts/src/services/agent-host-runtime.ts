@@ -252,6 +252,8 @@ export interface AgentRuntimeAdapter {
   readonly background?: AgentBackgroundCapability;
   /** Each conversation's task board as a person reads it (91-2T); absent where the runtime keeps no boards. */
   readonly conversationBoard?: import("./agent-host-conversation-board.js").AgentConversationBoardCapability;
+  /** Each conversation's goal, step pause and sessions (agent-conversations); absent where the runtime keeps none. */
+  readonly conversation?: import("./agent-conversations.js").AgentConversationCapability;
   start(request: AgentStartRequest, execution?: AgentStartExecution): Promise<AgentRunHandle>;
   read(run: AgentRunRef): Promise<AgentRunView>;
   observe(run: AgentRunRef, listener: (view: AgentRunView) => void): () => void;

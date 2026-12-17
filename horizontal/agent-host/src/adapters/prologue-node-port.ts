@@ -18,6 +18,8 @@ import { rolePromptReader } from "./prologue-role-materials.js";
 import { childPromptDelivery, childRoleRestorer, childTail } from "./prologue-child-setup.js";
 import { stopSdkRun } from "./prologue-stop-run.js";
 import { conversationBoardPort } from "./prologue-board-view.js";
+import { conversationPort } from "./prologue-conversations.js";
+import { GOAL_VERIFIER, type goalVerifier } from "./prologue-goals.js";
 import { parentsFirst, purgeConversations } from "./prologue-session-purge.js";
 import type { ReviewDecisionControl } from "../review-decisions.js";
 import { bindExistingWorkDelegation } from "./prologue-delegations.js";
@@ -38,7 +40,7 @@ import { createProloguePluginOperations, PLUGIN_OPERATION_REVIEW_RULE } from "./
 import { workPaths } from "./prologue-conversation-board.js";
 import { queuedInput, type createPrologueRecovery } from "./prologue-recovery.js";
 import { startPrologueRun, type RunDeps } from "./prologue-run.js";
-import { watchRoundFacts } from "./prologue-stop-guard.js";
+import { watchReplyIds } from "./prologue-reply-ids.js";
 import type { PrologueEffects } from "./prologue-effects.js";
 import { runModelParams } from "./prologue-run-params.js";
 import type { createPrologueSchedule } from "./prologue-schedule.js";
@@ -78,7 +80,8 @@ export function nodeMemoryConfig(policy: MemoryPolicyConfig) {
  * from pieces) still type-checks.
  */
 export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: Pick<PrologueEffects, "runtimeHost" | "storageGuard">, runScheduled: (task: QueuedTask, signal: AbortSignal) => Promise<void | QueueWorkResult>, surfaceHost: () => PrologueSurfaces | undefined, dispatchChecks: DispatchChecks, conditionCheckers: ConditionCheckers, memoryAccess: ReturnType<typeof createPrologueMemoryAuthority>, modelRequests: RoundState["modelRequests"], starts: ContinuationStarts,
-  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean) {
+  boardAccess: NonNullable<Parameters<typeof createRuntime>[0]["boardAccess"]>, sessionsReach: (from: ExactRef<"session">, to: ExactRef<"session">) => boolean,
+  checkGoal: ReturnType<typeof goalVerifier>) {
   const budgets = options.budgets ?? DEFAULT_ASSISTANT_BUDGETS;
   return createRuntime({
     app: options.app,
@@ -95,6 +98,8 @@ export function createNodeRuntime(options: PrologueNodeAdapterOptions, effects: 
     collaborationHost: createCollaborationHost(dispatchChecks, starts),
     // Which boards a conversation's round may read or write: the conversation boards' rule, answered by the Host (prologue-conversation-board.ts).
     boardAccess,
+    // Whether a conversation's goal is reached: its tasks on the board, then its plugin's own check (prologue-goals.ts).
+    objectiveVerifiers: { [GOAL_VERIFIER]: checkGoal },
     // Who a conversation's AI may write to outside its session tree: the Host's one criterion (prologue-messages.ts).
     sessionsReach,
     // What a step may wait on outside the runtime: the Host's checkers, each look checked again against the round (prologue-checkers.ts).
@@ -295,11 +300,13 @@ function sessionsPort(deps: PortDeps): PrologueRuntimePort["sessions"] {
   };
   /** The round running in the conversation stops first; only then are its cells cancelled (the board never stops a run). */
   const end = async (ref: import("@molis-ai/molis-work-contracts/services/agent-host").AgentSessionRef) => {
-    await open(ref);
-    return deps.conversationBoards.end(ref.session_id, async () => {
+    const { session } = await open(ref);
+    const ended = await deps.conversationBoards.end(ref.session_id, async () => {
       const run = deps.state.liveSessions.get(ref.session_id), active = run ? deps.state.activeRuns.get(run) : undefined;
       if (active?.live()) await active.stop?.();
     });
+    if (session.state === "active") await session.closeObjective();
+    return ended;
   };
   return {
     lifecycle: {
@@ -628,8 +635,8 @@ async function continueSubagentAttempt(
     const effects = await bindChildGateway(deps, child.session, role, gateway, child.tools ?? [], { selectPrompt: dispatch?.select, assertCurrent, stopping: authority.stopping, work,
       ...(parentAttempt.frozen.model_context ? { windowTokens: parentAttempt.frozen.model_context.window_tokens } : {}) }, reader).catch(error => { work?.release(); throw error; });
     labels.set(child.session.id, effects);
-    const stopGuard = state.stopGuards.get(child.session.id);
-    if (stopGuard) stopGuard.task = opening.text;
+    const scope = state.replyScopes.get(child.session.id);
+    if (scope) scope.task = opening.text;
   } else if (reader) {
     await runtime.sessions.open(child.session, { tools: [reader] });
   }
@@ -689,7 +696,7 @@ async function continueSubagentAttempt(
   if (childController) {
     state.childActionControllers.delete(child.session.id);
     state.actionControllers.set(newRunId, childController);
-    watchRoundFacts(state, continued.run);
+    watchReplyIds(state, continued.run);
   }
   if (rootRef) state.runRoots.set(newRunId, rootRef);
   const bridgeFailed = async () => {
@@ -935,6 +942,7 @@ export function createNodePort(deps: PortDeps): PrologueRuntimePort {
     },
     projectBoard: projectBoardPort(deps),
     conversationBoard: conversationBoardPort(runtime, deps.conversationBoards, deps.index),
+    conversation: conversationPort(deps),
     images: createPrologueImageIntake(runtime, deps.options.storageRoot, RUN_MATERIAL_BYTES.item),
     memory: deps.platformMemory.capability,
     schedule: deps.schedule.port(runtime, deps.index, deps.effects),

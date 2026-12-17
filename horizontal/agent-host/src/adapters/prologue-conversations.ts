@@ -1,0 +1,52 @@
+import { ActionError } from "@molis-ai/molis-work-contracts/platform/actions";
+import type { AgentConversationCapability } from "@molis-ai/molis-work-contracts/services/agent-conversations";
+import type { AgentSessionRef } from "@molis-ai/molis-work-contracts/services/agent-host";
+import { agentErrors } from "../errors.js";
+import { goalObjective, goalOf } from "./prologue-goals.js";
+import type { RunDeps } from "./prologue-run.js";
+import { latestPlan, SESSION_INDEX_SCHEMA } from "./prologue-session-index.js";
+
+/** A conversation's goal, its step pause and the sessions it runs in, on the records the runtime and the session index already keep. */
+export function conversationPort(deps: Pick<RunDeps, "runtime" | "index" | "state" | "conversationBoards">): AgentConversationCapability {
+  const { runtime, index, state, conversationBoards: boards } = deps;
+  const open = async ({ session_id }: AgentSessionRef) => {
+    const saved = await index.read(session_id), session = saved && await runtime.sessions.open(saved.ref);
+    if (!saved || !session || session.state === "purged") throw agentErrors.session_unknown("Session missing or permanently closed", { key: "workbench.prologue.error.session-ended" });
+    return { saved, session };
+  };
+  return {
+    async read(ref) {
+      const { saved, session } = await open(ref), goal = goalOf(await session.objective()), at = (session_id: string) => ({ ...ref, session_id });
+      return { session: { ...ref }, step_pause_mode: saved.step_pause_mode ?? "auto", ...(goal ? { goal } : {}),
+        ...(saved.continues ? { continues: at(saved.continues) } : {}), ...(saved.continued_by ? { continued_by: at(saved.continued_by) } : {}) };
+    },
+    async setGoal(ref, goal) {
+      const { session } = await open(ref), board = await boards.read(ref.session_id);
+      if (goal.task_id && !board.nodes.some(node => node.id === goal.task_id)) throw agentErrors.collaboration_unknown("The goal's task is not on the conversation board", { key: "workbench.agent-host.error.step-missing" });
+      await session.setObjective(goalObjective(goal, board, await session.objective()));
+    },
+    async closeGoal(ref) { await (await open(ref)).session.closeObjective(); },
+    async setStepPause(ref, mode) {
+      await index.update(ref.session_id, saved => { if (mode === "auto") delete saved.step_pause_mode; else saved.step_pause_mode = mode; });
+    },
+    async continue(ref) {
+      const { saved } = await open(ref);
+      if (saved.continued_by) return { ...ref, session_id: saved.continued_by };
+      const conversation = saved.conversation ?? saved.ref.id;
+      // The board exists before the hand-over, so what this session holds on it moves with everything else it holds.
+      await boards.open(saved.ref.id);
+      // A session is handed over once, so its own id is the key: asked again after a crash, the runtime answers the same successor.
+      const { sessionSuccessor: next } = await runtime.handoffSession({ from: saved.ref, idempotencyKey: `continue-${saved.ref.id}`, boards: "assigned" }).catch(error => {
+        if (error?.code === "SESSION_HANDOFF_BUSY") throw agentErrors.session_busy("The session still has work or results to settle", { key: "workbench.handoff.busy" });
+        if (error?.code === "RUNTIME_IDEMPOTENCY_CONFLICT") throw new ActionError("actions.conflict", "Session already handed off by another request", { text_key: "workbench.handoff.conflict" });
+        throw error;
+      });
+      if (!await index.read(next.id)) await index.save({ schema: SESSION_INDEX_SCHEMA, ref: next, title: saved.title, owner: saved.owner, attempts: [], conversation, continues: saved.ref.id,
+        earlier_plan: latestPlan(saved), ...(saved.step_pause_mode ? { step_pause_mode: saved.step_pause_mode } : {}) });
+      await index.update(saved.ref.id, held => { held.continued_by = next.id; });
+      await boards.moved(saved.ref.id, next.id);
+      state.sessions.set(next.id, next);
+      return { ...ref, session_id: next.id };
+    },
+  };
+}

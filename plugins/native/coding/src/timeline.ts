@@ -66,8 +66,6 @@ export interface TimelineRun {
   usage?: { tokens?: { input?: number; output?: number } };
   stop_reason?: string | null;
   error_code?: string;
-  /** The Host's finding that the round only said what it would do and then called nothing (AgentRunView). */
-  ended_without_acting?: boolean;
   /** What kind of end the round had and, for a model call the provider failed, why, as the Host recorded them (AgentRunView). */
   stop_category?: FailureFacts["stop_category"];
   model_failure?: FailureFacts["model_failure"];
@@ -122,7 +120,6 @@ function endedRoundExtras(
   lastCommand: TimelineActivity | undefined,
   lastEnd: CommandEnd | null,
   left: number,
-  stalled: boolean,
   stoppedAtLabel: string,
 ) {
   const unknownCmds = run.activity.filter(item => (item.name === "run-command" || item.name === "start-command")
@@ -135,10 +132,10 @@ function endedRoundExtras(
     if ((typeof end === "number" && end !== 0 || end === "timed-out" || item.state === "failed" && (item.name === "run-command" || item.name === "start-command")) && firstEditAt < 0) failBeforeEdit = true;
   });
   const staleCheck = passed !== undefined && lastEditAt > passed.index;
-  const tone = run.phase === "completed" ? left || stalled || unknownCmds > 0 ? "partial" : "done" : run.phase === "failed" || run.phase === "reconcile-required" ? "failed" : "stopped";
+  const tone = run.phase === "completed" ? left || unknownCmds > 0 ? "partial" : "done" : run.phase === "failed" || run.phase === "reconcile-required" ? "failed" : "stopped";
   const title = {
     done: uiText.text("coding.round.done"),
-    partial: stalled ? uiText.text("coding.round.stalled") : left ? uiText.text("coding.round.plan-left", { count: left }) : uiText.text("coding.round.done-unknown-cmd", { count: unknownCmds }),
+    partial: left ? uiText.text("coding.round.plan-left", { count: left }) : uiText.text("coding.round.done-unknown-cmd", { count: unknownCmds }),
     failed: run.phase === "reconcile-required" ? uiText.text("coding.round.reconcile") : uiText.text("coding.round.failed"),
     stopped: uiText.text("coding.round.stopped"),
   }[tone];
@@ -231,7 +228,7 @@ function endedRoundExtras(
         attrs: { "data-coding-round-digest": "" },
       })
     : "";
-  const ringState = run.phase === "reconcile-required" || unknownCmds > 0 ? "verify" : tone === "done" ? "round-ended" : tone === "partial" && !stalled ? "partial" : tone === "failed" ? "failed" : "stopped";
+  const ringState = run.phase === "reconcile-required" || unknownCmds > 0 ? "verify" : tone === "done" ? "round-ended" : tone === "partial" ? "partial" : tone === "failed" ? "failed" : "stopped";
   // A round that ended cleanly keeps its digest folded under its one line; one that left something to check shows it.
   const quiet = tone === "done" && !staleCheck;
   return { tone, title, ringState, digestGrid, extraFacts, quiet };
@@ -471,16 +468,13 @@ export function createCodingTimeline(
     const boardNodes = run.step_board?.nodes ?? [], parentIds = new Set(boardNodes.flatMap(n => n.parent_id ? [n.parent_id] : [])), activeNodes = boardNodes.filter(node => (!node.id || !parentIds.has(node.id)) && !node.skipped && !node.scope_removed);
     const left = run.step_board && !run.step_board.terminal ? activeNodes.filter(node => node.unknown_outcome || !["succeeded", "cancelled"].includes(node.state)).length : 0;
     const completedFraction = activeNodes.length ? activeNodes.filter(node => node.state === "succeeded" && !node.unknown_outcome).length / activeNodes.length : undefined;
-    // A round that only announced what it would do and then called nothing did nothing; it says so plainly. That is the
-    // Host's finding from the round's facts and its ending review, in any language, never a guess from the reply's opening.
-    const stalled = latest && run.phase === "completed" && run.ended_without_acting === true;
     // A round cut off by a restart has no end time. Its last recorded moment is when it stopped; measuring to now
     // would keep the card changing every second, and each redraw replaces its buttons under the pointer. A recovered
     // round may have kept no moment after its start at all, and then it shows no duration rather than "0 s".
     const stoppedAt = run.ended_at ?? [...run.activity.map(item => item.at), ...(run.turns ?? []).map(turn => turn.at)]
       .filter((at): at is string => typeof at === "string" && (!run.started_at || at > run.started_at)).sort().at(-1);
     const took = stoppedAt && duration(run.started_at, stoppedAt) ? uiText.text("coding.round.took", { duration: duration(run.started_at, stoppedAt) }) : "";
-    const extra = endedRoundExtras(run, edited.size, commands.length, lastCommand, lastEnd, left, stalled, took);
+    const extra = endedRoundExtras(run, edited.size, commands.length, lastCommand, lastEnd, left, took);
     const { tone, title, ringState, digestGrid, quiet } = extra;
     const editedFact = edited.size ? editedPhrase(tally(KIND.edit!, edited.size), changeTally(run.ref.run_id)) : escapeHtml(uiText.text("coding.round.no-edits"));
     const facts = [escapeHtml(took), editedFact, ...[dispatched ? tally(KIND["dispatch-subagent"]!, dispatched) : "", commands.length ? tally(KIND["run-command"]!, commands.length) : "", lastCommand ? uiText.text("coding.round.last-command", { command: lastCommand.target || uiText.text("coding.round.command"), end: endLabel(lastEnd ?? "unknown") }) : "", ...extra.extraFacts].map(escapeHtml)].filter(Boolean);
@@ -495,10 +489,10 @@ export function createCodingTimeline(
       ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-recover-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.check-continue"))}</button>`
       : ["failed", "stopped", "cancelled"].includes(run.phase) || left
         ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-continue="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(left ? uiText.text("coding.round.continue-plan") : uiText.text("coding.round.resume"))}</button>`
-      : stalled ? `<button class="mw-btn mw-btn--primary" type="button" data-coding-nudge="${escapeHtml(run.ref.run_id)}">${svg("play")}${escapeHtml(uiText.text("coding.round.nudge"))}</button>` : "";
+        : "";
     const { actions, more } = endedRoundParts(run, edited, resume, digestGrid, quiet, canCommitDraft);
     const html = `<div class="coding-run-card" data-tone="${tone}">
-      <header><span class="coding-run-mark" aria-hidden="true" data-mw-state="${ringState}"${completedFraction === undefined ? "" : ` data-ring-progress="${completedFraction}"`}></span><strong>${escapeHtml(title)}</strong><span class="coding-run-round mw-sr-only">${escapeHtml(uiText.text("coding.turn.number", { number: index + 1 }))} </span><span class="coding-run-facts">${facts.join(" · ")}</span><span class="coding-run-actions">${actions}</span></header>${stalled ? `<p class="coding-run-reason">${escapeHtml(uiText.text("coding.round.stalled-why"))}</p>` : reason}${more}
+      <header><span class="coding-run-mark" aria-hidden="true" data-mw-state="${ringState}"${completedFraction === undefined ? "" : ` data-ring-progress="${completedFraction}"`}></span><strong>${escapeHtml(title)}</strong><span class="coding-run-round mw-sr-only">${escapeHtml(uiText.text("coding.turn.number", { number: index + 1 }))} </span><span class="coding-run-facts">${facts.join(" · ")}</span><span class="coding-run-actions">${actions}</span></header>${reason}${more}
     </div>`;
     if (footerData.html !== html) { const again = Boolean(footerData.html); footer.innerHTML = html; if (again) footer.firstElementChild?.setAttribute("data-settled", ""); footerData.html = html; footerData.state = "ended"; showRoundDetails(footer, footerData.more === "open"); }
   };

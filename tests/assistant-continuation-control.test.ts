@@ -19,7 +19,7 @@ import { capability } from "@molis-ai/molis-work-contracts/platform/permissions"
 import { OVERVIEW_PROVIDER_ID, overviewReadAction } from "@molis-ai/molis-work-contracts/platform/plugin";
 import { todoActions } from "@molis-ai/molis-work-plugin-todo";
 import { openTestHome } from "./fixtures/test-home.js";
-import { answeringEndingReviews } from "./fixtures/ending-review.js";
+import { answeringTitles } from "./fixtures/background-calls.js";
 import { cogniaScriptedResponse as respond } from "./fixtures/cognia-model-response.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { loopbackModel } from "@molis-ai/molis-work-test-kit";
@@ -474,7 +474,7 @@ test("D-13 / AST-29: revoking a space from Personal Space cross-space switch gov
   const wire: string[][] = [[], [], []];
   const toolResults: string[] = [];
   const asked = [false, false, false];
-  const reply = answeringEndingReviews(text => respond(undefined, text), async () => {
+  const reply = answeringTitles(text => respond(undefined, text), async () => {
     if (asked[round]) return respond();
     asked[round] = true;
     return respond({ name: "read-capability", input: { capability_id: overviewReadAction.capability_id, 

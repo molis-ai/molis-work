@@ -50,7 +50,8 @@ export type PrologueEvent =
   | { type: "usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-usage-recorded"; callId: string; receipt: PrologueUsageReceipt }
   | { type: "compaction-skipped"; usageRecorded?: boolean }
-  | { type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" | "stop-held" }
+  | { type: "model-response-repair"; reason: "tool-not-declared" | "output-truncated" }
+  | { type: "objective-checked"; status: "met" | "continue" | "park" | "stalled" }
   | { type: "history-projected"; sourceRun: { kind: "run"; id: string; revision: number }; omitted: number; reason: "unattributed-opening" }
   | { type: "compaction-started" }
   | { type: "compacted"; replaced?: number; usageRecorded?: boolean }
@@ -130,8 +131,6 @@ export interface PrologueStreamState {
   model_failure?: ModelProviderCheckReason;
   error_code?: string;
   material_reads?: ReturnType<typeof roundMaterialReads>;
-  /** The Host held the ending as only a promise, continued it once, and the round still called nothing. */
-  ended_without_acting?: true;
   /** Approvals the Run is stopped on. The bridge mirrors these to the Host queue. */
   awaiting_approval: PrologueApprovalWaiting[];
   /** The ledger events its supplements' receipts are projected from (prologue-inputs.ts). */
@@ -503,15 +502,6 @@ function applyResponseRepair(state: PrologueStreamState, frame: PrologueEvent, a
       state: "completed", summary: "回答写到单次输出上限，已让模型从断开处接着写", at, sequence });
     return true;
   }
-  if (event.reason === "stop-held") {
-    // The round said what it would do and did nothing: the Host let it continue, once. Shown, not hidden.
-    closeStreaming(state);
-    const sequence = state.next_sequence++;
-    state.activity.push({ call_id: `model-held-${sequence}`, name: "auto-continue", target: "上一段只说了要做什么，没有实际执行",
-      state: "completed", summary: "这一轮只说明了接下来要做什么、没有调用工具，已让它接着实际去做（每轮最多一次）", at, sequence });
-    state.phase = "running";
-    return true;
-  }
   if (event.reason !== "tool-not-declared") return false;
   closeStreaming(state);
   const sequence = state.next_sequence++;
@@ -810,6 +800,8 @@ const HANDLERS: Readonly<Record<string, Handler>> = {
   failed: applyFailed,
   cancelled: (state, _event, _at, readCall) => endRound(state, "cancelled", "Cancelled", readCall, "cancelled"),
   "model-response-repair": applyResponseRepair,
+  // The reply just given stands by itself: with its goal not reached, the model goes on in a new one.
+  "objective-checked": state => { if (state.streaming === "") return false; closeStreaming(state); return true; },
   "memory-recalled": applyMemoryRecalled,
   "memory-context": applyMemoryContext,
   "todo-changed": applyTodoChanged,

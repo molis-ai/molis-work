@@ -143,7 +143,7 @@ export function createPrologueRecovery(deps: RecoveryDeps) {
           .map(event => projectPeerNotice(runtime, session.ref, event)) });
     }
     deps.state.sessions.set(id, index.ref);
-    return { title: index.title, owner: index.owner, runs,
+    return { title: index.title, owner: index.owner, runs, ...(index.continues ? { continues: index.continues } : {}),
       ...(planned ? { planned: { session_id: id, run_id: planned.run_id! } } : {}),
       ...(reasons.length ? { recovery: { required: true as const, reason: [...new Set(reasons)].join("；") } } : {}) };
   };

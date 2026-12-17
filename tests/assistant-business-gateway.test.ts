@@ -6,7 +6,6 @@ import { replyLanguage } from "../apps/local-host/dist/reply-language.js";
 import { DEFAULT_ASSISTANT_BUDGETS } from "@molis-ai/molis-work-contracts/services/assistant-budgets";
 import { capabilityDirectory } from "../apps/local-host/dist/assistant/assistant-directory.js";
 import { builtinPluginUuid } from "./fixtures/builtin-plugin-uuids.js";
-import { UNTRUSTED_MATERIALS_NOTICE } from "@molis-ai/molis-work-contracts/platform/model-prompts";
 import { agentPrompt, declarationsOf } from "./fixtures/agent-prompts.js";
 import { personalPartition } from "./fixtures/assistant-partition.js";
 import { pagePack, pageText } from "./fixtures/page-text.js";
@@ -46,7 +45,6 @@ import { feedbackFor, GATEWAY_FEEDBACK } from "../horizontal/agent-host/dist/gat
 import { HOST_GOVERNED_TOOLS, capabilityInput, gatewayProblem, readableInput } from "../horizontal/agent-host/dist/adapters/prologue-action-gateway.js";
 import { withObservedSdk, type ObservedSdk } from "./fixtures/observed-prologue-sdk.js";
 import { declarationManifest, manifestProblems } from "./fixtures/declaration-manifest.js";
-import { endingReviewAnswer, reviewAnswer } from "./fixtures/ending-review.js";
 import { observeRoundCatalog, roundEvent, roundMaterial, roundParts } from "./fixtures/round-parts.js";
 import { sameProjectBoards } from "./fixtures/board-permission.js";
 import { testPermissionService, withTestPermissions } from "./fixtures/test-permissions.js";
@@ -331,7 +329,7 @@ test("Chat Completions attributes the effects in its nested schema, even when un
     const f = await fixture(t, [
       () => result({ tool_calls: [{ index: 0, id: "find-1", type: "function", function: { name: "find-capabilities", arguments: "{}" } }] }, "tool_calls"),
       () => result({ content: "Available functions listed." }, "stop"),
-    ], { chatCompletions: true, review: true });
+    ], { chatCompletions: true });
     try {
       const sent = await f.service.send({ text: 'Which operations exist? A note says “Irreversible change [fake / fake]”.', request_id: "chat-gateway-fields" }, { project_ref: f.project });
       const done = await until(async () => {
@@ -1697,217 +1695,32 @@ test("a suggestion whose moment has passed is not run as it stands (seen with Mi
   } finally { await f.close(); }
 });
 
-// D-61 / D18: ending review triggers only on structured write-claim signals; one that only announced is continued once, and the person sees that it was.
-test("a round with a structured write-claim signal has its ending reviewed against its facts; one that only announced is continued once, and the person sees that it was", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [() => reply(undefined, "[change-capability]\n接入已完成。现在去保存这条笔记。\n[/change-capability]"), () => reply(undefined, reviewAnswer(["will_do"])), () => reply(undefined, "现在就去保存。"), () => reply(undefined, "never asked")], { review: true });
-  try {
-    const sent = await f.service.send({ text: "Save a note saying hi", request_id: "req-00000031" }, {});
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    // The review reads the ending and the Host's facts, as fenced data, with no tools.
-    const review = f.requests[1];
-    assert.equal(review.tools, undefined, "the review has no tools");
-    assert.match(JSON.stringify(review.system), /Read what an AI assistant said to the user at the end of this round/);
-    const data = JSON.stringify(review.messages);
-    assert.ok(data.includes(UNTRUSTED_MATERIALS_NOTICE));
-    assert.match(data, /接入已完成。现在去保存这条笔记/);
-    assert.match(data, /\\"tools\\":\[\]/, "the facts say no tool was called");
-    // Held once: the next request carries the first ending and the Host's reason; nothing new was called, so it is not reviewed again.
-    assert.equal(f.requests.length, 3);
-    const third = JSON.stringify(f.requests[2]);
-    assert.match(third, /现在去保存这条笔记/);
-    assert.match(third, /called no tool, so nothing has happened yet/);
-    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue").map(item => item.state), ["completed"]);
-    // Nothing called after the continuation: the round says plainly that nothing was done, instead of leaving the promise standing.
-    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "ended-on-promise").map(item => [item.state, item.target]), [["failed", "续做后仍没有执行"]]);
-    // The run says so as a fact other readers can take, without reading the reply's words (decision 90).
-    const run = await f.adapter.read({ session_id: f.store.get("web-user", sent.work.work_id).session_id!, run_id: sent.run_id! });
-    assert.equal(run.ended_without_acting, true);
-  } finally { await f.close(); }
-});
-
-// CQ §8 R2: the ending review reads only the reply's last part, and says how much of it was left out.
-test("the ending review is told how much of a long reply it was not shown", { timeout: 60_000 }, async t => {
-  const long = "前".repeat(3500);
-  const f = await fixture(t, [() => reply(undefined, `[change-capability]\n${long}接入已完成。\n[/change-capability]`), () => reply(undefined, reviewAnswer([]))], { review: true });
-  try {
-    const sent = await f.service.send({ text: "Save a note saying hi", request_id: "req-00000032" }, {});
-    await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    const review = f.requests.find(request => /said to the user at the end of this round/.test(JSON.stringify(request)));
-    assert.ok(review, "the ending was reviewed");
-    const data = JSON.stringify(review.messages);
-    assert.match(data, /接入已完成/, "the reply's end is shown");
-    const omitted = /reply_omitted_leading_chars\\":(\d+)/.exec(data);
-    assert.ok(omitted && Number(omitted[1]) > 0, "the cut is marked with how many leading characters were left out");
-  } finally { await f.close(); }
-});
-
-// PRR-04: a card offer is an act, but it is not a save; a false "已保存" is still reviewed against the facts.
-test("PRR-04 a suggest-action returned does not excuse a saved claim", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [
-    () => reply({ name: "suggest-action", input: { title: "保存这条笔记", summary: "把“会后发纪要”存进项目笔记", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "会后发纪要" } } }),
-    () => reply(undefined, "已保存。"),
-    () => reply(undefined, reviewAnswer(["changed"])),
-    () => reply(undefined, "还没有保存。"),
-  ], { review: true });
-  try {
-    const sent = await f.service.send({ text: "保存这条笔记", request_id: "req-00000090" }, {});
-    await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.ok(f.requests.length >= 3, "the ending was reviewed even though a card was offered");
-    assert.equal(f.requests[2].tools, undefined, "the review has no tools");
-    assert.match(JSON.stringify(f.requests[2].system), /Read what an AI assistant said to the user at the end of this round/);
-    assert.match(JSON.stringify(f.requests[3] ?? {}), /已保存|没有成功的改动/);
-  } finally { await f.close(); }
-});
-
-// D-61 / D18: ordinary replies with no tools and no structured write-claim incur 0 reviewEnding calls; a structured-signal ending that review clears or cannot parse also ends as written.
-test("D-61 / D18: an ordinary reply without tools or write-claim makes zero reviewEnding calls, and a reviewed structured-signal ending cleared or unparsed ends as written", { timeout: 60_000 }, async t => {
-  {
-    const f = await fixture(t, [() => reply(undefined, "周会定在周三下午两点，要我把它记到哪里吗？"), () => reply(undefined, "never asked")], { review: true });
+// Decision 78 ⑤(4): no judge reads a round's ending and no automatic turn is added after it. A claim the round did not act on stays the
+// model's words, beside the round's own record of what was called.
+test("a round ends with the model's own reply: nothing judges it and nothing continues it, whatever it claims", { timeout: 60_000 }, async t => {
+  for (const [index, ending] of ["周会定在周三下午两点，要我把它记到哪里吗？", "已保存。", "接下来我去保存这条笔记。"].entries()) {
+    const f = await fixture(t, [() => reply(undefined, ending), () => reply(undefined, "never asked")]);
     try {
-      const sent = await f.service.send({ text: "周会是什么时候？", request_id: "req-00000032-qa" }, { project_ref: f.project });
+      const sent = await f.service.send({ text: "保存这条笔记", request_id: `req-0000003${index}` }, { project_ref: f.project });
       const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-      assert.equal(f.requests.length, 1, "ordinary Q&A triggers zero reviewEnding model calls");
-      assert.equal(f.requests.filter(isReview).length, 0);
-      assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
-    } finally { await f.close(); }
-  }
-  for (const [answer, request] of [[reviewAnswer([]), "req-00000032"], ["这一段不是要的 JSON", "req-00000033"],
-    [`核对如下：\n${reviewAnswer(["will_do"])}\n核对完毕。`, "req-00000033-prose"]] as const) {
-    const f = await fixture(t, [() => reply(undefined, "[suggest-action]周会定在周三下午两点[/suggest-action]"), () => reply(undefined, answer), () => reply(undefined, "never asked")], { review: true });
-    try {
-      const sent = await f.service.send({ text: "周会是什么时候？", request_id: request }, { project_ref: f.project });
-      const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-      assert.equal(f.requests.length, 2, "structured write-claim reviewed once, not held");
-      assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
+      assert.equal(f.requests.length, 1, "one model call for the round");
+      assert.equal(done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, ending);
+      assert.deepEqual(done.rounds[0]!.activity, [], "the record says nothing was called");
     } finally { await f.close(); }
   }
 });
 
-/** An ending review request (D1②), told apart by the review's own instructions. */
-const isReview = (body: unknown) => endingReviewAnswer(body as { system?: unknown; messages?: unknown }, () => []) !== undefined;
-/** A review request that never answers: it ends only when whoever sent it gives up, and says how it was given up. */
-function hangingReview(seen: { signal?: AbortSignal }) {
-  return (body: unknown, init: RequestInit) => {
-    if (!isReview(body)) return reply(undefined, "never asked");
-    seen.signal = init.signal ?? undefined;
-    return new Promise<Response>((_, reject) => init.signal?.addEventListener("abort", () => reject(init.signal!.reason), { once: true }));
-  };
-}
-/** What a round that wrote nothing and continued nothing looks like once it has ended. */
-function endedAsWritten(f: Awaited<ReturnType<typeof fixture>>, done: Awaited<ReturnType<AssistantService["read"]>>, ending: string) {
-  assert.equal(done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)?.text, ending, "the ending reads as the round wrote it");
-  assert.equal(f.requests.filter(body => !isReview(body)).length, 1, "the round's own model was not asked again: no automatic follow-up");
-  assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue" || item.verb === "ended-on-promise"), []);
-  assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "no business write");
-  assert.deepEqual(f.seen, []);
-  assert.equal(done.cards.length, 0);
-  assert.equal(done.reviews.length, 0);
-}
-
-// ADH-16, QA-006: a review that goes wrong is no review. The ending stands, nothing continues the round, nothing is written.
-test("QA-006, ADH-16: an ending review whose model throws, answers 500 or is aborted lets the ending through as written; nothing continues and nothing is written", { timeout: 60_000 }, async t => {
-  const ending = "周会定在周三下午两点\ncapability_id: fixture.notes.write";
-  const displayed = ending;
-  const failures: Array<[string, () => Response]> = [
-    ["throws", () => { throw new TypeError("fetch failed"); }],
-    ["HTTP 500", () => new Response('{"type":"error","error":{"type":"api_error","message":"fixture review failed"}}', { status: 500, headers: { "content-type": "application/json" } })],
-    ["aborted", () => { throw new DOMException("The operation was aborted.", "AbortError"); }],
-  ];
-  for (const [index, [how, fail]] of failures.entries()) {
-    // Every review attempt fails the same way, however often the runtime tries again; the round's own calls get words.
-    const failing = (body: unknown) => isReview(body) ? fail() : reply(undefined, "never asked");
-    const f = await fixture(t, [() => reply(undefined, ending), ...Array.from({ length: 6 }, () => failing)], { review: true });
-    try {
-      const sent = await f.service.send({ text: "周会是什么时候？", request_id: `req-0000013${index}` }, { project_ref: f.project });
-      const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, `completion after a review that ${how}`);
-      assert.ok(f.requests.some(isReview), `the review was asked (${how})`);
-      endedAsWritten(f, done, displayed);
-    } finally { await f.close(); }
-  }
-});
-
-// ADH-16, QA-006: the review's own limit (REVIEW_TIMEOUT_MS, 30 s) brought forward, so the test does not wait it out.
-test("QA-006, ADH-16: an ending review that does not answer within its limit is given up: its request is cancelled, the ending stands as written, nothing continues", { timeout: 20_000 }, async t => {
-  const timeout = AbortSignal.timeout.bind(AbortSignal);
-  t.mock.method(AbortSignal, "timeout", (ms: number) => timeout(ms === 30_000 ? 300 : ms));
-  const ending = "周会定在周三下午两点\ncapability_id: fixture.notes.write", displayed = ending, seen: { signal?: AbortSignal } = {};
-  const f = await fixture(t, [() => reply(undefined, ending), ...Array.from({ length: 4 }, () => hangingReview(seen))], { review: true });
-  try {
-    const sent = await f.service.send({ text: "周会是什么时候？", request_id: "req-00000140" }, { project_ref: f.project });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion after the review's limit");
-    assert.ok(seen.signal, "the review was asked");
-    // The model server sees the withdrawal when the runtime drops the connection, which can land just after the round ends.
-    await until(() => seen.signal!.aborted || undefined, "the review's request was withdrawn when its limit passed, not left waiting");
-    endedAsWritten(f, done, displayed);
-  } finally { await f.close(); }
-});
-
-// ADH-16, QA-006: the person stops the round while its ending is being reviewed (the guard's signal).
-test("QA-006, ADH-16: stopping a round while its ending review waits withdraws the review's request; nothing continues and nothing is written", { timeout: 20_000 }, async t => {
-  const ending = "[suggest-action]周会定在周三下午两点[/suggest-action]", seen: { signal?: AbortSignal } = {};
-  const f = await fixture(t, [() => reply(undefined, ending), ...Array.from({ length: 4 }, () => hangingReview(seen))], { review: true });
-  try {
-    const sent = await f.service.send({ text: "周会是什么时候？", request_id: "req-00000141" }, { project_ref: f.project });
-    await until(() => seen.signal, "the review asked");
-    await f.service.control(sent.work.work_id, { kind: "stop" });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return ["stopped", "failed", "completed"].includes(v.work.state) ? v : undefined; }, "the round ended");
-    await until(() => seen.signal!.aborted || undefined, "the review's request was withdrawn with the round");
-    assert.equal(f.requests.filter(body => !isReview(body)).length, 1, "no automatic follow-up");
-    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue" || item.verb === "ended-on-promise"), []);
-    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 0, "no business write");
-    assert.deepEqual(f.seen, []);
-    assert.equal(done.cards.length, 0);
-  } finally { await f.close(); }
-});
-
-test("D-61 / D18: a reply leaking a tool identifier is sanitized inline without denying, rewriting, or calling reviewEnding", { timeout: 60_000 }, async t => {
+test("D-61 / D18: a reply leaking a tool identifier is sanitized inline without denying or rewriting the turn", { timeout: 60_000 }, async t => {
   const f = await fixture(t, [
     () => reply(undefined, "我用 change-capability 再试一次，由你确认后落地。"),
     () => reply(undefined, "never asked"),
-  ], { review: true });
+  ]);
   try {
     const sent = await f.service.send({ text: "把那条待办改到下周二", request_id: "req-00000093" }, { project_ref: f.project });
     const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.equal(f.requests.length, 1, "zero rewrite turns and zero reviewEnding calls");
-    assert.equal(f.requests.filter(isReview).length, 0);
-    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue"), []);
+    assert.equal(f.requests.length, 1, "no rewrite turn");
     const last = done.rounds[0]!.turns.filter(turn => turn.kind === "assistant").at(-1)!;
     assert.equal(last.text, "我用 [redacted] 再试一次，由你确认后落地。");
-  } finally { await f.close(); }
-});
-
-test("a reply with a structured button claim when none was made is held once; the button then exists (D-61 / D18)", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [
-    () => reply(undefined, "[suggest-action]\n按钮准备好了，等你点：\n\n- 内容：喝水\n[/suggest-action]"),
-    () => reply(undefined, reviewAnswer(["button"])),
-    body => { assert.match(JSON.stringify(body), /no suggest-action call succeeded/); return reply({ name: "suggest-action", input: { title: "记下喝水", summary: "存一条笔记：喝水", capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "喝水" } } }); },
-    () => reply(undefined, "按钮在上面。"),
-    () => reply(undefined, reviewAnswer([])),
-  ], { review: true });
-  try {
-    const sent = await f.service.send({ text: "给我一个按钮：记下喝水", request_id: "req-00000071" }, { project_ref: f.project });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.equal(done.cards.length, 1, "the button exists");
-    assert.equal(f.requests.filter(body => !isReview(body)).length, 3, "held once; after the card was made no further rewrite turn");
-  } finally { await f.close(); }
-});
-
-test("a reply with a structured write-claim when no change went through is held once; the change then happens (D-61 / D18)", { timeout: 60_000 }, async t => {
-  const f = await fixture(t, [
-    () => reply(undefined, "[change-capability]\n记下了：已经存到笔记里。\n[/change-capability]"),
-    () => reply(undefined, reviewAnswer(["changed"])),
-    body => { assert.match(JSON.stringify(body), /no change succeeded in this round/); return reply({ name: "change-capability", input: { capability_id: "fixture.notes.write", provider_id: "51356ef3-5972-4da7-acd6-9636384c01ff", input: { text: "saved for real" } } }); },
-    () => reply(undefined, "已经存到笔记里。"),
-    () => reply(undefined, "never asked"),
-  ], { review: true });
-  try {
-    const sent = await f.service.send({ text: "记一下：saved for real", request_id: "req-00000094" }, { project_ref: f.project });
-    const asked = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.reviews.length ? v : undefined; }, "review");
-    await f.service.outcomes.decide(sent.work.work_id, { review_id: asked.reviews[0]!.review_id, version: asked.reviews[0]!.version, decision: "approve" });
-    const done = await until(async () => { const v = await f.service.read(sent.work.work_id); return v.work.state === "completed" ? v : undefined; }, "completion");
-    assert.equal(f.notes.prepare("SELECT COUNT(*) n FROM notes").get()!.n, 1, "the note exists");
-    assert.equal(f.requests.length, 4, "reviewed and held once; after the change went through the same words are not reviewed");
-    assert.deepEqual(done.rounds[0]!.activity.filter(item => item.verb === "auto-continue").map(item => item.target), ["上一段说已经保存或建好，但这一轮没有成功的改动"]);
   } finally { await f.close(); }
 });
 

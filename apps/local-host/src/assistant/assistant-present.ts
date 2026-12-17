@@ -181,7 +181,7 @@ export const TOOL_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
 const HOST_ACTIVITY_VERBS: Readonly<Record<string, string>> = {
   // The Host's own activities, by the ids it gives them: it let a round that only announced its next step continue, the
   // runtime condensed a long work's context, and a round ended still only saying what it would do after its one continuation.
-  subagent: "child", "auto-continue": "auto-continue", compaction: "compact", "ended-on-promise": "ended-on-promise", approval: "approval",
+  subagent: "child", compaction: "compact", approval: "approval",
 };
 const ACTIVITY_VERBS: Readonly<Record<string, string>> = { ...TOOL_ACTIVITY_VERBS, ...HOST_ACTIVITY_VERBS };
 /** Plan-step tools (reading, reporting and progressing the step a round holds), by the tool set's origin, not by name. */

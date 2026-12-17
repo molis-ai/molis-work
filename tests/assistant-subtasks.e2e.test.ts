@@ -400,6 +400,7 @@ for (const continued of [false, true]) test(`CUI-21/22: a child question reaches
       document.querySelector(".assistant-task-input .mw-composer__status")?.innerText ?? "",
       document.querySelector(".assistant-task-input [data-composer-send]").innerText.trim()
     ]`), ["", "补充"], "waiting for an answer is not executing; the composer still sends supplements");
+    assert.equal(await evaluate("!!document.querySelector('.assistant-task-input [data-composer-stop]')"), false, "a child without a stop action keeps its own delivery control");
     assert.equal(called.child, 1, "opening a pending task must not call a model");
     // Leave a different answer in a second window, in flight until this one finishes.
     const { targetId } = await command<{ targetId: string }>("Target.createTarget", { url: "about:blank", newWindow: true });

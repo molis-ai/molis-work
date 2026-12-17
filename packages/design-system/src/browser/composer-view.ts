@@ -18,7 +18,7 @@ export function firstScreen(c: ComposerBasics, text: string): MwComposerOptions 
     ...(options.voice ? { voice: options.voice } : {}) };
   if (!ai) return { kind: "plain", labels, ...common };
   const receiver = ai.receiver?.();
-  return { kind: "ai", labels: ai.labels, ...common, ...(receiver ? { receiver: { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.open ? { open: true } : {}), ...(receiver.reset ? { resetLabel: receiver.resetLabel ?? c.fill(labels.remove, { name: receiver.label }) } : {}) } } : {}) };
+  return { kind: "ai", labels: ai.labels, canStop: Boolean(ai.stop), ...common, ...(receiver ? { receiver: { label: receiver.label, ...(receiver.icon ? { icon: receiver.icon } : {}), ...(receiver.open ? { open: true } : {}), ...(receiver.reset ? { resetLabel: receiver.resetLabel ?? c.fill(labels.remove, { name: receiver.label }) } : {}) } } : {}) };
 }
 
 /**
@@ -195,7 +195,6 @@ function draw(c: Composer, controls: boolean, rest: boolean) {
   const to = next.querySelector(".mw-composer__to")?.outerHTML ?? "", had = shell.querySelector(".mw-composer__to")?.outerHTML ?? "";
   if (to !== had) controls = true;
   const end = next.querySelector<HTMLElement>(".mw-composer__end")!;
-  if (!c.running || !c.ai?.stop) end.querySelector("[data-composer-stop]")?.remove();
   for (const button of end.querySelectorAll<HTMLButtonElement>("[data-composer-send]")) button.disabled = !sendable(c);
   end.querySelector<HTMLButtonElement>("[data-composer-stop]")?.toggleAttribute("disabled", c.stopping);
   if (end.outerHTML !== c.painted) {

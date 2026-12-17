@@ -140,6 +140,8 @@ export type MwComposerOptions = {
   | { kind: "ai"; labels: MwComposerAiLabels; delivery?: AgentSteerMode; receiver?: MwComposerReceiver; state?: "sending" | "running" | "failed" | "unknown";
       /** The target still runs while a supplement failed; request feedback does not turn that Run idle. */
       running?: boolean;
+      /** A receiver without a stop action keeps its delivery control even when the editor is empty. */
+      canStop?: boolean;
       /** The target also takes 下一轮再做 while no turn runs (a work that has run before): the split button and its menu are drawn idle too. */
       idleDelivery?: boolean;
       /** Pause as the target words it now (暂停, 继续…), drawn beside stop while a turn runs; `busy` while the change is on its way. */
@@ -236,10 +238,10 @@ function endGroup(options: MwComposerOptions, state: ShellState | undefined): st
   const running = options.kind === "ai" && (state === "running" || options.running) && state !== "disabled";
   const pause = running && options.pause ? renderButton({ label: options.pause.label, variant: "ghost", size: "sm", disabled: options.pause.busy === true,
     attrs: { title: options.pause.title, "data-composer-pause": "" } }) : "";
-  const stop = running ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
+  const stop = running && options.canStop !== false ? renderButton({ label: options.labels.stop, variant: "danger-outline", size: "sm", attrs: { title: options.labels.stopTitle, "data-composer-stop": "" } }) : "";
   const empty = !options.text?.trim(), chosen = options.kind === "ai" && options.delivery && options.delivery !== "next-boundary";
   // A delivery chosen for the next words stays in sight, as the split button that says it.
-  return `<div class="mw-composer__end">${mic}${pause}${stop}${running && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
+  return `<div class="mw-composer__end">${mic}${pause}${stop}${stop && empty && !chosen ? "" : sendControl(options, state, empty)}</div>`;
 }
 
 /**

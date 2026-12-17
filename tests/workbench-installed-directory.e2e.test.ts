@@ -112,6 +112,10 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
             refresh.textContent = data[0].text;
           } catch (failure) {
             const { message, code, status, callId, recovery } = failure;
+            const toast = document.createElement("div");
+            toast.className = "mw-toast";
+            host.root.append(toast);
+            molisWorkRequest.toast(toast, failure);
             refresh.textContent = JSON.stringify({ message, code, status, callId, recovery, raw: failure.body });
           }
         };
@@ -162,6 +166,9 @@ test("an open workbench follows a non-bundled plugin's navigation, links, rows a
       assert.deepEqual(JSON.parse(await child.evaluate<string>(result)), {
         message: refusal.error, code: refusal.code, status: 503, callId: refusal.call_id, recovery: refusal.recovery,
       });
+      const toast = "document.querySelector('.mw-toast.is-visible')";
+      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-call-id]').dataset.molisCallId"), refusal.call_id);
+      assert.equal(await child.evaluate(toast + ".querySelector('[data-molis-failure-step]').getAttribute('href')"), "/settings/connectors");
     } finally {
       unlisten();
       await page.command("Fetch.disable");

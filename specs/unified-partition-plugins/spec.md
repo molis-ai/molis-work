@@ -96,7 +96,7 @@
 | --- | --- | --- | --- |
 | X1 | `personal` 存在 `<Home>/personal-space/` | 已经是 `catalog.db` 里的一行普通项目，库在 `<Home>/projects/personal/molis-work.db`，按需懒建（`personal-project-provisioner.ts:13-31`、`modules/projects/src/project-paths.ts:19`）；输出 `<Home>/outputs/personal/` 已是现状 | 按原文搬到 `<Home>/personal-space/`，全仓只经一个 `partitionRoot(id)` 解析，不散写分支；`home-stores.ts` 同步登记（否则备份、卸载清理、恢复会漏，`tests/personal-plugins-review-fixes.test.ts:107` 断言了清单）。**U1** 已选迁移分区根 |
 | X2 | 个人空间不进 `listProjects()` | 今天 `listProjects()` 返回它，约 18 处调用方，有的过滤、有的不过滤（切换器 `web-routing.ts:55-56` 不过滤；`onboarding.ts:132-133` 用项目数判断首次运行，个人空间一建就让首次运行判断失效——这是现存缺陷） | 拆成两个函数：`listProjects()` 只给用户项目列表；`listPartitions()`（个人空间 + 项目）给平台遍历（同步、观测、搜索、调度、MCP、外部会话、备份、恢复、升级、卸载清理）。复查实数：`listProjects()` 54 处（38 个文件），另有 `host.projects()` 44 处，以及直接列 `projects/` 目录的 `artifact-row-storage-policy.ts:25-27`、`plugin-holders.ts:96`、`local-uninstall.ts:23`、`installer/uninstall.ts:82-90`；逐处归类（9.2 表），并加门禁：平台循环不得直接列目录或只用 `listProjects()` |
-| X3 | 「个人插件」是要废除的分类 | 界面文案「个人 · 所有项目共用」指的是 **Home 层**，不是个人空间分区（`zh.json` 的 `tab-workspace-menus.personal-every-project`） | 文案与分组一起删；切换器按功能分组（见 6.4，先定样） |
+| X3 | 「个人插件」是要废除的分类 | 界面文案「个人 · 所有项目共用」指的是 **Home 层**，不是个人空间分区（`zh.json` 的 `tab-workspace-menus.personal-every-project`） | 文案与分组一起删；市场按功能分组，切换器平铺（见 UPP-04） |
 | X4 | 包装一次 | 包文件已经只存一份（`<Home>/plugin-packages/`，`sandbox-package-store.ts`）；按范围分开的是**安装记录与运行实例**（Home 库一套、每个项目库一套） | 安装记录统一归 Home 软件层一张表，分区只存启用关系（第 4 节） |
 
 另有一处与刚定的决定冲突：原文写 Alchemist「仅摘除目录 `personal: true` 特例，不提前重做构建期接线」，而[平民化 D2](../plugin-specials-demotion/spec.md) 已定「现在删 Alchemist 宿主接线与入口，数据原地保留」。由 **U10** 定。
